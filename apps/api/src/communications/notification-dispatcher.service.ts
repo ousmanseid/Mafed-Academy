@@ -2,6 +2,7 @@ import { Injectable, Optional, Logger } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import { RealtimeService } from '../events/realtime.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
+import { IamMailerService } from '../iam/iam-mailer.service.js';
 import { Errors } from '@mafed/shared';
 import { allowsNotification } from '../notification-preferences/notification-preference.policy.js';
 
@@ -64,6 +65,7 @@ export class NotificationDispatcherService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditLogService,
     @Optional() private readonly realtime?: RealtimeService,
+    @Optional() private readonly mailer?: IamMailerService,
   ) {}
 
   /**
@@ -234,7 +236,46 @@ export class NotificationDispatcherService {
       };
     });
     this.realtime?.pushNotifications([result.recipientUserId]); // after commit
+    // The Email channel used to stay 'Pending' forever: nothing sent it. It is sent after the commit, without
+    // holding up the sender, and its row records what the mail server said.
+    const emailDelivery = result.deliveries.find((d) => d.channel === 'Email');
+    if (emailDelivery) void this.deliverEmail(emailDelivery.deliveryId, result.notificationId, dto, senderUserId);
     return result;
+  }
+
+  private async deliverEmail(deliveryId: string, notificationId: string, dto: DispatchNotificationDto, senderUserId?: string) {
+    const markFailed = (reason: string) =>
+      this.prisma.notificationDelivery
+        .update({ where: { id: deliveryId }, data: { status: 'Failed', attemptedAt: new Date() } })
+        .then(() => this.logger.warn(`Notification ${notificationId} email not delivered: ${reason}`))
+        .catch(() => undefined);
+    try {
+      if (!this.mailer) return void (await markFailed('mail service unavailable'));
+      const user = await this.prisma.userAccount.findUnique({
+        where: { id: dto.recipientUserId },
+        select: { email: true, person: { select: { primaryEmail: true, firstName: true, lastName: true } } },
+      });
+      const to = user?.email || user?.person?.primaryEmail || '';
+      if (!this.mailer.isValidEmail(to)) return void (await markFailed('recipient has no valid email address'));
+      const fullName = [user?.person?.firstName, user?.person?.lastName].filter(Boolean).join(' ') || 'Member of the Mafed Academy community';
+      const res = await this.mailer.sendNotificationEmail({
+        toEmail: to,
+        fullName,
+        category: dto.category,
+        title: dto.title.trim(),
+        body: dto.body.trim(),
+        notificationId,
+        triggeredByUserId: senderUserId,
+      });
+      if (!res.sent) return void (await markFailed(res.error || res.status));
+      await this.prisma.notificationDelivery.update({
+        where: { id: deliveryId },
+        // 'Delivered' here means accepted by the mail server; the provider id proves it.
+        data: { status: 'Delivered', providerMessageId: res.messageId?.slice(0, 120) ?? null, attemptedAt: new Date() },
+      });
+    } catch (err: any) {
+      await markFailed(err?.message || 'unexpected error');
+    }
   }
 
   /**
@@ -252,6 +293,7 @@ export class NotificationDispatcherService {
         studentId,
         verificationStatus: 'Verified',
         notificationAccess: true,
+        isActive: true,
       },
       include: {
         guardian: {

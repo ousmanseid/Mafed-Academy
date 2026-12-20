@@ -28,6 +28,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { PhoneInput } from '@/components/ui/phone-input';
 import { isValidEthiopianPhone, ETHIOPIAN_PHONE_FORMAT_MESSAGE } from '@mafed/shared';
+import { SCHOOL_EMAIL } from '@/lib/school-contact';
 
 const LIFECYCLE_STATUSES = [
   'ALL',
@@ -368,7 +369,7 @@ function HrCandidatesContent() {
               <p className="text-[11px] text-slate-400 mt-0.5">
                 Submitted: {activeApp.submittedAtIso ? new Date(activeApp.submittedAtIso).toLocaleString() : activeApp.submittedAt}
                 {activeApp.lastUpdatedAt ? ` · Last Updated: ${new Date(activeApp.lastUpdatedAt).toLocaleString()}` : ''}
-                {` · HR Contact: ${activeApp.hrContactEmail || 'mafedacademyteam@gmail.com'}`}
+                {` · HR Contact: ${activeApp.hrContactEmail || SCHOOL_EMAIL}`}
               </p>
             </div>
             <button type="button" onClick={() => setActiveAppId(null)} className="p-1 text-slate-400 hover:text-slate-700">
@@ -488,7 +489,7 @@ function HrCandidatesContent() {
                   </Button>
                 </div>
                 <p className="text-[11px] text-slate-500">
-                  Replies route directly to <strong className="text-slate-700">{activeApp.hrContactEmail || 'mafedacademyteam@gmail.com'}</strong>.
+                  Replies route directly to <strong className="text-slate-700">{activeApp.hrContactEmail || SCHOOL_EMAIL}</strong>.
                 </p>
                 <Input
                   value={emailSubject}

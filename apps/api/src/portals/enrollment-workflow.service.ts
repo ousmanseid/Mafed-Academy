@@ -1425,7 +1425,7 @@ export class EnrollmentWorkflowService {
       }
       if (acct) {
         const recent = await this.prisma.activationToken.findFirst({
-          where: { userId: acct.id, purpose: 'Activation', createdAt: { gt: new Date(Date.now() - 10 * 60 * 1000) } },
+          where: { userId: acct.id, purpose: 'Activation', consumedAt: null, createdAt: { gt: new Date(Date.now() - 10 * 60 * 1000) } },
           select: { id: true },
         });
         if (recent) {
@@ -1521,33 +1521,24 @@ export class EnrollmentWorkflowService {
     return { success: true, applicationNumber: app.applicationNumber, status: 'Withdrawn' };
   }
 
-  private static readonly CONFIRMATION_RETRY_DELAYS_MS = [5_000, 30_000];
-
+  /**
+   * Sends the application confirmation without holding up the applicant. A temporary mail-server failure is
+   * retried by the shared email retry (IamMailerService.retryFailedEmails); permanent failures are visible in
+   * the administrator's email log instead of being retried blindly here.
+   */
   private dispatchApplicationConfirmation(
     params: Parameters<IamMailerService['sendApplicationConfirmation']>[0],
   ): void {
-    const attempt = async (index: number): Promise<void> => {
-      let result: Awaited<ReturnType<IamMailerService['sendApplicationConfirmation']>> | null = null;
-      try {
-        result = await this.mailer.sendApplicationConfirmation(params);
-      } catch (err) {
-        this.logger.warn(
-          `Application confirmation ${params.applicationNumber} attempt ${index + 1} threw: ${(err as Error)?.message ?? err}`,
-        );
-      }
-      // An invalid address will not improve with retries.
-      if (result?.sent || (result && /invalid recipient/i.test(result.error ?? ''))) return;
-      const delay = EnrollmentWorkflowService.CONFIRMATION_RETRY_DELAYS_MS[index];
-      if (delay === undefined) {
-        this.logger.warn(
-          `Application confirmation ${params.applicationNumber} not delivered after ${index + 1} attempts; retry from the email delivery audit.`,
-        );
-        return;
-      }
-      const timer = setTimeout(() => void attempt(index + 1), delay);
-      timer.unref?.();
-    };
-    void attempt(0);
+    void this.mailer
+      .sendApplicationConfirmation(params)
+      .then((result) => {
+        if (!result.sent) {
+          this.logger.warn(
+            `Application confirmation ${params.applicationNumber} not accepted (${result.status}${result.willRetry ? ', will retry' : ''}): ${result.error ?? ''}`,
+          );
+        }
+      })
+      .catch((err) => this.logger.warn(`Application confirmation ${params.applicationNumber} threw: ${(err as Error)?.message ?? err}`));
   }
 
   async trackByApplicationNumber(searchCode: string, session?: SmisSession, verificationEmail?: string) {
@@ -6436,7 +6427,7 @@ export class EnrollmentWorkflowService {
         include: {
           person: { select: { firstName: true, lastName: true, primaryEmail: true } },
           parentStudentLinks: {
-            where: { verificationStatus: 'Verified', notificationAccess: true },
+            where: { verificationStatus: 'Verified', notificationAccess: true, isActive: true },
             include: { guardian: { include: { person: { select: { primaryEmail: true } } } } },
           },
         },

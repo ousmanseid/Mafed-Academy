@@ -124,7 +124,7 @@ export class RefundAdjustmentService {
     private readonly audit: AuditLogService,
     @Optional() private readonly mailer?: IamMailerService,
     @Optional() private readonly realtime?: RealtimeService,
-  ) {}
+  ) { }
 
   /**
    * Step 1: Request a refund (BR-024, TC-046)
@@ -466,8 +466,7 @@ export class RefundAdjustmentService {
       this.notifyUsers(
         [reviewed.requestedByUserId],
         `Refund ${reviewed.status.toLowerCase()}`,
-        `Your refund request of ${money(reviewed.amountEtb)} ETB was ${reviewed.status.toLowerCase()} by the Director${
-          comment ? `: ${comment}` : '.'
+        `Your refund request of ${money(reviewed.amountEtb)} ETB was ${reviewed.status.toLowerCase()} by the Director${comment ? `: ${comment}` : '.'
         }${reviewed.status === 'Approved' ? ' Pay it out to the payer, then mark it processed.' : ''}`,
       ),
     );
@@ -479,7 +478,7 @@ export class RefundAdjustmentService {
           include: {
             person: { select: { firstName: true, lastName: true, primaryEmail: true } },
             parentStudentLinks: {
-              where: { verificationStatus: 'Verified', notificationAccess: true },
+              where: { verificationStatus: 'Verified', notificationAccess: true, isActive: true },
               include: { guardian: { include: { person: { select: { primaryEmail: true } } } } },
             },
           },

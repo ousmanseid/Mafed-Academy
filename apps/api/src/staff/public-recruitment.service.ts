@@ -703,8 +703,10 @@ export class PublicRecruitmentService {
       requested: true,
       dispatched: emailDelivery.sent,
       message: emailDelivery.sent
-        ? 'A fresh secure tracking link has been sent to your registered email address.'
-        : 'Email service is not configured, so the tracking link email could not be delivered.',
+        ? 'A fresh secure tracking link has been accepted by the mail server for your registered email address.'
+        : emailDelivery.status === 'SMTP_NOT_CONFIGURED'
+          ? 'Email service is not configured, so the tracking link email could not be sent.'
+          : 'We could not send the tracking link email right now due to a mail delivery error. Please try again shortly.',
       emailDelivery,
     };
   }

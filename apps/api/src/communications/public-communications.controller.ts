@@ -279,7 +279,9 @@ export class PublicCommunicationsController {
       confirmationEmailSent: mailResults.confirmationResult.sent,
       emailStatus: mailResults.inboxResult.status,
       emailError: mailResults.confirmationResult.error || null,
-      message: `Inquiry ${referenceId} delivered to ${destinationEmail}. Confirmation sent to ${cleanEmail}.`,
+      message: mailResults.confirmationResult.sent
+        ? `Inquiry ${referenceId} delivered to ${destinationEmail}. Confirmation accepted for ${cleanEmail}.`
+        : `Inquiry ${referenceId} delivered to ${destinationEmail}, though an automated confirmation copy could not be sent to ${cleanEmail}.`,
     };
   }
 

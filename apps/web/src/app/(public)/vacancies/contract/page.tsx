@@ -16,6 +16,7 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { extractApiError } from '@/lib/api-error';
+import { SCHOOL_EMAIL } from '@/lib/school-contact';
 
 interface ContractTerms {
   versionNo: number;
@@ -150,7 +151,7 @@ function ContractPageInner() {
   };
 
   const terms = view?.contract;
-  const hrEmail = view?.hrContactEmail || 'mafedacademyteam@gmail.com';
+  const hrEmail = view?.hrContactEmail || SCHOOL_EMAIL;
 
   return (
     <div className="max-w-3xl mx-auto px-4 py-12 space-y-6">

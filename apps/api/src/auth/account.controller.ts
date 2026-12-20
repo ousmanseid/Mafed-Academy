@@ -262,7 +262,11 @@ export class AccountController {
       },
     });
     const user = record?.user;
-    if (!record || record.purpose !== 'Activation' || !user || (user.status !== 'PendingActivation' && user.status !== 'Invited')) {
+    const canRenew =
+      user?.status === 'PendingActivation' ||
+      user?.status === 'Invited' ||
+      (user?.status === 'Active' && Boolean((user as any)?.mustChangePassword) && !(user as any)?.activatedAt);
+    if (!record || record.purpose !== 'Activation' || !user || !canRenew) {
       throw Errors.validation('A new link cannot be sent for this account. Contact the school office.', undefined, 'RENEW_NOT_ALLOWED');
     }
     const toEmail = (user.email || user.person?.primaryEmail || '').trim();

@@ -98,12 +98,12 @@ export class PiiOutputGuardService {
       piiDetected = true;
     }
 
-    // 6. Redact personal email addresses in conversation storage (preserving institutional domain @mafed.edu.et and official support address)
+    // 6. Redact personal email addresses in conversation storage (preserving institutional domain @mafed.edu.et and official school address)
     if (opts.redactEmails) {
       const emailRegex = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi;
       sanitized = sanitized.replace(emailRegex, (email) => {
         const lower = email.toLowerCase();
-        if (lower === 'mafedacademyteam@gmail.com' || lower === 'mafedacademysupport@gmail.com' || lower.endsWith('@mafed.edu.et')) {
+        if (lower === 'mafedacademyteam@gmail.com' || lower.endsWith('@mafed.edu.et')) {
           return email;
         }
         redactedCategories.push('EMAIL');

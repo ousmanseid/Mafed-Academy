@@ -244,7 +244,11 @@ export class ReceiptService {
 
     // The receipt email goes out in the background: the payer's confirmation must not wait for the
     // recipient lookups and the mail server. Failures are logged; the receipt itself is already stored.
-    if (this.mailer && issued.studentId && typeof (this.prisma as any).student?.findUnique === 'function') {
+    if (
+      this.mailer &&
+      ((issued.studentId && typeof (this.prisma as any).student?.findUnique === 'function') ||
+        (!issued.studentId && issued.paymentId && typeof (this.prisma as any).payment?.findUnique === 'function'))
+    ) {
       void this.emailReceipt(issued);
     }
 
@@ -254,32 +258,55 @@ export class ReceiptService {
 
   private async emailReceipt(issued: {
     receiptNumber: string;
+    paymentId?: string;
     issuedToName: string;
     amountEtb: number;
     studentId: string | null;
     coveredPeriods: Array<{ periodLabel: string }>;
   }): Promise<void> {
-    if (!this.mailer || !issued.studentId) return;
+    if (!this.mailer) return;
+    if (!issued.studentId && !issued.paymentId) return;
     {
       try {
-        const student = await this.prisma.student.findUnique({
-          where: { id: issued.studentId },
-          include: {
-            person: { select: { firstName: true, lastName: true, primaryEmail: true } },
-            parentStudentLinks: {
-              where: { verificationStatus: 'Verified', notificationAccess: true },
-              include: { guardian: { include: { person: { select: { primaryEmail: true, firstName: true, lastName: true } } } } },
-            },
-          },
-        });
         const recipientEmails = new Set<string>();
-        if (student?.person?.primaryEmail) recipientEmails.add(student.person.primaryEmail.trim());
-        for (const link of student?.parentStudentLinks || []) {
-          const gEmail = link.guardian?.person?.primaryEmail?.trim();
-          if (gEmail) recipientEmails.add(gEmail);
+        let sName = issued.issuedToName;
+        if (issued.studentId) {
+          const student = await this.prisma.student.findUnique({
+            where: { id: issued.studentId },
+            include: {
+              person: { select: { firstName: true, lastName: true, primaryEmail: true } },
+              parentStudentLinks: {
+                where: { verificationStatus: 'Verified', notificationAccess: true, isActive: true },
+                include: { guardian: { include: { person: { select: { primaryEmail: true, firstName: true, lastName: true } } } } },
+              },
+            },
+          });
+          if (student?.person?.primaryEmail) recipientEmails.add(student.person.primaryEmail.trim());
+          for (const link of student?.parentStudentLinks || []) {
+            const gEmail = link.guardian?.person?.primaryEmail?.trim();
+            if (gEmail) recipientEmails.add(gEmail);
+          }
+          sName =
+            `${student?.person?.firstName ?? ''} ${student?.person?.lastName ?? ''}`.trim() || issued.issuedToName;
+        } else if (
+          issued.paymentId &&
+          typeof this.prisma.payment?.findUnique === 'function' &&
+          typeof this.prisma.application?.findUnique === 'function'
+        ) {
+          const pay = await this.prisma.payment.findUnique({
+            where: { id: issued.paymentId },
+            select: { applicationId: true },
+          });
+          if (pay?.applicationId) {
+            const app = await this.prisma.application.findUnique({
+              where: { id: pay.applicationId },
+              select: { applicantEmail: true, studentName: true },
+            });
+            if (app?.applicantEmail) recipientEmails.add(app.applicantEmail.trim());
+            if (app?.studentName) sName = app.studentName;
+          }
         }
-        const sName =
-          `${student?.person?.firstName ?? ''} ${student?.person?.lastName ?? ''}`.trim() || issued.issuedToName;
+        if (recipientEmails.size === 0) return;
         const mailer = this.mailer;
         await Promise.allSettled(
           Array.from(recipientEmails).map((toEmail) =>

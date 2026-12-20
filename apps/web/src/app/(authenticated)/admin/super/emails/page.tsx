@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
-import { AlertTriangle, Loader2, Mail, RotateCcw } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Loader2, Mail, PlugZap, RotateCcw, Send } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -18,7 +18,17 @@ interface LogRow {
   errorMessage: string | null;
   retryable: boolean;
   sensitive?: boolean;
+  failureKind?: 'transient' | 'permanent' | 'uncertain' | null;
+  resolvedByRetry?: boolean;
+  autoRetryPending?: boolean;
+  retryAttempt?: number;
   createdAt: string;
+}
+interface SmtpCheck {
+  ok: boolean;
+  ms: number;
+  host: string | null;
+  error?: string;
 }
 interface Payload {
   logs: LogRow[];
@@ -31,11 +41,23 @@ interface Payload {
   summary: { days: number; sent: number; failed: number; notConfigured: number } | null;
 }
 
-const STATUS_STYLE: Record<string, string> = {
+const STATUS_STYLE = {
   SENT: 'bg-emerald-100 text-emerald-800',
   SEND_FAILED: 'bg-red-100 text-red-800',
   SMTP_NOT_CONFIGURED: 'bg-amber-100 text-amber-900',
-};
+  SUPPRESSED_BY_PREFERENCE: 'bg-slate-100 text-slate-700',
+} as const;
+
+/** Plain words for each result. "Accepted" is what SMTP can prove; inbox delivery is not reported by Gmail. */
+function resultLabel(row: LogRow): { text: string; style: string } {
+  if (row.deliveryStatus === 'SENT') return { text: 'Accepted by mail server', style: STATUS_STYLE.SENT };
+  if (row.deliveryStatus === 'SMTP_NOT_CONFIGURED') return { text: 'Not sent: SMTP off', style: STATUS_STYLE.SMTP_NOT_CONFIGURED };
+  if (row.deliveryStatus === 'SUPPRESSED_BY_PREFERENCE') return { text: 'Not sent: recipient opted out', style: STATUS_STYLE.SUPPRESSED_BY_PREFERENCE };
+  if (row.resolvedByRetry) return { text: 'Failed, then delivered on retry', style: 'bg-emerald-50 text-emerald-700' };
+  if (row.autoRetryPending) return { text: `Failed: retrying automatically${row.retryAttempt ? ` (attempt ${row.retryAttempt + 1})` : ''}`, style: 'bg-amber-100 text-amber-900' };
+  if (row.failureKind === 'uncertain') return { text: 'Failed: may not have been sent', style: STATUS_STYLE.SEND_FAILED };
+  return { text: 'Failed', style: STATUS_STYLE.SEND_FAILED };
+}
 
 /** Super Admin: every outgoing email (status, error), the sending identity, and safe retry of failures. */
 export default function EmailDeliveryPage() {
@@ -44,6 +66,8 @@ export default function EmailDeliveryPage() {
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [checking, setChecking] = useState<'verify' | 'test' | 'retry' | null>(null);
+  const [smtpCheck, setSmtpCheck] = useState<SmtpCheck | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -82,6 +106,64 @@ export default function EmailDeliveryPage() {
     }
   };
 
+  const post = async (path: string, body?: unknown) => {
+    const res = await fetch(`/api/v1/superadmin/email-settings/${path}`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body ?? {}),
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok) throw new Error(json?.error?.message || 'The request failed.');
+    return json?.data ?? json;
+  };
+
+  const verify = async () => {
+    setChecking('verify');
+    try {
+      const result = (await post('verify')) as SmtpCheck;
+      setSmtpCheck(result);
+      if (result.ok) toast.success(`Connected and signed in to ${result.host} (${result.ms} ms). Nothing was sent.`);
+      else toast.error(`SMTP check failed: ${result.error}`);
+    } catch (err) {
+      toast.error((err as Error).message);
+    } finally {
+      setChecking(null);
+    }
+  };
+
+  const sendTest = async () => {
+    if (!data) return;
+    setChecking('test');
+    try {
+      const result = await post('test', { to: data.officialEmail });
+      if (!result?.sent) throw new Error(result?.error || 'The test email was not accepted.');
+      toast.success(
+        result.duplicatePrevented ? 'A test email was sent moments ago.' : `Test email accepted by the mail server for ${data.officialEmail}. Check that inbox.`,
+      );
+      await load();
+    } catch (err) {
+      toast.error((err as Error).message);
+    } finally {
+      setChecking(null);
+    }
+  };
+
+  const retryNow = async () => {
+    setChecking('retry');
+    try {
+      const result = await post('retry-failed');
+      toast.success(
+        result?.attempted ? `${result.sent} of ${result.attempted} waiting emails accepted on retry.` : 'No temporarily failed emails are waiting.',
+      );
+      await load();
+    } catch (err) {
+      toast.error((err as Error).message);
+    } finally {
+      setChecking(null);
+    }
+  };
+
   return (
     <div className="space-y-5 max-w-7xl mx-auto pb-12">
       <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
@@ -90,9 +172,27 @@ export default function EmailDeliveryPage() {
         </div>
         <h1 className="text-2xl font-extrabold text-slate-900">Email delivery</h1>
         <p className="text-xs text-slate-500 mt-1">
-          Every email the system sends, with its delivery result. Failed ordinary emails can be sent again; activation and password
-          emails are never replayed (their links are single-use): re-issue them from the Registrar guardian page, HR or IT password reset.
+          Every email the system sends, with its result. &quot;Accepted&quot; means the mail server took the message; it does not prove
+          it reached the inbox. Temporary failures are retried automatically. Activation and password emails are never replayed
+          (their links are single-use): re-issue them from the Registrar guardian page, HR or IT password reset.
         </p>
+        <div className="flex flex-wrap gap-2 mt-3">
+          <Button variant="outline" disabled={checking !== null} onClick={() => void verify()} className="h-8 text-xs font-bold">
+            {checking === 'verify' ? <Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" /> : <PlugZap className="w-3.5 h-3.5 mr-1" />} Check connection
+          </Button>
+          <Button variant="outline" disabled={checking !== null || !data?.smtpConfigured} onClick={() => void sendTest()} className="h-8 text-xs font-bold">
+            {checking === 'test' ? <Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" /> : <Send className="w-3.5 h-3.5 mr-1" />} Send test to school inbox
+          </Button>
+          <Button variant="outline" disabled={checking !== null || !data?.smtpConfigured} onClick={() => void retryNow()} className="h-8 text-xs font-bold">
+            {checking === 'retry' ? <Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" /> : <RotateCcw className="w-3.5 h-3.5 mr-1" />} Retry waiting emails now
+          </Button>
+          {smtpCheck && (
+            <span role="status" className={`inline-flex items-center gap-1 text-xs font-semibold ${smtpCheck.ok ? 'text-emerald-700' : 'text-red-700'}`}>
+              {smtpCheck.ok ? <CheckCircle2 className="w-4 h-4" /> : <AlertTriangle className="w-4 h-4" />}
+              {smtpCheck.ok ? `Signed in to ${smtpCheck.host} in ${smtpCheck.ms} ms` : smtpCheck.error}
+            </span>
+          )}
+        </div>
       </div>
 
       {data && (
@@ -112,7 +212,7 @@ export default function EmailDeliveryPage() {
           <div>
             <p className="text-[10px] uppercase font-bold text-slate-500">Last {data.summary?.days ?? 7} days</p>
             <p className="text-slate-900">
-              <span className="font-bold text-emerald-700">{data.summary?.sent ?? 0} sent</span> ·{' '}
+              <span className="font-bold text-emerald-700">{data.summary?.sent ?? 0} accepted</span> ·{' '}
               <span className="font-bold text-red-700">{data.summary?.failed ?? 0} failed</span> ·{' '}
               <span className="font-bold text-amber-700">{data.summary?.notConfigured ?? 0} not sent (SMTP off)</span>
             </p>
@@ -133,9 +233,10 @@ export default function EmailDeliveryPage() {
         <div className="flex flex-wrap gap-2">
           <select className="h-9 px-2 rounded-lg border border-slate-200 text-xs bg-white" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Delivery status">
             <option value="">All results</option>
-            <option value="SENT">Sent</option>
+            <option value="SENT">Accepted by mail server</option>
             <option value="SEND_FAILED">Failed</option>
             <option value="SMTP_NOT_CONFIGURED">Not sent (SMTP off)</option>
+            <option value="SUPPRESSED_BY_PREFERENCE">Not sent (recipient opted out)</option>
           </select>
           <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search recipient, subject or type" className="max-w-xs h-9 text-xs" aria-label="Search emails" />
         </div>
@@ -167,8 +268,10 @@ export default function EmailDeliveryPage() {
                     </td>
                     <td className="py-1.5 px-2 font-mono text-[10px]">{row.senderEmail}</td>
                     <td className="py-1.5 px-2">
-                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${STATUS_STYLE[row.deliveryStatus] ?? 'bg-slate-100 text-slate-700'}`}>{row.deliveryStatus}</span>
-                      {row.errorMessage && row.deliveryStatus !== 'SENT' && <p className="text-[10px] text-red-700 mt-0.5 max-w-xs">{row.errorMessage}</p>}
+                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${resultLabel(row).style}`}>{resultLabel(row).text}</span>
+                      {row.errorMessage && row.deliveryStatus !== 'SENT' && !row.resolvedByRetry && (
+                        <p className="text-[10px] text-red-700 mt-0.5 max-w-xs">{row.errorMessage}</p>
+                      )}
                     </td>
                     <td className="py-1.5 px-2">
                       {row.deliveryStatus !== 'SENT' && row.retryable ? (

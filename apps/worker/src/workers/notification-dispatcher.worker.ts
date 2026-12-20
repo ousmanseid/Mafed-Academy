@@ -197,11 +197,16 @@ export class NotificationDispatcherWorker {
               ? rawPass.replace(/\s+/g, '')
               : rawPass;
             const fromEmail =
-              process.env.SMTP_FROM_EMAIL?.trim() ||
-              process.env.SMTP_FROM?.trim() ||
-              'mafedacademyteam@gmail.com';
-            const fromName = process.env.SMTP_FROM_NAME?.trim() || 'Mafed Academy';
+              process.env.SMTP_FROM_EMAIL?.trim() || 'mafedacademyteam@gmail.com';
+            const replyToRaw = process.env.SMTP_REPLY_TO?.trim() || '';
+            const replyTo =
+              replyToRaw && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(replyToRaw) ? replyToRaw : fromEmail;
+            const fromName = (process.env.SMTP_FROM_NAME?.trim() || 'Mafed Academy')
+              .replace(/[\r\n"]/g, ' ')
+              .replace(/\s+/g, ' ')
+              .trim();
             const transporter = mailer.createTransport({
+              pool: false,
               host,
               port,
               secure,
@@ -209,18 +214,31 @@ export class NotificationDispatcherWorker {
                 user: process.env.SMTP_USER?.trim(),
                 pass,
               },
+              connectionTimeout: 10_000,
+              greetingTimeout: 10_000,
+              socketTimeout: 15_000,
             });
-            const info = await transporter.sendMail({
-              from: `"${fromName}" <${fromEmail}>`,
-              replyTo: fromEmail,
-              to: dto.recipientEmail,
-              subject: dto.title || `Mafed Academy Notification (${dto.type})`,
-              text: dto.message,
-            });
-            emailSent = true;
-            emailDetail = info?.messageId || 'SMTP_SENT';
+            try {
+              const info = await transporter.sendMail({
+                from: `"${fromName}" <${fromEmail}>`,
+                replyTo,
+                to: dto.recipientEmail,
+                subject: dto.title || `Mafed Academy Notification (${dto.type})`,
+                text: dto.message,
+              });
+              emailSent = true;
+              emailDetail = info?.messageId || 'SMTP_SENT';
+            } finally {
+              transporter.close?.();
+            }
           } catch (err: any) {
-            emailDetail = err?.message || 'SMTP_SEND_FAILED';
+            const rawPass = process.env.SMTP_PASS?.trim() || '';
+            const strippedPass = rawPass.replace(/\s+/g, '');
+            let safeMsg = err?.message || 'SMTP_SEND_FAILED';
+            if (strippedPass) safeMsg = safeMsg.split(strippedPass).join('[REDACTED]');
+            if (rawPass && rawPass !== strippedPass) safeMsg = safeMsg.split(rawPass).join('[REDACTED]');
+            safeMsg = safeMsg.replace(/\b(AUTH\s+PLAIN|AUTH\s+LOGIN|PASS)\s+\S+/gi, '$1 [REDACTED]');
+            emailDetail = safeMsg.slice(0, 200);
           }
         } else {
           emailDetail = 'NODEMAILER_UNAVAILABLE';
@@ -238,7 +256,7 @@ export class NotificationDispatcherWorker {
             notificationId,
             channel: 'Email',
             status: emailSent ? 'Delivered' : 'Failed',
-            providerMessageId: (emailDetail || 'EMAIL').slice(0, 120),
+            providerMessageId: emailSent ? (emailDetail || 'EMAIL').slice(0, 120) : null,
           },
         });
       }

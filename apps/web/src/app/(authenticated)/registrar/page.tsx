@@ -421,9 +421,10 @@ export default function RegistrarConsolePage() {
           )}
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-emerald-200 text-xs">
-            <span className="text-emerald-900">
-              Login credentials &amp; password-change enforcement dispatched via SMTP to{' '}
-              <strong>{enrollmentResult.recipientEmail}</strong>. Plaintext credentials are never stored in PostgreSQL.
+            <span className={enrollmentResult.emailSent === false ? 'text-amber-900 font-medium' : 'text-emerald-900'}>
+              {enrollmentResult.emailSent === false
+                ? `Student account created, but email delivery failed for ${enrollmentResult.recipientEmail}${enrollmentResult.emailError ? ` (${enrollmentResult.emailError})` : ''}. Use Resend Portal Email after checking SMTP.`
+                : `Login credentials & password-change enforcement accepted by mail server for ${enrollmentResult.recipientEmail}. Plaintext credentials are never stored in PostgreSQL.`}
             </span>
             <Button
               size="sm"

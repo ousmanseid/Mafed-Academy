@@ -21,6 +21,7 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { extractApiError } from '@/lib/api-error';
+import { SCHOOL_EMAIL, SCHOOL_EMAIL_MAILTO } from '@/lib/school-contact';
 
 interface TrackedApplication {
   applicationId: string;
@@ -212,7 +213,7 @@ function ApplicationTrackerContent() {
   };
 
   const progressIdx = tracked ? getProgressIndex(tracked.status) : -1;
-  const hrEmail = tracked?.hrContactEmail || 'mafedacademyteam@gmail.com';
+  const hrEmail = tracked?.hrContactEmail || SCHOOL_EMAIL;
 
   return (
     <div className="max-w-3xl mx-auto px-4 py-12 space-y-8">
@@ -517,10 +518,10 @@ function ApplicationTrackerContent() {
           <span>
             Need HR assistance? Contact{' '}
             <a
-              href="mailto:mafedacademyteam@gmail.com"
+              href={SCHOOL_EMAIL_MAILTO}
               className="font-bold text-[#0B1843] hover:underline"
             >
-              mafedacademyteam@gmail.com
+              {SCHOOL_EMAIL}
             </a>
             .
           </span>

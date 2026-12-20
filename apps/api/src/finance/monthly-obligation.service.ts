@@ -383,7 +383,7 @@ export class MonthlyObligationService {
         include: {
           person: { select: { firstName: true, lastName: true, primaryEmail: true } },
           parentStudentLinks: {
-            where: { verificationStatus: 'Verified', notificationAccess: true },
+            where: { verificationStatus: 'Verified', notificationAccess: true, isActive: true },
             include: { guardian: { include: { person: { select: { primaryEmail: true, firstName: true, lastName: true } } } } },
           },
         },

@@ -39,7 +39,7 @@ export class IamController {
     private readonly auditService: AuditLogService,
     @Optional() private readonly mailer?: IamMailerService,
     @Optional() private readonly realtime?: RealtimeService,
-  ) {}
+  ) { }
 
   @Get('actors')
   async listActors(
@@ -156,7 +156,14 @@ export class IamController {
       before: date(before),
       limit: take,
     });
-    return { success: true, logs, total: logs.length, hasMore: logs.length === take };
+    const sanitizedLogs = logs.map((row: any) => {
+      if (row?.targetEntity === 'EmailDelivery' && row.afterRedacted && typeof row.afterRedacted === 'object' && 'retryPayload' in row.afterRedacted) {
+        const { retryPayload: _omitted, ...rest } = row.afterRedacted as Record<string, unknown>;
+        return { ...row, afterRedacted: { ...rest, retryPayloadOmitted: Boolean(_omitted) } };
+      }
+      return row;
+    });
+    return { success: true, logs: sanitizedLogs, total: sanitizedLogs.length, hasMore: logs.length === take };
   }
 
   @Get('roles')
@@ -269,10 +276,10 @@ export class IamController {
   ) {
     const logs = this.mailer
       ? await this.mailer.listEmailDeliveryLogs({
-          status,
-          search,
-          limit: limit ? Number(limit) : 100,
-        })
+        status,
+        search,
+        limit: limit ? Number(limit) : 100,
+      })
       : [];
     const smtp = this.mailer?.getSmtpConfig();
     return {

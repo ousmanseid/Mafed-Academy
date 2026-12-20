@@ -49,14 +49,21 @@ export const envSchema = z.object({
   SMTP_HOST: z.string().default('smtp.gmail.com'),
   SMTP_PORT: z.coerce.number().int().positive().default(587),
   SMTP_SECURE: z
-    .preprocess((val) => val === 'true' || val === '1' || val === true, z.boolean())
-    .optional(),
+    .preprocess(
+      (val) => (val === undefined || val === '' ? undefined : val === 'true' || val === '1' || val === true),
+      z.boolean().optional(),
+    ),
   SMTP_USER: z.string().optional().default(''),
   SMTP_PASS: z.string().optional().default(''),
   SMTP_FROM_EMAIL: z.string().email().default('mafedacademyteam@gmail.com'),
   SMTP_FROM_NAME: z.string().default('Mafed Academy'),
   HR_RECRUITMENT_EMAIL: z.string().email().default('mafedacademyteam@gmail.com'),
   CONTACT_RECEIVER_EMAIL: z.string().email().default('mafedacademyteam@gmail.com'),
+  // Where recipients' replies go; empty = the official school address (SMTP_FROM_EMAIL).
+  SMTP_REPLY_TO: z.union([z.literal(''), z.string().email()]).optional().default(''),
+  // Background retry of emails that failed temporarily (server busy or unreachable).
+  EMAIL_AUTO_RETRY: z.enum(['true', 'false']).optional().default('true'),
+  EMAIL_RETRY_INTERVAL_MS: z.coerce.number().int().min(30000).optional().default(120000),
   // ZERO-MOCK: simulated providers are not an accepted configuration value.
   SMS_PROVIDER: z.enum(['ethiotelecom', 'twilio']).default('ethiotelecom'),
   SMS_API_KEY: z.string().optional().default(''),

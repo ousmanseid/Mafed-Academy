@@ -158,4 +158,85 @@ describe('IamMailerService Security & Configuration', () => {
     expect(payload.text).toContain('First-login instructions');
     expect(payload.text).toContain('https://portal.mafed.test/login');
   });
+
+  it('honors SMTP_REPLY_TO in getReplyToEmail and sendActivationInvite, and sanitizes fromName', async () => {
+    const { service } = createHarness({
+      SMTP_REPLY_TO: 'admissions.desk@example.org',
+      SMTP_FROM_NAME: 'Mafed "Academy"\r\nInjected',
+    });
+    expect(service.getReplyToEmail()).toBe('admissions.desk@example.org');
+    expect(service.getFromName()).toBe('Mafed Academy Injected');
+
+    const spy = vi.spyOn(service as any, 'sendMail').mockResolvedValue({ sent: true, status: 'SENT' });
+    await service.sendActivationInvite({
+      toEmail: 'teacher@example.org',
+      fullName: 'Dawit Mekonnen',
+      username: 'dawit.mekonnen',
+      roleTitle: 'Teacher',
+      activationToken: 'raw_setup_token_xyz',
+      expiresAt: new Date('2026-12-20T12:00:00Z'),
+      purpose: 'Activation',
+    });
+    expect((spy.mock.calls[0][0] as any).replyTo).toBe('admissions.desk@example.org');
+  });
+
+  it('redacts raw recruitment tracking tokens from AuditLog bodyPreview and retryPayload', async () => {
+    const { service, audit } = createHarness();
+    const rawTrackingToken = 'trk_secret_9876543210abcdef';
+    const res = await service.sendRecruitmentApplicationConfirmation({
+      toEmail: 'candidate@example.org',
+      applicantName: 'Sara Alemu',
+      applicationCode: 'REC-2026-0999',
+      vacancyTitle: 'Physics Teacher',
+      trackingUrl: `https://portal.mafed.test/vacancies/track?token=${rawTrackingToken}`,
+    });
+    expect(res.bodyPreview).toContain('[REDACTED');
+    expect(res.bodyPreview).not.toContain(rawTrackingToken);
+    const logged = JSON.stringify(audit.log.mock.calls[0][0]);
+    expect(logged).not.toContain(rawTrackingToken);
+    expect(audit.log.mock.calls[0][0].afterState.sensitiveCredential).toBe(true);
+    expect(audit.log.mock.calls[0][0].afterState.retryPayload).toBeNull();
+  });
+
+  it('refuses to replay an email whose targetId already succeeded later and handles unconfigured verify()', async () => {
+    const { service, prisma } = createHarness();
+    const verify = await service.verifySmtpConnection();
+    expect(verify.ok).toBe(false);
+
+    prisma.auditLog.findUnique = vi.fn().mockResolvedValue({
+      id: 'aud-fail-1',
+      targetEntity: 'EmailDelivery',
+      targetId: 'notice:1',
+      createdAt: new Date('2026-12-20T08:00:00Z'),
+      afterRedacted: {
+        sensitiveCredential: false,
+        retryPayload: { to: 'x@example.org', subject: 'Hi', text: 'Body', html: '<p>Body</p>' },
+      },
+    });
+    prisma.auditLog.findFirst = vi.fn().mockResolvedValue({ id: 'aud-sent-2' });
+
+    const replay = await service.retryEmailByAuditId('aud-fail-1', 'admin-1');
+    expect(replay.duplicatePrevented).toBe(true);
+    expect(replay.sent).toBe(true);
+  });
+
+  it('formats branded notification emails with notification dedupeKey', async () => {
+    const { service } = createHarness();
+    const spy = vi.spyOn(service as any, 'sendMail').mockResolvedValue({ sent: true, status: 'SENT' });
+    await service.sendNotificationEmail({
+      toEmail: 'parent@example.org',
+      fullName: 'Almaz Tesfaye',
+      category: 'Finance',
+      title: 'Payment Confirmed',
+      body: 'Receipt issued.',
+      notificationId: 'notif-42',
+    });
+    expect(spy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        templateType: 'NOTIFICATION_FINANCE',
+        dedupeKey: 'notification:notif-42',
+        to: 'parent@example.org',
+      }),
+    );
+  });
 });

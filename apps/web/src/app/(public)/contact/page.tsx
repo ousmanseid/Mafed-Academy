@@ -1,4 +1,5 @@
 import { CampusLocationContent } from '@/components/landing/campus-location-section';
+import { SCHOOL_EMAIL, SCHOOL_EMAIL_MAILTO } from '@/lib/school-contact';
 
 export const metadata = {
   title: 'Contact Us | MAFED Academy',
@@ -20,10 +21,10 @@ export default function ContactPage() {
           <p className="text-sm text-slate-200 max-w-2xl">
             Reach our admissions and administration office directly at{' '}
             <a
-              href="mailto:mafedacademyteam@gmail.com"
+              href={SCHOOL_EMAIL_MAILTO}
               className="text-[#DFB478] font-semibold underline hover:text-white"
             >
-              mafedacademyteam@gmail.com
+              {SCHOOL_EMAIL}
             </a>
             .
           </p>

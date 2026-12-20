@@ -7,11 +7,12 @@ import { IamMailerService } from './iam-mailer.service.js';
 import { IamService } from './iam.service.js';
 import { IamController } from './iam.controller.js';
 import { SharedAuditController } from './shared-audit.controller.js';
+import { EmailSettingsController } from './email-settings.controller.js';
 
 @Global()
 @Module({
   imports: [DatabaseModule, AuditModule, AuthModule, KelemeModule],
-  controllers: [IamController, SharedAuditController],
+  controllers: [IamController, SharedAuditController, EmailSettingsController],
   providers: [IamMailerService, IamService],
   exports: [IamMailerService, IamService],
 })

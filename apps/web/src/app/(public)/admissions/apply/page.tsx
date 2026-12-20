@@ -28,6 +28,7 @@ import { GuardianInvitationPanel, type GuardianInvitationResult } from '@/compon
 import { useAdmissionStatus } from '@/lib/admissions';
 import { clearAdmissionDraft, loadAdmissionDraft, saveAdmissionDraft } from '@/lib/admission-draft';
 import { Button } from '@/components/ui/button';
+import { SCHOOL_EMAIL, SCHOOL_EMAIL_MAILTO } from '@/lib/school-contact';
 
 interface ActiveSubmittedApp {
   applicationNumber: string;
@@ -562,11 +563,11 @@ export default function ApplyPage() {
           </p>
           <div className="mt-6 flex flex-col sm:flex-row items-center justify-center gap-6 text-xs text-slate-500">
             <a
-              href="mailto:mafedacademyteam@gmail.com"
+              href={SCHOOL_EMAIL_MAILTO}
               className="flex items-center gap-1.5 hover:text-[#0B1843] transition-colors"
             >
               <Mail className="w-4 h-4 text-[#B07D4F]" />
-              <span className="font-semibold text-slate-700">mafedacademyteam@gmail.com</span>
+              <span className="font-semibold text-slate-700">{SCHOOL_EMAIL}</span>
             </a>
             <div className="flex items-center gap-1.5">
               <MapPin className="w-4 h-4 text-[#B07D4F]" />

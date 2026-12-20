@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as crypto from 'node:crypto';
 import nodemailer from 'nodemailer';
@@ -13,6 +13,13 @@ export const OFFICIAL_SCHOOL_NAME = 'Mafed Academy';
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const DEDUPE_WINDOW_MS = 5 * 60 * 1000;
 
+export type EmailFailureKind = 'transient' | 'permanent' | 'uncertain';
+
+const MAX_AUTO_RETRY_ATTEMPTS = 4;
+const AUTO_RETRY_WINDOW_MS = 24 * 60 * 60 * 1000;
+const AUTO_RETRY_BACKOFF_MIN = [2, 4, 8, 16];
+const CONTENT_DEDUPE_WINDOW_MS = 2 * 60 * 1000;
+
 export interface EmailDispatchResult {
   sent: boolean;
   /** SUPPRESSED_BY_PREFERENCE: the recipient switched this email's notification category off. */
@@ -25,6 +32,8 @@ export interface EmailDispatchResult {
   bodyPreview?: string;
   logId?: string;
   duplicatePrevented?: boolean;
+  failureKind?: EmailFailureKind | null;
+  willRetry?: boolean;
 }
 
 export interface SendMailOptions {
@@ -45,15 +54,40 @@ export interface SendMailOptions {
 }
 
 @Injectable()
-export class IamMailerService {
+export class IamMailerService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(IamMailerService.name);
   private readonly recentDedupeMap = new Map<string, number>();
+  private readonly inFlightMap = new Map<string, Promise<EmailDispatchResult>>();
+  private retryTimer: NodeJS.Timeout | null = null;
+  private retryRunning = false;
 
   constructor(
     private readonly config: ConfigService,
     @Optional() private readonly prisma?: PrismaService,
     @Optional() private readonly audit?: AuditLogService,
-  ) {}
+  ) { }
+
+  onModuleInit(): void {
+    const enabled = this.readEnv('EMAIL_AUTO_RETRY').toLowerCase() !== 'false';
+    const isTest = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
+    if (!enabled || isTest || !this.prisma) return;
+    const intervalMs = Math.max(Number(this.readEnv('EMAIL_RETRY_INTERVAL_MS') || 120_000), 30_000);
+    this.retryTimer = setInterval(() => {
+      void this.retryFailedEmails().catch((err) =>
+        this.logger.warn(`Auto-retry email sweep failed: ${(err as Error)?.message || err}`),
+      );
+    }, intervalMs);
+    this.retryTimer.unref?.();
+  }
+
+  onModuleDestroy(): void {
+    if (this.retryTimer) {
+      clearInterval(this.retryTimer);
+      this.retryTimer = null;
+    }
+    this.pooled?.transporter.close();
+    this.pooled = null;
+  }
 
   private readEnv(key: string): string {
     const fromConfig = this.config?.get<unknown>(key);
@@ -68,7 +102,29 @@ export class IamMailerService {
   }
 
   public getFromName(): string {
-    return this.readEnv('SMTP_FROM_NAME') || OFFICIAL_SCHOOL_NAME;
+    return this.sanitizeHeaderName(this.readEnv('SMTP_FROM_NAME') || OFFICIAL_SCHOOL_NAME);
+  }
+
+  public getReplyToEmail(): string {
+    const explicit = this.readEnv('SMTP_REPLY_TO');
+    if (explicit && this.isValidEmail(explicit)) return explicit;
+    return this.getOfficialEmail() || OFFICIAL_SCHOOL_EMAIL;
+  }
+
+  private sanitizeHeaderName(name: string): string {
+    const clean = String(name ?? '')
+      .replace(/[\r\n"]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return clean || OFFICIAL_SCHOOL_NAME;
+  }
+
+  private redactSensitiveUrls(text: string): string {
+    return String(text ?? '').replace(/([?&](?:token|activationToken|resetToken|otp)=)[^&\s"'<>]+/gi, '$1[REDACTED]');
+  }
+
+  private hasEmbeddedToken(text: string): boolean {
+    return /[?&](?:token|activationToken|resetToken)=[A-Za-z0-9._~%-]{10,}/i.test(String(text ?? ''));
   }
 
   public getHrRecruitmentEmail(): string {
@@ -98,10 +154,12 @@ export class IamMailerService {
     const pass = host.toLowerCase().includes('gmail.com') ? rawPass.replace(/\s+/g, '') : rawPass;
     const from = this.readEnv('SMTP_FROM_EMAIL') || OFFICIAL_SCHOOL_EMAIL;
     const fromName = this.getFromName();
+    const replyToRaw = this.readEnv('SMTP_REPLY_TO');
+    const replyTo = replyToRaw && EMAIL_REGEX.test(replyToRaw) ? replyToRaw : from;
     // Links in emails must open from the recipient's device: PUBLIC_WEB_BASE_URL wins over WEB_BASE_URL.
     const webBaseUrl = (this.readEnv('PUBLIC_WEB_BASE_URL') || this.readEnv('WEB_BASE_URL') || 'http://localhost:3000').replace(/\/+$/, '');
     const configured = Boolean(host && user && pass);
-    return { host, port, secure, user, pass, from, fromName, webBaseUrl, configured };
+    return { host, port, secure, user, pass, rawPass, from, fromName, replyTo, webBaseUrl, configured };
   }
 
   public isConfigured(): boolean {
@@ -175,12 +233,38 @@ export class IamMailerService {
     return EMAIL_REGEX.test(email.trim());
   }
 
-  private sanitizeErrorMessage(rawError: unknown, passSecret?: string): string {
+  private classifyFailure(rawError: unknown): EmailFailureKind {
+    const err = rawError as { code?: string; responseCode?: number; message?: string } | null;
+    const code = String(err?.code || '').toUpperCase();
+    const responseCode = Number(err?.responseCode || 0);
+    const msg = String(err?.message || '').toUpperCase();
+    if ([421, 450, 451, 452].includes(responseCode)) return 'transient';
+    if (
+      ['ETIMEDOUT', 'ECONNRESET', 'ECONNREFUSED', 'EAI_AGAIN', 'ESOCKET', 'ENETUNREACH', 'EHOSTUNREACH', 'ENOTFOUND'].includes(code) ||
+      /TEMP|TRY AGAIN|RATE LIMIT|THROTTL|BUSY|TIMEOUT|CONNECTION CLOSED/.test(msg)
+    ) {
+      return 'transient';
+    }
+    if (
+      [501, 502, 503, 504, 530, 534, 535, 550, 551, 552, 553, 554].includes(responseCode) ||
+      code === 'EAUTH' ||
+      /AUTHENTICATION|USERNAME AND PASSWORD|INVALID RECIPIENT|MAILBOX UNAVAILABLE|BAD CREDENTIALS/.test(msg)
+    ) {
+      return 'permanent';
+    }
+    return 'uncertain';
+  }
+
+  private sanitizeErrorMessage(rawError: unknown, passSecret?: string, rawPassSecret?: string): string {
     let msg = rawError instanceof Error ? rawError.message : String(rawError || 'Unknown SMTP failure');
     if (passSecret) {
       msg = msg.split(passSecret).join('[REDACTED]');
     }
+    if (rawPassSecret && rawPassSecret !== passSecret) {
+      msg = msg.split(rawPassSecret).join('[REDACTED]');
+    }
     msg = msg.replace(/\b(AUTH\s+PLAIN|AUTH\s+LOGIN|PASS)\s+\S+/gi, '$1 [REDACTED]');
+    msg = this.redactSensitiveUrls(msg);
     return msg.slice(0, 500);
   }
 
@@ -289,12 +373,12 @@ export class IamMailerService {
 
   private async recordDeliveryAudit(params: {
     action:
-      | 'EMAIL_SENT'
-      | 'EMAIL_FAILED'
-      | 'EMAIL_SMTP_NOT_CONFIGURED'
-      | 'EMAIL_RETRY_SENT'
-      | 'EMAIL_RETRY_FAILED'
-      | 'EMAIL_SUPPRESSED_BY_PREFERENCE';
+    | 'EMAIL_SENT'
+    | 'EMAIL_FAILED'
+    | 'EMAIL_SMTP_NOT_CONFIGURED'
+    | 'EMAIL_RETRY_SENT'
+    | 'EMAIL_RETRY_FAILED'
+    | 'EMAIL_SUPPRESSED_BY_PREFERENCE';
     dispatchId: string;
     sendOptions: SendMailOptions;
     senderEmail: string;
@@ -303,24 +387,29 @@ export class IamMailerService {
     status: EmailDispatchResult['status'];
     messageId?: string;
     error?: string;
+    failureKind?: EmailFailureKind | null;
+    retryAttempt?: number;
   }): Promise<string | undefined> {
     if (!this.audit || !this.prisma) {
       return undefined;
     }
     try {
       const entityId = (params.sendOptions.dedupeKey || params.sendOptions.targetEntityId || params.dispatchId).slice(0, 80);
-      const retryPayload =
-        params.sendOptions.sensitiveCredential === true
-          ? null
-          : {
-              to: params.sendOptions.to,
-              subject: params.sendOptions.subject,
-              text: params.sendOptions.text,
-              html: params.sendOptions.html,
-              replyTo: params.replyToEmail,
-              fromName: params.fromName,
-              templateType: params.sendOptions.templateType || 'GENERAL',
-            };
+      const isSensitive =
+        params.sendOptions.sensitiveCredential === true ||
+        this.hasEmbeddedToken(params.sendOptions.text) ||
+        this.hasEmbeddedToken(params.sendOptions.html);
+      const retryPayload = isSensitive
+        ? null
+        : {
+            to: params.sendOptions.to,
+            subject: params.sendOptions.subject,
+            text: params.sendOptions.text,
+            html: params.sendOptions.html,
+            replyTo: params.replyToEmail,
+            fromName: params.fromName,
+            templateType: params.sendOptions.templateType || 'GENERAL',
+          };
 
       await this.audit.log({
         entityType: 'EmailDelivery',
@@ -337,15 +426,16 @@ export class IamMailerService {
           replyToEmail: params.replyToEmail,
           fromName: params.fromName,
           subject: params.sendOptions.subject,
-          bodyPreview:
-            params.sendOptions.sensitiveCredential === true
-              ? '[REDACTED — Credential/activation email content withheld]'
-              : params.sendOptions.text.slice(0, 500),
+          bodyPreview: isSensitive
+            ? '[REDACTED — Credential/activation email content withheld]'
+            : this.redactSensitiveUrls(params.sendOptions.text).slice(0, 500),
           deliveryStatus: params.status,
           providerMessageId: params.messageId || null,
           errorMessage: params.error || null,
-          sensitiveCredential: Boolean(params.sendOptions.sensitiveCredential),
-          retryable: !params.sendOptions.sensitiveCredential,
+          failureKind: params.failureKind || null,
+          retryAttempt: params.retryAttempt ?? 0,
+          sensitiveCredential: isSensitive,
+          retryable: !isSensitive && params.status === 'SEND_FAILED',
           retryPayload,
         },
       });
@@ -360,13 +450,17 @@ export class IamMailerService {
     this.logSmtpWarningsOnce();
     const smtp = this.getSmtpConfig();
     const senderEmail = smtp.from || OFFICIAL_SCHOOL_EMAIL;
-    const replyToEmail = params.replyTo?.trim() || OFFICIAL_SCHOOL_EMAIL;
-    const effectiveFromName = params.fromName?.trim() || smtp.fromName || OFFICIAL_SCHOOL_NAME;
+    const rawReplyTo = params.replyTo?.trim();
+    const replyToEmail = rawReplyTo && this.isValidEmail(rawReplyTo) ? rawReplyTo : this.getReplyToEmail();
+    const effectiveFromName = this.sanitizeHeaderName(params.fromName?.trim() || smtp.fromName || OFFICIAL_SCHOOL_NAME);
     const cleanRecipient = String(params.to || '').trim();
-    const bodyPreview =
-      params.sensitiveCredential === true
-        ? '[REDACTED — Credential/activation email content withheld]'
-        : params.text.slice(0, 800);
+    const isSensitive =
+      params.sensitiveCredential === true ||
+      this.hasEmbeddedToken(params.text) ||
+      this.hasEmbeddedToken(params.html);
+    const bodyPreview = isSensitive
+      ? '[REDACTED — Credential/activation email content withheld]'
+      : this.redactSensitiveUrls(params.text).slice(0, 800);
     const dispatchId = `eml_${crypto.randomUUID().slice(0, 12)}`;
 
     if (!this.isValidEmail(cleanRecipient)) {
@@ -422,10 +516,19 @@ export class IamMailerService {
       };
     }
 
-    if (params.dedupeKey && !params.bypassDedupe) {
-      const windowMs = params.dedupeWindowMs ?? DEDUPE_WINDOW_MS;
-      if (await this.isRecentlyDispatched(params.dedupeKey, windowMs)) {
-        this.logger.debug(`Skipped duplicate email [${params.dedupeKey}] to ${cleanRecipient}`);
+    const effectiveDedupeKey =
+      params.dedupeKey ||
+      (!params.bypassDedupe
+        ? `hash_${createHash('sha256').update(`${cleanRecipient.toLowerCase()}|${params.subject}|${params.text.slice(0, 400)}`).digest('hex').slice(0, 24)}`
+        : undefined);
+    const effectiveWindowMs = params.dedupeKey ? (params.dedupeWindowMs ?? DEDUPE_WINDOW_MS) : CONTENT_DEDUPE_WINDOW_MS;
+
+    if (effectiveDedupeKey && !params.bypassDedupe) {
+      if (this.inFlightMap.has(effectiveDedupeKey)) {
+        return this.inFlightMap.get(effectiveDedupeKey)!;
+      }
+      if (await this.isRecentlyDispatched(effectiveDedupeKey, effectiveWindowMs)) {
+        this.logger.debug(`Skipped duplicate email [${effectiveDedupeKey}] to ${cleanRecipient}`);
         return {
           sent: true,
           status: 'SENT',
@@ -464,51 +567,67 @@ export class IamMailerService {
         subject: params.subject,
         bodyPreview,
         logId,
+        failureKind: 'permanent',
+        willRetry: false,
       };
     }
 
-    try {
+    const executeSend = async (): Promise<EmailDispatchResult> => {
       const transporter = this.transporterFor(smtp);
-
       const fromHeader = `"${effectiveFromName}" <${senderEmail}>`;
-      const info = await transporter.sendMail({
-        from: fromHeader,
-        to: cleanRecipient,
-        replyTo: replyToEmail,
-        subject: params.subject,
-        text: params.text,
-        html: params.html,
-      });
+      let lastError: unknown = null;
+      const maxInlineAttempts = params.isRetry ? 1 : 2;
+      for (let attempt = 1; attempt <= maxInlineAttempts; attempt++) {
+        try {
+          const info = await transporter.sendMail({
+            from: fromHeader,
+            to: cleanRecipient,
+            replyTo: replyToEmail,
+            subject: params.subject,
+            text: params.text,
+            html: params.html,
+          });
 
-      if (params.dedupeKey) {
-        this.recentDedupeMap.set(params.dedupeKey, Date.now() + (params.dedupeWindowMs ?? DEDUPE_WINDOW_MS));
+          if (effectiveDedupeKey) {
+            this.recentDedupeMap.set(effectiveDedupeKey, Date.now() + effectiveWindowMs);
+          }
+
+          const logId = await this.recordDeliveryAudit({
+            action: params.isRetry ? 'EMAIL_RETRY_SENT' : 'EMAIL_SENT',
+            dispatchId,
+            sendOptions: { ...params, to: cleanRecipient },
+            senderEmail,
+            replyToEmail,
+            fromName: effectiveFromName,
+            status: 'SENT',
+            messageId: info.messageId,
+          });
+
+          this.logger.log(`Email dispatched to ${cleanRecipient} (messageId=${info.messageId})`);
+          return {
+            sent: true,
+            status: 'SENT',
+            messageId: info.messageId,
+            senderEmail,
+            replyToEmail,
+            subject: params.subject,
+            bodyPreview,
+            logId,
+          };
+        } catch (error: unknown) {
+          lastError = error;
+          const kind = this.classifyFailure(error);
+          if (kind !== 'transient' || attempt >= maxInlineAttempts) break;
+          if (process.env.NODE_ENV !== 'test' && !process.env.VITEST) {
+            await new Promise((r) => setTimeout(r, 1500));
+          }
+        }
       }
 
-      const logId = await this.recordDeliveryAudit({
-        action: params.isRetry ? 'EMAIL_RETRY_SENT' : 'EMAIL_SENT',
-        dispatchId,
-        sendOptions: { ...params, to: cleanRecipient },
-        senderEmail,
-        replyToEmail,
-        fromName: effectiveFromName,
-        status: 'SENT',
-        messageId: info.messageId,
-      });
-
-      this.logger.log(`Email dispatched to ${cleanRecipient} (messageId=${info.messageId})`);
-      return {
-        sent: true,
-        status: 'SENT',
-        messageId: info.messageId,
-        senderEmail,
-        replyToEmail,
-        subject: params.subject,
-        bodyPreview,
-        logId,
-      };
-    } catch (error: unknown) {
-      const message = this.sanitizeErrorMessage(error, smtp.pass);
-      this.logger.error(`SMTP dispatch failed for ${cleanRecipient}: ${message}`);
+      const failureKind = this.classifyFailure(lastError);
+      const message = this.sanitizeErrorMessage(lastError, smtp.pass, smtp.rawPass);
+      const willRetry = !isSensitive && failureKind === 'transient';
+      this.logger.error(`SMTP dispatch failed for ${cleanRecipient} (${failureKind}): ${message}`);
       const logId = await this.recordDeliveryAudit({
         action: params.isRetry ? 'EMAIL_RETRY_FAILED' : 'EMAIL_FAILED',
         dispatchId,
@@ -518,6 +637,8 @@ export class IamMailerService {
         fromName: effectiveFromName,
         status: 'SEND_FAILED',
         error: message,
+        failureKind,
+        retryAttempt: params.isRetry ? 1 : 0,
       });
       return {
         sent: false,
@@ -528,8 +649,21 @@ export class IamMailerService {
         subject: params.subject,
         bodyPreview,
         logId,
+        failureKind,
+        willRetry,
       };
+    };
+
+    const promise = executeSend();
+    if (effectiveDedupeKey && !params.bypassDedupe) {
+      this.inFlightMap.set(effectiveDedupeKey, promise);
+      try {
+        return await promise;
+      } finally {
+        this.inFlightMap.delete(effectiveDedupeKey);
+      }
     }
+    return promise;
   }
 
   public async listEmailDeliveryLogs(params?: { status?: string; search?: string; limit?: number }) {
@@ -554,25 +688,51 @@ export class IamMailerService {
            ORDER BY created_at DESC
            LIMIT ${take}`
       : (
-          await this.prisma.auditLog.findMany({
-            where: {
-              targetEntity: 'EmailDelivery',
-              ...(status ? { afterRedacted: { path: ['deliveryStatus'], equals: status } } : {}),
-            },
-            orderBy: { createdAt: 'desc' },
-            take,
-          })
-        ).map((r) => ({
-          id: r.id,
-          target_id: r.targetId,
-          action: r.action,
-          reason: r.reason,
-          after_redacted: r.afterRedacted,
-          created_at: r.createdAt,
-        }));
+        await this.prisma.auditLog.findMany({
+          where: {
+            targetEntity: 'EmailDelivery',
+            ...(status ? { afterRedacted: { path: ['deliveryStatus'], equals: status } } : {}),
+          },
+          orderBy: { createdAt: 'desc' },
+          take,
+        })
+      ).map((r) => ({
+        id: r.id,
+        target_id: r.targetId,
+        action: r.action,
+        reason: r.reason,
+        after_redacted: r.afterRedacted,
+        created_at: r.createdAt,
+      }));
+
+    const resolvedTargets = new Set<string>();
+    const attemptsByTarget = new Map<string, number>();
+    for (const row of logs) {
+      const a = (row.after_redacted as Record<string, any> | null) || {};
+      if (row.target_id && (row.action === 'EMAIL_SENT' || row.action === 'EMAIL_RETRY_SENT')) {
+        resolvedTargets.add(row.target_id);
+      }
+      if (row.target_id && (row.action === 'EMAIL_FAILED' || row.action === 'EMAIL_RETRY_FAILED')) {
+        attemptsByTarget.set(row.target_id, Math.max(attemptsByTarget.get(row.target_id) ?? 0, Number(a.retryAttempt ?? 0) + 1));
+      }
+    }
 
     return logs.map((row) => {
       const after = (row.after_redacted as Record<string, any> | null) || {};
+      const deliveryStatus = after.deliveryStatus || (row.action.includes('SENT') ? 'SENT' : 'SEND_FAILED');
+      const isFailed = deliveryStatus === 'SEND_FAILED';
+      const resolvedByRetry = Boolean(isFailed && row.target_id && resolvedTargets.has(row.target_id));
+      const failureKind = (after.failureKind as EmailFailureKind | null | undefined) ?? null;
+      const retryAttempt = Number(after.retryAttempt ?? 0);
+      const totalAttempts = row.target_id ? (attemptsByTarget.get(row.target_id) ?? retryAttempt + 1) : retryAttempt + 1;
+      const autoRetryPending = Boolean(
+        isFailed &&
+          !resolvedByRetry &&
+          !after.sensitiveCredential &&
+          after.retryPayload &&
+          failureKind === 'transient' &&
+          totalAttempts < MAX_AUTO_RETRY_ATTEMPTS,
+      );
       return {
         id: row.id,
         targetId: row.target_id,
@@ -580,15 +740,19 @@ export class IamMailerService {
         templateType: after.templateType || 'GENERAL',
         recipientEmail: after.recipientEmail || '',
         senderEmail: after.senderEmail || OFFICIAL_SCHOOL_EMAIL,
-        replyToEmail: after.replyToEmail || OFFICIAL_SCHOOL_EMAIL,
+        replyToEmail: after.replyToEmail || this.getReplyToEmail(),
         subject: after.subject || '',
         bodyPreview: after.bodyPreview || '',
-        deliveryStatus: after.deliveryStatus || (row.action.includes('SENT') ? 'SENT' : 'SEND_FAILED'),
+        deliveryStatus,
         providerMessageId: after.providerMessageId || null,
         errorMessage: after.errorMessage || row.reason || null,
-        retryable: Boolean(after.retryable && after.retryPayload),
+        retryable: Boolean(after.retryable && after.retryPayload && !resolvedByRetry),
         // Activation / credential emails are never replayed (their links are single-use); they are re-issued.
         sensitive: Boolean(after.sensitiveCredential),
+        failureKind,
+        resolvedByRetry,
+        autoRetryPending,
+        retryAttempt,
         createdAt: row.created_at,
       };
     });
@@ -631,6 +795,25 @@ export class IamMailerService {
           'Credential or activation emails cannot be replayed from logs; use Registrar Resend Credentials or IT/Admin Password Reset.',
       };
     }
+    if (row.targetId && typeof this.prisma.auditLog.findFirst === 'function') {
+      const alreadySent = await this.prisma.auditLog.findFirst({
+        where: {
+          targetEntity: 'EmailDelivery',
+          targetId: row.targetId,
+          action: { in: ['EMAIL_SENT', 'EMAIL_RETRY_SENT'] },
+          createdAt: { gte: row.createdAt },
+        },
+        select: { id: true },
+      });
+      if (alreadySent) {
+        return {
+          sent: true,
+          status: 'SENT',
+          duplicatePrevented: true,
+          error: 'This email was already accepted on a later attempt.',
+        };
+      }
+    }
     const payload = after.retryPayload as Record<string, any>;
     return await this.sendMail({
       to: payload.to,
@@ -644,6 +827,175 @@ export class IamMailerService {
       bypassDedupe: true,
       triggeredByUserId: actorUserId,
       isRetry: true,
+    });
+  }
+
+  /** Live SMTP connection & authentication check — sends NO email. */
+  public async verifySmtpConnection(): Promise<{ ok: boolean; ms: number; host: string | null; error?: string }> {
+    const smtp = this.getSmtpConfig();
+    if (!smtp.configured) {
+      return { ok: false, ms: 0, host: smtp.host || null, error: 'SMTP is not configured (SMTP_HOST, SMTP_USER, SMTP_PASS).' };
+    }
+    const started = Date.now();
+    try {
+      const transporter = this.transporterFor(smtp);
+      await transporter.verify();
+      return { ok: true, ms: Date.now() - started, host: smtp.host };
+    } catch (error: unknown) {
+      return {
+        ok: false,
+        ms: Date.now() - started,
+        host: smtp.host,
+        error: this.sanitizeErrorMessage(error, smtp.pass, smtp.rawPass),
+      };
+    }
+  }
+
+  /** Sends a controlled SMTP connectivity test email (60s dedupe to prevent accidental spamming). */
+  public async sendSmtpTestEmail(toEmail: string, triggeredByUserId?: string): Promise<EmailDispatchResult> {
+    const official = this.getOfficialEmail();
+    const cleanTo = String(toEmail || official).trim();
+    const subject = `${OFFICIAL_SCHOOL_NAME} — SMTP Test Message`;
+    const nowIso = new Date().toISOString();
+    const text = [
+      `This is a diagnostic test message sent from ${OFFICIAL_SCHOOL_NAME} SMIS at ${nowIso}.`,
+      `Official School Contact: ${official}`,
+      `Reply-To: ${this.getReplyToEmail()}`,
+      '',
+      'If you received this email, SMTP authentication and message submission are working.',
+    ].join('\n');
+    const bodyHtml = `
+      <p>This is a diagnostic test message sent from <strong>${this.escapeHtml(OFFICIAL_SCHOOL_NAME)} SMIS</strong>.</p>
+      <p><strong>Timestamp:</strong> ${this.escapeHtml(nowIso)}</p>
+      <p><strong>Official School Contact:</strong> ${this.escapeHtml(official)}</p>
+      <p><strong>Reply-To:</strong> ${this.escapeHtml(this.getReplyToEmail())}</p>
+      <p style="color:#166534;font-weight:700;">SMTP authentication and outbound submission succeeded.</p>
+    `;
+    return this.sendMail({
+      to: cleanTo,
+      subject,
+      text,
+      html: this.wrapSchoolHtml({
+        sectionLabel: 'Email System Diagnostics',
+        title: 'SMTP Delivery Test',
+        bodyHtml,
+      }),
+      templateType: 'SMTP_TEST',
+      dedupeKey: `smtp_test_${cleanTo.toLowerCase()}`,
+      dedupeWindowMs: 60_000,
+      triggeredByUserId,
+    });
+  }
+
+  /**
+   * Background retry sweep for temporarily failed non-credential emails (exponential backoff 2/4/8/16 min,
+   * max 4 attempts within 24h). Skips any targetId that already succeeded on a later attempt.
+   */
+  public async retryFailedEmails(): Promise<{ attempted: number; sent: number; failed: number }> {
+    if (!this.prisma || this.retryRunning || !this.isConfigured()) {
+      return { attempted: 0, sent: 0, failed: 0 };
+    }
+    this.retryRunning = true;
+    let attempted = 0;
+    let sent = 0;
+    let failed = 0;
+    try {
+      const since = new Date(Date.now() - AUTO_RETRY_WINDOW_MS);
+      const rows = await this.prisma.auditLog.findMany({
+        where: {
+          targetEntity: 'EmailDelivery',
+          action: { in: ['EMAIL_FAILED', 'EMAIL_RETRY_FAILED'] },
+          createdAt: { gte: since },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 100,
+      });
+
+      const seenTargets = new Set<string>();
+      const candidates = rows.filter((row) => {
+        if (!row.targetId || seenTargets.has(row.targetId)) return false;
+        seenTargets.add(row.targetId);
+        const a = (row.afterRedacted as Record<string, any> | null) || {};
+        if (a.sensitiveCredential || !a.retryPayload || a.failureKind !== 'transient') return false;
+        const attempts = Number(a.retryAttempt ?? 0) + 1;
+        if (attempts >= MAX_AUTO_RETRY_ATTEMPTS) return false;
+        const backoffMin = AUTO_RETRY_BACKOFF_MIN[Math.min(attempts - 1, AUTO_RETRY_BACKOFF_MIN.length - 1)]!;
+        return Date.now() - row.createdAt.getTime() >= backoffMin * 60_000;
+      }).slice(0, 20);
+
+      const candidateTargetIds = candidates.map((row) => row.targetId!).filter(Boolean);
+      const sentAfterMap = new Map<string, number>();
+      if (candidateTargetIds.length > 0 && typeof this.prisma.auditLog.findMany === 'function') {
+        const sentRows = await this.prisma.auditLog.findMany({
+          where: {
+            targetEntity: 'EmailDelivery',
+            targetId: { in: candidateTargetIds },
+            action: { in: ['EMAIL_SENT', 'EMAIL_RETRY_SENT'] },
+            createdAt: { gte: since },
+          },
+          select: { targetId: true, createdAt: true },
+          take: 200,
+        });
+        for (const s of sentRows) {
+          if (!s.targetId) continue;
+          const prev = sentAfterMap.get(s.targetId) ?? 0;
+          const ts = s.createdAt.getTime();
+          if (ts > prev) sentAfterMap.set(s.targetId, ts);
+        }
+      }
+
+      for (const row of candidates) {
+        const sentTs = row.targetId ? (sentAfterMap.get(row.targetId) ?? 0) : 0;
+        if (sentTs >= row.createdAt.getTime()) continue;
+        attempted += 1;
+        const res = await this.retryEmailByAuditId(row.id);
+        if (res.sent) sent += 1;
+        else failed += 1;
+      }
+      return { attempted, sent, failed };
+    } finally {
+      this.retryRunning = false;
+    }
+  }
+
+  /** Generic branded notification email (used by NotificationDispatcherService Email channel). */
+  public async sendNotificationEmail(params: {
+    toEmail: string;
+    fullName: string;
+    category: string;
+    title: string;
+    body: string;
+    notificationId: string;
+    triggeredByUserId?: string;
+  }): Promise<EmailDispatchResult> {
+    const cleanCat = String(params.category || 'GENERAL').toUpperCase();
+    const templateType = cleanCat === 'SECURITY' ? 'SECURITY_NOTICE' : `NOTIFICATION_${cleanCat}`;
+    const subject = `${OFFICIAL_SCHOOL_NAME} — ${params.title}`;
+    const text = [
+      `Dear ${params.fullName},`,
+      '',
+      params.body,
+      '',
+      `For assistance, contact ${this.getOfficialEmail()}.`,
+    ].join('\n');
+    const bodyHtml = `
+      <p>Dear <strong>${this.escapeHtml(params.fullName)}</strong>,</p>
+      <div style="background:#f8fafc;border-left:4px solid #0B1843;padding:14px 16px;margin:16px 0;border-radius:4px;">
+        <p style="margin:0;white-space:pre-line;">${this.escapeHtml(params.body)}</p>
+      </div>
+    `;
+    return this.sendMail({
+      to: params.toEmail,
+      subject,
+      text,
+      html: this.wrapSchoolHtml({
+        sectionLabel: params.category || 'Notification',
+        title: params.title,
+        bodyHtml,
+      }),
+      templateType,
+      dedupeKey: `notification:${params.notificationId}`,
+      triggeredByUserId: params.triggeredByUserId,
     });
   }
 
@@ -695,39 +1047,39 @@ export class IamMailerService {
 
     const text = hasTempPassword
       ? [
-          `Hello ${params.fullName},`,
-          '',
-          `Welcome to ${OFFICIAL_SCHOOL_NAME}! Your ${params.roleTitle} institutional account is ready.`,
-          `Official HR / Support Sender: ${OFFICIAL_SCHOOL_EMAIL}`,
-          '',
-          `Username: ${params.username}`,
-          `One-Time Temporary Password: ${params.temporaryPassword}`,
-          `Login Page: ${loginUrl}`,
-          `Temporary Credential Expires: ${params.expiresAt.toUTCString()}`,
-          '',
-          'First-login instructions (mandatory password change):',
-          `1. Open ${loginUrl} and sign in with your Username (${params.username}) and the One-Time Temporary Password above.`,
-          '2. Upon signing in, you will be redirected automatically to set your permanent personal password (minimum 12 characters with uppercase, lowercase, digit, and symbol).',
-          '3. Once your new password is saved, this temporary password is permanently invalidated and your Teacher Portal opens immediately.',
-          `4. Alternative one-time setup link (also expires ${params.expiresAt.toUTCString()}): ${link}`,
-        ].join('\n')
+        `Hello ${params.fullName},`,
+        '',
+        `Welcome to ${OFFICIAL_SCHOOL_NAME}! Your ${params.roleTitle} institutional account is ready.`,
+        `Official HR / Support Sender: ${OFFICIAL_SCHOOL_EMAIL}`,
+        '',
+        `Username: ${params.username}`,
+        `One-Time Temporary Password: ${params.temporaryPassword}`,
+        `Login Page: ${loginUrl}`,
+        `Temporary Credential Expires: ${params.expiresAt.toUTCString()}`,
+        '',
+        'First-login instructions (mandatory password change):',
+        `1. Open ${loginUrl} and sign in with your Username (${params.username}) and the One-Time Temporary Password above.`,
+        '2. Upon signing in, you will be redirected automatically to set your permanent personal password (minimum 12 characters with uppercase, lowercase, digit, and symbol).',
+        '3. Once your new password is saved, this temporary password is permanently invalidated and your Teacher Portal opens immediately.',
+        `4. Alternative one-time setup link (also expires ${params.expiresAt.toUTCString()}): ${link}`,
+      ].join('\n')
       : [
-          `Hello ${params.fullName},`,
-          '',
-          params.purpose === 'Recovery'
-            ? `A password reset was requested for your ${OFFICIAL_SCHOOL_NAME} account (${params.username}).`
-            : `Welcome to ${OFFICIAL_SCHOOL_NAME}! Your ${params.roleTitle} institutional account has been created.`,
-          `Username: ${params.username}`,
-          '',
-          'First-login instructions:',
-          `1. Open this secure one-time password setup link before ${params.expiresAt.toUTCString()}:`,
-          link,
-          '2. Choose a strong password (minimum 12 characters with upper/lowercase letters, digits, and symbol).',
-          `3. After activating your account, sign in at the ${OFFICIAL_SCHOOL_NAME} Portal Login page using your username (${params.username}) and new password:`,
-          loginUrl,
-          '',
-          'For security, one-time password setup links expire automatically and can only be used once.',
-        ].join('\n');
+        `Hello ${params.fullName},`,
+        '',
+        params.purpose === 'Recovery'
+          ? `A password reset was requested for your ${OFFICIAL_SCHOOL_NAME} account (${params.username}).`
+          : `Welcome to ${OFFICIAL_SCHOOL_NAME}! Your ${params.roleTitle} institutional account has been created.`,
+        `Username: ${params.username}`,
+        '',
+        'First-login instructions:',
+        `1. Open this secure one-time password setup link before ${params.expiresAt.toUTCString()}:`,
+        link,
+        '2. Choose a strong password (minimum 12 characters with upper/lowercase letters, digits, and symbol).',
+        `3. After activating your account, sign in at the ${OFFICIAL_SCHOOL_NAME} Portal Login page using your username (${params.username}) and new password:`,
+        loginUrl,
+        '',
+        'For security, one-time password setup links expire automatically and can only be used once.',
+      ].join('\n');
 
     const bodyHtml = hasTempPassword
       ? `
@@ -758,10 +1110,9 @@ export class IamMailerService {
     `
       : `
       <p>Hello <strong>${this.escapeHtml(params.fullName)}</strong>,</p>
-      <p>${
-        params.purpose === 'Recovery'
-          ? `A password reset link has been generated for username <code>${this.escapeHtml(params.username)}</code>.`
-          : `Welcome to ${this.escapeHtml(OFFICIAL_SCHOOL_NAME)}! Your institutional account has been provisioned for role <strong>${this.escapeHtml(params.roleTitle)}</strong>.`
+      <p>${params.purpose === 'Recovery'
+        ? `A password reset link has been generated for username <code>${this.escapeHtml(params.username)}</code>.`
+        : `Welcome to ${this.escapeHtml(OFFICIAL_SCHOOL_NAME)}! Your institutional account has been provisioned for role <strong>${this.escapeHtml(params.roleTitle)}</strong>.`
       }</p>
       <div style="margin:14px 0;padding:12px 16px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;">
         <p style="margin:0 0 6px;font-size:12px;color:#475569;text-transform:uppercase;letter-spacing:0.06em;font-weight:700;">Account &amp; First-Login Details</p>
@@ -793,7 +1144,7 @@ export class IamMailerService {
         title: actionLabel,
         bodyHtml,
       }),
-      replyTo: OFFICIAL_SCHOOL_EMAIL,
+      replyTo: this.getReplyToEmail(),
       templateType: params.purpose === 'Recovery' ? 'PASSWORD_RECOVERY' : 'ACCOUNT_ACTIVATION',
       sensitiveCredential: true,
       // Never put any part of the raw token in the audit log: the key uses a hash of it.
@@ -1030,11 +1381,10 @@ export class IamMailerService {
         <a href="${safeLoginUrl}" style="background:#0B1843;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:bold;display:inline-block;">
           Log In to Student Portal
         </a>
-        ${
-          activateUrl
-            ? ` <a href="${this.escapeHtml(activateUrl)}" style="background:#DFB478;color:#0B1843;text-decoration:none;padding:12px 18px;border-radius:8px;font-weight:bold;display:inline-block;margin-left:8px;">Activate via One-Time Link</a>`
-            : ''
-        }
+        ${activateUrl
+        ? ` <a href="${this.escapeHtml(activateUrl)}" style="background:#DFB478;color:#0B1843;text-decoration:none;padding:12px 18px;border-radius:8px;font-weight:bold;display:inline-block;margin-left:8px;">Activate via One-Time Link</a>`
+        : ''
+      }
       </p>
       <p style="font-size:13px;color:#475569;">
         <strong>Security Notice:</strong> You will be required to change this temporary password immediately upon first sign-in. Once updated, the temporary password is permanently invalidated.
@@ -1345,6 +1695,9 @@ export class IamMailerService {
     toEmail?: string;
     title: string;
     details: string;
+    dedupeKey?: string;
+    dedupeWindowMs?: number;
+    targetEntityId?: string;
   }): Promise<EmailDispatchResult> {
     const targetEmail = params.toEmail?.trim() || this.getSuperAdminAlertEmail();
     const subject = `${OFFICIAL_SCHOOL_NAME} Security Alert — ${params.title}`;
@@ -1365,6 +1718,9 @@ export class IamMailerService {
         accentColor: '#7f1d1d',
       }),
       templateType: 'SECURITY_ALERT',
+      dedupeKey: params.dedupeKey,
+      dedupeWindowMs: params.dedupeWindowMs,
+      targetEntityId: params.targetEntityId,
     });
   }
 
@@ -1606,10 +1962,9 @@ export class IamMailerService {
         <p style="margin:0;font-size:16px;font-weight:700;color:#0B1843;">${this.escapeHtml(params.statusLabel)}</p>
         <p style="margin:6px 0 0;color:#334155;">${this.escapeHtml(guidance)}</p>
       </div>
-      ${
-        params.comment
-          ? `<p><strong>Notes from HR:</strong> ${this.escapeHtml(params.comment)}</p>`
-          : ''
+      ${params.comment
+        ? `<p><strong>Notes from HR:</strong> ${this.escapeHtml(params.comment)}</p>`
+        : ''
       }
       <p style="margin:22px 0;">
         <a href="${this.escapeHtml(params.trackingUrl)}" style="background:#0B1843;color:#ffffff;padding:11px 20px;border-radius:8px;text-decoration:none;font-weight:700;display:inline-block;">View Application Tracker</a>
@@ -1662,16 +2017,14 @@ export class IamMailerService {
       <p>You are invited to an interview for <strong>${this.escapeHtml(params.vacancyTitle)}</strong> (Reference: <strong>${this.escapeHtml(params.applicationCode)}</strong>).</p>
       <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:14px 16px;margin:16px 0;">
         <p style="margin:0 0 6px;"><strong>Date &amp; Time:</strong> ${this.escapeHtml(params.scheduledAt.toUTCString())}</p>
-        ${
-          params.locationOrLink
-            ? `<p style="margin:0 0 6px;"><strong>Location / Meeting Link:</strong> ${this.escapeHtml(params.locationOrLink)}</p>`
-            : ''
-        }
-        ${
-          params.notes
-            ? `<p style="margin:0;"><strong>Instructions:</strong> ${this.escapeHtml(params.notes)}</p>`
-            : ''
-        }
+        ${params.locationOrLink
+        ? `<p style="margin:0 0 6px;"><strong>Location / Meeting Link:</strong> ${this.escapeHtml(params.locationOrLink)}</p>`
+        : ''
+      }
+        ${params.notes
+        ? `<p style="margin:0;"><strong>Instructions:</strong> ${this.escapeHtml(params.notes)}</p>`
+        : ''
+      }
       </div>
       <p style="margin:22px 0;">
         <a href="${this.escapeHtml(params.trackingUrl)}" style="background:#0B1843;color:#ffffff;padding:11px 20px;border-radius:8px;text-decoration:none;font-weight:700;display:inline-block;">Open Application Tracker</a>
@@ -1719,10 +2072,9 @@ export class IamMailerService {
       <p>Thank you for your interest in teaching at ${this.escapeHtml(OFFICIAL_SCHOOL_NAME)} for <strong>${this.escapeHtml(params.vacancyTitle)}</strong> (Reference: <strong>${this.escapeHtml(params.applicationCode)}</strong>).</p>
       <p>After careful review of your application, we regret to inform you that your candidacy was not selected to advance further at this time.</p>
       ${params.reason ? `<p><strong>Remarks:</strong> ${this.escapeHtml(params.reason)}</p>` : ''}
-      ${
-        params.trackingUrl
-          ? `<p style="margin:20px 0;"><a href="${this.escapeHtml(params.trackingUrl)}" style="background:#334155;color:#ffffff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600;display:inline-block;">View Application History</a></p>`
-          : ''
+      ${params.trackingUrl
+        ? `<p style="margin:20px 0;"><a href="${this.escapeHtml(params.trackingUrl)}" style="background:#334155;color:#ffffff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600;display:inline-block;">View Application History</a></p>`
+        : ''
       }
     `;
 
@@ -1875,10 +2227,9 @@ export class IamMailerService {
     const text = [...lines, ...(params.actionUrl ? ['', `Open: ${params.actionUrl}`] : [])].join('\n');
     const bodyHtml = `
       ${lines.map((l) => `<p>${this.escapeHtml(l)}</p>`).join('')}
-      ${
-        params.actionUrl
-          ? `<p style="margin:22px 0;"><a href="${this.escapeHtml(params.actionUrl)}" style="background:#0B1843;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:bold;display:inline-block;">${this.escapeHtml(params.actionLabel || 'Open HR Dashboard')}</a></p>`
-          : ''
+      ${params.actionUrl
+        ? `<p style="margin:22px 0;"><a href="${this.escapeHtml(params.actionUrl)}" style="background:#0B1843;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:bold;display:inline-block;">${this.escapeHtml(params.actionLabel || 'Open HR Dashboard')}</a></p>`
+        : ''
       }
     `;
     return this.sendMail({
@@ -1956,10 +2307,9 @@ export class IamMailerService {
     const bodyHtml = `
       <p>Dear <strong>${this.escapeHtml(params.fullName)}</strong>,</p>
       ${params.paragraphs.map((p) => `<p>${this.escapeHtml(p)}</p>`).join('\n')}
-      ${
-        actionUrl
-          ? `<p style="margin:22px 0;"><a href="${this.escapeHtml(actionUrl)}" style="background:#0B1843;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:bold;display:inline-block;">${this.escapeHtml(params.actionLabel ?? 'Open')}</a></p>`
-          : ''
+      ${actionUrl
+        ? `<p style="margin:22px 0;"><a href="${this.escapeHtml(actionUrl)}" style="background:#0B1843;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:bold;display:inline-block;">${this.escapeHtml(params.actionLabel ?? 'Open')}</a></p>`
+        : ''
       }
     `;
     return this.sendMail({
@@ -2131,10 +2481,9 @@ export class IamMailerService {
       <div style="background:#f8fafc;border-left:4px solid #0B1843;padding:14px 16px;margin:16px 0;border-radius:4px;">
         <p style="margin:0;">${formattedMessage}</p>
       </div>
-      ${
-        params.senderName
-          ? `<p style="font-size:13px;color:#475569;">Sent by <strong>${this.escapeHtml(params.senderName)}</strong> &middot; ${this.escapeHtml(OFFICIAL_SCHOOL_NAME)} HR</p>`
-          : ''
+      ${params.senderName
+        ? `<p style="font-size:13px;color:#475569;">Sent by <strong>${this.escapeHtml(params.senderName)}</strong> &middot; ${this.escapeHtml(OFFICIAL_SCHOOL_NAME)} HR</p>`
+        : ''
       }
       <p style="margin:20px 0;"><a href="${this.escapeHtml(params.trackingUrl)}" style="background:#0B1843;color:#ffffff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:700;display:inline-block;">View Application Tracker</a></p>
     `;
