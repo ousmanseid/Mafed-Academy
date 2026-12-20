@@ -226,8 +226,15 @@ export class NotificationDispatcherWorker {
                 subject: dto.title || `Mafed Academy Notification (${dto.type})`,
                 text: dto.message,
               });
-              emailSent = true;
-              emailDetail = info?.messageId || 'SMTP_SENT';
+              const accepted = Array.isArray(info?.accepted) ? info.accepted : null;
+              const rejected = Array.isArray(info?.rejected) ? info.rejected : null;
+              if ((rejected && rejected.length > 0) || (accepted !== null && accepted.length === 0)) {
+                emailSent = false;
+                emailDetail = `SMTP_RECIPIENT_REJECTED:${(rejected && rejected.length > 0 ? rejected.join(',') : dto.recipientEmail).slice(0, 120)}`;
+              } else {
+                emailSent = true;
+                emailDetail = info?.messageId || 'SMTP_SENT';
+              }
             } finally {
               transporter.close?.();
             }

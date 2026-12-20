@@ -9,6 +9,7 @@ import {
   UseGuards,
   HttpCode,
   ForbiddenException,
+  Optional,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
@@ -21,6 +22,7 @@ import { addisTodayDateOnly, isDateOnlyRangeActive } from '../common/date-only.j
 import { RateLimiterGuard, AuthRateLimit } from '../common/guards/rate-limiter.guard.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
+import { IamMailerService } from '../iam/iam-mailer.service.js';
 import { PublicRoute, SkipSessionHydration, CurrentSession } from './decorators/auth.decorators.js';
 import {
   ActorCode,
@@ -77,6 +79,7 @@ export class AuthController {
     private readonly rateLimiter: RateLimiterService,
     private readonly prisma: PrismaService,
     private readonly audit: AuditLogService,
+    @Optional() private readonly mailer?: IamMailerService,
   ) { }
 
   private withDbRetry<T>(op: () => Promise<T>): Promise<T> {
@@ -791,6 +794,24 @@ export class AuthController {
           ipAddress: req.ip,
           afterState: { failedLoginCount: nextFailures },
         });
+        // Security alert to the account owner, sent in the background; once per lockout period.
+        const lockedUntil = new Date(Date.now() + LOCKOUT_DURATION_MS);
+        const ownerEmail = (user.email || user.person?.primaryEmail || '').trim();
+        if (this.mailer && ownerEmail && this.mailer.isValidEmail(ownerEmail)) {
+          void this.mailer
+            .sendSecurityAlertEmail({
+              toEmail: ownerEmail,
+              title: 'Your account was locked',
+              details:
+                `Your Mafed Academy account (${user.username}) was locked after ${nextFailures} unsuccessful sign-in attempts. ` +
+                `It unlocks automatically at ${lockedUntil.toISOString().slice(11, 16)} UTC (15 minutes). ` +
+                'If this was you, wait and sign in again or use "Forgot Password". If it was not you, contact the school at once.',
+              dedupeKey: `account-locked:${user.id}`,
+              dedupeWindowMs: LOCKOUT_DURATION_MS,
+              targetEntityId: user.id,
+            })
+            .catch(() => undefined);
+        }
         throw Errors.forbidden(
           'Account is now locked due to 5 consecutive failed attempts (BR-032, TC-083).',
           'ACCOUNT_LOCKED',

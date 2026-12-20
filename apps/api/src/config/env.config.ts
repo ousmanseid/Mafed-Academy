@@ -61,6 +61,16 @@ export const envSchema = z.object({
   CONTACT_RECEIVER_EMAIL: z.string().email().default('mafedacademyteam@gmail.com'),
   // Where recipients' replies go; empty = the official school address (SMTP_FROM_EMAIL).
   SMTP_REPLY_TO: z.union([z.literal(''), z.string().email()]).optional().default(''),
+  // Optional read-only IMAP settings for verifying incoming email and replies (falls back to SMTP_* on Gmail).
+  IMAP_HOST: z.string().optional().default(''),
+  IMAP_PORT: z.coerce.number().int().positive().optional().default(993),
+  IMAP_SECURE: z
+    .preprocess(
+      (val) => (val === undefined || val === '' ? undefined : val === 'true' || val === '1' || val === true),
+      z.boolean().optional(),
+    ),
+  IMAP_USER: z.string().optional().default(''),
+  IMAP_PASS: z.string().optional().default(''),
   // Background retry of emails that failed temporarily (server busy or unreachable).
   EMAIL_AUTO_RETRY: z.enum(['true', 'false']).optional().default('true'),
   EMAIL_RETRY_INTERVAL_MS: z.coerce.number().int().min(30000).optional().default(120000),

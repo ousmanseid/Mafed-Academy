@@ -1,11 +1,37 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
-import { Mail, RefreshCw, Search, AlertCircle } from 'lucide-react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Inbox,
+  Loader2,
+  Mail,
+  RefreshCw,
+  Reply,
+  Search,
+  Send,
+  X,
+} from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { extractApiError } from '@/lib/api-error';
+import { toast } from '@/lib/toast';
+
+interface InquiryReplyRecord {
+  id: string;
+  subject: string;
+  message: string;
+  sent: boolean;
+  status: string;
+  messageId: string | null;
+  error: string | null;
+  recipientEmail: string;
+  replyToEmail: string;
+  repliedByName: string;
+  repliedAt: string;
+}
 
 interface ContactInquiry {
   referenceId: string;
@@ -16,7 +42,21 @@ interface ContactInquiry {
   /** Delivery of the inquiry to the school inbox: Delivered, PendingEmail or EmailDeliveryFailed. */
   deliveryStatus: string;
   destinationEmail: string;
+  originalMessageId?: string | null;
   submittedAt: string;
+  replies?: InquiryReplyRecord[];
+}
+
+interface InboundReplyHeader {
+  seq: number;
+  from: string;
+  to: string;
+  replyTo: string;
+  subject: string;
+  date: string;
+  messageId: string;
+  inReplyTo: string;
+  matchedRef: string | null;
 }
 
 const PAGE_SIZE = 20;
@@ -34,9 +74,10 @@ function replyHref(inq: ContactInquiry) {
 
 /**
  * Inquiries submitted through the public website contact form (GET /api/v1/admissions/inquiries,
- * searched and paginated on the server). Each inquiry is also e-mailed to the school inbox with
- * reply-to set to the sender; replies are written by e-mail, so "Reply by e-mail" opens a message
- * to the sender in the officer's mail client. This page does not record replies.
+ * searched and paginated on the server). Staff can reply directly in-app via SMTP
+ * (POST /api/v1/admissions/inquiries/:referenceId/reply) from Mafed Academy with Reply-To set to
+ * the official school mailbox, inspect recorded outbound reply attempts, and view matching inbound
+ * replies discovered read-only via IMAP (GET /api/v1/admissions/inquiries/inbound-replies).
  */
 export default function AdmissionsRequestsPage() {
   const [rows, setRows] = useState<ContactInquiry[]>([]);
@@ -46,6 +87,15 @@ export default function AdmissionsRequestsPage() {
   const [appliedSearch, setAppliedSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const [inboundHeaders, setInboundHeaders] = useState<InboundReplyHeader[]>([]);
+  const [inboundError, setInboundError] = useState<string | null>(null);
+  const [inboundLoading, setInboundLoading] = useState(false);
+
+  const [openReplyRef, setOpenReplyRef] = useState<string | null>(null);
+  const [replySubject, setReplySubject] = useState('');
+  const [replyMessage, setReplyMessage] = useState('');
+  const [sendingRef, setSendingRef] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -68,10 +118,86 @@ export default function AdmissionsRequestsPage() {
     }
   }, [appliedSearch, skip]);
 
+  const loadInbound = useCallback(async () => {
+    setInboundLoading(true);
+    setInboundError(null);
+    try {
+      const res = await fetch('/api/v1/admissions/inquiries/inbound-replies?limit=30', {
+        credentials: 'include',
+        cache: 'no-store',
+      });
+      const body = await res.json().catch(() => null);
+      const payload = body?.data ?? body;
+      if (!res.ok || payload?.ok === false) {
+        setInboundError(payload?.error || 'Could not read IMAP inbox.');
+        setInboundHeaders([]);
+        return;
+      }
+      setInboundHeaders(Array.isArray(payload?.messages) ? payload.messages : []);
+    } catch (e) {
+      setInboundError(e instanceof Error ? e.message : 'Could not read IMAP inbox.');
+      setInboundHeaders([]);
+    } finally {
+      setInboundLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     void load();
   }, [load]);
+  useEffect(() => {
+    void loadInbound();
+  }, [loadInbound]);
   useRealtimeSync(['admissions', 'registrar'], () => void load());
+
+  const inboundByRef = useMemo(() => {
+    const map = new Map<string, InboundReplyHeader[]>();
+    for (const h of inboundHeaders) {
+      if (!h.matchedRef) continue;
+      const list = map.get(h.matchedRef) ?? [];
+      list.push(h);
+      map.set(h.matchedRef, list);
+    }
+    return map;
+  }, [inboundHeaders]);
+
+  const openComposer = (inq: ContactInquiry) => {
+    setOpenReplyRef(inq.referenceId);
+    setReplySubject(`Re: ${inq.subject} [${inq.referenceId}]`);
+    setReplyMessage('');
+  };
+
+  const submitReply = async (inq: ContactInquiry) => {
+    if (sendingRef) return;
+    const msg = replyMessage.trim();
+    if (msg.length < 5) {
+      toast.error('Please write a reply of at least 5 characters.');
+      return;
+    }
+    setSendingRef(inq.referenceId);
+    try {
+      const res = await fetch(`/api/v1/admissions/inquiries/${encodeURIComponent(inq.referenceId)}/reply`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ subject: replySubject.trim(), message: msg }),
+      });
+      const body = await res.json().catch(() => null);
+      const payload = body?.data ?? body;
+      if (!res.ok || !payload?.success) {
+        throw new Error(payload?.message || body?.error?.message || 'Reply could not be sent.');
+      }
+      toast.success(`Reply accepted by mail server for ${inq.senderEmail}.`);
+      setOpenReplyRef(null);
+      setReplyMessage('');
+      await load();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Reply could not be sent.');
+      await load();
+    } finally {
+      setSendingRef(null);
+    }
+  };
 
   const pageEnd = Math.min(skip + PAGE_SIZE, total);
 
@@ -84,8 +210,9 @@ export default function AdmissionsRequestsPage() {
           </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">Website Inquiries</h1>
           <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Messages sent through the school website contact form. Each one is also delivered to the school inbox; reply
-            by e-mail.
+            Messages sent through the school website contact form. Reply directly to the sender from{' '}
+            <span className="font-mono font-semibold">mafedacademyteam@gmail.com</span> (SMTP outbound); matching
+            visitor email replies are checked read-only from the school inbox (IMAP inbound).
           </p>
         </div>
         <form
@@ -111,14 +238,24 @@ export default function AdmissionsRequestsPage() {
           </Button>
           <button
             type="button"
-            onClick={() => void load()}
+            onClick={() => {
+              void load();
+              void loadInbound();
+            }}
             aria-label="Refresh"
             className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-3.5 h-3.5 ${loading || inboundLoading ? 'animate-spin' : ''}`} />
           </button>
         </form>
       </div>
+
+      {inboundError && (
+        <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-[11px] text-amber-900 flex items-center gap-2">
+          <Inbox className="w-3.5 h-3.5 shrink-0 text-amber-700" />
+          <span>Inbound IMAP reply check unavailable: {inboundError}</span>
+        </div>
+      )}
 
       {error && (
         <div role="alert" className="p-4 bg-rose-50 border border-rose-200 rounded-2xl text-xs text-rose-900 flex items-center gap-3">
@@ -140,37 +277,203 @@ export default function AdmissionsRequestsPage() {
               label: inq.deliveryStatus || 'Unknown',
               cls: 'bg-slate-50 text-slate-600 border border-slate-200',
             };
+            const isComposing = openReplyRef === inq.referenceId;
+            const replies = inq.replies ?? [];
+            const matchedInbound = inboundByRef.get(inq.referenceId.toUpperCase()) ?? [];
+
             return (
               <Card key={inq.referenceId} className="p-6 bg-white border border-slate-200/80 rounded-3xl shadow-xs space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                   <div className="space-y-1">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="font-mono text-xs font-bold text-[#0B1843] bg-[#F2F4FA] border border-[#D4DCF0] px-2 py-0.5 rounded">
                         {inq.referenceId}
                       </span>
                       <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${delivery.cls}`}>{delivery.label}</span>
+                      {replies.length > 0 && (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200">
+                          {replies.length} {replies.length === 1 ? 'reply logged' : 'replies logged'}
+                        </span>
+                      )}
+                      {matchedInbound.length > 0 && (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200">
+                          {matchedInbound.length} in IMAP inbox
+                        </span>
+                      )}
                       <span className="text-[11px] text-slate-400">
                         {inq.submittedAt ? new Date(inq.submittedAt).toLocaleString() : ''}
                       </span>
                     </div>
                     <h3 className="text-base font-serif font-bold text-slate-900 mt-2">{inq.subject}</h3>
                     <span className="text-xs text-slate-500 block">
-                      From: <strong>{inq.senderName}</strong> · {inq.senderEmail}
+                      From: <strong>{inq.senderName}</strong> · <span className="font-mono">{inq.senderEmail}</span>
                     </span>
                   </div>
                   {inq.senderEmail && (
-                    <a
-                      href={replyHref(inq)}
-                      className="inline-flex items-center gap-1.5 bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl px-4 py-1.5 text-xs font-bold shrink-0"
-                    >
-                      <Mail className="w-3.5 h-3.5" />
-                      Reply by e-mail
-                    </a>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <Button
+                        type="button"
+                        onClick={() => (isComposing ? setOpenReplyRef(null) : openComposer(inq))}
+                        className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl px-4 h-8 text-xs font-bold"
+                      >
+                        {isComposing ? (
+                          <>
+                            <X className="w-3.5 h-3.5 mr-1.5" /> Close
+                          </>
+                        ) : (
+                          <>
+                            <Reply className="w-3.5 h-3.5 mr-1.5" /> Reply
+                          </>
+                        )}
+                      </Button>
+                      <a
+                        href={replyHref(inq)}
+                        className="inline-flex items-center gap-1.5 border border-slate-200 text-slate-600 hover:bg-slate-50 rounded-xl px-3 h-8 text-[11px] font-semibold"
+                        title="Open draft in your desktop email client"
+                      >
+                        <Mail className="w-3.5 h-3.5" />
+                        Mail app
+                      </a>
+                    </div>
                   )}
                 </div>
+
                 <p className="text-xs text-slate-600 bg-slate-50 p-4 rounded-2xl border border-slate-100 whitespace-pre-wrap">
                   {inq.message}
                 </p>
+
+                {replies.length > 0 && (
+                  <div className="space-y-2 border-t border-slate-100 pt-3">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      Staff replies (outbound SMTP)
+                    </p>
+                    {replies.map((rep) => (
+                      <div
+                        key={rep.id}
+                        className={`p-3 rounded-xl border text-xs space-y-1 ${
+                          rep.sent ? 'bg-emerald-50/40 border-emerald-200/80' : 'bg-rose-50/50 border-rose-200'
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                          <span className="font-semibold text-slate-800">
+                            {rep.repliedByName} → <span className="font-mono">{rep.recipientEmail}</span>
+                          </span>
+                          <span className="inline-flex items-center gap-1 font-bold">
+                            {rep.sent ? (
+                              <span className="text-emerald-700 inline-flex items-center gap-1">
+                                <CheckCircle2 className="w-3 h-3" /> Accepted by mail server
+                              </span>
+                            ) : (
+                              <span className="text-rose-700 inline-flex items-center gap-1">
+                                <AlertCircle className="w-3 h-3" /> Failed ({rep.status})
+                              </span>
+                            )}
+                            <span className="text-slate-400 font-normal ml-1">
+                              {rep.repliedAt ? new Date(rep.repliedAt).toLocaleString() : ''}
+                            </span>
+                          </span>
+                        </div>
+                        <p className="text-slate-700 whitespace-pre-wrap">{rep.message}</p>
+                        {rep.error && !rep.sent && <p className="text-[11px] text-rose-700">{rep.error}</p>}
+                        <p className="text-[10px] text-slate-500">
+                          Reply-To: <span className="font-mono">{rep.replyToEmail}</span>
+                          {rep.messageId ? ` · Message-ID: ${rep.messageId}` : ''}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {matchedInbound.length > 0 && (
+                  <div className="space-y-2 border-t border-slate-100 pt-3">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-700 flex items-center gap-1.5">
+                      <Inbox className="w-3.5 h-3.5" /> Matching messages in school inbox (inbound IMAP · read-only)
+                    </p>
+                    <div className="space-y-1.5">
+                      {matchedInbound.map((h) => (
+                        <div key={`${h.seq}-${h.messageId}`} className="p-2.5 rounded-xl bg-indigo-50/40 border border-indigo-100 text-[11px] flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                          <div>
+                            <p className="font-semibold text-slate-900">{h.subject}</p>
+                            <p className="text-slate-600">
+                              From: <span className="font-mono">{h.from}</span>
+                              {h.replyTo ? ` · Reply-To: ${h.replyTo}` : ''}
+                            </p>
+                          </div>
+                          <span className="text-[10px] text-slate-500 shrink-0">{h.date}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {isComposing && (
+                  <form
+                    className="border-t border-slate-200 pt-4 space-y-3"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void submitReply(inq);
+                    }}
+                  >
+                    <div className="text-[11px] text-slate-600 bg-slate-50 px-3 py-2 rounded-lg border border-slate-200">
+                      Sending to <span className="font-mono font-bold">{inq.senderEmail}</span> with{' '}
+                      <span className="font-mono">From / Reply-To: mafedacademyteam@gmail.com</span>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">Subject</label>
+                      <input
+                        type="text"
+                        value={replySubject}
+                        onChange={(e) => setReplySubject(e.target.value)}
+                        className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0B1843]/20"
+                        maxLength={180}
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">Message</label>
+                      <textarea
+                        value={replyMessage}
+                        onChange={(e) => setReplyMessage(e.target.value)}
+                        rows={4}
+                        placeholder={`Write your reply to ${inq.senderName}…`}
+                        className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0B1843]/20"
+                        maxLength={5000}
+                        required
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-3">
+                      <p className="text-[10px] text-slate-500">
+                        &quot;Accepted by mail server&quot; confirms SMTP submission; it does not confirm recipient inbox placement.
+                      </p>
+                      <div className="flex gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          className="h-8 text-xs"
+                          disabled={sendingRef === inq.referenceId}
+                          onClick={() => setOpenReplyRef(null)}
+                        >
+                          Cancel
+                        </Button>
+                        <Button
+                          type="submit"
+                          className="h-8 text-xs font-bold bg-[#0B1843] text-white hover:bg-[#0B1843]/90"
+                          disabled={sendingRef !== null}
+                        >
+                          {sendingRef === inq.referenceId ? (
+                            <>
+                              <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" /> Sending…
+                            </>
+                          ) : (
+                            <>
+                              <Send className="w-3.5 h-3.5 mr-1.5" /> Send Reply
+                            </>
+                          )}
+                        </Button>
+                      </div>
+                    </div>
+                  </form>
+                )}
               </Card>
             );
           })

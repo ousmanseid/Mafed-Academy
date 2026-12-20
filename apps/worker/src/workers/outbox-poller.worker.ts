@@ -242,7 +242,6 @@ export class OutboxPollerWorker {
 
       case OutboxEventType.EV_11_ANNOUNCEMENT_OR_ALERT_PUBLISHED:
       case 'announcement.published': {
-        const alertEmail = recipientEmail || process.env.SUPER_ADMIN_ALERT_EMAIL || 'mafedacademyteam@gmail.com';
         if (payload.alertType === 'STUDENT_ABSENCE' || aggregateType === 'attendance_alert') {
           if (recipientPhone || recipientEmail || recipientUserId) {
             await this.queueService.add('notification-queue', 'send-email-sms', {
@@ -259,10 +258,11 @@ export class OutboxPollerWorker {
             });
           }
         } else if (recipientEmail || recipientUserId) {
+          // Never substitute the school mailbox when a user-targeted announcement lacks recipientEmail.
           await this.queueService.add('notification-queue', 'send-email-sms', {
             type: 'SCHOOL_ANNOUNCEMENT',
             recipientPhone,
-            recipientEmail: alertEmail,
+            recipientEmail: recipientEmail || undefined,
             recipientUserId,
             category: 'Announcement',
             title: payload.title || 'Mafed Academy Official Announcement',

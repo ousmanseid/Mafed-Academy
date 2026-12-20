@@ -4,6 +4,7 @@ import { AuditModule } from '../audit/audit.module.js';
 import { AuthModule } from '../auth/auth.module.js';
 import { KelemeModule } from '../keleme/keleme.module.js';
 import { IamMailerService } from './iam-mailer.service.js';
+import { ImapInboxService } from './imap-inbox.service.js';
 import { IamService } from './iam.service.js';
 import { IamController } from './iam.controller.js';
 import { SharedAuditController } from './shared-audit.controller.js';
@@ -13,7 +14,7 @@ import { EmailSettingsController } from './email-settings.controller.js';
 @Module({
   imports: [DatabaseModule, AuditModule, AuthModule, KelemeModule],
   controllers: [IamController, SharedAuditController, EmailSettingsController],
-  providers: [IamMailerService, IamService],
-  exports: [IamMailerService, IamService],
+  providers: [IamMailerService, ImapInboxService, IamService],
+  exports: [IamMailerService, ImapInboxService, IamService],
 })
 export class IamModule {}

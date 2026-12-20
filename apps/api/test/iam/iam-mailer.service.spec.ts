@@ -239,4 +239,81 @@ describe('IamMailerService Security & Configuration', () => {
       }),
     );
   });
+
+  it('sends contact inquiry replies directly to the original visitor with Reply-To and threading headers', async () => {
+    const { service } = createHarness();
+    const spy = vi.spyOn(service as any, 'sendMail').mockResolvedValue({
+      sent: true,
+      status: 'SENT',
+      messageId: '<reply-1@mafed.test>',
+    });
+
+    await service.sendContactInquiryReply({
+      toEmail: 'visitor@example.org',
+      recipientName: 'Abebe Girma',
+      referenceId: 'INQ-2026-AB12CD',
+      originalSubject: 'Grade 9 Registration',
+      originalMessage: 'When do admissions open?',
+      originalSubmittedAt: '2026-12-20T12:00:00.000Z',
+      originalMessageId: '<orig-1@gmail.com>',
+      replyMessage: 'Registration is open now. Please visit the Admissions portal.',
+      repliedByName: 'Mafed Admissions Officer',
+      triggeredByUserId: 'user-adm-1',
+    });
+
+    expect(spy).toHaveBeenCalledTimes(1);
+    const payload = spy.mock.calls[0][0] as any;
+    expect(payload.to).toBe('visitor@example.org');
+    expect(payload.replyTo).toBe('mafedacademyteam@gmail.com');
+    expect(payload.subject).toBe('Re: Grade 9 Registration [INQ-2026-AB12CD]');
+    expect(payload.inReplyTo).toBe('<orig-1@gmail.com>');
+    expect(payload.references).toBe('<orig-1@gmail.com>');
+    expect(payload.text).toContain('When do admissions open?');
+    expect(payload.html).toContain('INQ-2026-AB12CD');
+    expect(payload.templateType).toBe('CONTACT_INQUIRY_REPLY');
+  });
+
+  it('treats SMTP rejected recipients or empty accepted list as SEND_FAILED and records providerResponse on success', async () => {
+    const { service, audit } = createHarness({
+      SMTP_HOST: 'smtp.gmail.com',
+      SMTP_USER: 'mafedacademyteam@gmail.com',
+      SMTP_PASS: 'abcdefghijklmnop',
+    });
+    const sendMailMock = vi.fn().mockResolvedValueOnce({
+      messageId: '<rej-1@gmail.com>',
+      accepted: [],
+      rejected: ['bad@example.org'],
+      response: '550 5.1.1 User unknown',
+    });
+    vi.spyOn(service as any, 'transporterFor').mockReturnValue({ sendMail: sendMailMock, close: vi.fn() });
+
+    const failRes = await service.sendMail({
+      to: 'bad@example.org',
+      subject: 'Hello',
+      text: 'Test message body',
+      html: '<p>Test message body</p>',
+      templateType: 'GENERAL',
+    });
+    expect(failRes.sent).toBe(false);
+    expect(failRes.status).toBe('SEND_FAILED');
+    expect(failRes.error).toContain('rejected recipient');
+    expect(audit.log.mock.calls[0][0].action).toBe('EMAIL_FAILED');
+
+    sendMailMock.mockResolvedValueOnce({
+      messageId: '<ok-1@gmail.com>',
+      accepted: ['good@example.org'],
+      rejected: [],
+      response: '250 2.0.0 OK 12345',
+    });
+    const okRes = await service.sendMail({
+      to: 'good@example.org',
+      subject: 'Hello',
+      text: 'Test message body',
+      html: '<p>Test message body</p>',
+      templateType: 'GENERAL',
+    });
+    expect(okRes.sent).toBe(true);
+    expect(okRes.status).toBe('SENT');
+    expect(audit.log.mock.calls[1][0].afterState.providerResponse).toBe('250 2.0.0 OK 12345');
+  });
 });

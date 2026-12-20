@@ -281,7 +281,13 @@ export class MarksLockService {
                 person: { select: { firstName: true, lastName: true, primaryEmail: true } },
                 parentStudentLinks: {
                   where: { verificationStatus: 'Verified', isActive: true, notificationAccess: true },
-                  include: { guardian: { include: { person: { select: { primaryEmail: true } } } } },
+                  include: {
+                    guardian: {
+                      include: {
+                        person: { select: { firstName: true, lastName: true, primaryEmail: true } },
+                      },
+                    },
+                  },
                 },
               },
             },
@@ -293,16 +299,24 @@ export class MarksLockService {
             `${enr.student?.person?.firstName ?? ''} ${enr.student?.person?.lastName ?? ''}`.trim() ||
             enr.student?.studentCode ||
             'Student';
-          const emails = new Set<string>();
-          if (enr.student?.person?.primaryEmail) emails.add(enr.student.person.primaryEmail.trim());
+          const recipients = new Map<string, { toEmail: string; recipientName: string }>();
+          const sEmail = enr.student?.person?.primaryEmail?.trim();
+          if (sEmail) recipients.set(sEmail.toLowerCase(), { toEmail: sEmail, recipientName: sName });
           for (const l of enr.student?.parentStudentLinks || []) {
-            if (l.guardian?.person?.primaryEmail) emails.add(l.guardian.person.primaryEmail.trim());
+            const gEmail = l.guardian?.person?.primaryEmail?.trim();
+            if (!gEmail) continue;
+            const gName =
+              `${l.guardian?.person?.firstName ?? ''} ${l.guardian?.person?.lastName ?? ''}`.trim() ||
+              'Parent / Guardian';
+            if (!recipients.has(gEmail.toLowerCase())) {
+              recipients.set(gEmail.toLowerCase(), { toEmail: gEmail, recipientName: gName });
+            }
           }
-          for (const toEmail of emails) {
+          for (const { toEmail, recipientName } of recipients.values()) {
             emailJobs.push(
               this.mailer!.sendExamResultsPublishedEmail({
                 toEmail,
-                recipientName: sName,
+                recipientName,
                 studentName: sName,
                 examTitle: exam.name,
                 gradeName: gradeObj?.name,

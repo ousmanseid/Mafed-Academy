@@ -43,6 +43,8 @@ export interface SendMailOptions {
   text: string;
   replyTo?: string;
   fromName?: string;
+  inReplyTo?: string;
+  references?: string;
   templateType?: string;
   dedupeKey?: string;
   dedupeWindowMs?: number;
@@ -117,6 +119,14 @@ export class IamMailerService implements OnModuleInit, OnModuleDestroy {
       .replace(/\s+/g, ' ')
       .trim();
     return clean || OFFICIAL_SCHOOL_NAME;
+  }
+
+  private sanitizeMessageIdHeader(value?: string): string | undefined {
+    const clean = String(value ?? '')
+      .replace(/[\r\n]+/g, ' ')
+      .trim();
+    if (!clean) return undefined;
+    return clean.slice(0, 300);
   }
 
   private redactSensitiveUrls(text: string): string {
@@ -386,6 +396,7 @@ export class IamMailerService implements OnModuleInit, OnModuleDestroy {
     fromName: string;
     status: EmailDispatchResult['status'];
     messageId?: string;
+    providerResponse?: string;
     error?: string;
     failureKind?: EmailFailureKind | null;
     retryAttempt?: number;
@@ -402,14 +413,16 @@ export class IamMailerService implements OnModuleInit, OnModuleDestroy {
       const retryPayload = isSensitive
         ? null
         : {
-            to: params.sendOptions.to,
-            subject: params.sendOptions.subject,
-            text: params.sendOptions.text,
-            html: params.sendOptions.html,
-            replyTo: params.replyToEmail,
-            fromName: params.fromName,
-            templateType: params.sendOptions.templateType || 'GENERAL',
-          };
+          to: params.sendOptions.to,
+          subject: params.sendOptions.subject,
+          text: params.sendOptions.text,
+          html: params.sendOptions.html,
+          replyTo: params.replyToEmail,
+          fromName: params.fromName,
+          inReplyTo: this.sanitizeMessageIdHeader(params.sendOptions.inReplyTo),
+          references: this.sanitizeMessageIdHeader(params.sendOptions.references),
+          templateType: params.sendOptions.templateType || 'GENERAL',
+        };
 
       await this.audit.log({
         entityType: 'EmailDelivery',
@@ -431,6 +444,7 @@ export class IamMailerService implements OnModuleInit, OnModuleDestroy {
             : this.redactSensitiveUrls(params.sendOptions.text).slice(0, 500),
           deliveryStatus: params.status,
           providerMessageId: params.messageId || null,
+          providerResponse: params.providerResponse || null,
           errorMessage: params.error || null,
           failureKind: params.failureKind || null,
           retryAttempt: params.retryAttempt ?? 0,
@@ -579,6 +593,8 @@ export class IamMailerService implements OnModuleInit, OnModuleDestroy {
       const maxInlineAttempts = params.isRetry ? 1 : 2;
       for (let attempt = 1; attempt <= maxInlineAttempts; attempt++) {
         try {
+          const inReplyTo = this.sanitizeMessageIdHeader(params.inReplyTo);
+          const references = this.sanitizeMessageIdHeader(params.references || params.inReplyTo);
           const info = await transporter.sendMail({
             from: fromHeader,
             to: cleanRecipient,
@@ -586,7 +602,20 @@ export class IamMailerService implements OnModuleInit, OnModuleDestroy {
             subject: params.subject,
             text: params.text,
             html: params.html,
+            ...(inReplyTo ? { inReplyTo } : {}),
+            ...(references ? { references } : {}),
           });
+
+          const accepted = Array.isArray((info as any)?.accepted) ? (info as any).accepted.map(String) : null;
+          const rejected = Array.isArray((info as any)?.rejected) ? (info as any).rejected.map(String) : null;
+          if ((rejected && rejected.length > 0) || (accepted !== null && accepted.length === 0)) {
+            const rejectedList = rejected && rejected.length > 0 ? rejected.join(', ') : cleanRecipient;
+            const rejectErr = new Error(`SMTP server rejected recipient(s): ${rejectedList}`);
+            (rejectErr as any).responseCode = 550;
+            throw rejectErr;
+          }
+          const providerResponse =
+            typeof (info as any)?.response === 'string' ? (info as any).response.slice(0, 160) : undefined;
 
           if (effectiveDedupeKey) {
             this.recentDedupeMap.set(effectiveDedupeKey, Date.now() + effectiveWindowMs);
@@ -601,6 +630,7 @@ export class IamMailerService implements OnModuleInit, OnModuleDestroy {
             fromName: effectiveFromName,
             status: 'SENT',
             messageId: info.messageId,
+            providerResponse,
           });
 
           this.logger.log(`Email dispatched to ${cleanRecipient} (messageId=${info.messageId})`);
@@ -727,11 +757,11 @@ export class IamMailerService implements OnModuleInit, OnModuleDestroy {
       const totalAttempts = row.target_id ? (attemptsByTarget.get(row.target_id) ?? retryAttempt + 1) : retryAttempt + 1;
       const autoRetryPending = Boolean(
         isFailed &&
-          !resolvedByRetry &&
-          !after.sensitiveCredential &&
-          after.retryPayload &&
-          failureKind === 'transient' &&
-          totalAttempts < MAX_AUTO_RETRY_ATTEMPTS,
+        !resolvedByRetry &&
+        !after.sensitiveCredential &&
+        after.retryPayload &&
+        failureKind === 'transient' &&
+        totalAttempts < MAX_AUTO_RETRY_ATTEMPTS,
       );
       return {
         id: row.id,
@@ -745,6 +775,7 @@ export class IamMailerService implements OnModuleInit, OnModuleDestroy {
         bodyPreview: after.bodyPreview || '',
         deliveryStatus,
         providerMessageId: after.providerMessageId || null,
+        providerResponse: after.providerResponse || null,
         errorMessage: after.errorMessage || row.reason || null,
         retryable: Boolean(after.retryable && after.retryPayload && !resolvedByRetry),
         // Activation / credential emails are never replayed (their links are single-use); they are re-issued.
@@ -822,6 +853,8 @@ export class IamMailerService implements OnModuleInit, OnModuleDestroy {
       html: payload.html,
       replyTo: payload.replyTo,
       fromName: payload.fromName,
+      inReplyTo: payload.inReplyTo,
+      references: payload.references,
       templateType: payload.templateType,
       dedupeKey: row.targetId || undefined,
       bypassDedupe: true,
@@ -1789,6 +1822,97 @@ export class IamMailerService implements OnModuleInit, OnModuleDestroy {
     });
 
     return { inboxResult, confirmationResult };
+  }
+
+  async sendContactInquiryReply(params: {
+    toEmail: string;
+    recipientName: string;
+    referenceId: string;
+    originalSubject: string;
+    originalMessage: string;
+    originalSubmittedAt?: string;
+    originalMessageId?: string | null;
+    replySubject?: string;
+    replyMessage: string;
+    repliedByName: string;
+    triggeredByUserId?: string;
+  }): Promise<EmailDispatchResult> {
+    const officialEmail = this.getContactReceiverEmail();
+    const cleanName = params.recipientName.trim() || 'Valued Visitor';
+    const baseSubject = (params.replySubject || '').trim() || params.originalSubject.trim() || 'Website Inquiry';
+    const refTag = `[${params.referenceId}]`;
+    const subject = baseSubject.includes(refTag)
+      ? baseSubject.startsWith('Re:')
+        ? baseSubject
+        : `Re: ${baseSubject}`
+      : `Re: ${baseSubject} ${refTag}`;
+    const originalWhen = params.originalSubmittedAt
+      ? new Date(params.originalSubmittedAt).toUTCString()
+      : null;
+
+    const text = [
+      `Dear ${cleanName},`,
+      '',
+      params.replyMessage.trim(),
+      '',
+      `Best regards,`,
+      `${params.repliedByName}`,
+      `${OFFICIAL_SCHOOL_NAME}`,
+      `Email: ${officialEmail}`,
+      '',
+      '--- Original Inquiry ---',
+      `Reference: ${params.referenceId}`,
+      originalWhen ? `Submitted: ${originalWhen}` : '',
+      `Subject: ${params.originalSubject}`,
+      '',
+      params.originalMessage,
+    ]
+      .filter((line, idx, arr) => !(line === '' && arr[idx - 1] === ''))
+      .join('\n');
+
+    const bodyHtml = `
+      <p>Dear <strong>${this.escapeHtml(cleanName)}</strong>,</p>
+      <div style="margin:14px 0 18px;line-height:1.65;color:#0f172a;">
+        ${this.escapeHtml(params.replyMessage.trim()).replace(/\n/g, '<br />')}
+      </div>
+      <p style="margin:0 0 18px;">
+        Best regards,<br />
+        <strong>${this.escapeHtml(params.repliedByName)}</strong><br />
+        ${this.escapeHtml(OFFICIAL_SCHOOL_NAME)}
+      </p>
+      <div style="background:#f8fafc;border-left:4px solid #94a3b8;padding:12px 16px;margin-top:18px;border-radius:6px;font-size:12px;color:#475569;">
+        <p style="margin:0 0 6px;font-weight:700;color:#334155;">Original Inquiry &middot; <code>${this.escapeHtml(params.referenceId)}</code>${originalWhen ? ` &middot; ${this.escapeHtml(originalWhen)}` : ''}</p>
+        <p style="margin:0 0 6px;"><strong>Subject:</strong> ${this.escapeHtml(params.originalSubject)}</p>
+        <p style="margin:0;">${this.escapeHtml(params.originalMessage).replace(/\n/g, '<br />')}</p>
+      </div>
+    `;
+
+    const replyDedupe = createHash('sha256')
+      .update(`${params.referenceId}|${params.toEmail.toLowerCase()}|${params.replyMessage.trim()}`)
+      .digest('hex')
+      .slice(0, 16);
+
+    return this.sendMail({
+      to: params.toEmail,
+      replyTo: officialEmail,
+      fromName: this.getFromName(),
+      subject,
+      text,
+      html: this.wrapSchoolHtml({
+        sectionLabel: `Inquiry Response · ${params.referenceId}`,
+        title: `Response to Your Inquiry (${params.referenceId})`,
+        bodyHtml,
+        contactEmail: officialEmail,
+        footerNote: `Reply directly to this email to continue the conversation with ${OFFICIAL_SCHOOL_NAME}.`,
+      }),
+      inReplyTo: params.originalMessageId || undefined,
+      references: params.originalMessageId || undefined,
+      templateType: 'CONTACT_INQUIRY_REPLY',
+      dedupeKey: `contact_reply_${params.referenceId}_${replyDedupe}`,
+      dedupeWindowMs: 60_000,
+      triggeredByUserId: params.triggeredByUserId,
+      targetEntityId: params.referenceId,
+    });
   }
 
   async sendNewsletterConfirmationEmail(params: { toEmail: string }): Promise<EmailDispatchResult> {
