@@ -2,6 +2,7 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import * as crypto from 'node:crypto';
 import * as argon2 from 'argon2';
 import { Prisma } from '@prisma/client';
+import { ATTENDANCE_INSTRUCTOR_JOINS } from '../attendance/attendance-course.sql.js';
 import {
   ActorCode,
   ETHIOPIAN_PHONE_FORMAT_MESSAGE,
@@ -14,7 +15,7 @@ import {
 import { PrismaService, runWithConcurrency } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { AccountService } from '../auth/account.service.js';
-import { IamMailerService, type EmailDispatchResult } from '../iam/iam-mailer.service.js';
+import { IamMailerService, OFFICIAL_SCHOOL_EMAIL, type EmailDispatchResult } from '../iam/iam-mailer.service.js';
 import { OutboxService } from '../events/outbox.service.js';
 import { RealtimeService } from '../events/realtime.service.js';
 import type { SmisSession } from '../auth/session.service.js';
@@ -57,7 +58,7 @@ export class GuardianManagementService {
     private readonly outbox: OutboxService,
     @Optional() private readonly realtime?: RealtimeService,
     @Optional() private readonly academicRecords?: AcademicRecordsService,
-  ) {}
+  ) { }
 
   private formatPersonName(person?: {
     firstName?: string | null;
@@ -218,20 +219,13 @@ export class GuardianManagementService {
     },
   ) {
     const { cleanEmail, cleanPhone, phoneVariants, relationshipType, firstName, middleName, lastName, cleanName } = ctx;
-    const guardianRole = await this.prisma.role.findUnique({ where: { code: ActorCode.ACT_12 } });
-    if (!guardianRole) {
-      throw Errors.notFound('Guardian role ACT-12 is not configured in the database.');
+    if (!input.guardianId && cleanEmail === OFFICIAL_SCHOOL_EMAIL) {
+      throw Errors.conflict(
+        `Email '${cleanEmail}' is the official school address and cannot be assigned as a student's parent/guardian account. Please enter the guardian's own email address.`,
+      );
     }
-
-    let guardian = input.guardianId
-      ? await this.prisma.guardian.findUnique({
-          where: { id: input.guardianId },
-          include: { person: { include: { userAccount: true } } },
-        })
-      : null;
-
-    if (!guardian) {
-      guardian = await this.prisma.guardian.findFirst({
+    const findCandidate = () =>
+      this.prisma.guardian.findFirst({
         where: {
           OR: [
             { person: { primaryEmail: { equals: cleanEmail, mode: 'insensitive' } } },
@@ -242,6 +236,38 @@ export class GuardianManagementService {
         },
         include: { person: { include: { userAccount: true } } },
       });
+    const [guardianRole, named, matched] = await Promise.all([
+      this.prisma.role.findUnique({ where: { code: ActorCode.ACT_12 } }),
+      input.guardianId
+        ? this.prisma.guardian.findUnique({
+          where: { id: input.guardianId },
+          include: { person: { include: { userAccount: true } } },
+        })
+        : null,
+      input.guardianId ? null : findCandidate(),
+    ]);
+    if (!guardianRole) {
+      throw Errors.notFound('Guardian role ACT-12 is not configured in the database.');
+    }
+
+    let guardian = named;
+
+    if (!guardian) {
+      const candidate = input.guardianId ? await findCandidate() : matched;
+      if (candidate) {
+        // Security invariant: never merge a different person onto an existing guardian/staff record
+        // solely because they share a phone number (e.g., family/office/shared phone).
+        const existingEmails = [
+          candidate.person?.primaryEmail,
+          candidate.person?.userAccount?.email,
+        ]
+          .map((e) => (e || '').trim().toLowerCase())
+          .filter(Boolean);
+        const emailMatches = existingEmails.includes(cleanEmail);
+        if (existingEmails.length === 0 || emailMatches) {
+          guardian = candidate;
+        }
+      }
     }
 
     let reusedExistingGuardian = Boolean(guardian);
@@ -255,12 +281,32 @@ export class GuardianManagementService {
             { userAccount: { email: { equals: cleanEmail, mode: 'insensitive' } } },
           ],
         },
-        include: { student: true, userAccount: true, guardian: true },
+        include: {
+          student: true,
+          guardian: true,
+          userAccount: {
+            include: {
+              userRoles: {
+                where: { revokedAt: null },
+                include: { role: { select: { code: true } } },
+              },
+            },
+          },
+        },
       });
 
       if (conflictingPerson?.student) {
         throw Errors.conflict(
           `Email '${cleanEmail}' belongs to an enrolled student account and cannot be used for an independent guardian.`,
+        );
+      }
+      if (
+        conflictingPerson?.userAccount?.userRoles?.some(
+          (ur) => !ur.revokedAt && ur.role?.code === ActorCode.ACT_01,
+        )
+      ) {
+        throw Errors.conflict(
+          `Email '${cleanEmail}' belongs to a Super Admin system account and cannot be assigned as a student's parent/guardian.`,
         );
       }
 
@@ -291,9 +337,9 @@ export class GuardianManagementService {
             },
           });
 
-          let acct = conflictingPerson.userAccount;
-          if (!acct) {
-            acct = await tx.userAccount.create({
+          const acct =
+            conflictingPerson.userAccount ??
+            (await tx.userAccount.create({
               data: {
                 personId: conflictingPerson.id,
                 username,
@@ -304,8 +350,7 @@ export class GuardianManagementService {
                 mustChangePassword: false,
                 createdByUserId: caller.userId,
               },
-            });
-          }
+            }));
 
           await this.ensureUserRole(tx, acct.id, guardianRole.id, caller.userId);
 
@@ -467,14 +512,23 @@ export class GuardianManagementService {
       cleanName,
     });
 
-    const existingLink = await this.prisma.parentStudentLink.findUnique({
-      where: {
-        ic_03_unique_guardian_student: {
-          guardianId: guardian.id,
-          studentId: student.id,
+    const awaitsActivation = userAccount.status === 'PendingActivation' || userAccount.status === 'Invited';
+    const [existingLink, liveInvite] = await Promise.all([
+      this.prisma.parentStudentLink.findUnique({
+        where: {
+          ic_03_unique_guardian_student: {
+            guardianId: guardian.id,
+            studentId: student.id,
+          },
         },
-      },
-    });
+      }),
+      awaitsActivation
+        ? this.prisma.activationToken.findFirst({
+          where: { userId: userAccount.id, purpose: 'Activation', consumedAt: null, expiresAt: { gt: new Date() } },
+          select: { id: true },
+        })
+        : null,
+    ]);
 
     if (existingLink && existingLink.isActive && existingLink.verificationStatus !== 'Revoked') {
       throw Errors.conflict(
@@ -519,16 +573,16 @@ export class GuardianManagementService {
 
       const savedLink = existingLink
         ? await tx.parentStudentLink.update({
-            where: { id: existingLink.id },
-            data: dataPayload,
-          })
+          where: { id: existingLink.id },
+          data: dataPayload,
+        })
         : await tx.parentStudentLink.create({
-            data: {
-              guardianId: guardian!.id,
-              studentId: student.id,
-              ...dataPayload,
-            },
-          });
+          data: {
+            guardianId: guardian!.id,
+            studentId: student.id,
+            ...dataPayload,
+          },
+        });
 
       if (input.guardianManagesStudentAccount !== false) {
         await tx.student.update({
@@ -591,13 +645,7 @@ export class GuardianManagementService {
       toEmail: cleanEmail,
     };
 
-    const liveInvite =
-      userAccount.status === 'PendingActivation' || userAccount.status === 'Invited'
-        ? await this.prisma.activationToken.findFirst({
-            where: { userId: userAccount.id, purpose: 'Activation', consumedAt: null, expiresAt: { gt: new Date() } },
-            select: { id: true },
-          })
-        : null;
+
 
     if (liveInvite) {
       // Invited when the application was submitted and the link still works: keep that link (no second,
@@ -616,7 +664,7 @@ export class GuardianManagementService {
         dedupeKey: `grd_reg_${guardian.id}_${student.id}`,
       });
       emailDispatch = { sent: sentRes.sent, status: sentRes.status, error: sentRes.error || null, toEmail: guardianEmail };
-    } else if (userAccount.status === 'PendingActivation' || userAccount.status === 'Invited') {
+    } else if (awaitsActivation) {
       // No working link left (expired or used up): send a fresh invitation; only the newest link works.
       await this.prisma.activationToken.updateMany({
         where: { userId: userAccount.id, purpose: 'Activation', consumedAt: null },
@@ -803,7 +851,7 @@ export class GuardianManagementService {
     }
 
     // In-app note on the guardian's account (read once they sign in).
-    await this.prisma.notification
+    const inAppNote = this.prisma.notification
       .create({
         data: {
           recipientUserId: userAccount.id,
@@ -832,6 +880,7 @@ export class GuardianManagementService {
         emailError,
       },
     });
+    await inAppNote;
     return { guardianId: guardian.id, accountStatus: userAccount.status, reusedExistingGuardian, emailSent, emailStatus, emailError };
   }
 
@@ -897,40 +946,41 @@ export class GuardianManagementService {
       );
     }
 
-    const existingGuardian = await this.prisma.guardian.findFirst({
-      where: {
-        OR: [
-          { person: { primaryEmail: { equals: cleanEmail, mode: 'insensitive' } } },
-          { person: { userAccount: { email: { equals: cleanEmail, mode: 'insensitive' } } } },
-        ],
-      },
-      include: { person: { include: { userAccount: true } } },
-    });
+    const [existingGuardian, existingPerson, guardianRole, username] = await Promise.all([
+      this.prisma.guardian.findFirst({
+        where: {
+          OR: [
+            { person: { primaryEmail: { equals: cleanEmail, mode: 'insensitive' } } },
+            { person: { userAccount: { email: { equals: cleanEmail, mode: 'insensitive' } } } },
+          ],
+        },
+        include: { person: { include: { userAccount: true } } },
+      }),
+      this.prisma.person.findFirst({
+        where: {
+          OR: [
+            { primaryEmail: { equals: cleanEmail, mode: 'insensitive' } },
+            { userAccount: { email: { equals: cleanEmail, mode: 'insensitive' } } },
+          ],
+        },
+        include: { student: true, userAccount: true },
+      }),
+      this.prisma.role.findUnique({ where: { code: ActorCode.ACT_12 } }),
+      this.ensureUniqueUsername(cleanName),
+    ]);
     if (existingGuardian) {
       throw Errors.conflict(
         `A guardian account already exists for '${cleanEmail}' (${this.formatPersonName(existingGuardian.person)}). Use Link Student to attach wards without duplicating accounts.`,
       );
     }
 
-    const existingPerson = await this.prisma.person.findFirst({
-      where: {
-        OR: [
-          { primaryEmail: { equals: cleanEmail, mode: 'insensitive' } },
-          { userAccount: { email: { equals: cleanEmail, mode: 'insensitive' } } },
-        ],
-      },
-      include: { student: true, userAccount: true },
-    });
     if (existingPerson?.student) {
       throw Errors.conflict(
         `Email '${cleanEmail}' is already assigned to a student account.`,
       );
     }
 
-    const guardianRole = await this.prisma.role.findUnique({ where: { code: ActorCode.ACT_12 } });
     if (!guardianRole) throw Errors.notFound('Guardian role ACT-12 missing.');
-
-    const username = await this.ensureUniqueUsername(cleanName);
     const placeholderHash = await argon2.hash(crypto.randomBytes(24).toString('hex'), {
       type: argon2.argon2id,
     });
@@ -939,23 +989,23 @@ export class GuardianManagementService {
     const created = await this.prisma.$transaction(async (tx) => {
       const person = existingPerson
         ? await tx.person.update({
-            where: { id: existingPerson.id },
-            data: {
-              primaryPhone: existingPerson.primaryPhone || cleanPhone,
-              primaryEmail: existingPerson.primaryEmail || cleanEmail,
-            },
-          })
+          where: { id: existingPerson.id },
+          data: {
+            primaryPhone: existingPerson.primaryPhone || cleanPhone,
+            primaryEmail: existingPerson.primaryEmail || cleanEmail,
+          },
+        })
         : await tx.person.create({
-            data: {
-              firstName,
-              middleName,
-              lastName,
-              gender: 'Unspecified',
-              primaryPhone: cleanPhone,
-              primaryEmail: cleanEmail,
-              addressJson: body.address ? { street: body.address.trim() } : Prisma.JsonNull,
-            },
-          });
+          data: {
+            firstName,
+            middleName,
+            lastName,
+            gender: 'Unspecified',
+            primaryPhone: cleanPhone,
+            primaryEmail: cleanEmail,
+            addressJson: body.address ? { street: body.address.trim() } : Prisma.JsonNull,
+          },
+        });
 
       const guardian = await tx.guardian.create({
         data: {
@@ -971,16 +1021,16 @@ export class GuardianManagementService {
       const account = existingPerson?.userAccount
         ? existingPerson.userAccount
         : await tx.userAccount.create({
-            data: {
-              personId: person.id,
-              username,
-              email: cleanEmail,
-              phone: cleanPhone,
-              passwordHash: placeholderHash,
-              status: 'PendingActivation',
-              createdByUserId: caller.userId,
-            },
-          });
+          data: {
+            personId: person.id,
+            username,
+            email: cleanEmail,
+            phone: cleanPhone,
+            passwordHash: placeholderHash,
+            status: 'PendingActivation',
+            createdByUserId: caller.userId,
+          },
+        });
 
       await this.ensureUserRole(tx, account.id, guardianRole.id, caller.userId);
 
@@ -1087,10 +1137,10 @@ export class GuardianManagementService {
         data: {
           ...(nameParts
             ? {
-                firstName: nameParts.firstName,
-                middleName: nameParts.middleName,
-                lastName: nameParts.lastName,
-              }
+              firstName: nameParts.firstName,
+              middleName: nameParts.middleName,
+              lastName: nameParts.lastName,
+            }
             : {}),
           ...(cleanEmail ? { primaryEmail: cleanEmail } : {}),
           ...(cleanPhone ? { primaryPhone: cleanPhone } : {}),
@@ -1273,20 +1323,24 @@ export class GuardianManagementService {
     },
     caller: { userId: string; actorCode: string },
   ) {
-    const student = await this.prisma.student.findFirst({
-      where: body.studentId
-        ? { id: body.studentId }
-        : body.studentCode
-        ? { studentCode: body.studentCode.trim() }
-        : { id: '00000000-0000-0000-0000-000000000000' },
-    });
+    const [student, existing] = await Promise.all([
+      this.prisma.student.findFirst({
+        where: body.studentId
+          ? { id: body.studentId }
+          : body.studentCode
+            ? { studentCode: body.studentCode.trim() }
+            : { id: '00000000-0000-0000-0000-000000000000' },
+      }),
+      body.guardianId
+        ? this.prisma.guardian.findUnique({
+          where: { id: body.guardianId },
+          include: { person: { include: { userAccount: true } } },
+        })
+        : null,
+    ]);
     if (!student) throw Errors.notFound('Target student not found.');
 
     if (body.guardianId) {
-      const existing = await this.prisma.guardian.findUnique({
-        where: { id: body.guardianId },
-        include: { person: { include: { userAccount: true } } },
-      });
       if (!existing) throw Errors.notFound('Selected guardian not found.');
 
       return await this.provisionOrLinkGuardianForStudent(
@@ -1387,17 +1441,17 @@ export class GuardianManagementService {
             : {}),
           ...(isVerified
             ? {
-                ...(body.academicAccess !== undefined ? { academicAccess: body.academicAccess } : {}),
-                ...(body.financialAccess !== undefined ? { financialAccess: body.financialAccess } : {}),
-                ...(body.notificationAccess !== undefined
-                  ? { notificationAccess: body.notificationAccess }
-                  : {}),
-              }
+              ...(body.academicAccess !== undefined ? { academicAccess: body.academicAccess } : {}),
+              ...(body.financialAccess !== undefined ? { financialAccess: body.financialAccess } : {}),
+              ...(body.notificationAccess !== undefined
+                ? { notificationAccess: body.notificationAccess }
+                : {}),
+            }
             : {
-                academicAccess: false,
-                financialAccess: false,
-                notificationAccess: false,
-              }),
+              academicAccess: false,
+              financialAccess: false,
+              notificationAccess: false,
+            }),
         },
       });
 
@@ -1471,16 +1525,16 @@ export class GuardianManagementService {
           remarks: body.remarks?.trim() || link.remarks,
           rejectionReason:
             body.decision === 'Rejected' ||
-            body.decision === 'MoreDocumentsRequested' ||
-            body.decision === 'Revoked'
+              body.decision === 'MoreDocumentsRequested' ||
+              body.decision === 'Revoked'
               ? reasonText
               : null,
           ...(isRevoked
             ? {
-                deactivatedAt: new Date(),
-                deactivatedByUserId: caller.userId,
-                deactivationReason: reasonText,
-              }
+              deactivatedAt: new Date(),
+              deactivatedByUserId: caller.userId,
+              deactivationReason: reasonText,
+            }
             : {}),
         },
       });
@@ -1510,8 +1564,8 @@ export class GuardianManagementService {
             body.decision === 'Verified'
               ? 'APPROVE'
               : body.decision === 'Revoked'
-              ? 'REVOKE'
-              : 'REJECT',
+                ? 'REVOKE'
+                : 'REJECT',
           actorUserId: caller.userId,
           actorCode: caller.actorCode,
           beforeState: { verificationStatus: link.verificationStatus },
@@ -1587,7 +1641,7 @@ export class GuardianManagementService {
     const [pendingPage, historyPage, allPage, guardianPage, statsRows, grades, sections, years, users] =
       await Promise.all([
         linkPage(Prisma.sql`l.is_active AND l.verification_status IN ('Pending', 'MoreDocumentsRequested')`),
-        linkPage(Prisma.sql`l.verification_status <> 'Pending'`),
+        linkPage(Prisma.sql`l.verification_status NOT IN ('Pending', 'MoreDocumentsRequested')`),
         linkPage(Prisma.sql`TRUE`),
         this.prisma.$queryRaw<Array<{ id: string; total: number }>>`
           SELECT g.id, COUNT(*) OVER()::int AS total
@@ -1637,87 +1691,74 @@ export class GuardianManagementService {
     const pageGuardianIds = guardianPage.map((r) => r.id);
 
     // Full rows for the page links, plus every link of the listed guardians (their `links` and counts).
-    const links =
+    // The guardians, documents and activation emails of those rows are read in the same trip.
+    const [links, guardians, files, emailAudits] = await Promise.all([
       pageLinkIds.length || pageGuardianIds.length
-        ? await this.prisma.parentStudentLink.findMany({
-            where: { OR: [{ id: { in: pageLinkIds } }, { guardianId: { in: pageGuardianIds } }] },
-            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-            include: {
-              student: {
-                select: {
-                  studentCode: true,
-                  person: { select: { firstName: true, middleName: true, lastName: true } },
-                  enrollments: {
-                    orderBy: { enrolledAt: 'desc' },
-                    take: 1,
-                    select: { gradeId: true, sectionId: true, academicYearId: true },
-                  },
+        ? this.prisma.parentStudentLink.findMany({
+          where: { OR: [{ id: { in: pageLinkIds } }, { guardianId: { in: pageGuardianIds } }] },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          include: {
+            student: {
+              select: {
+                studentCode: true,
+                person: { select: { firstName: true, middleName: true, lastName: true } },
+                enrollments: {
+                  orderBy: { enrolledAt: 'desc' },
+                  take: 1,
+                  select: { gradeId: true, sectionId: true, academicYearId: true },
                 },
               },
             },
-          })
-        : [];
-    const linkById = new Map(links.map((l) => [l.id, l]));
-    const neededGuardianIds = Array.from(
-      new Set([
-        ...pageGuardianIds,
-        ...pageLinkIds.map((id) => linkById.get(id)?.guardianId).filter((v): v is string => Boolean(v)),
-      ]),
-    );
-    const fileIds = Array.from(
-      new Set(
-        pageLinkIds
-          .map((id) => linkById.get(id)?.legalDocumentFileId)
-          .filter((v): v is string => Boolean(v)),
-      ),
-    );
-
-    const [guardians, files, emailAudits] = await Promise.all([
-      neededGuardianIds.length
+          },
+        })
+        : [],
+      pageLinkIds.length || pageGuardianIds.length
         ? this.prisma.guardian.findMany({
-            where: { id: { in: neededGuardianIds } },
-            select: {
-              id: true,
-              personId: true,
-              nationalId: true,
-              address: true,
-              occupation: true,
-              preferredChannel: true,
-              defaultRelationship: true,
-              notes: true,
-              person: {
-                select: {
-                  firstName: true,
-                  middleName: true,
-                  lastName: true,
-                  primaryEmail: true,
-                  primaryPhone: true,
-                  userAccount: {
-                    select: { id: true, username: true, email: true, status: true, activatedAt: true, lastLoginAt: true },
-                  },
+          where: { OR: [{ id: { in: pageGuardianIds } }, { parentStudentLinks: { some: { id: { in: pageLinkIds } } } }] },
+          select: {
+            id: true,
+            personId: true,
+            nationalId: true,
+            address: true,
+            occupation: true,
+            preferredChannel: true,
+            defaultRelationship: true,
+            notes: true,
+            person: {
+              select: {
+                firstName: true,
+                middleName: true,
+                lastName: true,
+                primaryEmail: true,
+                primaryPhone: true,
+                userAccount: {
+                  select: { id: true, username: true, email: true, status: true, activatedAt: true, lastLoginAt: true },
                 },
               },
             },
-          })
+          },
+        })
         : Promise.resolve([]),
-      fileIds.length
-        ? this.prisma.documentFile.findMany({
-            where: { id: { in: fileIds } },
-            select: { id: true, originalFilename: true, mimeType: true },
-          })
-        : Promise.resolve([]),
+      pageLinkIds.length
+        ? this.prisma.$queryRaw<Array<{ id: string; originalFilename: string; mimeType: string }>>`
+          SELECT DISTINCT f.id, f.original_filename AS "originalFilename", f.mime_type AS "mimeType"
+          FROM parent_student_link l
+          JOIN document_file f ON f.id = l.legal_document_file_id
+          WHERE l.id = ANY(${pageLinkIds}::uuid[])`
+        : [],
       // Latest activation email per listed guardian. Previously only the 250 newest dispatches overall
       // were consulted, so older guardians showed no dispatch at all.
       pageGuardianIds.length
         ? this.prisma.auditLog.findMany({
-            where: { targetEntity: 'Guardian', targetId: { in: pageGuardianIds }, action: 'GUARDIAN_ACTIVATION_EMAIL' },
-            orderBy: { createdAt: 'desc' },
-            take: pageGuardianIds.length * 10,
-            select: { targetId: true, afterRedacted: true, createdAt: true },
-          })
+          where: { targetEntity: 'Guardian', targetId: { in: pageGuardianIds }, action: 'GUARDIAN_ACTIVATION_EMAIL' },
+          orderBy: { createdAt: 'desc' },
+          take: pageGuardianIds.length * 10,
+          select: { targetId: true, afterRedacted: true, createdAt: true },
+        })
         : Promise.resolve([]),
     ]);
 
+    const linkById = new Map(links.map((l) => [l.id, l]));
     const guardianById = new Map(guardians.map((g) => [g.id, g]));
     const linksByGuardianId = new Map<string, typeof links>();
     for (const l of links) {
@@ -1774,13 +1815,13 @@ export class GuardianManagementService {
         legalDocumentFileId: l.legalDocumentFileId,
         legalDocument: docFile
           ? {
-              id: docFile.id,
-              documentFileId: docFile.id,
-              fileName: docFile.originalFilename,
-              mimeType: docFile.mimeType,
-              viewUrl: `/api/v1/files/${docFile.id}/view`,
-              downloadUrl: `/api/v1/files/${docFile.id}/download`,
-            }
+            id: docFile.id,
+            documentFileId: docFile.id,
+            fileName: docFile.originalFilename,
+            mimeType: docFile.mimeType,
+            viewUrl: `/api/v1/files/${docFile.id}/view`,
+            downloadUrl: `/api/v1/files/${docFile.id}/download`,
+          }
           : null,
         verifiedByUserId: l.verifiedByUserId,
         verifiedByName: l.verifiedByUserId ? userMap.get(l.verifiedByUserId) || 'Registrar' : null,
@@ -1864,10 +1905,8 @@ export class GuardianManagementService {
 
   /** The guardian's own admission applications still on the way to registration (never other guardians'). */
   async listGuardianApplications(personId: string) {
-    const guardian = await this.prisma.guardian.findUnique({ where: { personId }, select: { id: true } });
-    if (!guardian) return [];
     const apps = await this.prisma.application.findMany({
-      where: { guardianId: guardian.id, status: { notIn: ['Draft', 'Withdrawn', 'Enrolled'] }, enrolledStudentId: null },
+      where: { guardian: { personId }, status: { notIn: ['Draft', 'Withdrawn', 'Enrolled'] }, enrolledStudentId: null },
       select: { applicationNumber: true, studentName: true, gradeLevel: true, status: true, submittedAt: true, updatedAt: true },
       orderBy: { submittedAt: 'desc' },
       take: 20,
@@ -1880,6 +1919,20 @@ export class GuardianManagementService {
       submittedAt: a.submittedAt?.toISOString() ?? null,
       updatedAt: a.updatedAt.toISOString(),
     }));
+  }
+
+  /** Course and instructor names for attendance rows, by record id. */
+  private async attendanceCourse(ids: string[]) {
+    const out = new Map<string, { subjectName: string | null; subjectCode: string | null; instructorName: string | null; recordedByName: string | null }>();
+    if (!ids.length) return out;
+    const rows = await this.prisma.$queryRaw<Array<{ id: string; subjectName: string | null; subjectCode: string | null; instructorName: string | null; recordedByName: string | null }>>`
+      SELECT ar.id, sj.name AS "subjectName", sj.code AS "subjectCode", ins.full_name AS "instructorName", rb.full_name AS "recordedByName"
+        FROM attendance_record ar
+        LEFT JOIN subject sj ON sj.id = ar.subject_id
+        ${ATTENDANCE_INSTRUCTOR_JOINS}
+       WHERE ar.id = ANY(${ids}::uuid[])`;
+    for (const r of rows) out.set(r.id, { subjectName: r.subjectName, subjectCode: r.subjectCode, instructorName: r.instructorName, recordedByName: r.recordedByName });
+    return out;
   }
 
   async getGuardianPortalPayload(session: SmisSession, requestedStudentId?: string) {
@@ -1946,10 +1999,10 @@ export class GuardianManagementService {
         }),
         typeof (this.prisma as any).notification?.findMany === 'function'
           ? this.prisma.notification.findMany({
-              where: { recipientUserId: session.userId },
-              orderBy: { createdAt: 'desc' },
-              take: 40,
-            })
+            where: { recipientUserId: session.userId },
+            orderBy: { createdAt: 'desc' },
+            take: 40,
+          })
           : Promise.resolve([]),
       ]);
 
@@ -1966,10 +2019,10 @@ export class GuardianManagementService {
 
     const docRequests = verifiedStudentIds.length
       ? await this.prisma.documentRequest.findMany({
-          where: { studentId: { in: verifiedStudentIds } },
-          orderBy: { createdAt: 'desc' },
-          take: 30,
-        })
+        where: { studentId: { in: verifiedStudentIds } },
+        orderBy: { createdAt: 'desc' },
+        take: 30,
+      })
       : [];
 
     const yearMap = new Map(years.map((y) => [y.id, y]));
@@ -2006,77 +2059,77 @@ export class GuardianManagementService {
         const [academicResult, financeResult] = await Promise.all([
           canViewAcademic
             ? Promise.all([
-                this.academicRecords
-                  ? (this.academicRecords as any)
-                      .getStudentAcademicHistory(st.id, session, {
-                        student: st,
-                        years,
-                        grades,
-                        sections,
-                        streams,
-                        authorized: true,
-                      })
-                      .catch(() => null)
-                  : Promise.resolve(null),
-                activeEnr
-                  ? this.prisma.studentCourseRegistration.findMany({
-                      where: { studentEnrollmentId: activeEnr.id, status: { not: 'Dropped' } },
-                      take: 100,
-                      include: { subject: { include: { department: true } } },
-                      orderBy: [{ semester: 'asc' }, { subject: { name: 'asc' } }],
-                    })
-                  : Promise.resolve([]),
-                activeEnr?.sectionId && typeof (this.prisma as any).teacherAssignment?.findMany === 'function'
-                  ? this.prisma.teacherAssignment.findMany({
-                      where: {
-                        academicYearId: activeEnr.academicYearId,
-                        sectionId: activeEnr.sectionId,
-                        isActive: true,
-                      },
-                      take: 50,
-                      include: { employee: { include: { person: true } } },
-                      orderBy: [{ assignmentRole: 'asc' }, { createdAt: 'asc' }],
-                    })
-                  : Promise.resolve([]),
-                enrIds.length
-                  ? this.prisma.attendanceRecord.findMany({
-                      where: { studentEnrollmentId: { in: enrIds } },
-                      orderBy: { attendanceDate: 'desc' },
-                      take: 60,
-                    })
-                  : Promise.resolve([]),
-                enrIds.length
-                  ? this.prisma.digitalIdCard.findMany({
-                      where: { studentEnrollmentId: { in: enrIds }, status: 'Active' },
-                      orderBy: { issuedAt: 'desc' },
-                      take: 1,
-                    })
-                  : Promise.resolve([]),
-              ])
+              this.academicRecords
+                ? (this.academicRecords as any)
+                  .getStudentAcademicHistory(st.id, session, {
+                    student: st,
+                    years,
+                    grades,
+                    sections,
+                    streams,
+                    authorized: true,
+                  })
+                  .catch(() => null)
+                : Promise.resolve(null),
+              activeEnr
+                ? this.prisma.studentCourseRegistration.findMany({
+                  where: { studentEnrollmentId: activeEnr.id, status: { not: 'Dropped' } },
+                  take: 100,
+                  include: { subject: { include: { department: true } } },
+                  orderBy: [{ semester: 'asc' }, { subject: { name: 'asc' } }],
+                })
+                : Promise.resolve([]),
+              activeEnr?.sectionId && typeof (this.prisma as any).teacherAssignment?.findMany === 'function'
+                ? this.prisma.teacherAssignment.findMany({
+                  where: {
+                    academicYearId: activeEnr.academicYearId,
+                    sectionId: activeEnr.sectionId,
+                    isActive: true,
+                  },
+                  take: 50,
+                  include: { employee: { include: { person: true } } },
+                  orderBy: [{ assignmentRole: 'asc' }, { createdAt: 'asc' }],
+                })
+                : Promise.resolve([]),
+              enrIds.length
+                ? this.prisma.attendanceRecord.findMany({
+                  where: { studentEnrollmentId: { in: enrIds } },
+                  orderBy: { attendanceDate: 'desc' },
+                  take: 60,
+                })
+                : Promise.resolve([]),
+              enrIds.length
+                ? this.prisma.digitalIdCard.findMany({
+                  where: { studentEnrollmentId: { in: enrIds }, status: 'Active' },
+                  orderBy: { issuedAt: 'desc' },
+                  take: 1,
+                })
+                : Promise.resolve([]),
+            ])
             : Promise.resolve(null),
           canViewFinance
             ? Promise.all([
-                this.prisma.invoice.findMany({
-                  // Enrollment invoices, and a returning student's re-enrollment invoice before the Registrar links it.
-                  where: {
-                    status: { not: 'Cancelled' },
-                    OR: [{ studentEnrollmentId: { in: enrIds } }, { studentEnrollmentId: null, returningCase: { studentId: st.id } }],
-                  },
-                  include: {
-                    monthlyObligations: { select: { amountDue: true, amountAllocated: true, status: true } },
-                    // Older invoices have no period obligations: their verified payments are what was paid.
-                    payments: { where: { status: { in: ['Verified', 'Allocated', 'Receipted'] } }, select: { amount: true }, take: 50 },
-                  },
-                  take: 100,
-                  orderBy: { issuedAt: 'desc' },
-                }),
-                this.prisma.payment.findMany({
-                  where: { studentId: st.id },
-                  take: 100,
-                  include: { receipt: { select: { receiptNumber: true } } },
-                  orderBy: { createdAt: 'desc' },
-                }),
-              ])
+              this.prisma.invoice.findMany({
+                // Enrollment invoices, and a returning student's re-enrollment invoice before the Registrar links it.
+                where: {
+                  status: { not: 'Cancelled' },
+                  OR: [{ studentEnrollmentId: { in: enrIds } }, { studentEnrollmentId: null, returningCase: { studentId: st.id } }],
+                },
+                include: {
+                  monthlyObligations: { select: { amountDue: true, amountAllocated: true, status: true } },
+                  // Older invoices have no period obligations: their verified payments are what was paid.
+                  payments: { where: { status: { in: ['Verified', 'Allocated', 'Receipted'] } }, select: { amount: true }, take: 50 },
+                },
+                take: 100,
+                orderBy: { issuedAt: 'desc' },
+              }),
+              this.prisma.payment.findMany({
+                where: { studentId: st.id },
+                take: 100,
+                include: { receipt: { select: { receiptNumber: true } } },
+                orderBy: { createdAt: 'desc' },
+              }),
+            ])
             : Promise.resolve(null),
         ]);
 
@@ -2100,11 +2153,13 @@ export class GuardianManagementService {
             status: cr.status,
             teacherName: teacherBySubject.get(cr.subjectId) || null,
           }));
+          const attCourse = await this.attendanceCourse(attRows.map((a: any) => a.id));
           attendance = attRows.map((a: any) => ({
             id: a.id,
             attendanceDate: a.attendanceDate.toISOString().slice(0, 10),
-            periodNo: a.periodNo ?? 1,
+            periodNo: a.periodNo ?? null,
             status: a.status,
+            ...(attCourse.get(a.id) ?? { subjectName: null, subjectCode: null, instructorName: null, recordedByName: null }),
           }));
           digitalIdCard = idCards[0] || null;
           enrollmentsList = st.enrollments.map((e) => ({
@@ -2173,10 +2228,10 @@ export class GuardianManagementService {
         const cohortRankLabel = latestYear?.annual?.annualRank
           ? `Annual Rank #${latestYear.annual.annualRank} / ${latestYear.annual.cohortSize}`
           : latestYear?.semester2?.rank
-          ? `Sem 2 Rank #${latestYear.semester2.rank} / ${latestYear.semester2.cohortSize}`
-          : latestYear?.semester1?.rank
-          ? `Sem 1 Rank #${latestYear.semester1.rank} / ${latestYear.semester1.cohortSize}`
-          : 'Awaiting Cohort Ranking';
+            ? `Sem 2 Rank #${latestYear.semester2.rank} / ${latestYear.semester2.cohortSize}`
+            : latestYear?.semester1?.rank
+              ? `Sem 1 Rank #${latestYear.semester1.rank} / ${latestYear.semester1.cohortSize}`
+              : 'Awaiting Cohort Ranking';
 
         const presentCount = attendance.filter((a: any) => a.status === 'Present').length;
         const attendancePct =
@@ -2317,11 +2372,11 @@ export class GuardianManagementService {
         : activeWard?.studentCode || '',
       timestamp: n.createdAt
         ? new Date(n.createdAt).toLocaleString('en-US', {
-            month: 'short',
-            day: 'numeric',
-            hour: '2-digit',
-            minute: '2-digit',
-          })
+          month: 'short',
+          day: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+        })
         : 'Synced',
       isRead: Boolean(n.readAt),
       source: 'notification' as const,
@@ -2453,9 +2508,13 @@ export class GuardianManagementService {
                 COALESCE((
                   SELECT json_agg(ar_row)
                   FROM (
-                    SELECT ar.id, ar.attendance_date AS "attendanceDate", ar.period_no AS "periodNo", ar.status
+                    SELECT ar.id, ar.attendance_date AS "attendanceDate", ar.period_no AS "periodNo", ar.status,
+                           sj.name AS "subjectName", sj.code AS "subjectCode",
+                           ins.full_name AS "instructorName", rb.full_name AS "recordedByName"
                       FROM attendance_record ar
                       JOIN student_enrollment se ON se.id = ar.student_enrollment_id
+                      LEFT JOIN subject sj ON sj.id = ar.subject_id
+                      ${ATTENDANCE_INSTRUCTOR_JOINS}
                      WHERE se.student_id = s.id
                      ORDER BY ar.attendance_date DESC
                      LIMIT 60
@@ -2693,23 +2752,27 @@ export class GuardianManagementService {
         const enrolledSubjects = canViewAcademic && Array.isArray(link.course_regs) ? link.course_regs : [];
         const attendance = canViewAcademic
           ? (Array.isArray(link.attendance_rows) ? link.attendance_rows : []).map((a: any) => ({
-              id: a.id,
-              attendanceDate: String(a.attendanceDate).slice(0, 10),
-              periodNo: a.periodNo ?? 1,
-              status: a.status,
-            }))
+            id: a.id,
+            attendanceDate: String(a.attendanceDate).slice(0, 10),
+            periodNo: a.periodNo ?? null,
+            status: a.status,
+            subjectName: a.subjectName ?? null,
+            subjectCode: a.subjectCode ?? null,
+            instructorName: a.instructorName ?? null,
+            recordedByName: a.recordedByName ?? null,
+          }))
           : [];
         const digitalIdCard = canViewAcademic ? link.digital_id_card || null : null;
         const enrollmentsList = canViewAcademic
           ? enrollments.map((e) => ({
-              id: e.id,
-              academicYearId: e.academicYearId,
-              academicYear: yearMap.get(e.academicYearId)?.name || '',
-              gradeName: gradeMap.get(e.gradeId)?.name || '',
-              sectionName: e.sectionId ? sectionMap.get(e.sectionId)?.name || null : null,
-              streamName: e.streamId ? streamMap.get(e.streamId)?.name || null : null,
-              status: e.status,
-            }))
+            id: e.id,
+            academicYearId: e.academicYearId,
+            academicYear: yearMap.get(e.academicYearId)?.name || '',
+            gradeName: gradeMap.get(e.gradeId)?.name || '',
+            sectionName: e.sectionId ? sectionMap.get(e.sectionId)?.name || null : null,
+            streamName: e.streamId ? streamMap.get(e.streamId)?.name || null : null,
+            status: e.status,
+          }))
           : [];
 
         const invoices: any[] = canViewFinance && Array.isArray(link.invoices) ? link.invoices : [];
@@ -2737,10 +2800,10 @@ export class GuardianManagementService {
         const cohortRankLabel = latestYear?.annual?.annualRank
           ? `Annual Rank #${latestYear.annual.annualRank} / ${latestYear.annual.cohortSize}`
           : latestYear?.semester2?.rank
-          ? `Sem 2 Rank #${latestYear.semester2.rank} / ${latestYear.semester2.cohortSize}`
-          : latestYear?.semester1?.rank
-          ? `Sem 1 Rank #${latestYear.semester1.rank} / ${latestYear.semester1.cohortSize}`
-          : 'Awaiting Cohort Ranking';
+            ? `Sem 2 Rank #${latestYear.semester2.rank} / ${latestYear.semester2.cohortSize}`
+            : latestYear?.semester1?.rank
+              ? `Sem 1 Rank #${latestYear.semester1.rank} / ${latestYear.semester1.cohortSize}`
+              : 'Awaiting Cohort Ranking';
 
         const presentCount = attendance.filter((a: any) => a.status === 'Present').length;
         const attendancePct =
@@ -2925,14 +2988,14 @@ export class GuardianManagementService {
     });
 
     if (body.actionType === 'INQUIRY') {
-      await this.prisma.documentRequest.create({
-        data: {
-          studentId: link.studentId,
-          requestedByUserId: session.userId,
-          docType: body.subject?.slice(0, 60) || 'GuardianInquiry',
-          status: 'Submitted',
-        },
-      });
+      // Same table as academic document requests (Registrar "Academic Requests" docket); the message is kept
+      // as the request's purpose so the Registrar can read and answer it there.
+      const subject = (body.subject || '').trim().slice(0, 60) || 'GuardianInquiry';
+      const message = (body.message || '').trim().slice(0, 2000) || null;
+      await this.prisma.$executeRaw`
+        INSERT INTO document_request (id, student_id, requested_by_user_id, doc_type, status, purpose, created_at, updated_at)
+        VALUES (gen_random_uuid(), ${link.studentId}::uuid, ${session.userId}::uuid, ${subject}, 'Submitted', ${message},
+                CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`;
     }
 
     this.publishSync('GUARDIAN_ACTION_SUBMITTED', link.studentId);

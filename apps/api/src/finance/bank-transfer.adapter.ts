@@ -53,9 +53,20 @@ export class BankDirectTransferAdapter {
       throw Errors.validation('Bank deposit slip reference is required.');
     }
 
-    const payment = await this.prisma.payment.findUnique({
-      where: { id: dto.paymentId },
-    });
+    const providerRef = `${dto.bankName}:${dto.depositReference.trim()}`;
+    const [payment, existingRef] = await Promise.all([
+      this.prisma.payment.findUnique({
+        where: { id: dto.paymentId },
+      }),
+      // Verify IC-07: uniqueness of providerReference
+      this.prisma.payment.findFirst({
+        where: {
+          provider: 'bank_transfer',
+          providerReference: providerRef,
+          id: { not: dto.paymentId },
+        },
+      }),
+    ]);
 
     if (!payment) {
       throw Errors.notFound(`Payment ${dto.paymentId} not found.`);
@@ -64,17 +75,6 @@ export class BankDirectTransferAdapter {
     if (payment.status !== 'Initiated') {
       throw Errors.conflict(`Cannot attach bank slip to payment with status '${payment.status}'.`);
     }
-
-    const providerRef = `${dto.bankName}:${dto.depositReference.trim()}`;
-
-    // Verify IC-07: uniqueness of providerReference
-    const existingRef = await this.prisma.payment.findFirst({
-      where: {
-        provider: 'bank_transfer',
-        providerReference: providerRef,
-        id: { not: dto.paymentId },
-      },
-    });
 
     if (existingRef) {
       throw Errors.conflict(

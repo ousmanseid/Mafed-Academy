@@ -225,6 +225,59 @@ describe('MarksLockService (MOD-08, BR-019, PR-05, IC-06, WF-07, EV-06, TC-036, 
         service.publishExaminationResults({ examinationId: examId, gradeId }, publisherUserId),
       ).rejects.toThrow(SmisDomainError);
     });
+
+    it('excludes admissionSemester >= 2 and TransferHistorical Semester 1 registrations from package counts and completeness checks', async () => {
+      mockPrisma.academicYear = {
+        findFirst: vi.fn().mockResolvedValue({ id: 'ay-1' }),
+        findUnique: vi.fn().mockResolvedValue({ name: '2026/2027', code: '2026-2027' }),
+      };
+      mockPrisma.examination.findMany = vi.fn().mockResolvedValue([
+        { id: examId, name: 'S1 Final', status: 'Active', gradeId, termId: 't1' },
+      ]);
+      mockPrisma.term.findUnique.mockResolvedValue({ id: 't1', name: 'Semester 1', sequenceNo: 1 });
+      mockPrisma.term.findMany = vi.fn().mockResolvedValue([{ id: 't1', name: 'Semester 1', sequenceNo: 1 }]);
+      mockPrisma.grade = { findMany: vi.fn().mockResolvedValue([{ id: gradeId, name: 'Grade 9' }]) };
+      mockPrisma.section = { findMany: vi.fn().mockResolvedValue([{ id: 'sec-9a', name: 'Section A', gradeId }]) };
+      mockPrisma.subject = { findMany: vi.fn().mockResolvedValue([{ id: 'math-1', name: 'Mathematics', code: 'MATH9' }]) };
+      mockPrisma.resultPublication.findMany = vi.fn().mockResolvedValue([]);
+      mockPrisma.userAccount = { findMany: vi.fn().mockResolvedValue([{ id: 't-math', person: { firstName: 'Yordanos', lastName: 'Akele' } }]) };
+      mockPrisma.studentAcademicRecord = {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            studentId: 'stu-s1-hist',
+            academicYearId: 'ay-1',
+            academicYear: '2026-2027',
+            gradeId,
+            grade: 'Grade 9',
+            semester: 'Semester 1',
+            subjectsJson: [{ subjectId: 'math-1', subjectName: 'Mathematics', score: 80, maxMarks: 100 }],
+          },
+        ]),
+      };
+      mockPrisma.markSubmission.findMany.mockResolvedValue([
+        {
+          id: 'sub-math',
+          examinationId: examId,
+          sectionId: 'sec-9a',
+          subjectId: 'math-1',
+          status: 'GradeApproved',
+          submittedAt: new Date(),
+          submittedByUserId: 't-math',
+          _count: { markSubmissionLines: 1 },
+          markApprovals: [],
+        },
+      ]);
+      mockPrisma.studentCourseRegistration.findMany.mockResolvedValue([
+        { gradeId, sectionId: 'sec-9a', subjectId: 'math-1', semester: 'Semester 1', studentEnrollmentId: 'enr-1', studentId: 'stu-1', enrollment: { admissionSemester: 1 } },
+        { gradeId, sectionId: 'sec-9a', subjectId: 'math-1', semester: 'Semester 1', studentEnrollmentId: 'enr-tx', studentId: 'stu-tx', enrollment: { admissionSemester: 2 } },
+        { gradeId, sectionId: 'sec-9a', subjectId: 'math-1', semester: 'Semester 1', studentEnrollmentId: 'enr-hist', studentId: 'stu-s1-hist', enrollment: { admissionSemester: 1 } },
+      ]);
+
+      const pkgs = await service.listPublicationPackages({ academicYearId: 'ay-1', examinationId: examId });
+      const line = pkgs.examinations[0]!.sections[0]!.subjects[0]!;
+      expect(line.registeredStudents).toBe(1);
+      expect(pkgs.examinations[0]!.sections[0]!.readyToPublish).toBe(true);
+    });
   });
 
   describe('getStudentPublishedResults', () => {

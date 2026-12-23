@@ -5,7 +5,6 @@ import { AdmissionApplicationService } from '../../src/admissions/admission-appl
 import { DocumentScreeningService } from '../../src/admissions/document-screening.service.js';
 import { DocumentVerificationService } from '../../src/admissions/document-verification.service.js';
 import { TransferVerificationService } from '../../src/admissions/transfer-verification.service.js';
-import { EntranceAssessmentService } from '../../src/admissions/entrance-assessment.service.js';
 import { AdmissionDecisionService } from '../../src/admissions/admission-decision.service.js';
 import { SeatReservationService } from '../../src/admissions/seat-reservation.service.js';
 import { OfferAcceptanceService } from '../../src/admissions/offer-acceptance.service.js';
@@ -33,7 +32,6 @@ describe('Admissions Integration Suite (WF-01, WF-02, TC-005..TC-010, UAT-01)', 
   let docScreeningService: DocumentScreeningService;
   let docVerificationService: DocumentVerificationService;
   let transferService: TransferVerificationService;
-  let assessmentService: EntranceAssessmentService;
   let decisionService: AdmissionDecisionService;
   let reservationService: SeatReservationService;
   let acceptanceService: OfferAcceptanceService;
@@ -65,10 +63,6 @@ describe('Admissions Integration Suite (WF-01, WF-02, TC-005..TC-010, UAT-01)', 
         findFirst: vi.fn(),
         create: vi.fn(),
         update: vi.fn(),
-      },
-      assessmentScore: {
-        findUnique: vi.fn(),
-        upsert: vi.fn(),
       },
       admissionDecision: {
         findUnique: vi.fn(),
@@ -133,7 +127,6 @@ describe('Admissions Integration Suite (WF-01, WF-02, TC-005..TC-010, UAT-01)', 
     docScreeningService = new DocumentScreeningService(prisma);
     docVerificationService = new DocumentVerificationService(prisma, audit);
     transferService = new TransferVerificationService(prisma, audit);
-    assessmentService = new EntranceAssessmentService(prisma, audit, config);
     decisionService = new AdmissionDecisionService(prisma, audit, transferService);
     reservationService = new SeatReservationService(prisma, audit, outbox, capacityService);
     acceptanceService = new OfferAcceptanceService(prisma, audit, capacityService, config);

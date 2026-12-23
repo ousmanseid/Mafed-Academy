@@ -2,7 +2,10 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckCircle, CreditCard, Loader2, Printer, RefreshCw } from 'lucide-react';
-import { checkChapaPayment, goToChapaCheckout, startChapaCheckout } from '@/lib/chapa-checkout';
+import { checkChapaPayment, closeCheckoutTab, goToChapaCheckout, openCheckoutTab, startChapaCheckout } from '@/lib/chapa-checkout';
+import { ChapaPaymentStatus, useChapaPaymentTracker } from '@/components/finance/chapa-payment-tracker';
+import { SecuredByChapa } from '@/components/finance/payment-provider-logos';
+import { toast } from '@/lib/toast';
 
 interface ApplicantPaymentRow {
   txRef: string;
@@ -119,9 +122,13 @@ export function ApplicantFeePayment({
       const next = unwrap<ApplicantFeeSummary>(body);
       setSummary(next);
       const appStage = next.stages?.find((st) => st.stage === 'application');
+      const hasSettledPayment = Array.isArray(next.payments) && next.payments.some((p) => p.verified);
+      const registrationFeePaid = appStage
+        ? appStage.paid || (next.financeStatus === 'Verified' && hasSettledPayment)
+        : next.financeStatus === 'Verified' && hasSettledPayment;
       onSummary?.({
         applicationStatus: next.applicationStatus,
-        registrationFeePaid: appStage ? appStage.paid : next.financeStatus === 'Verified',
+        registrationFeePaid,
       });
     } catch (e: any) {
       setError(e.message);
@@ -146,8 +153,20 @@ export function ApplicantFeePayment({
     });
   }, [summary, base, headers, load]);
 
+  const statusUrl = useCallback((r: string) => `${base}/transactions/${encodeURIComponent(r)}`, [base]);
+  const tracker = useChapaPaymentTracker({
+    scope: `app:${applicationNumber}`,
+    statusUrl,
+    headers: headers(),
+    // Applicants are often unauthenticated on /admissions/apply and /admissions/status: never open SSE there.
+    useRealtime: false,
+    onFinal: () => void load(),
+  });
+
   const pay = async (stage: 'application' | 'registration') => {
     if (busy) return;
+    // Opened inside the click so it is not blocked as a pop-up; it loads Chapa once the checkout exists.
+    const tab = openCheckoutTab();
     setBusy(stage);
     setError(null);
     try {
@@ -157,9 +176,15 @@ export function ApplicantFeePayment({
       } catch {
         // Private mode: the return page asks for the email again.
       }
-      goToChapaCheckout(out);
+      const opened = goToChapaCheckout(out, tab);
+      tracker.track(out.txRef, out.checkoutUrl, opened);
+      setBusy(null);
+      void load();
     } catch (e: any) {
-      setError(e?.message || 'Could not start the payment.');
+      closeCheckoutTab(tab);
+      const msg = e?.message || 'Could not start the payment.';
+      setError(msg);
+      toast.error('Payment could not be started', { description: msg });
       setBusy(null);
     }
   };
@@ -207,6 +232,7 @@ export function ApplicantFeePayment({
         </button>
       </div>
 
+      <ChapaPaymentStatus tracked={tracker.tracked} onCheckNow={() => void tracker.checkNow()} onClose={tracker.clear} />
 
       {error && (
         <p className="text-xs text-rose-700" role="alert">
@@ -291,6 +317,7 @@ export function ApplicantFeePayment({
                     <span>{REGISTRATION_FEE_POLICY} I agree.</span>
                   </label>
                 )}
+                <SecuredByChapa />
                 <button
                   type="button"
                   onClick={() => void pay(st.stage)}

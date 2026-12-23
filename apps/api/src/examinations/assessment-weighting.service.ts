@@ -9,9 +9,12 @@ import {
   ASSESSMENT_COMPONENTS,
   COURSE_TOTAL_MAX,
   FINAL_EXAM_MAX,
+  assessmentShares,
   canonicalComponentName,
   componentCategory,
+  examAssessments,
   followsMarkingPolicy,
+  type AssessmentCategory,
 } from './assessment-structure.js';
 
 export interface CreateAssessmentComponentDto {
@@ -43,15 +46,25 @@ export interface UpdateAssessmentComponentDto {
  * What is missing from a subject's assessment set-up (Test + Assignment + Final Examination = 100), e.g.
  * "Test is not set up. Assignment 10 + Final Examination 60 = 70 of 100 marks."
  */
-export function describeStructureProblem(components: Array<{ name: string; maxScore: unknown }>): string {
+export function describeStructureProblem(
+  components: Array<{ name: string; maxScore: unknown }>,
+  active: ReadonlyArray<AssessmentCategory> = ASSESSMENT_COMPONENTS.map((c) => c.category),
+): string {
   const present = components.map((c) => ({ category: componentCategory(c.name), name: canonicalComponentName(c.name) ?? c.name, max: Number(c.maxScore) }));
-  const missing = ASSESSMENT_COMPONENTS.filter((p) => !present.some((c) => c.category === p.category)).map((p) => p.name);
+  const required = ASSESSMENT_COMPONENTS.filter((p) => active.includes(p.category));
+  const missing = required.filter((p) => !present.some((c) => c.category === p.category)).map((p) => p.name);
   const total = Math.round(present.reduce((s, c) => s + c.max, 0) * 100) / 100;
   const parts = present.map((c) => `${c.name} ${c.max}`).join(' + ');
   const who = 'The Registrar or the Department Head sets up the assessments.';
   if (components.length === 0) return `No assessments are set up for this subject in this examination yet. ${who}`;
   const missingText = missing.length ? `${missing.join(' and ')} ${missing.length === 1 ? 'is' : 'are'} not set up. ` : '';
-  return `${missingText}${parts} = ${total} of ${COURSE_TOTAL_MAX} marks; Test and Assignment must total ${COURSE_TOTAL_MAX - FINAL_EXAM_MAX}. ${who}`;
+  const { sharedMax } = assessmentShares(active);
+  const others = required.filter((p) => p.category !== 'final').map((p) => p.name);
+  const rule =
+    active.includes('final') && others.length > 0
+      ? `${others.join(' and ')} must total ${sharedMax}.`
+      : `The assessments must total ${COURSE_TOTAL_MAX}.`;
+  return `${missingText}${parts} = ${total} of ${COURSE_TOTAL_MAX} marks; ${rule} ${who}`;
 }
 
 @Injectable()
@@ -126,20 +139,30 @@ export class AssessmentWeightingService {
       );
     }
     const category = componentCategory(name)!;
-    if (category === 'final' && maxScore !== FINAL_EXAM_MAX) {
-      throw Errors.validation(`The Final Examination is out of ${FINAL_EXAM_MAX} marks.`, undefined, 'FINAL_EXAM_MAX');
-    }
-    if (category !== 'final' && maxScore > COURSE_TOTAL_MAX - FINAL_EXAM_MAX) {
-      throw Errors.validation(
-        `${name} cannot exceed ${COURSE_TOTAL_MAX - FINAL_EXAM_MAX} marks: Test and Assignment share the ${COURSE_TOTAL_MAX - FINAL_EXAM_MAX} marks outside the Final Examination.`,
-      );
-    }
-    // Weight equals the maximum mark, so the course total is exactly Test + Assignment + Final.
+    // Weight equals the maximum mark, so the course total is exactly the sum of the assessments.
     dto = { ...dto, name, maxScore, weightPercent: maxScore };
 
-    const exam = await this.prisma.examination.findUnique({
-      where: { id: dto.examinationId },
-    });
+    const [exam, subject, activeSubmissions, existingComponents] = await Promise.all([
+      this.prisma.examination.findUnique({
+        where: { id: dto.examinationId },
+      }),
+      this.prisma.subject.findUnique({
+        where: { id: dto.subjectId },
+      }),
+      this.prisma.markSubmission.count({
+        where: {
+          examinationId: dto.examinationId,
+          subjectId: dto.subjectId,
+          status: { notIn: ['Draft', 'ReturnedToTeacher'] },
+        },
+      }),
+      this.prisma.assessmentComponent.findMany({
+        where: {
+          examinationId: dto.examinationId,
+          subjectId: dto.subjectId,
+        },
+      }),
+    ]);
 
     if (!exam) {
       throw Errors.notFound(`Examination ${dto.examinationId} not found.`);
@@ -149,9 +172,23 @@ export class AssessmentWeightingService {
       throw Errors.conflict(`Cannot configure assessment components for ${exam.status} examination.`);
     }
 
-    const subject = await this.prisma.subject.findUnique({
-      where: { id: dto.subjectId },
-    });
+    // The examination decides which assessments exist and their shares (established default: Test +
+    // Assignment + Final Examination out of 60 = 100).
+    const active = examAssessments((exam as { requiredAssessments?: string | null }).requiredAssessments);
+    if (!active.includes(category)) {
+      throw Errors.validation(`${name} is not used in this examination.`, undefined, 'ASSESSMENT_NOT_REQUIRED');
+    }
+    const { finalMax, sharedMax: shared } = assessmentShares(active);
+    if (category === 'final' && maxScore !== finalMax) {
+      throw Errors.validation(`The Final Examination is out of ${finalMax} marks.`, undefined, 'FINAL_EXAM_MAX');
+    }
+    if (category !== 'final' && maxScore > shared) {
+      throw Errors.validation(
+        active.includes('final')
+          ? `${name} cannot exceed ${shared} marks: Test and Assignment share the ${shared} marks outside the Final Examination.`
+          : `${name} cannot exceed ${shared} marks.`,
+      );
+    }
 
     if (!subject) {
       throw Errors.notFound(`Subject ${dto.subjectId} not found.`);
@@ -175,25 +212,14 @@ export class AssessmentWeightingService {
     }
 
     // Check if marks are already locked/submitted
-    const activeSubmissions = await this.prisma.markSubmission.count({
-      where: {
-        examinationId: dto.examinationId,
-        subjectId: dto.subjectId,
-        status: { notIn: ['Draft', 'ReturnedToTeacher'] },
-      },
-    });
+
 
     if (activeSubmissions > 0) {
       throw Errors.conflict('Cannot alter assessment structure while mark submissions are under active review or approved.');
     }
 
     // Calculate current total weight
-    const existingComponents = await this.prisma.assessmentComponent.findMany({
-      where: {
-        examinationId: dto.examinationId,
-        subjectId: dto.subjectId,
-      },
-    });
+
 
     if (existingComponents.some((c) => componentCategory(c.name) === category)) {
       throw Errors.conflict(`${subject.name} already has a ${name} component for this examination.`);
@@ -204,9 +230,8 @@ export class AssessmentWeightingService {
       0,
     );
 
-    // The Final Examination always takes 60 of the 100 marks, so Test and Assignment together may use at most
-    // 40: otherwise the Final could no longer be added and the course could never total 100.
-    const shared = COURSE_TOTAL_MAX - FINAL_EXAM_MAX;
+    // With a Final Examination, Test and Assignment together may use at most its complement: otherwise the Final
+    // could no longer be added and the course could never total 100.
     if (category !== 'final') {
       const otherNonFinal = existingComponents
         .filter((c) => componentCategory(c.name) !== 'final')
@@ -219,10 +244,12 @@ export class AssessmentWeightingService {
         );
       }
       // The second of Test / Assignment completes the shared marks, or the course could never total 100.
-      const otherExists = existingComponents.some((c) => {
-        const cat = componentCategory(c.name);
-        return cat !== 'final' && cat !== category;
-      });
+      // The last of the non-final assessments completes the shared marks (a lone one takes all of them).
+      const otherExists =
+        existingComponents.some((c) => {
+          const cat = componentCategory(c.name);
+          return cat !== 'final' && cat !== category;
+        }) || active.filter((c) => c !== 'final').length === 1;
       if (otherExists && otherNonFinal + maxScore !== shared) {
         throw Errors.validation(
           `Test and Assignment must total ${shared} marks: ${otherNonFinal} is already set up, so ${name} must be ${shared - otherNonFinal}.`,
@@ -280,14 +307,18 @@ export class AssessmentWeightingService {
    * Validate that all components for a subject in an exam strictly sum to 100.00%
    */
   async validateSubjectWeighting(examinationId: string, subjectId: string) {
-    const components = await this.prisma.assessmentComponent.findMany({
-      where: {
-        examinationId,
-        subjectId,
-      },
-      orderBy: { name: 'asc' },
-      take: 50,
-    });
+    const [components, exam] = await Promise.all([
+      this.prisma.assessmentComponent.findMany({
+        where: {
+          examinationId,
+          subjectId,
+        },
+        orderBy: { name: 'asc' },
+        take: 50,
+      }),
+      this.prisma.examination.findUnique({ where: { id: examinationId }, select: { requiredAssessments: true } }),
+    ]);
+    const active = examAssessments(exam?.requiredAssessments);
 
     const totalWeight = components.reduce(
       (sum, c) => sum + Number(c.weightPercent),
@@ -295,7 +326,7 @@ export class AssessmentWeightingService {
     );
 
     // Test + Assignment + Final Examination (60) = 100: one of each, not just any components summing to 100.
-    const isComplete = Math.abs(totalWeight - 100.0) < 0.001 && followsMarkingPolicy(components);
+    const isComplete = Math.abs(totalWeight - 100.0) < 0.001 && followsMarkingPolicy(components, active);
 
     return {
       examinationId,
@@ -304,7 +335,7 @@ export class AssessmentWeightingService {
       totalWeight: Math.round(totalWeight * 100) / 100,
       isValid: isComplete,
       /** Why the marks cannot be submitted yet, in words the teacher can act on (null when complete). */
-      problem: isComplete ? null : describeStructureProblem(components),
+      problem: isComplete ? null : describeStructureProblem(components, active),
       components,
     };
   }
@@ -316,6 +347,7 @@ export class AssessmentWeightingService {
     const component = await this.prisma.assessmentComponent.findUnique({
       where: { id: componentId },
       include: {
+        examination: { select: { status: true } },
         _count: {
           select: { studentMarks: true },
         },
@@ -324,6 +356,13 @@ export class AssessmentWeightingService {
 
     if (!component) {
       throw Errors.notFound(`Assessment component ${componentId} not found.`);
+    }
+
+    if (component.examination && ['Closed', 'Completed'].includes(component.examination.status)) {
+      throw Errors.illegalState(
+        `Cannot delete assessment component from a ${component.examination.status.toLowerCase()} examination.`,
+        'EXAMINATION_CLOSED',
+      );
     }
 
     if (component._count.studentMarks > 0) {

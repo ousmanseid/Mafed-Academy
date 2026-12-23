@@ -2,7 +2,8 @@
 
 import React, { useState } from 'react';
 import { useItSupportStore } from '@/lib/use-itsupport-store';
-import { Activity, Plus, CheckCircle2, AlertTriangle, Loader2 } from 'lucide-react';
+import { Activity, Plus, AlertTriangle, Loader2 } from 'lucide-react';
+import { toast } from '@/lib/toast';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -11,8 +12,6 @@ export default function ItSupportNetworkPage() {
   const { networkAps, loading, error, upsertNetworkAp } = useItSupportStore();
   const [isAdding, setIsAdding] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
 
   const [apCode, setApCode] = useState('');
   const [ssid, setSsid] = useState('MAFED-CAMPUS');
@@ -25,7 +24,6 @@ export default function ItSupportNetworkPage() {
     e.preventDefault();
     if (!apCode.trim() || !location.trim()) return;
     setSubmitting(true);
-    setFormError(null);
     try {
       await upsertNetworkAp({
         apCode: apCode.trim(),
@@ -35,14 +33,13 @@ export default function ItSupportNetworkPage() {
         ipAddress: ipAddress.trim() || undefined,
         status,
       });
-      setFeedback('Network access point saved in PostgreSQL.');
+      toast.success('Network access point saved in PostgreSQL.');
       setIsAdding(false);
       setApCode('');
       setLocation('');
       setIpAddress('');
-      setTimeout(() => setFeedback(null), 3500);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to save AP.');
+      toast.error(err instanceof Error ? err.message : 'Unable to save AP.');
     } finally {
       setSubmitting(false);
     }
@@ -72,17 +69,10 @@ export default function ItSupportNetworkPage() {
         </Button>
       </div>
 
-      {feedback && (
-        <div className="bg-[#F2F4FA] border border-[#D4DCF0] rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0B1843]">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{feedback}</span>
-        </div>
-      )}
-
-      {(error || formError) && (
+      {error && (
         <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-red-700">
           <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span>{formError || error}</span>
+          <span>{error}</span>
         </div>
       )}
 

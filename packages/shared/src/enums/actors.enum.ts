@@ -1,7 +1,7 @@
 /**
- * MAFED Academy SMIS — Official 16-Actor Inventory & Identifiers
+ * MAFED Academy SMIS — Official 15-Actor Inventory & Identifiers
  * Source Authority: Section 2.1, Table 3.3, Table 7.5, Appendix Table A3.1
- * Conflict Resolution C-01: Baseline standardises on 16 distinct actors.
+ * Note: Auditor (ACT-16) was permanently retired; see RETIRED_ACTOR_NAMES for historical audit labels.
  */
 
 export enum ActorCode {
@@ -20,13 +20,12 @@ export enum ActorCode {
   ACT_13 = 'ACT-13', // Public Visitor / Applicant
   ACT_14 = 'ACT-14', // IT Support Officer
   ACT_15 = 'ACT-15', // School Board / Management Committee
-  ACT_16 = 'ACT-16', // Auditor & Inspector (Read-only institutional audit actor)
 }
 
 export interface ActorMetadata {
   code: ActorCode;
   title: string;
-  category: 'System' | 'Staff' | 'Leadership' | 'Academic' | 'Family' | 'Public' | 'Governance' | 'Audit';
+  category: 'System' | 'Staff' | 'Leadership' | 'Academic' | 'Family' | 'Public' | 'Governance';
   authorityBoundary: string;
   requiresAppointment: boolean;
 }
@@ -137,17 +136,10 @@ export const ACTOR_REGISTRY: Record<ActorCode, ActorMetadata> = {
     authorityBoundary: 'Governance review scope (TBD-15). Access is strictly bounded to records inside assigned review packs (SC-07).',
     requiresAppointment: false,
   },
-  [ActorCode.ACT_16]: {
-    code: ActorCode.ACT_16,
-    title: 'Auditor & Inspector',
-    category: 'Audit',
-    authorityBoundary: 'Read-only institutional audit, telemetry inspection, and compliance oversight across immutable logs, finance receipts, and verified records.',
-    requiresAppointment: false,
-  },
 };
 
 /**
- * User-facing role names. Internal actor codes (ACT-01..ACT-16) stay in code, URLs,
+ * User-facing role names. Internal actor codes (ACT-01..ACT-15) stay in code, URLs,
  * APIs and audit storage; anything a person reads on screen uses these names instead.
  */
 export const ACTOR_DISPLAY_NAMES: Record<ActorCode, string> = {
@@ -166,10 +158,16 @@ export const ACTOR_DISPLAY_NAMES: Record<ActorCode, string> = {
   [ActorCode.ACT_13]: 'Applicant',
   [ActorCode.ACT_14]: 'IT Support Officer',
   [ActorCode.ACT_15]: 'Board Member',
-  [ActorCode.ACT_16]: 'Auditor',
 };
 
+/** Codes of roles that were removed from the system; kept only so historical audit rows stay readable. */
+const RETIRED_ACTOR_NAMES: Record<string, string> = { 'ACT-16': 'Auditor (retired role)' };
+
 const ACTOR_CODE_TOKEN = /\bACT[-_ ]?(0[1-9]|1[0-6])\b/gi;
+
+function nameForCode(code: string): string {
+  return ACTOR_DISPLAY_NAMES[code as ActorCode] ?? RETIRED_ACTOR_NAMES[code] ?? code;
+}
 
 /**
  * Returns the readable role name for an actor code. Accepts 'ACT-07', 'ACT_07' or the enum value.
@@ -179,11 +177,11 @@ export function getActorDisplayName(code: ActorCode | string | null | undefined,
   if (!code) return fallback;
   const normalized = String(code).trim().toUpperCase().replace(/[_ ]/, '-');
   const match = /^ACT-(0[1-9]|1[0-6])$/.exec(normalized);
-  if (match) return ACTOR_DISPLAY_NAMES[`ACT-${match[1]}` as ActorCode];
+  if (match) return nameForCode(`ACT-${match[1]}`);
   return /^ACT[-_ ]?\d+$/i.test(String(code).trim()) ? fallback : String(code);
 }
 
 /** Replaces any actor code tokens inside free text (e.g. an API message) with readable role names. */
 export function replaceActorCodesInText(text: string): string {
-  return text.replace(ACTOR_CODE_TOKEN, (_m, num: string) => ACTOR_DISPLAY_NAMES[`ACT-${num}` as ActorCode]);
+  return text.replace(ACTOR_CODE_TOKEN, (_m, num: string) => nameForCode(`ACT-${num}`));
 }

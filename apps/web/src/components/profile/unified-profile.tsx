@@ -19,6 +19,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { PhoneInput } from '@/components/ui/phone-input';
 import { clearAuthMeCache, fetchAuthMe } from '@/lib/auth-me';
+import { cachedJsonFetch, getCachedSnapshot } from '@/lib/client-cache';
+import { toast } from '@/lib/toast';
 import { NotificationPreferencesPanel } from './notification-preferences-panel';
 import {
   GuardianChildrenSection,
@@ -95,11 +97,10 @@ interface ProfileData {
   sectionErrors: string[];
 }
 
-async function getJson(url: string): Promise<{ ok: boolean; body: any }> {
+async function getJsonFresh(url: string): Promise<{ ok: boolean; body: any }> {
   try {
-    const res = await fetch(url, { cache: 'no-store', credentials: 'include' });
-    const body = await res.json().catch(() => null);
-    return { ok: res.ok, body };
+    const res = await cachedJsonFetch<any>(url, { force: true });
+    return { ok: res.ok, body: res.ok ? res.data : null };
   } catch {
     return { ok: false, body: null };
   }
@@ -120,7 +121,15 @@ async function sendJson(url: string, method: 'PUT' | 'POST', payload: unknown): 
   }
 }
 
-async function loadProfile(force: boolean): Promise<{ data: ProfileData | null; error: string | null }> {
+/** Thrown when a part of the profile has no last known answer, so nothing is shown before the server replies. */
+class NoSnapshot extends Error {}
+async function readSnapshot(url: string): Promise<{ ok: boolean; body: any }> {
+  const body = getCachedSnapshot<any>(url);
+  if (body === undefined) throw new NoSnapshot();
+  return { ok: true, body };
+}
+
+async function loadProfile(force: boolean, getJson = getJsonFresh): Promise<{ data: ProfileData | null; error: string | null }> {
   const me = await fetchAuthMe({ force });
   const user: AccountUser | undefined = me.ok ? me.data?.user : undefined;
   if (!user) {
@@ -200,8 +209,6 @@ function PersonalTab({
   const [occupation, setOccupation] = useState(initialOccupation);
   const [preferredChannel, setPreferredChannel] = useState(initialChannel);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
     setPhone(initialPhone);
@@ -219,10 +226,8 @@ function PersonalTab({
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError(null);
-    setNotice(null);
     if (phone !== initialPhone && phone && !isValidEthiopianPhone(phone)) {
-      setError(ETHIOPIAN_PHONE_FORMAT_MESSAGE);
+      toast.error(ETHIOPIAN_PHONE_FORMAT_MESSAGE);
       return;
     }
     setSaving(true);
@@ -233,7 +238,7 @@ function PersonalTab({
           ...(isStaffRecord && officeLocation.trim() !== initialOffice ? { officeLocation: officeLocation.trim() } : {}),
         });
         if (!res.ok) {
-          setError(apiErrorMessage(res.body, 'Your contact details could not be saved.'));
+          toast.error(apiErrorMessage(res.body, 'Your contact details could not be saved.'));
           return;
         }
       }
@@ -243,13 +248,13 @@ function PersonalTab({
           preferredChannel,
         });
         if (!res.ok) {
-          setError(apiErrorMessage(res.body, 'Your guardian details could not be saved.'));
+          toast.error(apiErrorMessage(res.body, 'Your guardian details could not be saved.'));
           return;
         }
       }
       clearAuthMeCache();
       await onSaved();
-      setNotice('Your profile has been updated.');
+      toast.success('Your profile has been updated.');
     } finally {
       setSaving(false);
     }
@@ -265,8 +270,6 @@ function PersonalTab({
             details below.
           </p>
         </div>
-        {notice && <Banner kind="success">{notice}</Banner>}
-        {error && <Banner kind="error">{error}</Banner>}
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
           <InfoTile label="Full name" value={person?.fullName || data.user.name} />
           <InfoTile label="Username" value={data.user.username ? `@${data.user.username}` : ''} mono />
@@ -405,18 +408,14 @@ function PasswordTab({ onChanged }: { onChanged: () => Promise<void> }) {
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setNotice(null);
     const problem = validatePasswordChange({ currentPassword, newPassword, confirmPassword });
     if (problem) {
-      setError(problem);
+      toast.error(problem);
       return;
     }
-    setError(null);
     setBusy(true);
     try {
       const res = await sendJson('/api/v1/auth/change-password', 'POST', {
@@ -425,7 +424,7 @@ function PasswordTab({ onChanged }: { onChanged: () => Promise<void> }) {
         confirmPassword,
       });
       if (!res.ok) {
-        setError(apiErrorMessage(res.body, 'Your password could not be changed.'));
+        toast.error(apiErrorMessage(res.body, 'Your password could not be changed.'));
         return;
       }
       setCurrentPassword('');
@@ -433,7 +432,7 @@ function PasswordTab({ onChanged }: { onChanged: () => Promise<void> }) {
       setConfirmPassword('');
       clearAuthMeCache();
       await onChanged();
-      setNotice('Your password has been changed. Every other signed-in session has been signed out.');
+      toast.success('Your password has been changed. Every other signed-in session has been signed out.');
     } finally {
       setBusy(false);
     }
@@ -448,8 +447,6 @@ function PasswordTab({ onChanged }: { onChanged: () => Promise<void> }) {
           this session stays signed in.
         </p>
       </div>
-      {notice && <Banner kind="success">{notice}</Banner>}
-      {error && <Banner kind="error">{error}</Banner>}
       <form onSubmit={submit} className="space-y-4">
         <PasswordField
           id="profile-current-password"
@@ -558,9 +555,19 @@ export function UnifiedProfile() {
 
   useEffect(() => {
     let active = true;
+    let fresh = false;
+    // The profile as last seen appears at once; the server's answer replaces it.
+    loadProfile(false, readSnapshot)
+      .then((result) => {
+        if (!active || fresh || !result.data) return;
+        setData(result.data);
+        setLoading(false);
+      })
+      .catch(() => undefined);
     loadProfile(false)
       .then((result) => {
         if (!active) return;
+        fresh = true;
         setData(result.data);
         setError(result.error);
       })

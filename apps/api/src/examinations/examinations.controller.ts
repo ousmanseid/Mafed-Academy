@@ -5,6 +5,7 @@ import {
   Get,
   Optional,
   Param,
+  ParseUUIDPipe,
   Patch,
   Post,
   Put,
@@ -47,6 +48,7 @@ import {
 } from './marks-audit-adjustment.service.js';
 import { StudentReportCardService } from './student-report-card.service.js';
 import { ConsolidatedResultsService } from './consolidated-results.service.js';
+import { YearResultsService } from './year-results.service.js';
 
 @Controller('examinations')
 @UseGuards(SmisAuthzGuard)
@@ -62,6 +64,7 @@ export class ExaminationsController {
     @Optional() private readonly prisma?: PrismaService,
     @Optional() private readonly examSetupService?: ExaminationSetupService,
     @Optional() private readonly consolidated?: ConsolidatedResultsService,
+    @Optional() private readonly yearResults?: YearResultsService,
   ) {}
 
   private get examSetup(): ExaminationSetupService {
@@ -164,6 +167,28 @@ export class ExaminationsController {
     @CurrentSession() session: SmisSession,
   ) {
     return await this.examSetup.updateStatus(id, body?.status, session.userId);
+  }
+
+  /** Which assessments an examination uses (Test, Assignment, Final Examination). */
+  @Patch('setup/:id/assessments')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02)
+  async setExaminationAssessments(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: { assessments?: unknown },
+    @CurrentSession() session: SmisSession,
+  ) {
+    return { success: true, data: await this.examSetup.setAssessments(id, body?.assessments, session.userId) };
+  }
+
+  /** Mark Submission: mark-entry periods per assessment type (Test, Assignment, Final) with start and end times. */
+  @Put('setup/:id/entry-windows')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02)
+  async setEntryWindows(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+    @CurrentSession() session: SmisSession,
+  ) {
+    return { success: true, data: await this.examSetup.setEntryWindows(id, body, session.userId) };
   }
 
   @Get('grade-scale')
@@ -315,6 +340,27 @@ export class ExaminationsController {
   @RequireActor(ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_02)
   async getPackageLines(@Param('markSubmissionId') markSubmissionId: string) {
     return await this.marksLock.getPackageLines(markSubmissionId);
+  }
+
+  /**
+   * The academic-year results table of a grade for the Registrar: subjects of each student with First Semester,
+   * Second Semester and Average, totals, averages and ranks (section and grade). Includes marks the Head of Grade
+   * has received but the Registrar has not yet published (flagged pending), and previous-school marks by origin.
+   */
+  @Get('results/year')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_02, ActorCode.ACT_01)
+  async getYearResults(
+    @Query('gradeId') gradeId: string,
+    @Query('academicYearId') academicYearId?: string,
+    @Query('sectionId') sectionId?: string,
+  ) {
+    const uuid = /^[0-9a-f-]{36}$/i;
+    if (!gradeId || !uuid.test(gradeId)) throw Errors.validation('gradeId is required.');
+    if (academicYearId && !uuid.test(academicYearId)) throw Errors.validation('academicYearId must be a UUID.');
+    if (sectionId && !uuid.test(sectionId)) throw Errors.validation('sectionId must be a UUID.');
+    const yearId = academicYearId || (await this.yearResults!.currentYearId());
+    const [table, years] = await Promise.all([this.yearResults!.build(yearId, gradeId, true), this.yearResults!.yearsForGrade(gradeId)]);
+    return { success: true, data: { ...this.yearResults!.slice(table, { sectionId: sectionId || null }), years } };
   }
 
   /** Examinations of a grade (and year) with their semester, for the Registrar's consolidated results view. */

@@ -43,7 +43,7 @@ export const ACTOR_AUTHORITY_BOUNDARIES: Record<
     restrictedScope: 'Cannot create fee receipts, alter tuition fee structures, or grant waivers',
   },
   [ActorCode.ACT_05]: {
-    boundarySummary: 'Application intake, applicant credential verification, and entrance exam scheduling.',
+    boundarySummary: 'Application intake, applicant credential verification, admission decisions and offers.',
     allowedScope: 'Applicant intake screening, birth cert verification, screening status',
     restrictedScope: 'Cannot matriculate applicants directly without Registrar clearance',
   },
@@ -96,11 +96,6 @@ export const ACTOR_AUTHORITY_BOUNDARIES: Record<
     boundarySummary: 'Read-only strategic oversight, quarterly financial statements, accreditation reviews, and governance audit pack.',
     allowedScope: 'Quarterly academic analytics, board packs, financial balance sheets',
     restrictedScope: 'Strictly read-only; cannot modify individual operational records',
-  },
-  [ActorCode.ACT_16]: {
-    boundarySummary: 'Read-only compliance inspection, immutable audit logs, financial reconciliation, and grading verifications.',
-    allowedScope: 'Read-only forensic audit trail, tax receipts, grade lock logs',
-    restrictedScope: 'Strictly read-only; all database queries cryptographically logged',
   },
 };
 

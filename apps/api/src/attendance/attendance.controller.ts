@@ -31,6 +31,7 @@ import {
   type SubmitAbsenceExplanationDto,
   type ReviewAbsenceExplanationDto,
 } from './attendance-correction.service.js';
+import { eager } from '../academic-ops/eager.js';
 
 /** Staff who read any student's absence thresholds (unchanged); students/parents are ownership-checked. */
 const THRESHOLD_READ_STAFF = [
@@ -90,8 +91,10 @@ export class AttendanceController {
     @Query('date') date: string,
     @CurrentSession() session?: SmisSession,
   ) {
+    // Read alongside the scope check and returned only when it passes.
+    const records$ = eager(() => this.dailyAttendanceService.getDailyAttendance(sectionId, date));
     await assertTeacherSectionScope(this.prisma, session, { sectionId });
-    return await this.dailyAttendanceService.getDailyAttendance(sectionId, date);
+    return await records$;
   }
 
   /**
@@ -271,6 +274,8 @@ export class AttendanceController {
     @Param('recordId') recordId: string,
     @CurrentSession() session?: SmisSession,
   ) {
+    // Read alongside the scope check and returned only when it passes.
+    const corrections$ = eager(() => this.correctionService.getRecordCorrections(recordId));
     if (isAssignmentScopedActor(session)) {
       const record = await this.prisma.attendanceRecord.findUnique({
         where: { id: recordId },
@@ -279,7 +284,7 @@ export class AttendanceController {
       if (!record) throw Errors.notFound(`Attendance record ${recordId} not found.`);
       await assertTeacherSectionScope(this.prisma, session, { sectionId: record.sectionId });
     }
-    return await this.correctionService.getRecordCorrections(recordId);
+    return await corrections$;
   }
 
   /**

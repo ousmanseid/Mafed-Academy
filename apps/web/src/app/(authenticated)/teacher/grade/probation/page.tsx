@@ -3,22 +3,20 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useGradeHeadStore } from '@/lib/use-gradehead-store';
-import { Activity, Plus, ArrowLeft, CheckCircle2, AlertTriangle, Loader2 } from 'lucide-react';
+import { Activity, Plus, ArrowLeft, AlertTriangle, Loader2 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { toast } from '@/lib/toast';
 
 export default function TeacherGradeProbationPage() {
   const { probation, loading, error, createProbationCase, updateProbationStatus } = useGradeHeadStore();
   const [isAdding, setIsAdding] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
 
   const [studentEnrollmentId, setStudentEnrollmentId] = useState('');
   const [triggerReason, setTriggerReason] = useState('');
   const [interventionPlan, setInterventionPlan] = useState('');
-  const [averageScore, setAverageScore] = useState('');
 
   useEffect(() => {
     if (!studentEnrollmentId && probation.students.length > 0) {
@@ -30,35 +28,33 @@ export default function TeacherGradeProbationPage() {
     e.preventDefault();
     if (!studentEnrollmentId || !triggerReason.trim() || !interventionPlan.trim()) return;
     setSubmitting(true);
-    setFormError(null);
     try {
       await createProbationCase({
         studentEnrollmentId,
         triggerReason: triggerReason.trim(),
         interventionPlan: interventionPlan.trim(),
-        ...(averageScore ? { averageScore: Number(averageScore) } : {}),
       });
-      setFeedback('Academic probation case recorded in PostgreSQL.');
+      toast.success('Academic probation case recorded in PostgreSQL.');
       setIsAdding(false);
       setTriggerReason('');
       setInterventionPlan('');
-      setAverageScore('');
-      setTimeout(() => setFeedback(null), 3500);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to save probation case.');
+      toast.error(err instanceof Error ? err.message : 'Unable to save probation case.');
     } finally {
       setSubmitting(false);
     }
   };
 
   const handleStatusUpdate = async (caseId: string, status: string) => {
-    setFormError(null);
+    if (submitting) return;
+    setSubmitting(true);
     try {
       await updateProbationStatus(caseId, status);
-      setFeedback(`Probation status updated to ${status}.`);
-      setTimeout(() => setFeedback(null), 3000);
+      toast.success(`Probation status updated to ${status}.`);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to update probation status.');
+      toast.error(err instanceof Error ? err.message : 'Unable to update probation status.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -86,17 +82,10 @@ export default function TeacherGradeProbationPage() {
         </Button>
       </div>
 
-      {feedback && (
-        <div className="bg-[#F2F4FA] border border-[#D4DCF0] rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0B1843]">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{feedback}</span>
-        </div>
-      )}
-
-      {(error || formError) && (
+      {error && (
         <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-red-700">
           <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span>{formError || error}</span>
+          <span>{error}</span>
         </div>
       )}
 
@@ -118,16 +107,10 @@ export default function TeacherGradeProbationPage() {
               </select>
             </div>
             <div>
-              <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Current Average (Optional)</label>
-              <Input
-                type="number"
-                min={0}
-                max={100}
-                step="0.1"
-                value={averageScore}
-                onChange={(e) => setAverageScore(e.target.value)}
-                placeholder="e.g., 44.5"
-              />
+              <span className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Semester Average</span>
+              <p className="h-10 flex items-center px-3 rounded-lg border border-dashed border-slate-200 text-xs text-slate-500 bg-slate-50">
+                Calculated automatically from the student&apos;s published results
+              </p>
             </div>
             <div className="md:col-span-2">
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Trigger Reason</label>
@@ -188,7 +171,7 @@ export default function TeacherGradeProbationPage() {
                     <strong>Plan:</strong> {c.interventionPlan}
                   </p>
                   <p className="text-[11px] font-mono text-slate-500 mt-1">
-                    {c.averageScore !== null ? `Avg: ${c.averageScore}% · ` : ''}
+                    {c.averageScore !== null ? `Semester avg: ${c.averageScore} · ` : 'Semester avg: not yet published · '}
                     {c.absencePercent !== null ? `Absence Rate: ${c.absencePercent}%` : ''}
                   </p>
                 </div>
@@ -196,11 +179,11 @@ export default function TeacherGradeProbationPage() {
                 {c.status !== 'Cleared' && (
                   <div className="flex gap-2 shrink-0">
                     {c.status === 'Active' && (
-                      <Button size="sm" variant="outline" onClick={() => handleStatusUpdate(c.id, 'Monitoring')} className="text-xs font-bold cursor-pointer">
+                      <Button size="sm" variant="outline" disabled={submitting} onClick={() => handleStatusUpdate(c.id, 'Monitoring')} className="text-xs font-bold cursor-pointer">
                         Move to Monitoring
                       </Button>
                     )}
-                    <Button size="sm" onClick={() => handleStatusUpdate(c.id, 'Cleared')} className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer">
+                    <Button size="sm" disabled={submitting} onClick={() => handleStatusUpdate(c.id, 'Cleared')} className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer">
                       Mark Cleared
                     </Button>
                   </div>

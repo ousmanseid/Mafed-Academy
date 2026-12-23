@@ -151,8 +151,19 @@ export class GuardianProfileService {
    * Get all linked children for a guardian with verification status (IC-04)
    */
   async getGuardianChildren(guardianId: string) {
+    return await this.findChildren({ guardianId });
+  }
+
+  /** The signed-in guardian's children in one query; the guardian record is created only when it is missing. */
+  async getChildrenOfPerson(personId: string) {
+    const links = await this.findChildren({ guardian: { personId } });
+    if (links.length === 0) await this.getOrCreateGuardianForPerson(personId);
+    return links;
+  }
+
+  private async findChildren(where: { guardianId: string } | { guardian: { personId: string } }) {
     const links = await this.prisma.parentStudentLink.findMany({
-      where: { guardianId },
+      where,
       include: {
         student: {
           include: {

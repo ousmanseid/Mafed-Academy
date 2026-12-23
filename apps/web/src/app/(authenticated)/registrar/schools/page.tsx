@@ -1,6 +1,8 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { toast } from '@/lib/toast';
 import { Building, Plus, Upload, RefreshCw, Search, Flag, CheckCircle2 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -43,7 +45,6 @@ export default function RegistrarSchoolsPage() {
   const [q, setQ] = useState('');
   const [includeInactive, setIncludeInactive] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [notice, setNotice] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
 
   const [form, setForm] = useState({ name: '', level: 'PRIMARY' as Level, subcity: '', city: 'Addis Ababa', ownership: '', source: '' });
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -52,12 +53,21 @@ export default function RegistrarSchoolsPage() {
   const [importSource, setImportSource] = useState('');
   const [resolveChoice, setResolveChoice] = useState<Record<string, string>>({});
 
+  const [debouncedQ, setDebouncedQ] = useState(q);
+  const loadSeqRef = useRef(0);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => setDebouncedQ(q.trim()), 250);
+    return () => window.clearTimeout(t);
+  }, [q]);
+
   const load = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     try {
       const qs = new URLSearchParams();
       if (levelFilter) qs.set('level', levelFilter);
-      if (q.trim()) qs.set('q', q.trim());
+      if (debouncedQ) qs.set('q', debouncedQ);
       if (includeInactive) qs.set('includeInactive', 'true');
       const [listRes, unlistedRes] = await Promise.all([
         fetch(`/api/v1/admissions/school-references/manage?${qs.toString()}`, { credentials: 'include', cache: 'no-store' }),
@@ -65,22 +75,24 @@ export default function RegistrarSchoolsPage() {
       ]);
       const listJson = await listRes.json().catch(() => null);
       const unlistedJson = await unlistedRes.json().catch(() => null);
+      if (seq !== loadSeqRef.current) return;
       if (!listRes.ok) throw new Error(extractApiError(listJson, 'Could not load the school list.'));
       setSchools(Array.isArray(listJson?.data) ? listJson.data : []);
       setUnlisted(unlistedRes.ok && Array.isArray(unlistedJson?.data) ? unlistedJson.data : []);
     } catch (err: any) {
-      setNotice({ kind: 'error', text: err?.message || 'Could not load the school list.' });
+      if (seq === loadSeqRef.current) toast.error(err?.message || 'Could not load the school list.');
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) setLoading(false);
     }
-  }, [levelFilter, q, includeInactive]);
+  }, [levelFilter, debouncedQ, includeInactive]);
 
   useEffect(() => {
     void load();
   }, [load]);
+  // Applicants submitting unlisted school names, or another Registrar's edits, show up without a refresh.
+  useRealtimeSync(['admissions', 'registrar'], () => void load());
 
   const send = async (url: string, method: 'POST' | 'PATCH', body: unknown, okText: string) => {
-    setNotice(null);
     const res = await fetch(url, {
       method,
       credentials: 'include',
@@ -89,11 +101,11 @@ export default function RegistrarSchoolsPage() {
     });
     const json = await res.json().catch(() => null);
     if (!res.ok || json?.success === false) {
-      setNotice({ kind: 'error', text: extractApiError(json, 'The request failed.') });
+      toast.error(extractApiError(json, 'The request failed.'));
       return null;
     }
-    setNotice({ kind: 'ok', text: okText });
-    await load();
+    toast.success(okText);
+    void load(); // confirmed by the server: close the dialog now, the list reloads behind it
     return json;
   };
 
@@ -116,18 +128,59 @@ export default function RegistrarSchoolsPage() {
     }
   };
 
-  /** One school per line: "Name, Subcity" (the subcity is optional). */
+  /** One school per row (RFC-4180 CSV): "Name, Subcity" (supports quoted commas, escaped quotes, CRLF, optional header). */
   const submitImport = async () => {
-    const rows = importText
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean)
-      .map((line) => {
-        const [name, subcity] = line.split(/[,;\t]/).map((p) => p.trim());
-        return { name, subcity: subcity || null, level: importLevel };
-      });
+    const parsedRows: string[][] = [];
+    let currentRow: string[] = [];
+    let currentCell = '';
+    let inQuotes = false;
+    for (let i = 0; i < importText.length; i += 1) {
+      const ch = importText[i];
+      const next = importText[i + 1];
+      if (inQuotes) {
+        if (ch === '"' && next === '"') {
+          currentCell += '"';
+          i += 1;
+        } else if (ch === '"') {
+          inQuotes = false;
+        } else {
+          currentCell += ch;
+        }
+      } else if (ch === '"') {
+        inQuotes = true;
+      } else if (ch === ',' || ch === ';' || ch === '\t') {
+        currentRow.push(currentCell.trim());
+        currentCell = '';
+      } else if (ch === '\r' && next === '\n') {
+        currentRow.push(currentCell.trim());
+        if (currentRow.some(Boolean)) parsedRows.push(currentRow);
+        currentRow = [];
+        currentCell = '';
+        i += 1;
+      } else if (ch === '\n' || ch === '\r') {
+        currentRow.push(currentCell.trim());
+        if (currentRow.some(Boolean)) parsedRows.push(currentRow);
+        currentRow = [];
+        currentCell = '';
+      } else {
+        currentCell += ch;
+      }
+    }
+    currentRow.push(currentCell.trim());
+    if (currentRow.some(Boolean)) parsedRows.push(currentRow);
+    const dataRows =
+      parsedRows.length > 0 && /^(school\s*)?name$/i.test(parsedRows[0]?.[0] || '')
+        ? parsedRows.slice(1)
+        : parsedRows;
+    const rows = dataRows
+      .filter((cols) => Boolean(cols[0]))
+      .map((cols) => ({
+        name: cols[0],
+        subcity: cols[1] || null,
+        level: importLevel,
+      }));
     if (rows.length === 0) {
-      setNotice({ kind: 'error', text: 'Paste at least one school name.' });
+      toast.error('Paste at least one school name.');
       return;
     }
     const json = await send(
@@ -138,12 +191,11 @@ export default function RegistrarSchoolsPage() {
     );
     if (json?.data) {
       const d = json.data;
-      setNotice({
-        kind: d.invalid?.length ? 'error' : 'ok',
-        text: `Imported ${d.created} of ${d.received}; ${d.skippedExisting} already listed${
+      (d.invalid?.length ? toast.warning : toast.success)(
+        `Imported ${d.created} of ${d.received}; ${d.skippedExisting} already listed${
           d.invalid?.length ? `; ${d.invalid.length} invalid (rows ${d.invalid.map((i: any) => i.row).join(', ')})` : ''
         }.`,
-      });
+      );
       if (!d.invalid?.length) setImportText('');
     }
   };
@@ -161,16 +213,6 @@ export default function RegistrarSchoolsPage() {
           record that source. Names typed by applicants whose school is not listed appear under review below.
         </p>
       </div>
-
-      {notice && (
-        <div
-          className={`p-3 rounded-xl border font-semibold ${
-            notice.kind === 'ok' ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-rose-50 border-rose-200 text-rose-800'
-          }`}
-        >
-          {notice.text}
-        </div>
-      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <Card className="p-5 bg-white border-slate-200 space-y-3">

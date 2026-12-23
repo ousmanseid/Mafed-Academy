@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { CheckCircle, Clock, Loader2, XCircle } from 'lucide-react';
 import { APPLICANT_PAY_EMAIL_KEY } from '@/components/admission/applicant-fee-payment';
-import { rememberedCheckoutUrl } from '@/lib/chapa-checkout';
+import { announceChapaStatus, rememberedCheckoutUrl } from '@/lib/chapa-checkout';
 
 interface AttemptView {
   txRef: string;
@@ -19,6 +19,9 @@ interface AttemptView {
   receiptIssuedAt?: string | null;
   issuedToName?: string | null;
   applicationNumber?: string | null;
+  applicationStatus?: string | null;
+  applicationFinanceStatus?: string | null;
+  workflowSynced?: boolean;
   message: string;
 }
 
@@ -95,15 +98,17 @@ function ReturnInner() {
         }
         const v: AttemptView = body?.data && !('txRef' in body) ? body.data : body;
         setView(v);
+        // Tell the MAFED Academy tab this checkout was opened from (it re-checks with the server itself).
+        if (v?.txRef) announceChapaStatus(v.txRef, v.status);
         setError(null);
         setNetworkIssue(null);
         failures = 0;
         const open = !v.verified && v.status !== 'Failed' && v.status !== 'Timeout';
-        // Verified but the receipt is still being issued: keep checking briefly so it appears here.
-        const awaitingReceipt = v.verified && !v.receiptNumber;
+        // Verified but the receipt or application status update is still finishing: keep checking briefly.
+        const awaitingSync = v.verified && (!v.receiptNumber || v.workflowSynced === false);
         count += 1;
         setPolls(count);
-        if ((open || awaitingReceipt) && count < MAX_POLLS) timer = setTimeout(tick, POLL_MS);
+        if ((open || awaitingSync) && count < MAX_POLLS) timer = setTimeout(tick, POLL_MS);
       } catch {
         if (cancelled) return;
         // Network problem or a request that took too long: retry a few times with growing pauses, then stop.
@@ -185,8 +190,14 @@ function ReturnInner() {
             className="text-left space-y-2"
             onSubmit={(e) => {
               e.preventDefault();
+              const clean = emailInput.trim().toLowerCase();
+              try {
+                if (clean) sessionStorage.setItem(APPLICANT_PAY_EMAIL_KEY, clean);
+              } catch {
+                /* storage unavailable */
+              }
               setNeedEmail(false);
-              setEmail(emailInput.trim());
+              setEmail(clean);
             }}
           >
             <label className="block text-xs font-semibold text-slate-700">
@@ -253,6 +264,11 @@ function ReturnInner() {
             </>
           )}
         </div>
+        {view && (view.verified || view.status === 'Failed') && (
+          <p className="text-[11px] text-slate-500" data-testid="close-tab-hint">
+            Your MAFED Academy tab has been updated automatically. You can close this tab and return to it.
+          </p>
+        )}
       </div>
     </main>
   );

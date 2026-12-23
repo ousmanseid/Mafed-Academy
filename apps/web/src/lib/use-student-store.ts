@@ -12,7 +12,6 @@ import {
   TimetablePeriod,
   AttendanceRecordItem,
   AssignmentItem,
-  ExaminationScheduleItem,
   PublishedResultItem,
   MonthlyFeeObligation,
   PaymentTransaction,
@@ -32,7 +31,7 @@ export function clearAllStudentState(): void {
       'timetable',
       'attendance',
       'assignments',
-      'examinations',
+      'examinations', // legacy cache key removed with exam scheduling
       'results',
       'fee_obligations',
       'payments',
@@ -150,7 +149,10 @@ function mapAttendance(a: any): AttendanceRecordItem {
     sessionType: a?.sessionType || (a?.periodNo ? 'Morning' : 'Full Day'),
     periodNo: a?.periodNo ?? undefined,
     status: a?.status,
-    recordedByTeacher: a?.recordedByTeacher || '',
+    subjectName: a?.subjectName || undefined,
+    subjectCode: a?.subjectCode || undefined,
+    instructorName: a?.instructorName || undefined,
+    recordedByTeacher: a?.recordedByName || a?.recordedByTeacher || '',
     explanationSubmitted: Boolean(explanation) || Boolean(a?.explanationSubmitted),
     explanationText: explanation?.explanationText ?? a?.explanationText,
     explanationStatus,
@@ -189,47 +191,18 @@ function mapAssignment(a: any): AssignmentItem {
           fileName: subFiles.map((f) => f.name).join(', '),
           fileSize: subFiles.map((f) => f.size).filter(Boolean).join(' + '),
           notes: sub.notes || undefined,
-          status: sub.status === 'Graded' ? 'Graded' : 'Submitted',
+          status:
+            sub.status === 'Graded'
+              ? 'Graded'
+              : sub.status === 'ResubmissionRequested' || sub.status === 'Resubmission Requested'
+                ? 'ResubmissionRequested'
+                : 'Submitted',
           score: sub.score ?? undefined,
           teacherFeedback: sub.teacherFeedback || undefined,
           gradedAt: sub.gradedAt || undefined,
           files: subFiles,
         }
       : undefined,
-  };
-}
-
-function mapExamination(e: any): ExaminationScheduleItem {
-  const window = [e.windowStart, e.windowEnd].filter(Boolean);
-  const date = window.length === 2 && window[0] !== window[1] ? `${window[0]} – ${window[1]}` : window[0] || '';
-  const paper = String(e.paperTitle || '');
-  const examType: ExaminationScheduleItem['examType'] = /final/i.test(paper)
-    ? 'Final'
-    : /practical|lab/i.test(paper)
-    ? 'Practical'
-    : /model|national/i.test(paper)
-    ? 'National Model'
-    : 'Test';
-  return {
-    id: e.id,
-    title: e.title || '',
-    subjectName: e.subjectName || '',
-    subjectCode: e.subjectCode || '',
-    paperTitle: [e.title, paper].filter(Boolean).join(' · '),
-    examType,
-    date,
-    startTime: '',
-    time: '',
-    durationMinutes: 0,
-    classroomVenue: '',
-    hall: '',
-    seatNumber: '',
-    invigilator: '',
-    maxMarks: Number(e.maxMarks || 0),
-    instructions: '',
-    isPublished: e.isPublished !== false,
-    windowStart: e.windowStart || undefined,
-    windowEnd: e.windowEnd || undefined,
   };
 }
 
@@ -265,7 +238,7 @@ function notificationCategory(raw: string, title: string): StudentNotificationIt
 const NOTIFICATION_LINKS: Record<StudentNotificationItem['category'], string> = {
   ASSIGNMENT: '/student/assignments',
   ATTENDANCE: '/student/attendance',
-  EXAMINATION: '/student/examinations',
+  EXAMINATION: '/student/results',
   RESULT: '/student/results',
   FINANCE: '/student/finance',
   SERVICE: '/student/requests',
@@ -366,9 +339,6 @@ function useStudentStoreState(enabled = true) {
   const [assignments, setAssignmentsState] = useState<AssignmentItem[]>(() =>
     getStored('assignments', [])
   );
-  const [examinations, setExaminationsState] = useState<ExaminationScheduleItem[]>(() =>
-    getStored('examinations', [])
-  );
   const [results, setResultsState] = useState<PublishedResultItem[]>(() =>
     getStored('results', [])
   );
@@ -404,7 +374,7 @@ function useStudentStoreState(enabled = true) {
   const [isLoading, setIsLoading] = useState(false);
   const [isLoaded, setIsLoaded] = useState(false);
   const reloadRef = useRef<Partial<Record<
-    'assignments' | 'examinations' | 'timetable' | 'announcements' | 'notifications' | 'requests' | 'feeTotals' | 'profile',
+    'assignments' | 'timetable' | 'announcements' | 'notifications' | 'requests' | 'feeTotals' | 'profile',
     () => Promise<void>
   >> | null>(null);
 
@@ -416,11 +386,8 @@ function useStudentStoreState(enabled = true) {
     setIsLoading(true);
 
     const fetchMyStudentProfile = () =>
-      fetch('/api/v1/students/me', {
-        cache: 'no-store',
-        credentials: 'include',
-      })
-        .then((res) => (res.ok ? res.json() : null))
+      cachedJsonFetch<any>('/api/v1/students/me', { force: true })
+        .then((res) => (res.ok ? res.data : null))
         .then((json) => {
           if (!active || !json?.success) return;
           const payload = json.data || json;
@@ -512,7 +479,7 @@ function useStudentStoreState(enabled = true) {
         })
         .catch(() => {});
 
-    // Timetable, coursework, exam schedule, announcements, notifications and requests each come from their
+    // Timetable, coursework, announcements, notifications and requests each come from their
     // own endpoint. A failed read keeps what is already shown (never replaced by invented rows).
     const loadInto = <T,>(url: string, map: (row: any) => T, set: (rows: T[]) => void, ...keys: string[]) =>
       getList(url, ...keys)
@@ -522,8 +489,6 @@ function useStudentStoreState(enabled = true) {
         .catch(() => {});
     const loadTimetable = () => loadInto('/api/v1/students/me/timetable', (p) => p as TimetablePeriod, setTimetableState);
     const loadAssignments = () => loadInto('/api/v1/students/me/assignments', mapAssignment, setAssignmentsState);
-    const loadExaminations = () =>
-      loadInto('/api/v1/students/me/examinations', mapExamination, setExaminationsState);
     const loadAnnouncements = () =>
       loadInto('/api/v1/communications/announcements/feed', mapAnnouncement, setAnnouncementsState, 'announcements');
     const loadNotifications = () =>
@@ -532,7 +497,6 @@ function useStudentStoreState(enabled = true) {
       loadInto('/api/v1/communications/requests/my-requests', mapRequest, setRequestsState, 'requests');
     reloadRef.current = {
       assignments: loadAssignments,
-      examinations: loadExaminations,
       timetable: loadTimetable,
       announcements: loadAnnouncements,
       notifications: loadNotifications,
@@ -547,23 +511,14 @@ function useStudentStoreState(enabled = true) {
     void fetchFeeTotals();
     void loadTimetable();
     void loadAssignments();
-    void loadExaminations();
     void loadAnnouncements();
     void loadNotifications();
     void loadRequests();
 
-    const syncInterval = window.setInterval(() => {
-      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
-        void fetchMyStudentProfile();
-        void fetchFeeTotals();
-        void loadAssignments();
-        void loadNotifications();
-        void loadRequests();
-      }
-    }, 60000);
+    // Live SSE (useRealtimeSync) updates changed domains immediately and handles tab-focus revalidation,
+    // so no redundant 5-endpoint 60s background poll is needed here.
     return () => {
       active = false;
-      window.clearInterval(syncInterval);
     };
   }, [enabled]);
 
@@ -632,25 +587,17 @@ function useStudentStoreState(enabled = true) {
     });
   }, []);
 
-  const reload = useCallback(async (...keys: Array<'assignments' | 'examinations' | 'timetable' | 'announcements' | 'notifications' | 'requests' | 'feeTotals' | 'profile'>) => {
+  const reload = useCallback(async (...keys: Array<'assignments' | 'timetable' | 'announcements' | 'notifications' | 'requests' | 'feeTotals' | 'profile'>) => {
     const loaders = reloadRef.current;
     if (!loaders) return;
     await Promise.all(keys.map((k) => loaders[k]?.()));
   }, []);
-  // Live server events refresh student courses, assignments, timetable, results, notifications and fee totals.
-  useRealtimeSync(
-    ['notifications', 'students', 'results', 'academics', 'finance'],
-    () =>
-      void reload(
-        'profile',
-        'assignments',
-        'examinations',
-        'timetable',
-        'announcements',
-        'notifications',
-        'feeTotals',
-      ),
-  );
+  // Live server events refresh only the slices affected by each domain, and only on the owning store instance.
+  useRealtimeSync(['notifications'], () => void reload('notifications'), enabled);
+  useRealtimeSync(['finance'], () => void reload('feeTotals'), enabled);
+  useRealtimeSync(['results'], () => void reload('profile'), enabled);
+  useRealtimeSync(['academics'], () => void reload('assignments', 'timetable'), enabled);
+  useRealtimeSync(['students'], () => void reload('profile', 'announcements', 'requests'), enabled);
 
   // 1. Update Contact Information. Only the phone number can be changed by the student (PUT /profile ->
   // /staff/me/contact, the self-service contact endpoint of every account). The home address is kept by
@@ -840,7 +787,6 @@ function useStudentStoreState(enabled = true) {
     timetable,
     attendance,
     assignments,
-    examinations,
     results,
     feeObligations,
     payments,

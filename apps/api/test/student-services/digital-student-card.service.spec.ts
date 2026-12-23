@@ -15,6 +15,7 @@ describe('DigitalStudentCardService (MOD-14, FR-023, TC-064, TC-065)', () => {
       digitalIdCard: {
         findUnique: vi.fn(),
         findFirst: vi.fn(),
+        findMany: vi.fn().mockResolvedValue([]),
         count: vi.fn(),
         create: vi.fn(),
         update: vi.fn(),
@@ -63,6 +64,7 @@ describe('DigitalStudentCardService (MOD-14, FR-023, TC-064, TC-065)', () => {
     });
 
     mockPrisma.digitalIdCard.findFirst.mockResolvedValue(null);
+    mockPrisma.digitalIdCard.findMany.mockResolvedValue([{ cardSerial: `MAFED-ID-${currentYear}-000007` }]);
     mockPrisma.digitalIdCard.count.mockResolvedValue(7);
 
     mockPrisma.digitalIdCard.create.mockImplementation(async ({ data }: any) => ({

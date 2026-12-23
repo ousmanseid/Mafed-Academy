@@ -5,6 +5,7 @@ import { LeadershipAppointmentService } from '../staff/leadership-appointment.se
 import { MarksWorkflowNotifierService } from './marks-workflow-notifier.service.js';
 import { Errors } from '@mafed/shared';
 import { bumpSyncEpoch } from '../common/sync-epoch.js';
+import { addisTodayDateOnly } from '../common/date-only.js';
 
 function assertSubmissionId(id: unknown): asserts id is string {
   if (typeof id !== 'string' || !id.trim()) {
@@ -63,42 +64,35 @@ export class MarkVerificationService {
     submission: { subjectId: string; sectionId: string },
     requestedAppointmentId?: string,
   ): Promise<string> {
-    const user = await this.prisma.userAccount.findUnique({
-      where: { id: approverUserId },
-      select: { personId: true },
-    });
+    // The reviewer, the scope of the sheet and the reviewer's active appointments are read together.
+    const today = addisTodayDateOnly();
+    const [user, subject, section, appointments] = await Promise.all([
+      this.prisma.userAccount.findUnique({ where: { id: approverUserId }, select: { personId: true } }),
+      stage === 'DepartmentHead'
+        ? this.prisma.subject.findUnique({ where: { id: submission.subjectId }, select: { departmentId: true } })
+        : null,
+      stage === 'HeadOfGrade'
+        ? this.prisma.section.findUnique({ where: { id: submission.sectionId }, select: { gradeId: true } })
+        : null,
+      this.prisma.appointment.findMany({
+        where: {
+          ...(requestedAppointmentId ? { id: requestedAppointmentId } : {}),
+          appointmentType: stage,
+          status: 'Active',
+          startDate: { lte: today },
+          endDate: { gte: today },
+          employee: { person: { userAccount: { id: approverUserId } } },
+        },
+        select: { id: true, departmentId: true, gradeId: true },
+        take: 100,
+      }),
+    ]);
     if (!user) throw Errors.forbidden('Reviewer account not found.');
-
-    let scope: { departmentId?: string; gradeId?: string } = {};
-    if (stage === 'DepartmentHead') {
-      const subject = await this.prisma.subject.findUnique({
-        where: { id: submission.subjectId },
-        select: { departmentId: true },
-      });
-      if (!subject) throw Errors.notFound('Subject for this submission was not found.');
-      scope = { departmentId: subject.departmentId };
-    } else {
-      const section = await this.prisma.section.findUnique({
-        where: { id: submission.sectionId },
-        select: { gradeId: true },
-      });
-      if (!section) throw Errors.notFound('Section for this submission was not found.');
-      scope = { gradeId: section.gradeId };
-    }
-
-    const today = new Date();
-    const appointment = await this.prisma.appointment.findFirst({
-      where: {
-        ...(requestedAppointmentId ? { id: requestedAppointmentId } : {}),
-        appointmentType: stage,
-        status: 'Active',
-        startDate: { lte: today },
-        endDate: { gte: today },
-        employee: { personId: user.personId },
-        ...scope,
-      },
-      select: { id: true },
-    });
+    if (stage === 'DepartmentHead' && !subject) throw Errors.notFound('Subject for this submission was not found.');
+    if (stage === 'HeadOfGrade' && !section) throw Errors.notFound('Section for this submission was not found.');
+    const appointment = appointments.find((a) =>
+      stage === 'DepartmentHead' ? a.departmentId === subject!.departmentId : a.gradeId === section!.gradeId,
+    );
     if (!appointment) {
       throw Errors.forbidden(
         stage === 'DepartmentHead'
@@ -114,13 +108,9 @@ export class MarkVerificationService {
     tx: any,
     submission: { examinationId: string; subjectId: string; sectionId: string },
   ) {
-    const components = await tx.assessmentComponent.findMany({
-      where: { examinationId: submission.examinationId, subjectId: submission.subjectId },
-      select: { id: true },
-    });
     await tx.studentMark.updateMany({
       where: {
-        assessmentComponentId: { in: components.map((c: { id: string }) => c.id) },
+        assessmentComponent: { examinationId: submission.examinationId, subjectId: submission.subjectId },
         studentEnrollment: { sectionId: submission.sectionId },
         status: 'LockedInSubmission',
       },
@@ -128,20 +118,21 @@ export class MarkVerificationService {
     });
   }
 
-  private async transition(
+  /** Compare-and-set on the status; returns the row as it now stands (a review changes nothing but the status). */
+  private async transition<T extends { id: string }>(
     tx: any,
-    id: string,
+    submission: T,
     fromStatuses: string[],
     toStatus: string,
-  ) {
+  ): Promise<T & { status: string }> {
     const res = await tx.markSubmission.updateMany({
-      where: { id, status: { in: fromStatuses } },
+      where: { id: submission.id, status: { in: fromStatuses } },
       data: { status: toStatus },
     });
     if (res.count !== 1) {
       throw Errors.conflict('This mark submission was already reviewed by someone else. Refresh and try again.');
     }
-    return tx.markSubmission.findUnique({ where: { id } });
+    return { ...submission, status: toStatus };
   }
 
   /**
@@ -184,7 +175,7 @@ export class MarkVerificationService {
 
     const result = await this.prisma.$transaction(async (tx) => {
       const newStatus = dto.decision === 'Approved' ? 'SubjectApproved' : 'ReturnedToTeacher';
-      const updatedSubmission = await this.transition(tx, submission.id, reviewable, newStatus);
+      const updatedSubmission = await this.transition(tx, submission, reviewable, newStatus);
 
       const approval = await tx.markApproval.create({
         data: {
@@ -222,7 +213,8 @@ export class MarkVerificationService {
     });
 
     this.logger.log(`Department Head ${approverUserId} ${dto.decision} submission ${dto.markSubmissionId}`);
-    await this.notifier?.notifyStep(
+    // Best effort (the notifier logs its own failures): the reviewer does not wait for the notices.
+    void this.notifier?.notifyStep(
       dto.markSubmissionId,
       dto.decision === 'Approved' ? 'DeptApproved' : 'DeptReturned',
       dto.comments,
@@ -238,9 +230,20 @@ export class MarkVerificationService {
    */
   async reviewHeadOfGradeMarks(dto: ReviewGradeMarksDto, approverUserId: string) {
     assertSubmissionId(dto.markSubmissionId);
-    const submission = await this.prisma.markSubmission.findUnique({
-      where: { id: dto.markSubmissionId },
-    });
+    const [submission, priorStageApproval] = await Promise.all([
+      this.prisma.markSubmission.findUnique({ where: { id: dto.markSubmissionId } }),
+      dto.decision === 'Approved' && typeof (this.prisma as any).markApproval?.findFirst === 'function'
+        ? this.prisma.markApproval.findFirst({
+            where: {
+              markSubmissionId: dto.markSubmissionId,
+              approvalStage: 'DepartmentHead',
+              decision: 'Approved',
+              approverUserId,
+            },
+            select: { id: true },
+          })
+        : null,
+    ]);
 
     if (!submission) {
       throw Errors.notFound(`Mark submission ${dto.markSubmissionId} not found.`);
@@ -259,21 +262,10 @@ export class MarkVerificationService {
     }
 
     // Also block dual-appointment self-review: the user who approved Stage 1 (DepartmentHead) cannot also approve Stage 2 (HeadOfGrade).
-    if (dto.decision === 'Approved' && typeof (this.prisma as any).markApproval?.findFirst === 'function') {
-      const priorStageApproval = await this.prisma.markApproval.findFirst({
-        where: {
-          markSubmissionId: dto.markSubmissionId,
-          approvalStage: 'DepartmentHead',
-          decision: 'Approved',
-          approverUserId,
-        },
-        select: { id: true },
-      });
-      if (priorStageApproval) {
-        throw Errors.forbidden(
-          'Separation of duties violation: the Department Head who approved Stage 1 cannot also approve Stage 2 as Head of Grade on the same submission (IC-05).',
-        );
-      }
+    if (priorStageApproval) {
+      throw Errors.forbidden(
+        'Separation of duties violation: the Department Head who approved Stage 1 cannot also approve Stage 2 as Head of Grade on the same submission (IC-05).',
+      );
     }
 
     if (dto.decision === 'Returned' && (!dto.comments || dto.comments.trim().length === 0)) {
@@ -289,7 +281,7 @@ export class MarkVerificationService {
 
     const result = await this.prisma.$transaction(async (tx) => {
       const newStatus = dto.decision === 'Approved' ? 'GradeApproved' : 'ReturnedToDeptHead';
-      const updatedSubmission = await this.transition(tx, submission.id, ['SubjectApproved'], newStatus);
+      const updatedSubmission = await this.transition(tx, submission, ['SubjectApproved'], newStatus);
 
       const approval = await tx.markApproval.create({
         data: {
@@ -323,7 +315,7 @@ export class MarkVerificationService {
     });
 
     this.logger.log(`Head of Grade ${approverUserId} ${dto.decision} submission ${dto.markSubmissionId}`);
-    await this.notifier?.notifyStep(
+    void this.notifier?.notifyStep(
       dto.markSubmissionId,
       dto.decision === 'Approved' ? 'GradeApproved' : 'GradeReturned',
       dto.comments,
@@ -351,7 +343,7 @@ export class MarkVerificationService {
       );
     }
     const result = await this.prisma.$transaction(async (tx) => {
-      const updated = await this.transition(tx, markSubmissionId, ['GradeApproved'], 'ReturnedToDeptHead');
+      const updated = await this.transition(tx, submission, ['GradeApproved'], 'ReturnedToDeptHead');
       const approval = await tx.markApproval.create({
         data: {
           markSubmissionId,
@@ -373,7 +365,7 @@ export class MarkVerificationService {
       );
       return { submission: updated, approval };
     });
-    await this.notifier?.notifyStep(markSubmissionId, 'RegistrarReturned', comments);
+    void this.notifier?.notifyStep(markSubmissionId, 'RegistrarReturned', comments);
     bumpSyncEpoch('academics');
     bumpSyncEpoch('results');
     return result;

@@ -4,7 +4,7 @@
 // Nothing is counted, ratified or invented in the browser.
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { invalidateClientCache } from './client-cache';
+import { expireClientCache } from './client-cache';
 import { cachedSectionJson, useOptionalPathname } from './route-scope';
 import { createSharedRoleStore } from './shared-role-store';
 import { extractApiError } from './api-error';
@@ -106,7 +106,9 @@ function useBoardStoreState(enabled = true) {
   const [feedbackNotice, setFeedbackNoticeState] = useState<string | null>(null);
   const [feedbackIsError, setFeedbackIsError] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [isLoaded, setIsLoaded] = useState(false);
+  // Pages whose first load has finished. Tracked per page, so a page that is still loading never says it is empty.
+  const [settledPages, setSettledPages] = useState<ReadonlySet<string>>(new Set());
+  const isLoaded = settledPages.has(pathname ?? '');
   const loadedSlicesRef = useRef<Set<string>>(new Set());
 
   const setFeedbackNotice = useCallback((message: string | null, isError = false) => {
@@ -115,18 +117,18 @@ function useBoardStoreState(enabled = true) {
   }, []);
 
   const refresh = useCallback(
-    async (force = false, _quiet = false) => {
+    async (force = false, _quiet = false, prefetchPath: string | null = null) => {
       if (!enabled) return;
       if (force) {
         loadedSlicesRef.current.clear();
-        invalidateClientCache('/api/v1/board/');
-        invalidateClientCache('/api/v1/reports/executive-overview');
+        expireClientCache('/api/v1/board/');
+        expireClientCache('/api/v1/reports/executive-overview');
       }
-      const needed = getBoardSlices(pathname).filter(
+      const needed = getBoardSlices(prefetchPath ?? pathname).filter(
         (slice) => force || !loadedSlicesRef.current.has(slice),
       );
       if (needed.length === 0) {
-        setIsLoaded(true);
+        if (!prefetchPath) setSettledPages((prev) => (prev.has(pathname ?? '') ? prev : new Set(prev).add(pathname ?? '')));
         return;
       }
 
@@ -237,8 +239,8 @@ function useBoardStoreState(enabled = true) {
       try {
         await Promise.all(jobs);
       } finally {
-        setLoadError(failures.length ? failures.join(' ') : null);
-        setIsLoaded(true);
+        if (!prefetchPath) setLoadError(failures.length ? failures.join(' ') : null);
+        if (!prefetchPath) setSettledPages((prev) => (prev.has(pathname ?? '') ? prev : new Set(prev).add(pathname ?? '')));
       }
     },
     [enabled, pathname],
@@ -310,7 +312,7 @@ function useBoardStoreState(enabled = true) {
         if (!res.ok) {
           return { ok: false, error: await extractApiError(res, `Decision could not be recorded (HTTP ${res.status}).`) };
         }
-        await refresh(true);
+        void refresh(true, true); // confirmed by the server: reload in the background
         return { ok: true };
       } catch {
         return { ok: false, error: 'Unable to reach the governance service.' };
@@ -347,7 +349,9 @@ function useBoardStoreState(enabled = true) {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ title: `Board Executive Pack (${new Date().toISOString().slice(0, 10)})` }),
+        body: JSON.stringify({
+          quarterLabel: `Board Executive Pack (${new Date().toISOString().slice(0, 10)})`,
+        }),
       });
       if (!res.ok) {
         setFeedbackNotice(await extractApiError(res, `Board pack could not be generated (HTTP ${res.status}).`), true);
@@ -380,10 +384,10 @@ function useBoardStoreState(enabled = true) {
   };
 }
 
-const sharedBoardStore = createSharedRoleStore(useBoardStoreState, (store) => void store.refresh(true), {
-  domains: ['director', 'notifications'],
+const sharedBoardStore = createSharedRoleStore(useBoardStoreState, (store) => void store.refresh(true, true), {
+  domains: ['director', 'hr', 'results', 'finance', 'notifications'],
   refresh: (store) => void store.refresh(true, true),
-});
+}, '/board');
 
 export const BoardStoreProvider = sharedBoardStore.Provider;
 export const useBoardStore = sharedBoardStore.useStore;

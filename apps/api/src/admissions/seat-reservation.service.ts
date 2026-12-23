@@ -196,9 +196,7 @@ export class SeatReservationService {
       }
 
       for (const [seatCapacityId, dec] of capacityDecrementCounts.entries()) {
-        for (let i = 0; i < dec; i++) {
-          await this.capacity.releaseReservation(seatCapacityId, tx);
-        }
+        await this.capacity.releaseReservation(seatCapacityId, tx, dec);
       }
 
       if (typeof (tx.application as any).updateMany === 'function') {
@@ -223,7 +221,7 @@ export class SeatReservationService {
             targetId: offer.id,
             eventCategory: 'Admissions',
             action: 'UPDATE',
-            actorRole: ActorCode.ACT_16,
+            actorRole: 'SYSTEM', // scheduled offer-expiry sweep, no human actor
             beforeRedacted: { status: 'OfferIssued' } as any,
             afterRedacted: { status: 'OfferExpired' } as any,
           })),
@@ -235,7 +233,7 @@ export class SeatReservationService {
               entityType: 'Offer',
               entityId: offer.id,
               action: 'UPDATE',
-              actorCode: ActorCode.ACT_16,
+              actorCode: 'SYSTEM' as any,
               beforeState: { status: 'OfferIssued' },
               afterState: { status: 'OfferExpired' },
             },

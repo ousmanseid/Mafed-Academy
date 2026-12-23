@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import { ActorCode, Errors } from '@mafed/shared';
 import { PrismaService } from '../database/prisma.service.js';
 import { semesterForTerm } from '../academics/course-enrollment.js';
@@ -11,6 +12,7 @@ import {
   componentCategory,
   type AssessmentCategory,
 } from '../examinations/assessment-structure.js';
+import { competitionRanks, mean, resolveEffectivePassMark, round2 } from '../examinations/academic-calculation.js';
 
 type Semester = 'Semester 1' | 'Semester 2';
 type RankingScope = 'Section' | 'Grade';
@@ -18,6 +20,28 @@ type RankingScope = 'Section' | 'Grade';
 const STAFF_VIEWERS = new Set<string>([ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_03, ActorCode.ACT_04]);
 const ACTIVE_ENROLLMENT = ['Active', 'Repeating'];
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const COHORT_ENROLLMENT = [...ACTIVE_ENROLLMENT, 'Completed'];
+const ENROLLMENT_SELECT = {
+  id: true, status: true, academicYearId: true, gradeId: true, sectionId: true, pathway: true, admissionSemester: true, enrolledAt: true,
+} as const;
+
+interface EnrollmentRow {
+  id: string;
+  status: string;
+  academicYearId: string;
+  gradeId: string;
+  sectionId: string | null;
+  pathway: string;
+  admissionSemester: number | null;
+  enrolledAt: Date;
+}
+
+/** A student with every enrollment (newest first), loaded in the query that authorizes the reader. */
+export interface StudentEnrollments {
+  id: string;
+  enrollments: EnrollmentRow[];
+}
 
 interface ApprovedMark {
   enrollmentId: string;
@@ -32,24 +56,8 @@ export interface RankedValue {
   cohortSize: number;
 }
 
-function round2(n: number): number {
-  return Math.round(n * 100) / 100;
-}
-
-function mean(values: number[]): number | null {
-  return values.length > 0 ? round2(values.reduce((a, b) => a + b, 0) / values.length) : null;
-}
-
-/** Competition ranking ("1, 2, 2, 4"): equal values share a rank. */
-export function competitionRanks(values: Map<string, number>): Map<string, number> {
-  const sorted = [...values.entries()].sort((a, b) => b[1] - a[1]);
-  const ranks = new Map<string, number>();
-  sorted.forEach(([key, value], idx) => {
-    const prev = idx > 0 ? sorted[idx - 1] : undefined;
-    ranks.set(key, prev && Math.abs(prev[1] - value) < 1e-9 ? ranks.get(prev[0])! : idx + 1);
-  });
-  return ranks;
-}
+// Totals, averages and ranks come from the one academic calculation module (also used by every dashboard).
+export { competitionRanks };
 
 /**
  * The student's academic results as one connected view: each Registered Course (course_registration)
@@ -59,21 +67,27 @@ export function competitionRanks(values: Map<string, number>): Map<string, numbe
  */
 @Injectable()
 export class StudentAcademicResultsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService) { }
 
   /** Resolves which student a session may read (students: self; parents: verified academic link). */
   async resolveStudentForSession(session: SmisSession, requestedStudentId?: string) {
+    return (await this.resolveStudentEnrollments(session, requestedStudentId)).id;
+  }
+
+  /** Same authorization as resolveStudentForSession, returning the enrollments read by the same query. */
+  async resolveStudentEnrollments(session: SmisSession, requestedStudentId?: string): Promise<StudentEnrollments> {
+    const enrollments = { orderBy: { enrolledAt: 'desc' }, select: ENROLLMENT_SELECT } as const;
     const requested = requestedStudentId?.trim() || undefined;
     if (session.actorCode === ActorCode.ACT_11) {
       const own = await this.prisma.student.findFirst({
         where: { person: { userAccount: { id: session.userId } } },
-        select: { id: true, studentCode: true },
+        select: { id: true, studentCode: true, enrollments },
       });
       if (!own) throw Errors.notFound('No student record is linked to this account.');
       if (requested && requested !== own.id && requested !== own.studentCode) {
         throw Errors.forbidden('Students may only view their own academic records.');
       }
-      return own.id;
+      return { id: own.id, enrollments: own.enrollments };
     }
     if (session.actorCode === ActorCode.ACT_12) {
       const links = await this.prisma.parentStudentLink.findMany({
@@ -83,7 +97,7 @@ export class StudentAcademicResultsService {
           academicAccess: true,
           guardian: { person: { userAccount: { id: session.userId } } },
         },
-        select: { studentId: true, isPrimary: true, student: { select: { studentCode: true } } },
+        select: { studentId: true, isPrimary: true, student: { select: { studentCode: true, enrollments } } },
         orderBy: { isPrimary: 'desc' },
       });
       const match = requested
@@ -92,31 +106,39 @@ export class StudentAcademicResultsService {
       if (!match) {
         throw Errors.forbidden('Parents may only view academic records of verified linked children with academic access.');
       }
-      return match.studentId;
+      return { id: match.studentId, enrollments: match.student.enrollments };
     }
     if (STAFF_VIEWERS.has(session.actorCode)) {
       if (!requested) throw Errors.validation('studentId is required.');
       const student = await this.prisma.student.findFirst({
         where: UUID_RE.test(requested) ? { OR: [{ id: requested }, { studentCode: requested }] } : { studentCode: requested },
-        select: { id: true },
+        select: { id: true, enrollments },
       });
       if (!student) throw Errors.notFound(`Student '${requested}' not found.`);
-      return student.id;
+      return student;
     }
     throw Errors.forbidden('Your role cannot view student academic records.');
   }
 
+  private async loadStudent(studentId: string): Promise<StudentEnrollments> {
+    const student = await this.prisma.student.findUnique({
+      where: { id: studentId },
+      select: { id: true, enrollments: { orderBy: { enrolledAt: 'desc' }, select: ENROLLMENT_SELECT } },
+    });
+    if (!student) throw Errors.notFound('Student not found.');
+    return student;
+  }
+
   private async loadPolicy(): Promise<{ rankingScope: RankingScope; passMark: number }> {
     const rows = await this.prisma.systemConfig.findMany({
-      where: { key: { in: ['academics.ranking_scope', 'academics.pass_mark'] } },
+      where: { key: { in: ['academics.ranking_scope', 'academics.pass_mark', 'PASSING_SCORE_PERCENTAGE'] } },
     });
     const get = (k: string) => rows.find((r) => r.key === k)?.valueJson as unknown;
     const unwrap = (v: unknown) => (v && typeof v === 'object' && 'value' in (v as any) ? (v as any).value : v);
     const scope = String(unwrap(get('academics.ranking_scope')) ?? 'Section');
-    const pass = Number(unwrap(get('academics.pass_mark')) ?? 50);
     return {
       rankingScope: scope.toLowerCase() === 'grade' ? 'Grade' : 'Section',
-      passMark: Number.isFinite(pass) && pass > 0 && pass <= 100 ? pass : 50,
+      passMark: resolveEffectivePassMark(rows),
     };
   }
 
@@ -124,41 +146,45 @@ export class StudentAcademicResultsService {
    * Approved marks per (enrollment, subject, semester) from current publications only. A semester with
    * several examinations uses their mean; a re-published (corrected) result supersedes the old one.
    */
-  private async approvedMarks(enrollmentIds: string[]): Promise<ApprovedMark[]> {
-    if (enrollmentIds.length === 0) return [];
-    const rows = await this.prisma.publishedResult.findMany({
-      where: { studentEnrollmentId: { in: enrollmentIds }, resultPublication: { isCurrent: true } },
-      select: {
-        studentEnrollmentId: true,
-        subjectId: true,
-        finalScore: true,
-        publishedAt: true,
-        resultPublication: { select: { examinationId: true } },
-      },
-    });
+  private async approvedMarks(cohort: Prisma.StudentEnrollmentWhereInput, academicYearId: string): Promise<ApprovedMark[]> {
+    const pubSelect = { id: true, examinationId: true, examination: { select: { termId: true } } } as const;
+    const termSelect = { id: true, name: true, sequenceNo: true } as const;
+    const [rows, publications, terms] = await Promise.all([
+      this.prisma.publishedResult.findMany({
+        where: { studentEnrollment: cohort, resultPublication: { isCurrent: true } },
+        select: { studentEnrollmentId: true, subjectId: true, finalScore: true, publishedAt: true, resultPublicationId: true },
+      }),
+      this.prisma.resultPublication.findMany({ where: { isCurrent: true, examination: { academicYearId } }, select: pubSelect }),
+      this.prisma.term.findMany({ where: { academicYearId }, select: termSelect }),
+    ]);
     if (rows.length === 0) return [];
-    const examIds = [...new Set(rows.map((r) => r.resultPublication.examinationId))];
-    const exams = await this.prisma.examination.findMany({
-      where: { id: { in: examIds } },
-      select: { id: true, termId: true },
-    });
-    const terms = await this.prisma.term.findMany({
-      where: { id: { in: [...new Set(exams.map((e) => e.termId))] } },
-      select: { id: true, name: true, sequenceNo: true },
-    });
-    const termSemester = new Map(terms.map((t) => [t.id, semesterForTerm(t)]));
-    const examSemester = new Map(exams.map((e) => [e.id, termSemester.get(e.termId) ?? null]));
-
+    // Publications and terms of the enrollment's year cover every row; anything filed elsewhere is still resolved.
+    const known = new Set(publications.map((p) => p.id));
+    const otherPubs = [...new Set(rows.map((r) => r.resultPublicationId).filter((id) => !known.has(id)))];
+    const pubs = otherPubs.length
+      ? [...publications, ...(await this.prisma.resultPublication.findMany({ where: { id: { in: otherPubs } }, select: pubSelect }))]
+      : publications;
+    const knownTerms = new Set(terms.map((t) => t.id));
+    const otherTerms = [...new Set(pubs.map((p) => p.examination.termId).filter((id) => !knownTerms.has(id)))];
+    const allTerms = otherTerms.length
+      ? [...terms, ...(await this.prisma.term.findMany({ where: { id: { in: otherTerms } }, select: termSelect }))]
+      : terms;
+    const pubById = new Map(pubs.map((p) => [p.id, p]));
+    const termById = new Map(allTerms.map((t) => [t.id, t]));
+    const examOf = (r: { resultPublicationId: string }) => pubById.get(r.resultPublicationId)?.examinationId ?? r.resultPublicationId;
+    const examSemester = new Map(
+      [...pubById.values()].map((p) => [p.examinationId, semesterForTerm(termById.get(p.examination.termId)) ?? null]),
+    );
     // Latest current row per (enrollment, subject, exam).
     const latest = new Map<string, (typeof rows)[number]>();
     for (const r of rows) {
-      const key = `${r.studentEnrollmentId}|${r.subjectId}|${r.resultPublication.examinationId}`;
+      const key = `${r.studentEnrollmentId}|${r.subjectId}|${examOf(r)}`;
       const prev = latest.get(key);
       if (!prev || prev.publishedAt < r.publishedAt) latest.set(key, r);
     }
     const perSemester = new Map<string, { m: Omit<ApprovedMark, 'score'>; scores: number[] }>();
     for (const r of latest.values()) {
-      const semester = examSemester.get(r.resultPublication.examinationId);
+      const semester = examSemester.get(examOf(r));
       if (!semester) continue;
       const key = `${r.studentEnrollmentId}|${r.subjectId}|${semester}`;
       const entry = perSemester.get(key) ?? {
@@ -177,27 +203,50 @@ export class StudentAcademicResultsService {
    */
   private async buildEnrollmentReport(
     enrollment: { id: string; academicYearId: string; gradeId: string; sectionId: string | null },
-    policy: { rankingScope: RankingScope; passMark: number },
+    policyInput: Promise<{ rankingScope: RankingScope; passMark: number }>,
   ) {
-    const registrations = await this.prisma.studentCourseRegistration.findMany({
-      where: { studentEnrollmentId: enrollment.id, status: { not: 'Dropped' } },
-      include: { subject: { select: { id: true, code: true, name: true } } },
-      orderBy: [{ subject: { name: 'asc' } }, { semester: 'asc' }],
-    });
-
     // MAFED policy: one overall rank per semester among all students of the same grade and academic year
-    // (never per section, never per subject).
-    const cohortWhere: { academicYearId: string; gradeId: string; sectionId?: string } = {
+    // (never per section, never per subject). The cohort is a filter, so every read runs in one round trip.
+    const cohortWhere: Prisma.StudentEnrollmentWhereInput = {
       academicYearId: enrollment.academicYearId,
       gradeId: enrollment.gradeId,
+      OR: [{ status: { in: COHORT_ENROLLMENT } }, { id: enrollment.id }],
     };
-    const cohort = await this.prisma.studentEnrollment.findMany({
-      where: { ...cohortWhere, status: { in: [...ACTIVE_ENROLLMENT, 'Completed'] } },
-      select: { id: true },
-    });
+    const teachersOf = (sectionIds: string[]) =>
+      this.prisma.teacherAssignment.findMany({
+        where: { academicYearId: enrollment.academicYearId, sectionId: { in: sectionIds }, isActive: true },
+        select: {
+          sectionId: true,
+          subjectId: true,
+          assignmentRole: true,
+          employee: { select: { person: { select: { firstName: true, middleName: true, lastName: true } } } },
+        },
+      });
+    const [policy, registrations, cohort, curricula, marks, cohortRegs, sectionTeachers] = await Promise.all([
+      policyInput,
+      this.prisma.studentCourseRegistration.findMany({
+        where: { studentEnrollmentId: enrollment.id, status: { not: 'Dropped' } },
+        include: { subject: { select: { id: true, code: true, name: true } } },
+        orderBy: [{ subject: { name: 'asc' } }, { semester: 'asc' }],
+      }),
+      this.prisma.studentEnrollment.findMany({ where: cohortWhere, select: { id: true } }),
+      this.prisma.curriculum.findMany({
+        where: { academicYearId: enrollment.academicYearId, gradeId: enrollment.gradeId },
+        select: { subjectId: true, passingMark: true, sectionId: true },
+      }),
+      this.approvedMarks(cohortWhere, enrollment.academicYearId),
+      this.prisma.studentCourseRegistration.findMany({
+        where: { enrollment: cohortWhere, status: { not: 'Dropped' } },
+        select: { studentEnrollmentId: true, subjectId: true, semester: true },
+      }),
+      enrollment.sectionId ? teachersOf([enrollment.sectionId]) : Promise.resolve([]),
+    ]);
     const cohortIds = [...new Set([enrollment.id, ...cohort.map((c) => c.id)])];
-    const marks = await this.approvedMarks(cohortIds);
-
+    // Courses registered in another section than the enrollment's own (a section change).
+    const otherSections = [
+      ...new Set(registrations.map((r) => r.sectionId).filter((id): id is string => Boolean(id) && id !== enrollment.sectionId)),
+    ];
+    const assignments = otherSections.length ? [...sectionTeachers, ...(await teachersOf(otherSections))] : sectionTeachers;
     // Per-enrollment lookups.
     const byEnrollment = new Map<string, Map<string, Partial<Record<Semester, number>>>>();
     for (const m of marks) {
@@ -209,10 +258,6 @@ export class StudentAcademicResultsService {
     }
 
     // Registered semesters per subject for every cohort member decide when a yearly average exists.
-    const cohortRegs = await this.prisma.studentCourseRegistration.findMany({
-      where: { studentEnrollmentId: { in: cohortIds }, status: { not: 'Dropped' } },
-      select: { studentEnrollmentId: true, subjectId: true, semester: true },
-    });
     const registeredSemesters = new Map<string, Set<string>>();
     for (const r of cohortRegs) {
       const key = `${r.studentEnrollmentId}|${r.subjectId}`;
@@ -263,24 +308,6 @@ export class StudentAcademicResultsService {
       return mean(values as number[]);
     };
 
-    // Teachers per (section, subject).
-    const sectionIds = [...new Set(registrations.map((r) => r.sectionId ?? enrollment.sectionId).filter(Boolean))] as string[];
-    const assignments = sectionIds.length
-      ? await this.prisma.teacherAssignment.findMany({
-        where: {
-          academicYearId: enrollment.academicYearId,
-          sectionId: { in: sectionIds },
-          subjectId: { in: registrations.map((r) => r.subjectId) },
-          isActive: true,
-        },
-        select: {
-          sectionId: true,
-          subjectId: true,
-          assignmentRole: true,
-          employee: { select: { person: { select: { firstName: true, middleName: true, lastName: true } } } },
-        },
-      })
-      : [];
     const teacherOf = (sectionId: string | null, subjectId: string) => {
       const list = assignments.filter((a) => a.sectionId === sectionId && a.subjectId === subjectId);
       const pick = list.find((a) => a.assignmentRole === 'Primary') ?? list[0];
@@ -288,10 +315,6 @@ export class StudentAcademicResultsService {
       return p ? [p.firstName, p.middleName, p.lastName].filter(Boolean).join(' ') : null;
     };
 
-    const curricula = await this.prisma.curriculum.findMany({
-      where: { academicYearId: enrollment.academicYearId, gradeId: enrollment.gradeId },
-      select: { subjectId: true, passingMark: true, sectionId: true },
-    });
     const passMarkFor = (subjectId: string) => {
       const c =
         curricula.find((x) => x.subjectId === subjectId && x.sectionId === enrollment.sectionId) ??
@@ -345,7 +368,7 @@ export class StudentAcademicResultsService {
     return {
       courses,
       summary: {
-        rankingScope: cohortWhere.sectionId ? 'Section' : 'Grade',
+        rankingScope: 'Grade',
         passMark: policy.passMark,
         semester1: rankAmong((id) => semesterAverage(id, 'Semester 1')),
         semester2: rankAmong((id) => semesterAverage(id, 'Semester 2')),
@@ -354,11 +377,8 @@ export class StudentAcademicResultsService {
     };
   }
 
-  private async enrollmentContext(enrollmentIds: string[]) {
-    const enrollments = await this.prisma.studentEnrollment.findMany({
-      where: { id: { in: enrollmentIds } },
-      select: { id: true, academicYearId: true, gradeId: true, sectionId: true, status: true, pathway: true },
-    });
+  /** Years, grades and sections named by a set of enrollments. */
+  private async enrollmentContext(enrollments: EnrollmentRow[]) {
     const [years, grades, sections] = await Promise.all([
       this.prisma.academicYear.findMany({
         where: { id: { in: enrollments.map((e) => e.academicYearId) } },
@@ -374,28 +394,22 @@ export class StudentAcademicResultsService {
       }),
     ]);
     return {
-      enrollments,
       year: new Map(years.map((y) => [y.id, y])),
       grade: new Map(grades.map((g) => [g.id, g])),
       section: new Map(sections.map((s) => [s.id, s])),
     };
   }
-
   /** Registered Courses for the student's current (active) enrollment, with approved marks only. */
-  async getRegisteredCourses(studentId: string) {
-    const student = await this.prisma.student.findUnique({
-      where: { id: studentId },
-      select: { id: true, studentCode: true, enrollments: { orderBy: { enrolledAt: 'desc' }, select: { id: true, status: true } } },
-    });
-    if (!student) throw Errors.notFound('Student not found.');
-    const current = student.enrollments.find((e) => ACTIVE_ENROLLMENT.includes(e.status)) ?? null;
-    if (!current) {
+  async getRegisteredCourses(studentId: string, loaded?: StudentEnrollments) {
+    const student = loaded ?? (await this.loadStudent(studentId));
+    const enrollment = student.enrollments.find((e) => ACTIVE_ENROLLMENT.includes(e.status)) ?? null;
+    if (!enrollment) {
       return { studentId, enrollment: null, courses: [], summary: null };
     }
-    const ctx = await this.enrollmentContext([current.id]);
-    const enrollment = ctx.enrollments[0]!;
-    const policy = await this.loadPolicy();
-    const report = await this.buildEnrollmentReport(enrollment, policy);
+    const [ctx, report] = await Promise.all([
+      this.enrollmentContext([enrollment]),
+      this.buildEnrollmentReport(enrollment, this.loadPolicy()),
+    ]);
     const year = ctx.year.get(enrollment.academicYearId);
     const grade = ctx.grade.get(enrollment.gradeId);
     return {
@@ -431,20 +445,13 @@ export class StudentAcademicResultsService {
    * same grade and academic year whose results for that semester are complete; equal averages share a
    * rank (1, 2, 2, 4). No course ranks, no letter grades.
    */
-  async getSemesterResults(studentId: string, opts: { academicYearId?: string; semester?: string } = {}) {
-    const student = await this.prisma.student.findUnique({
-      where: { id: studentId },
-      select: {
-        id: true,
-        enrollments: {
-          orderBy: { enrolledAt: 'desc' },
-          select: { id: true, status: true, academicYearId: true, gradeId: true, sectionId: true },
-        },
-      },
-    });
-    if (!student) throw Errors.notFound('Student not found.');
-
-    const relevant = student.enrollments.filter((e) => [...ACTIVE_ENROLLMENT, 'Completed'].includes(e.status));
+  async getSemesterResults(
+    studentId: string,
+    opts: { academicYearId?: string; semester?: string } = {},
+    loaded?: StudentEnrollments,
+  ) {
+    const student = loaded ?? (await this.loadStudent(studentId));
+    const relevant = student.enrollments.filter((e) => COHORT_ENROLLMENT.includes(e.status));
     const enrollments = relevant.length > 0 ? relevant : student.enrollments;
 
     const requested = String(opts.semester ?? '').trim();
@@ -463,7 +470,7 @@ export class StudentAcademicResultsService {
     }
 
     // Everything that depends only on the selected enrollment runs in one round trip.
-    const [years, grades, terms, publications, cohort, section] = await Promise.all([
+    const [years, grades, terms, publications, cohort, section, externalRecords, ownPublished, ownRegs] = await Promise.all([
       this.prisma.academicYear.findMany({
         where: { id: { in: enrollments.map((e) => e.academicYearId) } },
         select: { id: true, code: true, name: true, startDate: true },
@@ -494,7 +501,7 @@ export class StudentAcademicResultsService {
           where: {
             academicYearId: enrollment.academicYearId,
             gradeId: enrollment.gradeId,
-            status: { in: [...ACTIVE_ENROLLMENT, 'Completed'] },
+            status: { in: COHORT_ENROLLMENT },
           },
           select: { id: true },
         })
@@ -502,6 +509,38 @@ export class StudentAcademicResultsService {
       enrollment?.sectionId
         ? this.prisma.section.findUnique({ where: { id: enrollment.sectionId }, select: { name: true } })
         : Promise.resolve(null),
+      enrollment && typeof (this.prisma as any).studentAcademicRecord?.findMany === 'function'
+        ? this.prisma.studentAcademicRecord.findMany({
+          where: {
+            studentId,
+            sourceType: { in: [...EXTERNAL_RECORD_SOURCES] },
+            semester: { in: ['Semester 1', 'Semester 2'] },
+          },
+          select: { academicYearId: true, academicYear: true, gradeId: true, grade: true, semester: true, schoolName: true, subjectsJson: true },
+          take: 100,
+        })
+        : Promise.resolve([]),
+      // The student's own published rows and registrations of the year (both semesters: the default one depends on them).
+      enrollment
+        ? this.prisma.publishedResult.findMany({
+          where: {
+            studentEnrollmentId: enrollment.id,
+            resultPublication: {
+              isCurrent: true,
+              gradeId: enrollment.gradeId,
+              examination: { academicYearId: enrollment.academicYearId },
+            },
+          },
+          select: { subjectId: true, finalScore: true, componentSnapshotJson: true, resultPublicationId: true, publishedAt: true },
+        })
+        : Promise.resolve([]),
+      enrollment
+        ? this.prisma.studentCourseRegistration.findMany({
+          where: { studentEnrollmentId: enrollment.id, status: { not: 'Dropped' } },
+          select: { subjectId: true, semester: true },
+          take: 500,
+        })
+        : Promise.resolve([]),
     ]);
     const yearById = new Map(years.map((y) => [y.id, y]));
     const gradeById = new Map(grades.map((g) => [g.id, g]));
@@ -531,36 +570,42 @@ export class StudentAcademicResultsService {
 
     // Without an explicit choice: the latest semester with published results for this student, else Semester 1.
     let semester: Semester = requestedSemester ?? 'Semester 1';
-    if (!requestedSemester && pubSemester.size > 0) {
-      const ownPubs = await this.prisma.publishedResult.findMany({
-        where: { studentEnrollmentId: enrollment.id, resultPublicationId: { in: [...pubSemester.keys()] } },
-        select: { resultPublicationId: true },
-        distinct: ['resultPublicationId'],
-      });
-      if (ownPubs.some((r) => pubSemester.get(r.resultPublicationId) === 'Semester 2')) semester = 'Semester 2';
+    if (!requestedSemester && ownPublished.some((r) => pubSemester.get(r.resultPublicationId) === 'Semester 2')) {
+      semester = 'Semester 2';
     }
     const semesterPubIds = [...pubSemester.entries()].filter(([, s]) => s === semester).map(([id]) => id);
     // A section re-publication and an older grade-wide publication of the same examination can both be
     // current: per examination only the newest published row counts (never an average of the two).
     const examOfPub = new Map(publications.map((p) => [p.id, p.examinationId]));
 
-    const [cohortResults, ownResults, cohortRegs] = await Promise.all([
+    const ownResults = ownPublished.filter((r) => pubSemester.get(r.resultPublicationId) === semester);
+    const semesterRecords = externalRecords.filter((r) => r.semester === semester);
+    // Every subject the table can name: registered, published, or in a previous-school record of the semester.
+    const nameableSubjectIds = [
+      ...new Set([
+        ...ownRegs.filter((r) => r.semester === semester).map((r) => r.subjectId),
+        ...ownResults.map((r) => r.subjectId),
+        ...semesterRecords.flatMap((r) => (Array.isArray(r.subjectsJson) ? (r.subjectsJson as Array<Record<string, unknown>>) : []))
+          .map((s) => s?.subjectId)
+          .filter((id): id is string => typeof id === 'string' && UUID_RE.test(id)),
+      ]),
+    ];
+
+    const [cohortResults, cohortRegs, namedSubjects] = await Promise.all([
       semesterPubIds.length
         ? this.prisma.publishedResult.findMany({
           where: { studentEnrollmentId: { in: cohortIds }, resultPublicationId: { in: semesterPubIds } },
           select: { studentEnrollmentId: true, subjectId: true, finalScore: true, resultPublicationId: true, publishedAt: true },
         })
         : Promise.resolve([]),
-      semesterPubIds.length
-        ? this.prisma.publishedResult.findMany({
-          where: { studentEnrollmentId: enrollment.id, resultPublicationId: { in: semesterPubIds } },
-          select: { subjectId: true, finalScore: true, componentSnapshotJson: true, resultPublicationId: true, publishedAt: true },
-        })
-        : Promise.resolve([]),
+
       this.prisma.studentCourseRegistration.findMany({
         where: { studentEnrollmentId: { in: cohortIds }, semester, status: { not: 'Dropped' } },
         select: { studentEnrollmentId: true, subjectId: true },
       }),
+      nameableSubjectIds.length
+        ? this.prisma.subject.findMany({ where: { id: { in: nameableSubjectIds } }, select: { id: true, code: true, name: true } })
+        : Promise.resolve([]),
     ]);
 
     // Course total per (enrollment, subject): latest row per publication, mean across the semester's examinations.
@@ -648,17 +693,77 @@ export class StudentAcademicResultsService {
       }
     }
 
+    const yearObj = yearById.get(enrollment.academicYearId);
+    const gradeObj = gradeById.get(enrollment.gradeId);
+    const yearKeysSet = new Set([yearObj?.name, yearObj?.code].filter(Boolean).map((y) => canonicalYearLabel(y!)));
+    const gradeKey = gradeObj?.name ? canonicalGradeLabel(gradeObj.name) : '';
+    const matchingExt = externalRecords.filter(
+      (r) =>
+        (r.academicYearId === enrollment.academicYearId || yearKeysSet.has(canonicalYearLabel(r.academicYear))) &&
+        (r.gradeId === enrollment.gradeId || (gradeKey && canonicalGradeLabel(r.grade) === gradeKey)),
+    );
+    const extBySem = new Map<Semester, (typeof matchingExt)[number]>();
+    for (const r of matchingExt) {
+      if (r.semester === 'Semester 1' || r.semester === 'Semester 2') extBySem.set(r.semester, r);
+    }
+
     const ownTotals = totals.get(enrollment.id) ?? new Map<string, number>();
-    const subjectIds = [...new Set([...(registered.get(enrollment.id) ?? []), ...ownTotals.keys()])];
-    const subjects = subjectIds.length
-      ? await this.prisma.subject.findMany({ where: { id: { in: subjectIds } }, select: { id: true, code: true, name: true } })
-      : [];
-    const subjectById = new Map(subjects.map((s) => [s.id, s]));
+    const activeExt = extBySem.get(semester) ?? null;
+    const extBySubjectId = new Map<string, { score: number; maxMarks: number; subjectName: string; subjectCode: string }>();
+    const extBySubjectName = new Map<string, { score: number; maxMarks: number; subjectName: string; subjectCode: string; subjectId: string | null }>();
+    if (activeExt && Array.isArray(activeExt.subjectsJson)) {
+      for (const s of activeExt.subjectsJson as Array<Record<string, unknown>>) {
+        const sc = Number(s.score);
+        if (!Number.isFinite(sc)) continue;
+        const maxM = Number(s.maxMarks ?? COURSE_TOTAL_MAX);
+        const item = {
+          score: sc,
+          maxMarks: Number.isFinite(maxM) && maxM > 0 ? maxM : COURSE_TOTAL_MAX,
+          subjectName: String(s.subjectName ?? 'Subject'),
+          subjectCode: String(s.subjectCode ?? ''),
+        };
+        if (typeof s.subjectId === 'string' && s.subjectId) extBySubjectId.set(s.subjectId, item);
+        const nm = item.subjectName.trim().toLowerCase();
+        if (nm) extBySubjectName.set(nm, { ...item, subjectId: typeof s.subjectId === 'string' ? s.subjectId : null });
+      }
+    }
+
+    const subjectIds = [
+      ...new Set([
+        ...(registered.get(enrollment.id) ?? []),
+        ...ownTotals.keys(),
+        ...extBySubjectId.keys(),
+      ]),
+    ];
+    const subjectById = new Map(namedSubjects.map((s) => [s.id, s]));
+    const isS2AdmitExt = Number((enrollment as any).admissionSemester ?? 0) >= 2 && semester === 'Semester 1';
+
     const courses = subjectIds
       .map((id) => {
         const subject = subjectById.get(id);
         const parts = own.get(id);
         const total = ownTotals.get(id);
+        const ext =
+          extBySubjectId.get(id) ??
+          (subject?.name ? extBySubjectName.get(subject.name.trim().toLowerCase()) : undefined);
+        const useExt = Boolean(ext && (total === undefined || isS2AdmitExt));
+        if (useExt && ext) {
+          return {
+            subjectId: id,
+            courseCode: subject?.code ?? ext.subjectCode ?? '',
+            subjectName: subject?.name ?? ext.subjectName ?? 'Unknown subject',
+            published: true,
+            previousSchool: true,
+            schoolName: activeExt?.schoolName ?? null,
+            test: null,
+            assignment: null,
+            finalExam: null,
+            finalExamMax: FINAL_EXAM_MAX,
+            total: ext.score,
+            maxTotal: ext.maxMarks,
+            componentsMatchTotal: true,
+          };
+        }
         const published = total !== undefined;
         return {
           subjectId: id,
@@ -677,10 +782,13 @@ export class StudentAcademicResultsService {
       .sort((a, b) => a.subjectName.localeCompare(b.subjectName))
       .map((c, i) => ({ no: i + 1, ...c }));
 
+    const includesPrevious = courses.some((c: any) => c.previousSchool);
     const publishedCourses = courses.filter((c) => c.published);
     const totalObtained = round2(publishedCourses.reduce((s, c) => s + (c.total ?? 0), 0));
     const maxPossible = round2(publishedCourses.reduce((s, c) => s + c.maxTotal, 0));
-    const ownAverage = averages.get(enrollment.id) ?? null;
+    const ownAverage = includesPrevious
+      ? (maxPossible > 0 && publishedCourses.length === courses.length ? round2((totalObtained / maxPossible) * 100) : null)
+      : (averages.get(enrollment.id) ?? null);
     const year = yearById.get(enrollment.academicYearId);
 
     return {
@@ -694,7 +802,8 @@ export class StudentAcademicResultsService {
         semester,
         semesters: (['Semester 1', 'Semester 2'] as Semester[]).map((s) => ({
           semester: s,
-          hasPublishedResults: [...pubSemester.values()].includes(s),
+          hasPublishedResults: [...pubSemester.values()].includes(s) || extBySem.has(s),
+          hasPreviousSchool: extBySem.has(s),
         })),
       },
       summary: {
@@ -702,18 +811,21 @@ export class StudentAcademicResultsService {
         semester,
         totalSubjects: courses.length,
         publishedSubjects: publishedCourses.length,
-        /** Published = every registered course published by the Registrar; Partly = some; NotPublished = none. */
+        /** Published = every registered course published by the Registrar; PreviousSchool = transfer history; Partly = some; NotPublished = none. */
         publicationStatus:
-          courses.length > 0 && publishedCourses.length === courses.length
-            ? ('Published' as const)
-            : publishedCourses.length > 0
-              ? ('PartlyPublished' as const)
-              : ('NotPublished' as const),
+          includesPrevious && courses.length > 0 && courses.every((c: any) => c.previousSchool)
+            ? ('PreviousSchool' as const)
+            : courses.length > 0 && publishedCourses.length === courses.length
+              ? ('Published' as const)
+              : publishedCourses.length > 0
+                ? ('PartlyPublished' as const)
+                : ('NotPublished' as const),
+        schoolName: includesPrevious ? activeExt?.schoolName ?? null : null,
         totalMarksObtained: publishedCourses.length ? totalObtained : null,
         maximumPossibleMarks: publishedCourses.length ? maxPossible : null,
         semesterAverage: ownAverage,
         isComplete: ownAverage !== null,
-        overallRank: ranks.get(enrollment.id) ?? null,
+        overallRank: includesPrevious ? null : (ranks.get(enrollment.id) ?? null),
         rankedStudents: averages.size,
         /** False while some students of the grade still have unpublished courses: the rank may still change. */
         rankIsFinal,
@@ -729,25 +841,31 @@ export class StudentAcademicResultsService {
    * examination) exactly as entered with their school and year. The current year is excluded: it is
    * shown in Registered Courses.
    */
-  async getAcademicHistory(studentId: string) {
-    const student = await this.prisma.student.findUnique({
-      where: { id: studentId },
-      select: { id: true, enrollments: { orderBy: { enrolledAt: 'desc' }, select: { id: true, status: true } } },
-    });
-    if (!student) throw Errors.notFound('Student not found.');
+  async getAcademicHistory(studentId: string, loaded?: StudentEnrollments) {
+    const student = loaded ?? (await this.loadStudent(studentId));
     const current = student.enrollments.find((e) => ACTIVE_ENROLLMENT.includes(e.status)) ?? null;
-    const pastEnrollmentIds = student.enrollments.filter((e) => e.id !== current?.id).map((e) => e.id);
-    const ctx = await this.enrollmentContext(student.enrollments.map((e) => e.id));
-    const policy = await this.loadPolicy();
-
+    const pastEnrollments = student.enrollments.filter((e) => e.id !== current?.id);
+    const policy = this.loadPolicy();
+    // Independent reads run together (each is a round trip to the database).
+    const [ctx, records, plan, pastReports] = await Promise.all([
+      this.enrollmentContext(student.enrollments),
+      this.prisma.studentAcademicRecord.findMany({
+        where: { studentId },
+        orderBy: [{ academicYear: 'desc' }, { grade: 'desc' }, { semester: 'asc' }],
+      }),
+      computePreviousHistoryPlan(this.prisma, studentId, student.enrollments),
+      Promise.all(pastEnrollments.map((enrollment) => this.buildEnrollmentReport(enrollment, policy))),
+      policy,
+    ]);
     const entries: any[] = [];
     const coveredYearGrade = new Set<string>();
     const yearKeys = (y?: { code: string; name: string } | null) =>
       y ? [y.code, y.name].filter(Boolean).map((v) => v.trim().toLowerCase()) : [];
 
     // 1) Previous MAFED years from approved (published) results.
-    for (const enrollment of ctx.enrollments.filter((e) => pastEnrollmentIds.includes(e.id))) {
-      const report = await this.buildEnrollmentReport(enrollment, policy);
+
+    for (const [i, enrollment] of pastEnrollments.entries()) {
+      const report = pastReports[i]!;
       const hasApproved = report.courses.some((c) => c.semester1 !== null || c.semester2 !== null);
       if (!hasApproved) continue;
       const year = ctx.year.get(enrollment.academicYearId);
@@ -781,12 +899,8 @@ export class StudentAcademicResultsService {
     }
 
     // 2) Recorded report cards (student_academic_record).
-    const currentYear = current ? ctx.year.get(ctx.enrollments.find((e) => e.id === current.id)!.academicYearId) : null;
+    const currentYear = current ? ctx.year.get(current.academicYearId) : null;
     const currentYearKeys = new Set(yearKeys(currentYear));
-    const records = await this.prisma.studentAcademicRecord.findMany({
-      where: { studentId },
-      orderBy: [{ academicYear: 'desc' }, { grade: 'desc' }, { semester: 'asc' }],
-    });
     const grouped = new Map<string, typeof records>();
     for (const r of records) {
       // Older duplicate Ministry records kept only for audit are not part of the history.
@@ -811,9 +925,11 @@ export class StudentAcademicResultsService {
       const subjectsOf = (r?: (typeof records)[number]) => (Array.isArray(r?.subjectsJson) ? (r!.subjectsJson as any[]) : []);
       const subjectMap = new Map<string, any>();
       const put = (s: any, field: 'semester1' | 'semester2' | 'score') => {
-        const k = String(s.subjectName || '').trim().toLowerCase();
+        // Linked by course id when the record has one (history chosen from course storage), else by name.
+        const k = s.subjectId ? `id:${s.subjectId}` : String(s.subjectName || '').trim().toLowerCase();
         if (!k) return;
         const row = subjectMap.get(k) ?? {
+          subjectId: s.subjectId ?? null,
           subjectName: s.subjectName,
           courseCode: s.subjectCode ?? null,
           semester1: null,
@@ -865,18 +981,18 @@ export class StudentAcademicResultsService {
         recordIds: group.map((r) => r.id),
         ministry: ministry
           ? {
-              /** The one national score (null on older records entered per subject: the Registrar re-enters it). */
-              score: ministry.ministryScore !== null && ministry.ministryScore !== undefined ? Number(ministry.ministryScore) : null,
-              maxScore: Number(ministry.ministryMaxScore ?? 100),
-              legacySubjectAverage:
-                ministry.ministryScore === null && Array.isArray(ministry.subjectsJson) && (ministry.subjectsJson as any[]).length > 0
-                  ? Number(ministry.averageMarks ?? 0)
-                  : null,
-              total: Number(ministry.totalMarks ?? 0),
-              maxTotal: Number(ministry.maxTotalMarks ?? 0),
-              average: Number(ministry.averageMarks ?? 0),
-              rank: ministry.semesterRank,
-            }
+            /** The one national score (null on older records entered per subject: the Registrar re-enters it). */
+            score: ministry.ministryScore !== null && ministry.ministryScore !== undefined ? Number(ministry.ministryScore) : null,
+            maxScore: Number(ministry.ministryMaxScore ?? 100),
+            legacySubjectAverage:
+              ministry.ministryScore === null && Array.isArray(ministry.subjectsJson) && (ministry.subjectsJson as any[]).length > 0
+                ? Number(ministry.averageMarks ?? 0)
+                : null,
+            total: Number(ministry.totalMarks ?? 0),
+            maxTotal: Number(ministry.maxTotalMarks ?? 0),
+            average: Number(ministry.averageMarks ?? 0),
+            rank: ministry.semesterRank,
+          }
           : null,
         yearly: ministry && !s1 && !s2
           ? null
@@ -890,8 +1006,8 @@ export class StudentAcademicResultsService {
     }
 
     entries.sort((a, b) => (b.gradeNumber ?? 0) - (a.gradeNumber ?? 0) || b.sortKey - a.sortKey);
-    const plan = await computePreviousHistoryPlan(this.prisma, studentId);
-    const requirements = await this.historyRequirements(studentId, records);
+    const firstEnrollment = student.enrollments.at(-1);
+    const requirements = this.historyRequirements(firstEnrollment, firstEnrollment && ctx.grade.get(firstEnrollment.gradeId), records);
     // Second-semester admission: the admission grade's Semester 1 comes from the previous school.
     const s1Slot = plan.slots.find((x) => x.kind === 'ReportCard' && x.gradeNumber === plan.entryGrade && x.fixedAcademicYear);
     if (s1Slot) {
@@ -911,14 +1027,13 @@ export class StudentAcademicResultsService {
    *  - entering Grade 10–12 (transfer): the previous grade's Semester 1 and Semester 2 report cards from the
    *    previous school; the Grade 8 Ministry result is recorded when available.
    */
-  private async historyRequirements(studentId: string, records: Array<{ sourceType: string; grade: string; semester: string }>) {
-    const first = await this.prisma.studentEnrollment.findFirst({
-      where: { studentId },
-      orderBy: { enrolledAt: 'asc' },
-      select: { pathway: true, gradeId: true },
-    });
+  private historyRequirements(
+    first: { pathway: string } | undefined,
+    grade: { gradeNumber: number } | undefined,
+    records: Array<{ sourceType: string; grade: string; semester: string }>,
+  ) {
     if (!first) return { entryGrade: null, pathway: null as string | null, items: [] as Array<{ key: string; label: string; required: boolean; satisfied: boolean }> };
-    const grade = await this.prisma.grade.findUnique({ where: { id: first.gradeId }, select: { gradeNumber: true, name: true } });
+
     const entry = grade?.gradeNumber ?? null;
     const hasMinistry = records.some((r) => r.sourceType === 'MinistryExam');
     const reportFor = (g: number, sem: string) =>

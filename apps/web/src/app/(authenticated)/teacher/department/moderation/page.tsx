@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useDeptHeadStore } from '@/lib/use-depthead-store';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
@@ -18,6 +18,7 @@ import {
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { toast } from '@/lib/toast';
 
 const STATUS_TEXT: Record<string, string> = {
   Submitted: 'Awaiting your review',
@@ -53,27 +54,33 @@ function cellFor(line: NonNullable<Batch['lines']>[number], componentId: string,
 }
 
 export default function TeacherDepartmentModerationPage() {
-  const { moderationBatches, loading, error, reviewModerationBatch, refresh } = useDeptHeadStore();
-  // Teacher submissions and later reviewers' returns appear here without a page reload.
-  useRealtimeSync(['academics'], () => void refresh(true));
+  const { moderationBatches, loading, error, reviewModerationBatch } = useDeptHeadStore();
+  // DeptHeadStoreProvider already subscribes to 'academics' and 'results' live updates quietly.
   const [returningId, setReturningId] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [comments, setComments] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
-  const pending = moderationBatches.filter((b) => ['Submitted', 'ReturnedToDeptHead'].includes(b.status));
-  const reviewed = moderationBatches.filter((b) => !['Submitted', 'ReturnedToDeptHead'].includes(b.status));
+  const preparedBatches = useMemo(() => {
+    const all = moderationBatches.map((batch) => {
+      const comps = sortedComponents(batch);
+      const lines = [...(batch.lines ?? [])].sort((a, b) => a.studentName.localeCompare(b.studentName));
+      const incomplete = lines.filter((l) => comps.some((c) => cellFor(l, c.id, c.name) === null)).length;
+      return { batch, comps, lines, incomplete };
+    });
+    return {
+      pending: all.filter((item) => ['Submitted', 'ReturnedToDeptHead'].includes(item.batch.status)),
+      reviewed: all.filter((item) => !['Submitted', 'ReturnedToDeptHead'].includes(item.batch.status)),
+    };
+  }, [moderationBatches]);
+  const { pending, reviewed } = preparedBatches;
 
   const handleApprove = async (id: string) => {
     setSubmitting(true);
-    setFormError(null);
     try {
       await reviewModerationBatch(id, 'Approved');
-      setFeedback('Approved. The marks are now with the Head of Grade.');
-      setTimeout(() => setFeedback(null), 3500);
+      toast.success('Approved. The marks are now with the Head of Grade.');
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to approve mark batch.');
+      toast.error(err instanceof Error ? err.message : 'Unable to approve mark batch.');
     } finally {
       setSubmitting(false);
     }
@@ -83,15 +90,13 @@ export default function TeacherDepartmentModerationPage() {
     e.preventDefault();
     if (!returningId || !comments.trim()) return;
     setSubmitting(true);
-    setFormError(null);
     try {
       await reviewModerationBatch(returningId, 'Returned', comments.trim());
-      setFeedback('Returned to the teacher, who can now correct and resubmit the marks.');
+      toast.success('Returned to the teacher, who can now correct and resubmit the marks.');
       setReturningId(null);
       setComments('');
-      setTimeout(() => setFeedback(null), 3500);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to return mark batch.');
+      toast.error(err instanceof Error ? err.message : 'Unable to return mark batch.');
     } finally {
       setSubmitting(false);
     }
@@ -111,17 +116,10 @@ export default function TeacherDepartmentModerationPage() {
         </p>
       </div>
 
-      {feedback && (
-        <div className="bg-[#F2F4FA] border border-[#D4DCF0] rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0B1843]">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{feedback}</span>
-        </div>
-      )}
-
-      {(error || formError) && (
+      {error && (
         <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-red-700">
           <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span>{formError || error}</span>
+          <span>{error}</span>
         </div>
       )}
 
@@ -168,12 +166,9 @@ export default function TeacherDepartmentModerationPage() {
               {group.list.length === 0 ? (
                 <p className="text-xs text-slate-500">{group.empty}</p>
               ) : (
-                group.list.map((batch) => {
+                group.list.map(({ batch, comps, lines, incomplete }) => {
                   const isPending = ['Submitted', 'ReturnedToDeptHead'].includes(batch.status);
                   const isExpanded = isPending ? expandedId !== `closed:${batch.id}` : expandedId === batch.id;
-                  const comps = sortedComponents(batch);
-                  const lines = [...(batch.lines ?? [])].sort((a, b) => a.studentName.localeCompare(b.studentName));
-                  const incomplete = lines.filter((l) => comps.some((c) => cellFor(l, c.id, c.name) === null)).length;
                   return (
                     <Card key={batch.id} className="p-5 bg-white border-slate-200 shadow-sm space-y-3">
                       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -186,9 +181,8 @@ export default function TeacherDepartmentModerationPage() {
                               {STATUS_TEXT[batch.status] ?? batch.status}
                             </span>
                             <span
-                              className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                                incomplete === 0 ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-700'
-                              }`}
+                              className={`text-[10px] font-bold px-2 py-0.5 rounded ${incomplete === 0 ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-700'
+                                }`}
                             >
                               {incomplete === 0 ? 'All components complete' : `${incomplete} student(s) with missing components`}
                             </span>

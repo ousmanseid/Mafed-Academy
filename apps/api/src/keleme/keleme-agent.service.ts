@@ -112,6 +112,19 @@ const EMPTY_RAG_RESULT: RagRetrievalResult = {
   cacheHit: false,
 };
 
+/** Tools offered to the model per turn: above every actor's allowlist (the largest is ~20), within provider limits. */
+const MAX_MODEL_TOOLS = 40;
+
+/**
+ * How long to wait before retrying a Gemini 429/5xx: the RetryInfo delay Gemini sends ("23s"), else 2 s for a
+ * rate limit and 400 ms for a server error; never more than 10 s.
+ */
+export function geminiRetryDelayMs(status: number, body: string): number {
+  const m = /"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/.exec(body || '');
+  const asked = m ? Math.ceil(Number(m[1]) * 1000) : status === 429 ? 2000 : 400;
+  return Math.min(Math.max(asked, 200), 10_000);
+}
+
 @Injectable()
 export class KelemeAgentService {
   private readonly logger = new Logger(KelemeAgentService.name);
@@ -210,12 +223,12 @@ export class KelemeAgentService {
       ? this.contextResolver.getPermittedNavigationGuide(prompt, callerContext)
       : '';
 
-    const allowMafedToolsForModel =
-      intent.shouldSearchMafedRag ||
-      intent.shouldCallLiveTools ||
-      intent.primaryIntent === 'follow_up_conversation' ||
-      intent.primaryIntent === 'workflow_assistance';
-    const permittedTools = allowMafedToolsForModel ? this.toolRegistry.listPermittedTools(callerContext) : [];
+    // The model always gets every tool this caller is allowed to use and decides itself when live records are
+    // needed. The keyword classifier above only prefetches likely tools: when it was also the gate, any question
+    // phrased without its keywords ("have my results come out?") reached the model with no tools at all, and the
+    // model could only guess or refuse. Permissions are unchanged: the list is the caller's allowlist and every
+    // call is checked again by the registry when it runs.
+    const permittedTools = this.toolRegistry.listPermittedTools(callerContext);
 
     const hasDocs = ragResult.hasGroundedContext && ragResult.retrievedChunks.length > 0;
     const executedToolResults = [...prefetchedTools];
@@ -653,7 +666,7 @@ export class KelemeAgentService {
       })),
       { role: 'user', parts: [{ text: currentUserPrompt }] },
     ];
-    const functionDeclarations = permittedTools.slice(0, 14).map((t) => ({
+    const functionDeclarations = permittedTools.slice(0, MAX_MODEL_TOOLS).map((t) => ({
       name: t.name,
       description: t.description.slice(0, 220),
       parameters: t.jsonSchema,
@@ -795,7 +808,11 @@ export class KelemeAgentService {
           lastStatus = res.status;
           lastBody = await res.text().catch(() => '');
           if ((res.status === 429 || res.status >= 500) && attempt === 0) {
-            await new Promise((r) => setTimeout(r, 400));
+            // Rate limits are per minute: wait as long as Gemini asks (RetryInfo), capped so the chat never hangs.
+            const waitMs = geminiRetryDelayMs(res.status, lastBody);
+            if (res.status === 429) onStream?.({ type: 'status', stage: 'generating', detail: 'The AI service is busy, retrying...' });
+            await new Promise((r) => setTimeout(r, waitMs));
+            if (callerAborted()) throw new KelemeRequestAbortedError();
             continue;
           }
           break;
@@ -903,7 +920,7 @@ export class KelemeAgentService {
       })),
       { role: 'user', content: currentUserPrompt },
     ];
-    const tools = permittedTools.slice(0, 14).map((t) => ({
+    const tools = permittedTools.slice(0, MAX_MODEL_TOOLS).map((t) => ({
       type: 'function',
       function: { name: t.name, description: t.description.slice(0, 220), parameters: t.jsonSchema },
     }));
@@ -1049,7 +1066,7 @@ export class KelemeAgentService {
       })),
       { role: 'user', content: currentUserPrompt },
     ];
-    const tools = permittedTools.slice(0, 12).map((t) => ({
+    const tools = permittedTools.slice(0, MAX_MODEL_TOOLS).map((t) => ({
       type: 'function',
       function: { name: t.name, description: t.description.slice(0, 220), parameters: t.jsonSchema },
     }));
@@ -1228,6 +1245,7 @@ export class KelemeAgentService {
       `- NEVER start answers with robotic formulas like "According to the Mafed Academy knowledge base", and NEVER expose internal engineering jargon ("Read-Only RAG", "embedding retrieval", "vector search", "agent orchestration", "internal tool execution", "database query", "API routing") unless the user specifically asks how Keleme works under the hood.`,
       `MAFED ACADEMY ACCURACY & SAFETY:`,
       `- When answering Mafed Academy questions or inspecting user records, ground institutional rules in supplied policy excerpts and use authorized live system results for real-time statuses/balances/grades.`,
+      `- You have tools that read this user's authorized live Mafed Academy records. Whenever a question depends on current data (grades, courses, results, fees, payments, applications, students, staff, approvals, timetables), call the relevant tool first instead of answering from memory; call more than one if needed. If no tool covers the question or a tool returns an error or no data, say so plainly — never fill the gap with invented numbers, names or statuses, and never say an action succeeded unless the tool result confirms it.`,
       `- Assessment policy: Mafed Academy uses ONLY Test, Assignment, and Final Examination (/60) — no mid-examination, no letter grades (A/B/C), and no subject ranks. Show semester overall rank only from published Registrar results.`,
       `- Finance policy: Application/registration fees apply ONLY to new applicants. Flag any registration-fee invoice on an already enrolled student for Finance review.`,
       `- Security: Never invent personal student, fee, or staff records; never access or confirm another person's private data; never disclose passwords, OTPs, activation tokens, API keys, or DB credentials; never execute unauthorized approvals or mark changes; confirm consequential utility actions first.`,

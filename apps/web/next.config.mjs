@@ -6,6 +6,7 @@ const __dirname = path.dirname(__filename);
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  ...(process.env.NEXT_DIST_DIR ? { distDir: process.env.NEXT_DIST_DIR } : {}),
   transpilePackages: ['@mafed/shared'],
   experimental: {
     optimizePackageImports: ['lucide-react', '@mafed/shared'],
@@ -27,7 +28,6 @@ const nextConfig = {
       '/parent/:path*',
       '/it-support/:path*',
       '/board/:path*',
-      '/auditor/:path*',
       '/applicant/:path*',
       '/dashboard',
       '/profile',
@@ -60,7 +60,9 @@ const nextConfig = {
   },
   webpack: (config, { dev }) => {
     if (dev) {
-      config.cache = false;
+      // Keep compiled modules in memory: with no cache every page opened in `next dev` was compiled from
+      // scratch. Nothing is written to disk, so there is no stale cache to clear after a branch change.
+      config.cache = { type: 'memory' };
     }
     config.resolve.alias['@'] = path.resolve(__dirname, 'src');
     config.resolve.extensionAlias = {

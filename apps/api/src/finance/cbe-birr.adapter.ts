@@ -72,39 +72,70 @@ export class CbeBirrAdapter {
       };
     }
 
-    if (
-      !payload.merchantTransactionId ||
-      !payload.cbeTransactionId ||
-      !payload.amount ||
-      !payload.checksum
-    ) {
+    if (!payload || typeof payload !== 'object') {
       return {
         isValid: false,
-        paymentId: payload.merchantTransactionId || '',
-        providerReference: payload.cbeTransactionId || '',
-        amountEtb: Number(payload.amount) || 0,
+        paymentId: '',
+        providerReference: '',
+        amountEtb: 0,
         isSuccessful: false,
         failureReason: 'Missing mandatory CBE Birr callback fields.',
       };
     }
 
-    // 1. Check timestamp freshness for replay defense (TC-047)
-    if (payload.timestamp) {
-      const timeMs = new Date(payload.timestamp).getTime();
-      const currentMs = Date.now();
-      const skew = Math.abs(currentMs - timeMs);
+    const parsedAmount = Number(payload.amount);
+    if (
+      typeof payload.merchantTransactionId !== 'string' ||
+      !payload.merchantTransactionId.trim() ||
+      typeof payload.cbeTransactionId !== 'string' ||
+      !payload.cbeTransactionId.trim() ||
+      !Number.isFinite(parsedAmount) ||
+      parsedAmount <= 0 ||
+      typeof payload.checksum !== 'string' ||
+      !payload.checksum.trim()
+    ) {
+      return {
+        isValid: false,
+        paymentId: typeof payload.merchantTransactionId === 'string' ? payload.merchantTransactionId : '',
+        providerReference: typeof payload.cbeTransactionId === 'string' ? payload.cbeTransactionId : '',
+        amountEtb: Number.isFinite(parsedAmount) ? parsedAmount : 0,
+        isSuccessful: false,
+        failureReason: 'Missing or invalid mandatory CBE Birr callback fields.',
+      };
+    }
 
-      if (isNaN(timeMs) || skew > CbeBirrAdapter.MAX_TIMESTAMP_SKEW_MS) {
-        this.logger.warn(`CBE Birr callback timestamp outside allowed skew: ${skew}ms`);
-        return {
-          isValid: false,
-          paymentId: payload.merchantTransactionId,
-          providerReference: payload.cbeTransactionId,
-          amountEtb: Number(payload.amount),
-          isSuccessful: false,
-          failureReason: `REPLAY_ATTACK_SUSPECTED: Timestamp skew (${skew}ms) exceeds tolerance.`,
-        };
-      }
+    // 1. Check timestamp presence & freshness for replay defense (TC-047)
+    const rawTs = payload.timestamp as string | number | undefined;
+    if (rawTs === undefined || rawTs === null || String(rawTs).trim() === '') {
+      return {
+        isValid: false,
+        paymentId: payload.merchantTransactionId,
+        providerReference: payload.cbeTransactionId,
+        amountEtb: parsedAmount,
+        isSuccessful: false,
+        failureReason: 'REPLAY_ATTACK_SUSPECTED: Missing callback timestamp.',
+      };
+    }
+    const tsStr = String(rawTs).trim();
+    const numericTs = /^\d+$/.test(tsStr) ? Number(tsStr) : NaN;
+    const timeMs = Number.isFinite(numericTs)
+      ? numericTs < 1e12
+        ? numericTs * 1000
+        : numericTs
+      : new Date(tsStr).getTime();
+    const currentMs = Date.now();
+    const skew = Math.abs(currentMs - timeMs);
+
+    if (isNaN(timeMs) || skew > CbeBirrAdapter.MAX_TIMESTAMP_SKEW_MS) {
+      this.logger.warn(`CBE Birr callback timestamp outside allowed skew: ${skew}ms`);
+      return {
+        isValid: false,
+        paymentId: payload.merchantTransactionId,
+        providerReference: payload.cbeTransactionId,
+        amountEtb: parsedAmount,
+        isSuccessful: false,
+        failureReason: `REPLAY_ATTACK_SUSPECTED: Timestamp skew (${skew}ms) exceeds tolerance.`,
+      };
     }
 
     // 2. Compute Expected Checksum

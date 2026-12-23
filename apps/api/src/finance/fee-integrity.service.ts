@@ -11,6 +11,7 @@ import {
   feeItemLabel,
   feeKey,
   invoiceFigures,
+  PAYMENT_FIGURE_SELECT,
   round2,
 } from './invoice-builder.js';
 import { ensureApplicationInvoiceTx } from './admission-fee.js';
@@ -60,21 +61,24 @@ export class FeeIntegrityService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditLogService,
     private readonly chapa: ChapaPaymentService,
-  ) {}
+  ) { }
 
   async report() {
-    const versions = await this.prisma.feeVersion.findMany({
-      where: { status: { in: BILLABLE_FEE_VERSION_STATUSES } },
-      select: {
-        id: true,
-        name: true,
-        versionNo: true,
-        status: true,
-        academicYearId: true,
-        feeItems: { select: { id: true, category: true, description: true, gradeId: true, amountEtb: true, dueDate: true, createdAt: true, isRecurringPeriodized: true } },
-      },
-      take: 200,
-    });
+    const [versions, invoices] = await Promise.all([
+      this.prisma.feeVersion.findMany({
+        where: { status: { in: BILLABLE_FEE_VERSION_STATUSES } },
+        select: {
+          id: true,
+          name: true,
+          versionNo: true,
+          status: true,
+          academicYearId: true,
+          feeItems: { select: { id: true, category: true, description: true, gradeId: true, amountEtb: true, dueDate: true, createdAt: true, isRecurringPeriodized: true } },
+        },
+        take: 200,
+      }),
+      this.findInvoiceIssues(),
+    ]);
     const tariffs = versions
       .map((v) => {
         const { items, duplicates } = dedupeFeeItems(v.feeItems);
@@ -93,7 +97,6 @@ export class FeeIntegrityService {
       })
       .filter((t) => t.duplicates.length > 0);
 
-    const invoices = await this.findInvoiceIssues();
     return {
       tariffs,
       invoices,
@@ -107,10 +110,50 @@ export class FeeIntegrityService {
   }
 
   private async findInvoiceIssues(onlyIds?: string[]): Promise<IntegrityInvoiceIssue[]> {
+    // Fast pre-filter in PostgreSQL so a clean ledger avoids loading thousands of nested invoices into Node.
+    let candidateIds = onlyIds;
+    if (!candidateIds && typeof (this.prisma as any).$queryRaw === 'function') {
+      const admissionCats = [...ADMISSION_ONLY_CATEGORIES];
+      const flagged = await this.prisma.$queryRaw<Array<{ id: string }>>`
+        SELECT DISTINCT inv.id::text AS id
+          FROM invoice inv
+          JOIN invoice_item ii ON ii.invoice_id = inv.id
+          LEFT JOIN fee_item fi ON fi.id = ii.fee_item_id
+         WHERE inv.status <> 'Cancelled'
+           AND (
+             (
+               inv.application_id IS NULL
+               AND (inv.student_enrollment_id IS NOT NULL OR inv.returning_case_id IS NOT NULL)
+               AND LOWER(COALESCE(fi.category, '')) = ANY(${admissionCats}::text[])
+             )
+             OR EXISTS (
+               SELECT 1
+                 FROM invoice_item ii2
+                 LEFT JOIN fee_item fi2 ON fi2.id = ii2.fee_item_id
+                WHERE ii2.invoice_id = inv.id
+                  AND ii2.id <> ii.id
+                  AND (
+                    (fi.id IS NOT NULL AND fi2.id IS NOT NULL AND (
+                      fi.id = fi2.id
+                      OR (
+                        LOWER(COALESCE(fi.category, '')) = LOWER(COALESCE(fi2.category, ''))
+                        AND COALESCE(fi.grade_id::text, '') = COALESCE(fi2.grade_id::text, '')
+                        AND (LOWER(COALESCE(fi.category, '')) <> 'other' OR LOWER(TRIM(COALESCE(fi.description, ''))) = LOWER(TRIM(COALESCE(fi2.description, ''))))
+                      )
+                    ))
+                    OR (fi.id IS NULL AND fi2.id IS NULL AND ii.description = ii2.description)
+                  )
+             )
+           )
+         LIMIT 5000`;
+      candidateIds = flagged.map((r) => r.id);
+      if (candidateIds.length === 0) return [];
+    }
+
     const rows = await this.prisma.invoice.findMany({
       where: {
         status: { not: 'Cancelled' },
-        ...(onlyIds ? { id: { in: onlyIds } } : {}),
+        ...(candidateIds ? { id: { in: candidateIds } } : {}),
       },
       select: {
         id: true,
@@ -130,7 +173,7 @@ export class FeeIntegrityService {
         feeVersion: { select: { periodCount: true } },
         monthlyObligations: { select: { amountDue: true, amountAllocated: true, status: true } },
         adjustments: { select: { adjustmentType: true, amountEtb: true }, take: 50 },
-        payments: { select: { amount: true, status: true }, take: 50 },
+        payments: { select: PAYMENT_FIGURE_SELECT, take: 50 },
       },
       take: 5000,
     });
@@ -195,10 +238,10 @@ export class FeeIntegrityService {
         : [],
       enrIds.length
         ? this.prisma.studentEnrollment.findMany({
-            where: { id: { in: enrIds } },
-            select: { id: true, student: { select: { studentCode: true, person: { select: { firstName: true, lastName: true } } } } },
-            take: enrIds.length,
-          })
+          where: { id: { in: enrIds } },
+          select: { id: true, student: { select: { studentCode: true, person: { select: { firstName: true, lastName: true } } } } },
+          take: enrIds.length,
+        })
         : [],
     ]);
     const appById = new Map(apps.map((a) => [a.id, a]));

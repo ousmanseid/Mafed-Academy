@@ -203,10 +203,6 @@ export const SEED_ROLE_PERMISSIONS: Record<string, string[]> = {
     'governance.cases.manage',
     'reports.view_scoped',
   ],
-  [ActorCode.ACT_16]: [
-    'ops.audit.view',
-    'reports.view_scoped',
-  ],
 };
 
 export const SEED_CLASSROOMS = [

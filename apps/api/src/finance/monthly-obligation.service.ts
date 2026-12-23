@@ -244,9 +244,9 @@ export class MonthlyObligationService {
       this.logger.log(
         `Generated invoice ${result.invoice?.invoiceNumber} for enrollment ${enrollment.id} (${result.billed.length} fee item(s))`,
       );
-      const send = this.notifyInvoice(enrollment, result.invoice);
-      if (opts.notify === false) send.catch(() => undefined);
-      else await send;
+      if (opts.notify !== false) {
+        void this.notifyInvoice(enrollment, result.invoice); // best effort, logs its own failures
+      }
     }
     return { created: result.created, invoice: result.invoice, billedFeeItemIds: result.billed, skippedFeeItemIds: result.skipped };
   }
@@ -285,7 +285,7 @@ export class MonthlyObligationService {
     };
     const PAGE = 200;
     let cursor: string | null = null;
-    for (;;) {
+    for (; ;) {
       const page: Array<{ id: string; gradeId: string }> = await this.prisma.studentEnrollment.findMany({
         where: {
           academicYearId: dto.academicYearId,
@@ -372,6 +372,139 @@ export class MonthlyObligationService {
     return summary;
   }
 
+  /**
+   * Sends overdue fee reminder emails for unpaid/partially-paid obligations past dueDate.
+   * Bounded concurrency (3), deduped per invoice+month so repeated runs never spam families.
+   */
+  async sendOverdueFeeReminders(opts: { academicYearId?: string; maxInvoices?: number } = {}) {
+    if (!this.mailer) return { checked: 0, sent: 0, skipped: 0, failed: 0 };
+    const take = Math.min(Math.max(Number(opts.maxInvoices) || 50, 1), 200);
+    const today = new Date();
+    const todayStart = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()));
+    const monthTag = `${today.getUTCFullYear()}-${String(today.getUTCMonth() + 1).padStart(2, '0')}`;
+
+    const overdue = await this.prisma.monthlyObligation.findMany({
+      where: {
+        status: { in: ['Unpaid', 'PartiallyPaid'] },
+        dueDate: { lt: todayStart },
+        invoice: {
+          status: { in: ['Issued', 'PartiallyPaid'] },
+          studentEnrollmentId: { not: null },
+          ...(opts.academicYearId ? { feeVersion: { academicYearId: opts.academicYearId } } : {}),
+        },
+      },
+      orderBy: { dueDate: 'asc' },
+      take: take * 4,
+      select: {
+        dueDate: true,
+        amountDue: true,
+        amountAllocated: true,
+        invoice: { select: { id: true, invoiceNumber: true, studentEnrollmentId: true } },
+      },
+    });
+
+    const byInvoice = new Map<string, { invoiceNumber: string; enrollmentId: string; overdueEtb: number; earliestDue: Date }>();
+    for (const row of overdue) {
+      const enrId = row.invoice.studentEnrollmentId;
+      if (!enrId) continue;
+      const due = Math.max(0, Number(row.amountDue) - Number(row.amountAllocated));
+      if (due <= 0.009) continue;
+      const cur = byInvoice.get(row.invoice.id);
+      if (cur) {
+        cur.overdueEtb += due;
+        if (row.dueDate < cur.earliestDue) cur.earliestDue = row.dueDate;
+      } else if (byInvoice.size < take) {
+        byInvoice.set(row.invoice.id, {
+          invoiceNumber: row.invoice.invoiceNumber,
+          enrollmentId: enrId,
+          overdueEtb: due,
+          earliestDue: row.dueDate,
+        });
+      }
+    }
+    if (byInvoice.size === 0) return { checked: 0, sent: 0, skipped: 0, failed: 0 };
+
+    const enrollments = await this.prisma.studentEnrollment.findMany({
+      where: { id: { in: [...new Set([...byInvoice.values()].map((v) => v.enrollmentId))] } },
+      select: {
+        id: true,
+        student: {
+          select: {
+            studentCode: true,
+            person: {
+              select: { firstName: true, lastName: true, primaryEmail: true, userAccount: { select: { email: true } } },
+            },
+            parentStudentLinks: {
+              where: { verificationStatus: 'Verified', notificationAccess: true, isActive: true },
+              select: {
+                guardian: {
+                  select: {
+                    person: {
+                      select: { firstName: true, lastName: true, primaryEmail: true, userAccount: { select: { email: true } } },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      take: take,
+    });
+    const enrMap = new Map(enrollments.map((e) => [e.id, e]));
+    const jobs: Array<() => Promise<{ sent: boolean; skipped?: boolean }>> = [];
+
+    for (const inv of byInvoice.values()) {
+      const enr = enrMap.get(inv.enrollmentId);
+      if (!enr) continue;
+      const sName = `${enr.student.person?.firstName ?? ''} ${enr.student.person?.lastName ?? ''}`.trim() || enr.student.studentCode;
+      const recipients = new Map<string, string>();
+      const sEmail = (enr.student.person?.primaryEmail || enr.student.person?.userAccount?.email || '').trim();
+      if (sEmail) recipients.set(sEmail.toLowerCase(), sName);
+      for (const link of enr.student.parentStudentLinks || []) {
+        const gp = link.guardian?.person;
+        const gEmail = (gp?.primaryEmail || gp?.userAccount?.email || '').trim();
+        if (!gEmail) continue;
+        const gName = `${gp?.firstName ?? ''} ${gp?.lastName ?? ''}`.trim() || 'Parent / Guardian';
+        if (!recipients.has(gEmail.toLowerCase())) recipients.set(gEmail.toLowerCase(), gName);
+      }
+      const dueStr = inv.earliestDue.toISOString().slice(0, 10);
+      for (const [toEmail, recipientName] of recipients) {
+        jobs.push(async () => {
+          const r = await this.mailer!.sendFeeInvoiceOrReminderEmail({
+            toEmail,
+            recipientName,
+            studentName: sName,
+            studentCode: enr.student.studentCode,
+            invoiceNumber: `${inv.invoiceNumber}`,
+            amountEtb: Math.round(inv.overdueEtb * 100) / 100,
+            dueDate: `${dueStr} (${monthTag})`,
+            isOverdueReminder: true,
+          });
+          if (r.duplicatePrevented || r.status === 'SUPPRESSED_BY_PREFERENCE') return { sent: false, skipped: true };
+          return { sent: Boolean(r.sent) };
+        });
+      }
+    }
+
+    let sent = 0;
+    let skipped = 0;
+    let failed = 0;
+    for (let i = 0; i < jobs.length; i += 3) {
+      const batch = await Promise.allSettled(jobs.slice(i, i + 3).map((fn) => fn()));
+      for (const item of batch) {
+        if (item.status === 'fulfilled') {
+          if (item.value.sent) sent++;
+          else if (item.value.skipped) skipped++;
+          else failed++;
+        } else {
+          failed++;
+        }
+      }
+    }
+    return { checked: byInvoice.size, sent, skipped, failed };
+  }
+
   private async notifyInvoice(
     enrollment: { studentId: string; student: { studentCode: string } },
     createdInvoice: { invoiceNumber: string; totalAmountEtb: Prisma.Decimal | number; monthlyObligations?: Array<{ dueDate: Date }> } | null,
@@ -381,10 +514,30 @@ export class MonthlyObligationService {
       const student = await this.prisma.student.findUnique({
         where: { id: enrollment.studentId },
         include: {
-          person: { select: { firstName: true, lastName: true, primaryEmail: true } },
+          person: {
+            select: {
+              firstName: true,
+              lastName: true,
+              primaryEmail: true,
+              userAccount: { select: { email: true } },
+            },
+          },
           parentStudentLinks: {
-            where: { verificationStatus: 'Verified', notificationAccess: true },
-            include: { guardian: { include: { person: { select: { primaryEmail: true, firstName: true, lastName: true } } } } },
+            where: { verificationStatus: 'Verified', notificationAccess: true, isActive: true },
+            include: {
+              guardian: {
+                include: {
+                  person: {
+                    select: {
+                      primaryEmail: true,
+                      firstName: true,
+                      lastName: true,
+                      userAccount: { select: { email: true } },
+                    },
+                  },
+                },
+              },
+            },
           },
         },
       });
@@ -393,17 +546,26 @@ export class MonthlyObligationService {
       const firstDue = createdInvoice.monthlyObligations?.[0]?.dueDate
         ? new Date(createdInvoice.monthlyObligations[0].dueDate).toISOString().slice(0, 10)
         : undefined;
-      const emails = new Set<string>();
-      if (student?.person?.primaryEmail) emails.add(student.person.primaryEmail.trim());
+      const recipients = new Map<string, { toEmail: string; recipientName: string }>();
+      const studentEmail = (student?.person?.primaryEmail || student?.person?.userAccount?.email || '').trim();
+      if (studentEmail) {
+        recipients.set(studentEmail.toLowerCase(), { toEmail: studentEmail, recipientName: studentName });
+      }
       for (const link of student?.parentStudentLinks || []) {
-        if (link.guardian?.person?.primaryEmail) emails.add(link.guardian.person.primaryEmail.trim());
+        const gPerson = link.guardian?.person;
+        const gEmail = (gPerson?.primaryEmail || gPerson?.userAccount?.email || '').trim();
+        if (!gEmail) continue;
+        const gName = `${gPerson?.firstName ?? ''} ${gPerson?.lastName ?? ''}`.trim() || 'Parent / Guardian';
+        if (!recipients.has(gEmail.toLowerCase())) {
+          recipients.set(gEmail.toLowerCase(), { toEmail: gEmail, recipientName: gName });
+        }
       }
       const mailer = this.mailer;
       await Promise.allSettled(
-        Array.from(emails).map((toEmail) =>
+        Array.from(recipients.values()).map(({ toEmail, recipientName }) =>
           mailer.sendFeeInvoiceOrReminderEmail({
             toEmail,
-            recipientName: studentName,
+            recipientName,
             studentName,
             studentCode: enrollment.student.studentCode,
             invoiceNumber: createdInvoice.invoiceNumber,

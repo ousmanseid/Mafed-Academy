@@ -63,6 +63,7 @@ export async function planCurriculumCourses(
     streamId?: string | null;
     sectionId?: string | null;
     requestedSubjectIds?: string[] | null;
+    semesters?: AcademicSemester[] | null;
   },
 ): Promise<PlannedCourse[]> {
   // Grades 11 and 12 study the subjects of their stream: without one the courses cannot be chosen.
@@ -92,9 +93,12 @@ export async function planCurriculumCourses(
     select: { subjectId: true, semester: true, maxMarks: true },
   });
 
+  const allowedSemesters =
+    params.semesters && params.semesters.length > 0 ? new Set<AcademicSemester>(params.semesters) : null;
   const plan = new Map<string, PlannedCourse>();
   for (const row of rows) {
     for (const semester of expandCurriculumSemester(row.semester)) {
+      if (allowedSemesters && !allowedSemesters.has(semester)) continue;
       const key = `${row.subjectId}:${semester}`;
       if (!plan.has(key)) {
         plan.set(key, { subjectId: row.subjectId, semester, maxMarks: row.maxMarks ?? 100 });
@@ -156,7 +160,7 @@ export async function registerEnrollmentCourses(
     throw Errors.validation('At least one course is required to complete academic enrollment.');
   }
 
-  await tx.studentCourseRegistration.createMany({
+  const created = await tx.studentCourseRegistration.createMany({
     data: params.courses.map((c) => ({
       studentId: params.studentId,
       studentEnrollmentId: params.studentEnrollmentId,
@@ -171,20 +175,21 @@ export async function registerEnrollmentCourses(
     })),
     skipDuplicates: true,
   });
-
   // Keep pre-existing rows of this enrollment aligned with the (possibly changed) section placement
-  // and re-activate planned courses that had been dropped.
-  await tx.studentCourseRegistration.updateMany({
-    where: {
-      studentEnrollmentId: params.studentEnrollmentId,
-      OR: params.courses.map((c) => ({ subjectId: c.subjectId, semester: c.semester })),
-    },
-    data: {
-      status: 'Registered',
-      sectionId: params.sectionId || null,
-      gradeId: params.gradeId,
-    },
-  });
+  // and re-activate planned courses that had been dropped (none when every course was inserted just now).
+  if (created?.count !== params.courses.length) {
+    await tx.studentCourseRegistration.updateMany({
+      where: {
+        studentEnrollmentId: params.studentEnrollmentId,
+        OR: params.courses.map((c) => ({ subjectId: c.subjectId, semester: c.semester })),
+      },
+      data: {
+        status: 'Registered',
+        sectionId: params.sectionId || null,
+        gradeId: params.gradeId,
+      },
+    });
+  }
 
   const persisted = await tx.studentCourseRegistration.count({
     where: {
@@ -253,145 +258,165 @@ export async function syncCourseRegistrationsForScope(
     actorUserId?: string | null;
   },
 ): Promise<{ addedOrReactivated: number; updated: number; droppedUnassessed: number }> {
+  return syncCourseRegistrationsForCourses(db, params, [params]);
+}
+
+/** The same for several courses of one scope: one enrollment scan and one insert for all of them. */
+export async function syncCourseRegistrationsForCourses(
+  db: any,
+  scope: {
+    academicYearId: string;
+    gradeId: string;
+    streamId?: string | null;
+    sectionId?: string | null;
+    actorUserId?: string | null;
+  },
+  courses: Array<{ subjectId: string; semester?: string | null; maxMarks?: number; isActive: boolean }>,
+): Promise<{ addedOrReactivated: number; updated: number; droppedUnassessed: number }> {
+  const totals = { addedOrReactivated: 0, updated: 0, droppedUnassessed: 0 };
   if (
+    courses.length === 0 ||
     typeof db?.studentEnrollment?.findMany !== 'function' ||
     typeof db?.studentCourseRegistration?.createMany !== 'function'
   ) {
-    return { addedOrReactivated: 0, updated: 0, droppedUnassessed: 0 };
+    return totals;
   }
 
   const enrollments: Array<{ id: string; studentId: string; sectionId: string | null }> =
     await db.studentEnrollment.findMany({
       where: {
-        academicYearId: params.academicYearId,
-        gradeId: params.gradeId,
+        academicYearId: scope.academicYearId,
+        gradeId: scope.gradeId,
         status: { in: ['Active', 'Repeating'] },
-        ...(params.streamId ? { streamId: params.streamId } : {}),
-        ...(params.sectionId ? { sectionId: params.sectionId } : {}),
+        ...(scope.streamId ? { streamId: scope.streamId } : {}),
+        ...(scope.sectionId ? { sectionId: scope.sectionId } : {}),
       },
       select: { id: true, studentId: true, sectionId: true },
       take: 2500,
     });
 
-  if (enrollments.length === 0) {
-    return { addedOrReactivated: 0, updated: 0, droppedUnassessed: 0 };
-  }
+  if (enrollments.length === 0) return totals;
 
   const enrollmentIds = enrollments.map((e) => e.id);
-  const semesters = expandCurriculumSemester(params.semester);
-  const maxMarks = Number(params.maxMarks ?? 100);
+  // A subject given twice (one row per semester) is applied in the order given, after the batch.
+  const batch = courses.filter((c, i) => courses.findIndex((o) => o.subjectId === c.subjectId) === i);
+  const repeated = courses.filter((c) => !batch.includes(c));
+  const items = batch.map((c) => ({
+    subjectId: c.subjectId,
+    isActive: c.isActive,
+    semesters: expandCurriculumSemester(c.semester),
+    maxMarks: Number(c.maxMarks ?? 100),
+  }));
 
-  if (params.isActive) {
-    const rows = enrollments.flatMap((enr) =>
-      semesters.map((semester) => ({
-        studentId: enr.studentId,
-        studentEnrollmentId: enr.id,
-        academicYearId: params.academicYearId,
-        gradeId: params.gradeId,
-        sectionId: enr.sectionId ?? params.sectionId ?? null,
-        subjectId: params.subjectId,
-        semester,
-        maxMarks,
-        status: 'Registered',
-        registeredByUserId: params.actorUserId ?? null,
-      })),
+  const rows = items
+    .filter((c) => c.isActive)
+    .flatMap((c) =>
+      enrollments.flatMap((enr) =>
+        c.semesters.map((semester) => ({
+          studentId: enr.studentId,
+          studentEnrollmentId: enr.id,
+          academicYearId: scope.academicYearId,
+          gradeId: scope.gradeId,
+          sectionId: enr.sectionId ?? scope.sectionId ?? null,
+          subjectId: c.subjectId,
+          semester,
+          maxMarks: c.maxMarks,
+          status: 'Registered',
+          registeredByUserId: scope.actorUserId ?? null,
+        })),
+      ),
     );
-    const created = await db.studentCourseRegistration.createMany({
-      data: rows,
-      skipDuplicates: true,
-    });
+  if (rows.length > 0) {
+    const created = await db.studentCourseRegistration.createMany({ data: rows, skipDuplicates: true });
+    totals.addedOrReactivated = Number(created?.count ?? 0);
+  }
+  // Every registration was inserted just now: there is no earlier row to reactivate or align.
+  const hasEarlierRows = totals.addedOrReactivated !== rows.length;
 
-    // Reactivate previously dropped rows for the active semesters (never a row whose result is published), and
-    // align the maximum marks only where no mark, submission or published result exists yet: registrations that
-    // already carry academic records keep the scale they were assessed on.
-    const updatedRes =
-      typeof db.studentCourseRegistration.updateMany === 'function'
-        ? await db.studentCourseRegistration.updateMany({
-            where: {
-              studentEnrollmentId: { in: enrollmentIds },
-              subjectId: params.subjectId,
-              semester: { in: semesters },
-              status: 'Dropped',
-              enrollment: {
-                publishedResults: { none: { subjectId: params.subjectId } },
-              },
-            },
-            data: { status: 'Registered' },
-          })
-        : { count: 0 };
-    if (typeof db.studentCourseRegistration.updateMany === 'function') {
+  const canUpdate = typeof db.studentCourseRegistration.updateMany === 'function';
+  const dropUnassessed = async (subjectId: string, semesters: AcademicSemester[]) => {
+    if (!canUpdate) return;
+    const res = await db.studentCourseRegistration.updateMany({
+      where: {
+        studentEnrollmentId: { in: enrollmentIds },
+        subjectId,
+        semester: { in: semesters },
+        status: 'Registered',
+        enrollment: {
+          studentMarks: { none: { assessmentComponent: { subjectId } } },
+          publishedResults: { none: { subjectId } },
+          markSubmissionLines: { none: { markSubmission: { subjectId } } },
+          assignmentSubmissions: { none: { assignment: { teacherAssignment: { subjectId } } } },
+        },
+      },
+      data: { status: 'Dropped' },
+    });
+    totals.droppedUnassessed += Number(res?.count ?? 0);
+  };
+
+  const syncCourse = async (c: (typeof items)[number]) => {
+    // Deactivated curriculum item: preserve all assessed/submitted/published rows; only drop unassessed open registrations.
+    if (!c.isActive) return dropUnassessed(c.subjectId, c.semesters);
+    if (hasEarlierRows && canUpdate) {
+      // Reactivate previously dropped rows for the active semesters (never a row whose result is published), and
+      // align the maximum marks only where no mark, submission or published result exists yet: registrations that
+      // already carry academic records keep the scale they were assessed on.
+      const updatedRes = await db.studentCourseRegistration.updateMany({
+        where: {
+          studentEnrollmentId: { in: enrollmentIds },
+          subjectId: c.subjectId,
+          semester: { in: c.semesters },
+          status: 'Dropped',
+          enrollment: {
+            publishedResults: { none: { subjectId: c.subjectId } },
+          },
+        },
+        data: { status: 'Registered' },
+      });
+      totals.updated += Number(updatedRes?.count ?? 0);
       await db.studentCourseRegistration.updateMany({
         where: {
           studentEnrollmentId: { in: enrollmentIds },
-          subjectId: params.subjectId,
-          semester: { in: semesters },
-          NOT: { maxMarks },
+          subjectId: c.subjectId,
+          semester: { in: c.semesters },
+          NOT: { maxMarks: c.maxMarks },
           enrollment: {
-            studentMarks: { none: { assessmentComponent: { subjectId: params.subjectId } } },
-            publishedResults: { none: { subjectId: params.subjectId } },
-            markSubmissionLines: { none: { markSubmission: { subjectId: params.subjectId } } },
+            studentMarks: { none: { assessmentComponent: { subjectId: c.subjectId } } },
+            publishedResults: { none: { subjectId: c.subjectId } },
+            markSubmissionLines: { none: { markSubmission: { subjectId: c.subjectId } } },
           },
         },
-        data: { maxMarks },
+        data: { maxMarks: c.maxMarks },
       });
     }
 
     // When narrowed to a single semester (e.g. 'Both' -> 'Semester 1'), drop the removed semester if unassessed.
-    let droppedUnassessed = 0;
-    const removedSemesters = ACADEMIC_SEMESTERS.filter((s) => !semesters.includes(s));
-    if (removedSemesters.length > 0 && typeof db.studentCourseRegistration.updateMany === 'function') {
-      const dropRes = await db.studentCourseRegistration.updateMany({
-        where: {
-          studentEnrollmentId: { in: enrollmentIds },
-          subjectId: params.subjectId,
-          semester: { in: removedSemesters },
-          status: 'Registered',
-          enrollment: {
-            studentMarks: { none: { assessmentComponent: { subjectId: params.subjectId } } },
-            publishedResults: { none: { subjectId: params.subjectId } },
-            markSubmissionLines: { none: { markSubmission: { subjectId: params.subjectId } } },
-            assignmentSubmissions: { none: { assignment: { teacherAssignment: { subjectId: params.subjectId } } } },
-          },
-        },
-        data: { status: 'Dropped' },
-      });
-      droppedUnassessed = Number(dropRes?.count ?? 0);
-    }
-
-    return {
-      addedOrReactivated: Number(created?.count ?? 0),
-      updated: Number(updatedRes?.count ?? 0),
-      droppedUnassessed,
-    };
-  }
-
-  // Deactivated curriculum item: preserve all assessed/submitted/published rows; only drop unassessed open registrations.
-  const dropRes =
-    typeof db.studentCourseRegistration.updateMany === 'function'
-      ? await db.studentCourseRegistration.updateMany({
-          where: {
-            studentEnrollmentId: { in: enrollmentIds },
-            subjectId: params.subjectId,
-            semester: { in: semesters },
-            status: 'Registered',
-            enrollment: {
-              studentMarks: { none: { assessmentComponent: { subjectId: params.subjectId } } },
-              publishedResults: { none: { subjectId: params.subjectId } },
-              markSubmissionLines: { none: { markSubmission: { subjectId: params.subjectId } } },
-              assignmentSubmissions: { none: { assignment: { teacherAssignment: { subjectId: params.subjectId } } } },
-            },
-          },
-          data: { status: 'Dropped' },
-        })
-      : { count: 0 };
-
-  return {
-    addedOrReactivated: 0,
-    updated: 0,
-    droppedUnassessed: Number(dropRes?.count ?? 0),
+    const removedSemesters = ACADEMIC_SEMESTERS.filter((s) => !c.semesters.includes(s));
+    if (removedSemesters.length > 0) await dropUnassessed(c.subjectId, removedSemesters);
   };
-}
 
+  // Each course touches only its own registrations; a few at a time, so one save never takes the whole pool.
+  const queue = [...items];
+  const worker = async (): Promise<void> => {
+    const next = queue.shift();
+    if (!next) return;
+    await syncCourse(next);
+    return worker();
+  };
+  await Promise.all(Array.from({ length: Math.min(4, items.length) }, worker));
+  if (repeated.length === 0) return totals;
+  const first = repeated[0]!;
+  const parts = [await syncCourseRegistrationsForCourses(db, scope, [first])];
+  parts.push(await syncCourseRegistrationsForCourses(db, scope, repeated.slice(1)));
+  return parts.reduce(
+    (sum, r) => ({
+      addedOrReactivated: sum.addedOrReactivated + r.addedOrReactivated,
+      updated: sum.updated + r.updated,
+      droppedUnassessed: sum.droppedUnassessed + r.droppedUnassessed,
+    }),
+    totals,
+  );
+}
 /**
  * Batch course registration sync for multiple newly added curriculum entries in one academic year.
  * Executes a single enrollment scan + single createMany so applying the standard catalog causes zero N+1 overhead.

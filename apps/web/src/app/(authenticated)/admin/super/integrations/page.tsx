@@ -17,13 +17,13 @@ import {
   type KelemeEffectiveConfig,
   type KelemeProviderProbeResult,
 } from '@/lib/keleme-client';
+import { toast } from '@/lib/toast';
 
 export default function ApiIntegrationsPage() {
   const { telemetry, refresh } = useSuperAdminStore();
   const [kelemeConfig, setKelemeConfig] = useState<KelemeEffectiveConfig | null>(null);
   const [kelemeProbe, setKelemeProbe] = useState<KelemeProviderProbeResult | null>(null);
   const [probing, setProbing] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
 
   const loadKeleme = useCallback(async () => {
     try {
@@ -41,13 +41,12 @@ export default function ApiIntegrationsPage() {
 
   const handleProbeAll = async () => {
     setProbing(true);
-    setNotice(null);
     try {
-      const [, probeRes] = await Promise.all([refresh(), probeKelemeConfig()]);
+      const [, probeRes] = await Promise.all([refresh(true), probeKelemeConfig()]);
       setKelemeProbe(probeRes);
-      setNotice(`Live connector health refreshed. Keleme AI status: ${probeRes.status} (${probeRes.detail})`);
+      toast.success(`Live connector health refreshed. Keleme AI status: ${probeRes.status} (${probeRes.detail})`);
     } catch (err: any) {
-      setNotice(err?.message || 'Unable to complete live connection probe.');
+      toast.error(err?.message || 'Unable to complete live connection probe.');
     } finally {
       setProbing(false);
     }
@@ -74,7 +73,7 @@ export default function ApiIntegrationsPage() {
       healthy: Boolean(telemetry?.mailerConfigured),
       statusLabel: telemetry?.mailerConfigured ? 'CONNECTED' : 'UNCONFIGURED',
       detail: telemetry?.mailerConfigured ? 'SMTP credentials active for invitations and recovery.' : 'Set SMTP_PASS in environment.',
-      manageHref: '/admin/super/telemetry',
+      manageHref: '/admin/super/emails',
     },
     {
       id: 'INT-SMS',
@@ -86,6 +85,19 @@ export default function ApiIntegrationsPage() {
       statusLabel: telemetry?.smsConfigured ? 'CONNECTED' : 'UNCONFIGURED',
       detail: telemetry?.smsConfigured ? 'SMS API key active.' : 'Awaiting SMS_API_KEY in environment.',
       manageHref: '/admin/super/telemetry',
+    },
+    {
+      id: 'INT-CHAPA',
+      name: 'Chapa Payment Gateway',
+      provider: 'Chapa API & Verified Webhooks',
+      endpoint: 'Configured via CHAPA_SECRET_KEY / CHAPA_WEBHOOK_SECRET',
+      authMethod: 'Secret Key + HMAC Webhook Signature',
+      healthy: Boolean((telemetry as any)?.chapaConfigured),
+      statusLabel: (telemetry as any)?.chapaConfigured ? 'CONFIGURED' : 'UNCONFIGURED',
+      detail: (telemetry as any)?.chapaConfigured
+        ? 'Chapa checkout secret is loaded in the backend environment.'
+        : 'Set CHAPA_SECRET_KEY in backend environment to enable live payments.',
+      manageHref: '/finance/payments',
     },
     {
       id: 'INT-PG',
@@ -127,15 +139,6 @@ export default function ApiIntegrationsPage() {
         </button>
       </div>
 
-      {notice && (
-        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center justify-between">
-          <span>{notice}</span>
-          <button onClick={() => setNotice(null)} className="text-emerald-700 font-bold hover:underline">
-            Dismiss
-          </button>
-        </div>
-      )}
-
       {/* Connectors Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {connectors.map((c) => (
@@ -143,9 +146,8 @@ export default function ApiIntegrationsPage() {
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <span className="font-mono text-xs font-bold text-slate-400">{c.id}</span>
               <span
-                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold ${
-                  c.healthy ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'
-                }`}
+                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold ${c.healthy ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'
+                  }`}
               >
                 {c.healthy ? <CheckCircle className="w-3.5 h-3.5" /> : <AlertTriangle className="w-3.5 h-3.5" />}
                 {c.statusLabel}
@@ -173,15 +175,21 @@ export default function ApiIntegrationsPage() {
                 <span>Open Configuration</span>
                 <ExternalLink className="w-3.5 h-3.5" />
               </Link>
-              <button
-                type="button"
-                disabled={probing}
-                onClick={() => void handleProbeAll()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-bold cursor-pointer"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Test Live Ping</span>
-              </button>
+              {c.id === 'INT-KELEME' ? (
+                <button
+                  type="button"
+                  disabled={probing}
+                  onClick={() => void handleProbeAll()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-bold cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Probe Keleme AI</span>
+                </button>
+              ) : (
+                <span className="text-[11px] font-medium text-slate-400">
+                  Status read from server config
+                </span>
+              )}
             </div>
           </Card>
         ))}

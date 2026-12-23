@@ -15,25 +15,31 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import type { Request } from 'express';
-import { ActorCode } from '@mafed/shared';
+import { ActorCode, Errors } from '@mafed/shared';
 import { SmisAuthzGuard } from '../auth/guards/smis-authz.guard.js';
 import { CurrentSession, RequireActor } from '../auth/decorators/auth.decorators.js';
 import type { SmisSession } from '../auth/session.service.js';
 import { SessionService } from '../auth/session.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { IamService } from './iam.service.js';
-import { IamMailerService } from './iam-mailer.service.js';
+import { IamMailerService, OFFICIAL_SCHOOL_EMAIL } from './iam-mailer.service.js';
+import { RealtimeService } from '../events/realtime.service.js';
 
+/**
+ * Super Admin console. Admins (ACT-02) use the same console except creating accounts, changing roles and
+ * permissions, and acting on Super Admin / Administrator accounts (checked in the service).
+ */
 @Controller('superadmin')
 @UseGuards(SmisAuthzGuard)
-@RequireActor(ActorCode.ACT_01)
+@RequireActor(ActorCode.ACT_01, ActorCode.ACT_02)
 export class IamController {
   constructor(
     private readonly iamService: IamService,
     private readonly sessionService: SessionService,
     private readonly auditService: AuditLogService,
     @Optional() private readonly mailer?: IamMailerService,
-  ) {}
+    @Optional() private readonly realtime?: RealtimeService,
+  ) { }
 
   @Get('actors')
   async listActors(
@@ -47,17 +53,20 @@ export class IamController {
   }
 
   @Post('actors')
+  @RequireActor(ActorCode.ACT_01)
   async createActor(
     @Body() body: any,
     @CurrentSession() session: SmisSession,
     @Req() req: Request,
   ) {
-    return this.iamService.createActor(body, {
+    const res = await this.iamService.createActor(body, {
       userId: session.userId,
       actorCode: session.actorCode,
       ipAddress: req.ip,
       userAgent: req.headers['user-agent'],
     });
+    this.realtime?.publish({ domain: 'admin', action: 'actor.created', broad: true });
+    return res;
   }
 
   @Patch('actors/:id')
@@ -67,12 +76,17 @@ export class IamController {
     @CurrentSession() session: SmisSession,
     @Req() req: Request,
   ) {
-    return this.iamService.updateActor(id, body, {
+    const res = await this.iamService.updateActor(id, body, {
       userId: session.userId,
       actorCode: session.actorCode,
       ipAddress: req.ip,
       userAgent: req.headers['user-agent'],
     });
+    if (body?.status === 'Suspended' || body?.status === 'Archived' || body?.roleCode) {
+      this.realtime?.closeUserStreams(id);
+    }
+    this.realtime?.publish({ domain: 'admin', action: 'actor.updated', broad: true });
+    return res;
   }
 
   @Delete('actors/:id')
@@ -83,12 +97,15 @@ export class IamController {
     @CurrentSession() session: SmisSession,
     @Req() req: Request,
   ) {
-    return this.iamService.deleteOrArchiveActor(id, hard === 'true', {
+    const res = await this.iamService.deleteOrArchiveActor(id, hard === 'true', {
       userId: session.userId,
       actorCode: session.actorCode,
       reason,
       ipAddress: req.ip,
     });
+    this.realtime?.closeUserStreams(id);
+    this.realtime?.publish({ domain: 'admin', action: 'actor.deleted', broad: true });
+    return res;
   }
 
   @Post('actors/:id/reset-password')
@@ -98,12 +115,15 @@ export class IamController {
     @CurrentSession() session: SmisSession,
     @Req() req: Request,
   ) {
-    return this.iamService.issuePasswordReset(id, {
+    const res = await this.iamService.issuePasswordReset(id, {
       userId: session.userId,
       actorCode: session.actorCode,
       ipAddress: req.ip,
       userAgent: req.headers['user-agent'],
     });
+    this.realtime?.closeUserStreams(id);
+    this.realtime?.publish({ domain: 'admin', action: 'actor.password_reset', broad: true });
+    return res;
   }
 
   @Get('actors/:id/history')
@@ -119,16 +139,31 @@ export class IamController {
     @Query('actorRole') actorRole?: string,
     @Query('search') search?: string,
     @Query('limit') limit?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('before') before?: string,
   ) {
+    const date = (v?: string) => (v && !Number.isNaN(new Date(v).getTime()) ? new Date(v) : undefined);
+    const take = Math.min(Math.max(Number(limit) || 100, 1), 500);
     const logs = await this.auditService.queryLogs({
       targetEntity,
       eventCategory,
       action,
       actorRole,
       search,
-      limit: limit ? Number(limit) : 150,
+      from: date(from),
+      to: date(to),
+      before: date(before),
+      limit: take,
     });
-    return { logs, total: logs.length };
+    const sanitizedLogs = logs.map((row: any) => {
+      if (row?.targetEntity === 'EmailDelivery' && row.afterRedacted && typeof row.afterRedacted === 'object' && 'retryPayload' in row.afterRedacted) {
+        const { retryPayload: _omitted, ...rest } = row.afterRedacted as Record<string, unknown>;
+        return { ...row, afterRedacted: { ...rest, retryPayloadOmitted: Boolean(_omitted) } };
+      }
+      return row;
+    });
+    return { success: true, logs: sanitizedLogs, total: sanitizedLogs.length, hasMore: logs.length === take };
   }
 
   @Get('roles')
@@ -137,17 +172,20 @@ export class IamController {
   }
 
   @Put('roles/:code/permissions')
+  @RequireActor(ActorCode.ACT_01)
   async updateRolePermissions(
     @Param('code') code: string,
     @Body() body: { permissions: string[] },
     @CurrentSession() session: SmisSession,
     @Req() req: Request,
   ) {
-    return this.iamService.updateRolePermissions(code, body?.permissions ?? [], {
+    const res = await this.iamService.updateRolePermissions(code, body?.permissions ?? [], {
       userId: session.userId,
       actorCode: session.actorCode,
       ipAddress: req.ip,
     });
+    this.realtime?.publish({ domain: 'admin', action: 'role.permissions_updated', broad: true });
+    return res;
   }
 
   @Get('sessions')
@@ -163,7 +201,15 @@ export class IamController {
     @CurrentSession() session: SmisSession,
     @Req() req: Request,
   ) {
-    await this.sessionService.revokeSessionById(sessionId, 'SuperAdminRevoked');
+    const target = await this.sessionService.describeSession(sessionId);
+    if (!target) throw Errors.notFound('Session not found.');
+    if (target.userId === session.userId && target.id === session.sessionRecordId) {
+      throw Errors.conflict('This is your own current session. Use Sign out instead.', 'OWN_SESSION');
+    }
+    await this.iamService.assertMayManageUser(session.actorCode, target.userId);
+    await this.sessionService.revokeSessionById(sessionId, session.actorCode === ActorCode.ACT_01 ? 'SuperAdminRevoked' : 'AdminRevoked');
+    // The revoked browser loses its live stream now (not at the next minute's check) and its next request is refused.
+    this.realtime?.closeSessionStreams(sessionId);
     await this.auditService.log({
       entityType: 'Session',
       entityId: sessionId,
@@ -172,8 +218,12 @@ export class IamController {
       actorUserId: session.userId,
       actorCode: session.actorCode,
       ipAddress: req.ip,
+      reason: `Session of ${target.username} revoked`,
+      beforeState: { username: target.username, ipAddress: target.ipAddress, userAgent: target.userAgent, createdAt: target.createdAt },
+      afterState: { revokedAt: new Date().toISOString() },
     });
-    return { success: true };
+    this.realtime?.publish({ domain: 'admin', action: 'session.revoked', broad: true });
+    return { success: true, sessionId, revoked: true };
   }
 
   @Get('lockouts')
@@ -188,19 +238,23 @@ export class IamController {
     @CurrentSession() session: SmisSession,
     @Req() req: Request,
   ) {
-    return this.iamService.unlockAccount(userId, {
+    const res = await this.iamService.unlockAccount(userId, {
       userId: session.userId,
       actorCode: session.actorCode,
       ipAddress: req.ip,
     });
+    this.realtime?.publish({ domain: 'admin', action: 'lockout.unlocked', broad: true });
+    return res;
   }
 
   @Get('backups')
+  @RequireActor(ActorCode.ACT_01)
   async listBackups() {
     return this.iamService.listBackups();
   }
 
   @Post('backups')
+  @RequireActor(ActorCode.ACT_01)
   async createBackup(@CurrentSession() session: SmisSession, @Req() req: Request) {
     return this.iamService.createBackup({
       userId: session.userId,
@@ -220,25 +274,28 @@ export class IamController {
     @Query('search') search?: string,
     @Query('limit') limit?: string,
   ) {
-    const logs = this.mailer
-      ? await this.mailer.listEmailDeliveryLogs({
+    const [logs, summary] = this.mailer
+      ? await Promise.all([
+        this.mailer.listEmailDeliveryLogs({
           status,
           search,
           limit: limit ? Number(limit) : 100,
-        })
-      : [];
+        }),
+        this.mailer.emailDeliverySummary(7),
+      ])
+      : [[], null];
     const smtp = this.mailer?.getSmtpConfig();
     return {
       logs,
       total: logs.length,
       smtpConfigured: this.mailer?.isConfigured() ?? false,
-      officialEmail: this.mailer?.getOfficialEmail() || 'mafedacademyteam@gmail.com',
+      officialEmail: this.mailer?.getOfficialEmail() || OFFICIAL_SCHOOL_EMAIL,
       // Secret-free view of the sending identity: Gmail sends as the authenticated account.
       sendingAccount: smtp?.user ? smtp.user.replace(/^(.).*(@.*)$/, '$1***$2') : null,
       smtpHost: smtp?.host || null,
       linkBaseUrl: smtp?.webBaseUrl || null,
       warnings: this.mailer?.getSmtpConfigWarnings() ?? [],
-      summary: this.mailer ? await this.mailer.emailDeliverySummary(7) : null,
+      summary,
     };
   }
 

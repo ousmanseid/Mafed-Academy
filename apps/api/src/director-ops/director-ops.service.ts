@@ -17,6 +17,8 @@ import { MarksAuditAdjustmentService } from '../examinations/marks-audit-adjustm
 import { AnnouncementService } from '../communications/announcement.service.js';
 import { InstitutionalRequestService } from '../communications/institutional-request.service.js';
 import { SystemConfigService } from '../config/system-config.service.js';
+import { bumpSyncEpoch } from '../common/sync-epoch.js';
+import { normalizeSupplementaryPolicy, type SupplementaryScoreRule } from '../examinations/academic-calculation.js';
 
 /**
  * Stage 2 / B: upper bound on the director dashboards' own concurrent reads.
@@ -66,7 +68,7 @@ export class DirectorOpsService {
     private readonly announcements: AnnouncementService,
     private readonly requests: InstitutionalRequestService,
     private readonly config: SystemConfigService,
-  ) {}
+  ) { }
 
   async getExecutiveOverview(session: SmisSession, academicYearId?: string) {
     if (typeof (this.prisma as any).$queryRaw === 'function') {
@@ -253,6 +255,10 @@ export class DirectorOpsService {
                   SELECT grade_id, COUNT(*)::int AS cnt
                     FROM student_enrollment
                    WHERE status IN ('Active', 'Repeating')
+                     AND (
+                       COALESCE(${academicYearId ?? null}::uuid, (SELECT id FROM academic_year WHERE is_current = TRUE LIMIT 1)) IS NULL
+                       OR academic_year_id = COALESCE(${academicYearId ?? null}::uuid, (SELECT id FROM academic_year WHERE is_current = TRUE LIMIT 1))
+                     )
                    GROUP BY grade_id
                 ) ec ON ec.grade_id = g.id
               ),
@@ -311,7 +317,10 @@ export class DirectorOpsService {
         () =>
           this.prisma.studentEnrollment.groupBy({
             by: ['gradeId'],
-            where: { status: { in: ['Active', 'Repeating'] } },
+            where: {
+              status: { in: ['Active', 'Repeating'] },
+              ...(overview?.academicYear?.id ? { academicYearId: overview.academicYear.id } : {}),
+            },
             _count: { id: true },
           }),
         () =>
@@ -372,9 +381,9 @@ export class DirectorOpsService {
                 SELECT json_agg(
                   json_build_object(
                     'id', c.id,
-                    'subjectName', COALESCE(sub.name, c.subject_id::text),
-                    'studentCode', COALESCE(st.student_code, ''),
-                    'studentName', TRIM(CONCAT(p.first_name, ' ', p.last_name)),
+                    'subjectName', COALESCE(c.subject_name, c.subject_id::text),
+                    'studentCode', COALESCE(c.student_code, ''),
+                    'studentName', TRIM(CONCAT(c.first_name, ' ', c.last_name)),
                     'proposedScore', c.proposed_score::double precision,
                     'reason', c.reason,
                     'status', c.status,
@@ -382,11 +391,17 @@ export class DirectorOpsService {
                   )
                   ORDER BY c.created_at DESC
                 )
-                FROM correction_request c
-                LEFT JOIN subject sub ON sub.id = c.subject_id
-                LEFT JOIN student_enrollment se ON se.id = c.student_enrollment_id
-                LEFT JOIN student st ON st.id = se.student_id
-                LEFT JOIN person p ON p.id = st.person_id
+                FROM (
+                  SELECT c.id, c.subject_id, sub.name AS subject_name, st.student_code, p.first_name, p.last_name,
+                         c.proposed_score, c.reason, c.status, c.created_at
+                  FROM correction_request c
+                  LEFT JOIN subject sub ON sub.id = c.subject_id
+                  LEFT JOIN student_enrollment se ON se.id = c.student_enrollment_id
+                  LEFT JOIN student st ON st.id = se.student_id
+                  LEFT JOIN person p ON p.id = st.person_id
+                  ORDER BY c.created_at DESC
+                  LIMIT 200
+                ) c
               ),
               '[]'::json
             ) AS "correctionRequests",
@@ -396,9 +411,9 @@ export class DirectorOpsService {
                   json_build_object(
                     'id', rr.id,
                     'restrictionId', rr.account_restriction_id,
-                    'username', COALESCE(ua.username, ar.user_id::text),
-                    'fullName', COALESCE(NULLIF(TRIM(CONCAT(up.first_name, ' ', up.last_name)), ''), 'Account Holder'),
-                    'restrictionReason', ar.reason,
+                    'username', COALESCE(rr.username, rr.user_id::text),
+                    'fullName', COALESCE(NULLIF(TRIM(CONCAT(rr.first_name, ' ', rr.last_name)), ''), 'Account Holder'),
+                    'restrictionReason', rr.restriction_reason,
                     'appealText', rr.appeal_text,
                     'outcome', rr.outcome,
                     'decisionNotes', rr.decision_notes,
@@ -406,10 +421,16 @@ export class DirectorOpsService {
                   )
                   ORDER BY rr.created_at DESC
                 )
-                FROM restriction_review rr
-                JOIN account_restriction ar ON ar.id = rr.account_restriction_id
-                LEFT JOIN user_account ua ON ua.id = ar.user_id
-                LEFT JOIN person up ON up.id = ua.person_id
+                FROM (
+                  SELECT rr.id, rr.account_restriction_id, rr.appeal_text, rr.outcome, rr.decision_notes, rr.created_at,
+                         ar.user_id, ar.reason AS restriction_reason, ua.username, up.first_name, up.last_name
+                  FROM restriction_review rr
+                  JOIN account_restriction ar ON ar.id = rr.account_restriction_id
+                  LEFT JOIN user_account ua ON ua.id = ar.user_id
+                  LEFT JOIN person up ON up.id = ua.person_id
+                  ORDER BY rr.created_at DESC
+                  LIMIT 200
+                ) rr
               ),
               '[]'::json
             ) AS "restrictionAppeals",
@@ -418,8 +439,8 @@ export class DirectorOpsService {
                 SELECT json_agg(
                   json_build_object(
                     'id', dc.id,
-                    'studentCode', COALESCE(st.student_code, ''),
-                    'studentName', TRIM(CONCAT(p.first_name, ' ', p.last_name)),
+                    'studentCode', COALESCE(dc.student_code, ''),
+                    'studentName', TRIM(CONCAT(dc.first_name, ' ', dc.last_name)),
                     'severity', dc.severity,
                     'status', dc.status,
                     'summary', dc.summary,
@@ -427,9 +448,14 @@ export class DirectorOpsService {
                   )
                   ORDER BY dc.created_at DESC
                 )
-                FROM disciplinary_case dc
-                LEFT JOIN student st ON st.id = dc.student_id
-                LEFT JOIN person p ON p.id = st.person_id
+                FROM (
+                  SELECT dc.id, st.student_code, p.first_name, p.last_name, dc.severity, dc.status, dc.summary, dc.created_at
+                  FROM disciplinary_case dc
+                  LEFT JOIN student st ON st.id = dc.student_id
+                  LEFT JOIN person p ON p.id = st.person_id
+                  ORDER BY dc.created_at DESC
+                  LIMIT 200
+                ) dc
               ),
               '[]'::json
             ) AS "disciplinaryCases"
@@ -456,18 +482,21 @@ export class DirectorOpsService {
         this.prisma.correctionRequest.findMany({
           include: { studentEnrollment: { include: { student: { include: { person: true } } } } },
           orderBy: { createdAt: 'desc' },
+          take: 200,
         }),
         this.prisma.restrictionReview.findMany({
           include: {
             accountRestriction: { include: { governanceDecision: true } },
           },
           orderBy: { createdAt: 'desc' },
+          take: 200,
         }),
         this.prisma.disciplinaryCase.findMany({
           include: { student: { include: { person: true } } },
           orderBy: { createdAt: 'desc' },
+          take: 200,
         }),
-        this.prisma.subject.findMany(),
+        this.prisma.subject.findMany({ take: 500 }),
       ]);
 
     const subjectMap = new Map(subjects.map((s) => [s.id, s.name]));
@@ -478,9 +507,9 @@ export class DirectorOpsService {
     const users =
       userIds.length > 0
         ? await this.prisma.userAccount.findMany({
-            where: { id: { in: userIds } },
-            include: { person: true },
-          })
+          where: { id: { in: userIds } },
+          include: { person: true },
+        })
         : [];
     const userMap = new Map(
       users.map((u) => [
@@ -581,14 +610,45 @@ export class DirectorOpsService {
   }
 
   async listAppointmentsWorkbench() {
-    const [appointments, employees, departments, grades] = await Promise.all([
+    const [appointments, activeEmployees, departments, grades] = await Promise.all([
       this.prisma.appointment.findMany({
-        include: { employee: { include: { person: true } } },
+        select: {
+          id: true,
+          employeeId: true,
+          appointmentType: true,
+          departmentId: true,
+          gradeId: true,
+          startDate: true,
+          endDate: true,
+          status: true,
+          employee: {
+            select: {
+              employeeCode: true,
+              person: { select: { firstName: true, lastName: true } },
+            },
+          },
+        },
         orderBy: { createdAt: 'desc' },
+        take: 500,
       }),
-      this.staffProfile.listEmployees({ employmentStatus: 'Active' }),
+      // Direct lightweight employee projection instead of StaffProfileService.listEmployees (which runs 6 heavy subqueries per row).
+      this.prisma.employee.findMany({
+        where: { employmentStatus: 'Active' },
+        select: {
+          id: true,
+          employeeCode: true,
+          jobTitle: true,
+          departmentId: true,
+          person: { select: { firstName: true, middleName: true, lastName: true } },
+        },
+        orderBy: { employeeCode: 'asc' },
+        take: 1000,
+      }),
       this.staffProfile.listDepartments(),
-      this.prisma.grade.findMany({ orderBy: { gradeNumber: 'asc' } }),
+      this.prisma.grade.findMany({
+        select: { id: true, name: true, gradeNumber: true },
+        orderBy: { gradeNumber: 'asc' },
+      }),
     ]);
 
     const deptMap = new Map(departments.map((d) => [d.id, d.name]));
@@ -609,7 +669,14 @@ export class DirectorOpsService {
         endDate: a.endDate.toISOString().split('T')[0],
         status: a.status,
       })),
-      employees,
+      employees: activeEmployees.map((e) => ({
+        id: e.id,
+        employeeCode: e.employeeCode,
+        fullName: [e.person.firstName, e.person.middleName, e.person.lastName].filter(Boolean).join(' '),
+        jobTitle: e.jobTitle,
+        departmentId: e.departmentId,
+        departmentName: e.departmentId ? deptMap.get(e.departmentId) || null : null,
+      })),
       departments,
       grades,
     };
@@ -652,8 +719,10 @@ export class DirectorOpsService {
       departments,
       curricula,
       passingScorePercentage,
+      legacyPassMark,
       absenceWarningPercent,
       absenceCriticalPercent,
+      supplementaryPolicyRaw,
     ] = await Promise.all([
       this.prisma.academicYear.findMany({ orderBy: { startDate: 'desc' } }),
       this.prisma.grade.findMany({ orderBy: { gradeNumber: 'asc' } }),
@@ -669,18 +738,25 @@ export class DirectorOpsService {
         orderBy: [{ grade: { gradeNumber: 'asc' } }],
       }),
       this.config.getNumber('PASSING_SCORE_PERCENTAGE', 50),
+      this.config.getNumber('academics.pass_mark', 50),
       this.config.getNumber('ABSENCE_WARNING_THRESHOLD_PERCENT', 15),
       this.config.getNumber('ABSENCE_CRITICAL_THRESHOLD_PERCENT', 20),
+      typeof (this.config as any)?.get === 'function'
+        ? this.config.get<unknown>('academics.supplementary_policy', null)
+        : Promise.resolve(null),
     ]);
+    const effectivePassingScore = passingScorePercentage || legacyPassMark || 50;
+    const supplementaryPolicy = normalizeSupplementaryPolicy(supplementaryPolicyRaw);
 
     return {
       academicYears,
       grades,
       departments,
       policies: {
-        passingScorePercentage,
+        passingScorePercentage: effectivePassingScore,
         absenceWarningPercent,
         absenceCriticalPercent,
+        supplementaryPolicy,
       },
       curricula: curricula.map((c) => ({
         id: c.id,
@@ -691,7 +767,7 @@ export class DirectorOpsService {
         subjectCode: c.subject.code,
         subjectName: c.subject.name,
         weeklyPeriods: c.weeklyPeriods,
-        passingMark: c.passingMark !== null ? Number(c.passingMark) : passingScorePercentage,
+        passingMark: c.passingMark !== null ? Number(c.passingMark) : effectivePassingScore,
       })),
     };
   }
@@ -701,40 +777,106 @@ export class DirectorOpsService {
       passingScorePercentage?: number;
       absenceWarningPercent?: number;
       absenceCriticalPercent?: number;
+      supplementaryPolicy?: {
+        configured?: boolean;
+        passingMark?: number | null;
+        maxAttempts?: number | null;
+        maxFailedSubjectsAllowed?: number | null;
+        scoreCalculationRule?: SupplementaryScoreRule;
+        notes?: string;
+      };
     },
     session: SmisSession,
   ) {
+    // Every value is checked first; then the settings are saved together.
+    const saves: Array<() => Promise<unknown>> = [];
     if (dto.passingScorePercentage !== undefined) {
       const val = Number(dto.passingScorePercentage);
       if (isNaN(val) || val < 1 || val > 100) {
         throw Errors.validation('Passing score percentage must be between 1 and 100.');
       }
-      await this.config.set('PASSING_SCORE_PERCENTAGE', val, session.personId, 'Director update');
+      saves.push(
+        () => this.config.set('PASSING_SCORE_PERCENTAGE', val, session.personId, 'Director update'),
+        () => this.config.set('academics.pass_mark', val, session.personId, 'Synchronized Director passing threshold'),
+      );
     }
     if (dto.absenceWarningPercent !== undefined) {
       const val = Number(dto.absenceWarningPercent);
       if (isNaN(val) || val < 1 || val > 100) {
         throw Errors.validation('Absence warning threshold must be between 1 and 100.');
       }
-      await this.config.set(
+      saves.push(() => this.config.set(
         'ABSENCE_WARNING_THRESHOLD_PERCENT',
         val,
         session.personId,
         'Director update',
-      );
+      ));
     }
     if (dto.absenceCriticalPercent !== undefined) {
       const val = Number(dto.absenceCriticalPercent);
       if (isNaN(val) || val < 1 || val > 100) {
         throw Errors.validation('Absence critical threshold must be between 1 and 100.');
       }
-      await this.config.set(
+      saves.push(() => this.config.set(
         'ABSENCE_CRITICAL_THRESHOLD_PERCENT',
         val,
         session.personId,
         'Director update',
-      );
+      ));
     }
+    if (dto.supplementaryPolicy !== undefined) {
+      const p = dto.supplementaryPolicy;
+      if (p.configured === false) {
+        saves.push(() => this.config.set(
+          'academics.supplementary_policy',
+          {
+            configured: false,
+            passingMark: null,
+            maxAttempts: null,
+            maxFailedSubjectsAllowed: null,
+            scoreCalculationRule: p.scoreCalculationRule === 'AVERAGE_WITH_ORIGINAL' ? 'AVERAGE_WITH_ORIGINAL' : 'REPLACE_ANNUAL',
+            updatedAt: new Date().toISOString(),
+            updatedByUserId: session.userId,
+          },
+          session.personId,
+          'Supplementary policy disabled/reset by Director',
+        ));
+      } else {
+        const pm = Number(p.passingMark);
+        const ma = Number(p.maxAttempts);
+        const mf =
+          p.maxFailedSubjectsAllowed === null || p.maxFailedSubjectsAllowed === undefined || String(p.maxFailedSubjectsAllowed) === ''
+            ? null
+            : Number(p.maxFailedSubjectsAllowed);
+        if (!Number.isFinite(pm) || pm < 1 || pm > 100) {
+          throw Errors.validation('Supplementary exam passing mark must be between 1 and 100.');
+        }
+        if (!Number.isInteger(ma) || ma < 1 || ma > 5) {
+          throw Errors.validation('Supplementary exam max attempts must be a whole number from 1 to 5.');
+        }
+        if (mf !== null && (!Number.isInteger(mf) || mf < 1 || mf > 20)) {
+          throw Errors.validation('Maximum failed subjects allowed for supplementary must be between 1 and 20, or blank.');
+        }
+        const rule: SupplementaryScoreRule =
+          p.scoreCalculationRule === 'AVERAGE_WITH_ORIGINAL' ? 'AVERAGE_WITH_ORIGINAL' : 'REPLACE_ANNUAL';
+        saves.push(() => this.config.set(
+          'academics.supplementary_policy',
+          {
+            configured: true,
+            passingMark: Math.round(pm * 100) / 100,
+            maxAttempts: ma,
+            maxFailedSubjectsAllowed: mf,
+            scoreCalculationRule: rule,
+            notes: typeof p.notes === 'string' ? p.notes.trim() : '',
+            updatedAt: new Date().toISOString(),
+            updatedByUserId: session.userId,
+          },
+          session.personId,
+          'Supplementary exam policy ratified by Director',
+        ));
+      }
+    }
+    await Promise.all(saves.map((save) => save()));
 
     await this.audit.log({
       entityType: 'SystemConfig',
@@ -746,24 +888,31 @@ export class DirectorOpsService {
       afterState: dto,
     });
 
+    bumpSyncEpoch('academics');
+    bumpSyncEpoch('results');
+    bumpSyncEpoch('registrar');
     return await this.getCurriculumGovernance();
   }
 
   async listFacultyGovernance() {
-    const [employees, contractsRes, departments] = await Promise.all([
+    const [employees, contractSummary, departments] = await Promise.all([
       this.staffProfile.listEmployees(),
-      this.contracts.listContracts(),
+      typeof (this.contracts as any).getContractSummary === 'function'
+        ? this.contracts.getContractSummary()
+        : this.contracts.listContracts().then((r) => r.summary),
       this.staffProfile.listDepartments(),
     ]);
     return {
       employees,
-      contractSummary: contractsRes.summary,
+      contractSummary,
       departments,
     };
   }
 
-  async listCirculars() {
+  async listCirculars(audienceScope?: string) {
+    const scope = audienceScope && audienceScope !== 'ALL' ? audienceScope : undefined;
     const rows = await this.prisma.announcement.findMany({
+      where: scope ? { audienceScope: scope } : undefined,
       orderBy: { createdAt: 'desc' },
       take: 200,
     });

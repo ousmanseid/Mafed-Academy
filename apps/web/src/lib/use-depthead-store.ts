@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { extractApiError } from './api-error';
 import { announceDataLoad, onDataRetry } from './section-loader';
-import { invalidateClientCache } from './client-cache';
+import { expireClientCache, invalidateClientCache } from './client-cache';
 import { cachedSectionJson, useOptionalPathname } from './route-scope';
 import { createSharedRoleStore } from './shared-role-store';
 
@@ -82,25 +82,41 @@ export interface DeptLessonReviewItem {
   updatedAt: string;
 }
 
+export interface DeptFacultyAssignmentSummary {
+  id: string;
+  academicYearId: string;
+  academicYearName?: string;
+  gradeId?: string | null;
+  gradeName?: string;
+  gradeNumber?: number | null;
+  requiresStream?: boolean;
+  streamId?: string | null;
+  streamName?: string | null;
+  sectionId: string;
+  sectionName?: string;
+  sectionLabel: string;
+  subjectId: string;
+  subjectCode?: string;
+  subjectName: string;
+  departmentId?: string | null;
+  departmentName?: string | null;
+  assignmentRole: string;
+  isActive?: boolean;
+}
+
 export interface DeptFacultyItem {
   employeeId: string;
   employeeCode: string;
   fullName: string;
   email: string;
+  departmentId?: string | null;
+  departmentName?: string | null;
   teachingMajor?: string | null;
   qualifiedSubjectIds?: string[];
   qualifiedSubjectNames?: string[];
   subjects: string[];
   sections: string[];
-  assignments?: Array<{
-    id: string;
-    academicYearId: string;
-    sectionId: string;
-    sectionLabel: string;
-    subjectId: string;
-    subjectName: string;
-    assignmentRole: string;
-  }>;
+  assignments?: DeptFacultyAssignmentSummary[];
   activeAssignmentCount?: number;
   maxWorkload?: number;
   /** ASSIGNED | AWAITING_ASSIGNMENT, from live teacher_assignment rows. */
@@ -109,37 +125,91 @@ export interface DeptFacultyItem {
   accountStatus?: string | null;
 }
 
+export interface DeptAssignmentRow {
+  id: string;
+  employeeId: string;
+  employeeCode: string;
+  teacherName: string;
+  teachingMajor?: string | null;
+  departmentId: string | null;
+  departmentName: string | null;
+  gradeId: string | null;
+  gradeName: string;
+  gradeNumber: number | null;
+  requiresStream: boolean;
+  streamId: string | null;
+  streamName: string | null;
+  sectionId: string;
+  sectionName: string;
+  sectionLabel: string;
+  subjectId: string;
+  subjectCode: string;
+  subjectName: string;
+  academicYearId: string;
+  academicYearName: string;
+  assignmentRole: 'Primary' | 'CoTeacher' | string;
+  isActive: boolean;
+  status: 'Active' | 'Inactive' | string;
+  createdAt?: string | null;
+}
+
 export interface DeptAssignmentOptionsData {
   departmentId: string;
   departmentName: string;
-  subjects: Array<{ id: string; code: string; name: string }>;
+  appointedDepartmentIds?: string[];
+  selectedDepartmentId?: string | null;
+  departments?: Array<{ id: string; code: string; name: string; isAppointed?: boolean }>;
+  academicYearId?: string | null;
+  subjects: Array<{
+    id: string;
+    code: string;
+    name: string;
+    departmentId?: string | null;
+    departmentName?: string | null;
+  }>;
   sections: Array<{
     id: string;
     name: string;
     gradeName: string;
+    gradeNumber?: number | null;
+    requiresStream?: boolean;
     label: string;
     gradeId?: string;
     streamId?: string | null;
     streamName?: string | null;
     academicYearId?: string | null;
+    capacity?: number | null;
+    enrolledCount?: number;
   }>;
-  grades?: Array<{ id: string; name: string; gradeNumber?: number }>;
+  grades?: Array<{
+    id: string;
+    name: string;
+    gradeNumber?: number;
+    requiresStream?: boolean;
+  }>;
   streams?: Array<{ id: string; code: string; name: string }>;
   curricula?: Array<{
     id: string;
     academicYearId: string;
     gradeId: string;
+    gradeName?: string;
+    gradeNumber?: number | null;
+    requiresStream?: boolean;
     streamId: string | null;
+    streamName?: string | null;
     subjectId: string;
     subjectCode: string;
     subjectName: string;
+    departmentId?: string | null;
+    departmentName?: string | null;
     semester: string;
     weeklyPeriods: number;
     passingMark: number;
     maxMarks: number;
   }>;
-  academicYears: Array<{ id: string; name: string; isActive: boolean }>;
+  academicYears: Array<{ id: string; name: string; status?: string; isActive: boolean }>;
   faculty: DeptFacultyItem[];
+  assignments?: DeptAssignmentRow[];
   coverage?: {
     totalExpectedSlots: number;
     coveredSlotsCount: number;
@@ -147,9 +217,26 @@ export interface DeptAssignmentOptionsData {
     uncoveredSlots: Array<{
       sectionId: string;
       sectionLabel: string;
+      gradeId?: string;
+      gradeName?: string;
+      gradeNumber?: number | null;
+      streamId?: string | null;
+      streamName?: string | null;
       subjectId: string;
       subjectCode: string;
       subjectName: string;
+      departmentId?: string | null;
+      departmentName?: string | null;
+    }>;
+    unassignedSections?: Array<{
+      sectionId: string;
+      sectionName: string;
+      gradeId: string;
+      gradeName: string;
+      gradeNumber: number | null;
+      streamId: string | null;
+      streamName: string | null;
+      label: string;
     }>;
     duplicateAssignments: Array<{
       key: string;
@@ -161,6 +248,7 @@ export interface DeptAssignmentOptionsData {
       employeeId: string;
       employeeCode: string;
       fullName: string;
+      departmentName?: string | null;
       teachingMajor?: string | null;
     }>;
   };
@@ -241,7 +329,7 @@ function getDeptHeadSlices(pathname: string | null): string[] {
   const sub = pathname.replace(/^\/(?:teacher\/department|department-head)/, '');
   if (sub.startsWith('/moderation')) return ['moderation'];
   if (sub.startsWith('/lesson-reviews')) return ['lessonReviews'];
-  if (sub.startsWith('/faculty')) return ['faculty', 'assignmentOptions'];
+  if (sub.startsWith('/faculty')) return ['assignmentOptions'];
   if (sub.startsWith('/timetables')) return ['timetables'];
   if (sub.startsWith('/curriculum')) return ['curriculum'];
   if (sub.startsWith('/analytics')) return ['analytics'];
@@ -254,6 +342,10 @@ function useDeptHeadStoreState(enabled = true) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const loadedSlicesRef = useRef<Set<string>>(new Set());
+  /** Slices whose data has been shown before (kept across refreshes; see `blocking` in refresh). */
+  const seenSlicesRef = useRef<Set<string>>(new Set());
+  const blockingLoadsRef = useRef(0);
+  const assignmentQueryRef = useRef<{ academicYearId?: string; departmentId?: string }>({});
   const [overview, setOverview] = useState<DeptHeadOverviewData | null>(null);
   const [moderationBatches, setModerationBatches] = useState<DeptModerationBatch[]>([]);
   const [lessonReviews, setLessonReviews] = useState<DeptLessonReviewItem[]>([]);
@@ -273,22 +365,30 @@ function useDeptHeadStoreState(enabled = true) {
   });
 
   const refresh = useCallback(
-    async (force = false) => {
+    async (force = false, quiet = false, prefetchPath: string | null = null) => {
       if (!enabled) return;
       if (force) {
+        for (const slice of loadedSlicesRef.current) seenSlicesRef.current.add(slice);
         loadedSlicesRef.current.clear();
-        invalidateClientCache('/api/v1/depthead/');
+        expireClientCache('/api/v1/depthead/');
       }
-      const needed = getDeptHeadSlices(pathname).filter(
+      const needed = getDeptHeadSlices(prefetchPath ?? pathname).filter(
         (slice) => force || !loadedSlicesRef.current.has(slice),
       );
       if (needed.length === 0) {
-        setLoading(false);
+        if (!prefetchPath) setLoading(false);
         return;
       }
 
-      setLoading(true);
-      setError(null);
+      // The loading state is only for data that has never been on screen. A slice shown before keeps its
+      // rows while it reloads (after a save, on retry, on a live event).
+      const blocking = !quiet && needed.some((slice) => !seenSlicesRef.current.has(slice));
+      if (blocking) {
+        blockingLoadsRef.current += 1;
+        setLoading(true);
+      }
+      const showError = prefetchPath ? () => undefined : setError;
+      showError(null);
       const failedSections: string[] = [];
       try {
         const jobs: Array<Promise<void>> = [];
@@ -299,7 +399,7 @@ function useDeptHeadStoreState(enabled = true) {
                 ({ ok, data, error: errMsg }) => {
                   if (!ok || !data) {
                     failedSections.push('Overview');
-                    setError(errMsg || 'Department Head appointment required.');
+                    showError(errMsg || 'Department Head appointment required.');
                   } else {
                     setOverview(data);
                     loadedSlicesRef.current.add('overview');
@@ -344,10 +444,19 @@ function useDeptHeadStoreState(enabled = true) {
               ),
             );
           } else if (slice === 'assignmentOptions') {
+            const optsQs = new URLSearchParams();
+            if (assignmentQueryRef.current.academicYearId) {
+              optsQs.set('academicYearId', assignmentQueryRef.current.academicYearId);
+            }
+            if (assignmentQueryRef.current.departmentId) {
+              optsQs.set('departmentId', assignmentQueryRef.current.departmentId);
+            }
+            const optsQuery = optsQs.toString();
             jobs.push(
-              cachedSectionJson<DeptAssignmentOptionsData>('/api/v1/depthead/assignment-options', {
-                force,
-              }).then(({ ok, data }) => {
+              cachedSectionJson<DeptAssignmentOptionsData>(
+                `/api/v1/depthead/assignment-options${optsQuery ? `?${optsQuery}` : ''}`,
+                { force },
+              ).then(({ ok, data }) => {
                 if (!ok || !data) failedSections.push('Assignment options');
                 else {
                   setAssignmentOptions(data);
@@ -407,10 +516,11 @@ function useDeptHeadStoreState(enabled = true) {
         }
         await Promise.all(jobs);
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Unable to synchronize Department Head desk.');
+        showError(err instanceof Error ? err.message : 'Unable to synchronize Department Head desk.');
       } finally {
-        announceDataLoad({ source: 'depthead', failedSections });
-        setLoading(false);
+        if (!prefetchPath) announceDataLoad({ source: 'depthead', failedSections });
+        if (blocking) blockingLoadsRef.current -= 1;
+        if (blocking && blockingLoadsRef.current === 0) setLoading(false);
       }
     },
     [enabled, pathname],
@@ -438,23 +548,30 @@ function useDeptHeadStoreState(enabled = true) {
       invalidateClientCache('/api/v1/teacher/');
       invalidateClientCache('/api/v1/academics/');
       invalidateClientCache('/api/v1/hr/');
-      await refresh(true);
+      void refresh(true, true); // confirmed by the server: reload in the background
       return data;
     },
     [refresh],
   );
 
-  const loadAssignmentOptions = useCallback(async (academicYearId?: string) => {
-    const q = academicYearId ? `?academicYearId=${encodeURIComponent(academicYearId)}` : '';
-    const { ok, data } = await cachedSectionJson<DeptAssignmentOptionsData>(
-      `/api/v1/depthead/assignment-options${q}`,
-      { force: true },
-    );
-    if (ok && data) {
-      setAssignmentOptions(data);
-    }
-    return data;
-  }, []);
+  const loadAssignmentOptions = useCallback(
+    async (academicYearId?: string, departmentId?: string) => {
+      assignmentQueryRef.current = { academicYearId, departmentId };
+      const qs = new URLSearchParams();
+      if (academicYearId) qs.set('academicYearId', academicYearId);
+      if (departmentId) qs.set('departmentId', departmentId);
+      const query = qs.toString();
+      const { ok, data } = await cachedSectionJson<DeptAssignmentOptionsData>(
+        `/api/v1/depthead/assignment-options${query ? `?${query}` : ''}`,
+        { force: true },
+      );
+      if (ok && data) {
+        setAssignmentOptions(data);
+      }
+      return data;
+    },
+    [],
+  );
 
   const loadCurriculum = useCallback(
     async (filters?: { academicYearId?: string; gradeId?: string; streamId?: string; semester?: string }) => {
@@ -521,7 +638,9 @@ function useDeptHeadStoreState(enabled = true) {
   const assignTeacher = useCallback(
     (payload: {
       academicYearId?: string;
+      departmentId?: string;
       gradeId?: string;
+      streamId?: string | null;
       sectionId: string;
       subjectId: string;
       employeeId: string;
@@ -533,7 +652,17 @@ function useDeptHeadStoreState(enabled = true) {
   const reassignAssignment = useCallback(
     (
       assignmentId: string,
-      payload: { employeeId?: string; assignmentRole?: 'Primary' | 'CoTeacher' },
+      payload: {
+        employeeId?: string;
+        assignmentRole?: 'Primary' | 'CoTeacher';
+        academicYearId?: string;
+        departmentId?: string;
+        gradeId?: string;
+        streamId?: string | null;
+        sectionId?: string;
+        subjectId?: string;
+        isActive?: boolean;
+      },
     ) => postJson(`/api/v1/depthead/assignments/${assignmentId}`, payload, 'PATCH'),
     [postJson],
   );
@@ -572,11 +701,12 @@ function useDeptHeadStoreState(enabled = true) {
 // One store per role section (mounted by the role's layout); see shared-role-store.tsx.
 const sharedDeptHeadStore = createSharedRoleStore(
   useDeptHeadStoreState,
-  (store) => void store.refresh(true),
+  (store) => void store.refresh(true, true),
   {
     domains: ['academics', 'results', 'notifications'],
-    refresh: (store) => void store.refresh(true),
+    refresh: (store) => void store.refresh(true, true),
   },
+  '/teacher/department',
 );
 export const DeptHeadStoreProvider = sharedDeptHeadStore.Provider;
 export const useDeptHeadStore = sharedDeptHeadStore.useStore;

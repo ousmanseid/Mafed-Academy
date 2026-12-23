@@ -69,15 +69,15 @@ describe('C265 - Authenticated Console Shell Components (UP-1, UP-2)', () => {
     expect(html).toContain('href="/admin/super/keleme"');
     expect(html).toContain('Keleme AI Assistant');
 
-    const auditorHtml = renderToStaticMarkup(
+    const noKelemeHtml = renderToStaticMarkup(
       React.createElement(
         AuthenticatedLayout,
-        { user: { ...TEST_USER, actorCode: ActorCode.ACT_16 } },
+        { user: { ...TEST_USER, actorCode: ActorCode.ACT_13 } },
         React.createElement('div', null, 'x'),
       )
     );
-    expect(KELEME_NAV_BY_ACTOR[ActorCode.ACT_16]).toBeUndefined();
-    expect(auditorHtml).not.toContain('keleme-nav-entry');
+    expect(KELEME_NAV_BY_ACTOR[ActorCode.ACT_13]).toBeUndefined();
+    expect(noKelemeHtml).not.toContain('keleme-nav-entry');
   });
 
   it('greets the signed-in user by first name from the session account', () => {
@@ -108,7 +108,7 @@ describe('C265 - Authenticated Console Shell Components (UP-1, UP-2)', () => {
       ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_03, ActorCode.ACT_04,
       ActorCode.ACT_05, ActorCode.ACT_06, ActorCode.ACT_07, ActorCode.ACT_08,
       ActorCode.ACT_09, ActorCode.ACT_10, ActorCode.ACT_11, ActorCode.ACT_12,
-      ActorCode.ACT_13, ActorCode.ACT_14, ActorCode.ACT_15, ActorCode.ACT_16,
+      ActorCode.ACT_13, ActorCode.ACT_14, ActorCode.ACT_15,
     ];
 
     actors.forEach((act) => {

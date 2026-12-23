@@ -78,6 +78,18 @@ export class SystemHealthService {
     let dbLatencyMs = 0;
     let dbError: string | undefined;
 
+    // The queue and backup probes run with the connectivity probe; they count only when the database is up.
+    const queueProbe = Promise.allSettled([
+      this.prisma.outboxEvent.count({ where: { status: 'Pending' } }),
+      this.prisma.outboxEvent.count({ where: { status: 'DeadLetter' } }),
+    ]);
+    const backupProbe = Promise.allSettled([
+      this.prisma.backupRecord.findFirst({
+        where: { status: { in: ['Completed', 'Verified'] } },
+        orderBy: { createdAt: 'desc' },
+      }),
+    ]);
+
     // 1. Database Connectivity Probe
     const dbStart = Date.now();
     try {
@@ -93,15 +105,10 @@ export class SystemHealthService {
     let pendingOutbox = 0;
     let deadLetters = 0;
     if (isDbUp) {
-      try {
-        pendingOutbox = await this.prisma.outboxEvent.count({
-          where: { status: 'Pending' },
-        });
-        deadLetters = await this.prisma.outboxEvent.count({
-          where: { status: 'DeadLetter' },
-        });
-      } catch {
-        // Fallback
+      const [pending, dead] = await queueProbe;
+      if (pending.status === 'fulfilled') {
+        pendingOutbox = pending.value;
+        if (dead.status === 'fulfilled') deadLetters = dead.value;
       }
     }
 
@@ -115,24 +122,17 @@ export class SystemHealthService {
     let daysSinceLastRehearsal: number | null = null;
 
     if (isDbUp) {
-      try {
-        const latestBackup = await this.prisma.backupRecord.findFirst({
-          where: { status: { in: ['Completed', 'Verified'] } },
-          orderBy: { createdAt: 'desc' },
-        });
+      const [backup] = await backupProbe;
+      const latestBackup = backup.status === 'fulfilled' ? backup.value : null;
+      if (latestBackup) {
+        latestBackupAt = latestBackup.createdAt;
+        lastRestoreVerifiedAt = latestBackup.restoreVerifiedAt;
 
-        if (latestBackup) {
-          latestBackupAt = latestBackup.createdAt;
-          lastRestoreVerifiedAt = latestBackup.restoreVerifiedAt;
-
-          if (latestBackup.restoreVerifiedAt) {
-            const diffMs = Date.now() - new Date(latestBackup.restoreVerifiedAt).getTime();
-            daysSinceLastRehearsal = Math.floor(diffMs / (1000 * 3600 * 24));
-            isRehearsalCompliant = daysSinceLastRehearsal <= SystemHealthService.REHEARSAL_WINDOW_DAYS;
-          }
+        if (latestBackup.restoreVerifiedAt) {
+          const diffMs = Date.now() - new Date(latestBackup.restoreVerifiedAt).getTime();
+          daysSinceLastRehearsal = Math.floor(diffMs / (1000 * 3600 * 24));
+          isRehearsalCompliant = daysSinceLastRehearsal <= SystemHealthService.REHEARSAL_WINDOW_DAYS;
         }
-      } catch {
-        // Fallback
       }
     }
 

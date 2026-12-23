@@ -8,19 +8,22 @@ import { PrismaService } from '../database/prisma.service.js';
  * free-text notification, so what a user can pick is exactly what the server accepts.
  *
  *   staff    <-> staff     always (every employee role)
- *   student  <-> staff     the staff member teaches the student's current section, is the Head of Grade of the
- *                          student's grade, or works in the school office (OFFICE_ROLES)
- *   guardian <-> staff     about a VERIFIED, active linked child, under that child's rule; the thread records the child
+ *   student  -> staff      only the teachers assigned to the student's current section, the Head of Grade of the
+ *                          student's grade, and the Registrar (STUDENT_OFFICE_ROLES). Staff outside that list may
+ *                          still write to a student they can reach, and the student may answer in that thread.
+ *   guardian <-> staff     about a VERIFIED, active linked child: that child's teachers and Head of Grade, plus the
+ *                          school office (OFFICE_ROLES); the thread records the child
  *   applicant <-> staff    Admission Officer or Finance only
  *   student/guardian/applicant with each other: never
  */
 export const STAFF_ROLES: string[] = [
   ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_03, ActorCode.ACT_04, ActorCode.ACT_05, ActorCode.ACT_06,
   ActorCode.ACT_07, ActorCode.ACT_08, ActorCode.ACT_09, ActorCode.ACT_10, ActorCode.ACT_14, ActorCode.ACT_15,
-  ActorCode.ACT_16,
 ];
 /** School office roles every student and verified guardian may reach. */
 export const OFFICE_ROLES: string[] = [ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_03, ActorCode.ACT_04, ActorCode.ACT_07];
+/** The only office a student may start a conversation with: the Registrar. */
+export const STUDENT_OFFICE_ROLES: string[] = [ActorCode.ACT_04];
 /** Roles an applicant may reach about their application. */
 export const APPLICANT_DESK_ROLES: string[] = [ActorCode.ACT_05, ActorCode.ACT_07];
 
@@ -41,9 +44,29 @@ export interface Contact {
   /** The child a guardian conversation is about (guardian <-> staff only). */
   studentContextId: string | null;
   studentContextName: string | null;
+  /** Identity shown next to the name so people with similar names can be told apart. */
+  username?: string | null;
+  /** Student ID or Employee ID when the person has one. */
+  code?: string | null;
+  /** Current grade and section of a student, e.g. "Grade 9 · Section A". */
+  detail?: string | null;
 }
 
-const MAX_CONTACTS = 40;
+const MAX_CONTACTS = 100;
+
+/** Login User ID, Student/Employee ID and grade/section or job of the account aliased `ua` (with IDENTITY_JOINS). */
+const IDENTITY_COLUMNS = Prisma.sql`ua.username,
+             COALESCE(st.student_code, e.employee_code) AS code,
+             COALESCE(
+               (SELECT g.name || COALESCE(' · ' || sec.name, '')
+                  FROM student_enrollment se JOIN academic_year y ON y.id = se.academic_year_id AND y.is_current
+                  JOIN grade g ON g.id = se.grade_id LEFT JOIN section sec ON sec.id = se.section_id
+                 WHERE se.student_id = st.id AND se.status IN ('Active', 'Repeating') LIMIT 1),
+               NULLIF(trim(concat_ws(' · ', NULLIF(e.job_title, ''), d.name)), '')
+             ) AS detail`;
+const IDENTITY_JOINS = Prisma.sql`LEFT JOIN student st ON st.person_id = ua.person_id
+      LEFT JOIN employee e ON e.person_id = ua.person_id
+      LEFT JOIN department d ON d.id = e.department_id`;
 
 function kindOf(roles: string[]): MessagingKind {
   if (roles.some((r) => STAFF_ROLES.includes(r))) return 'staff';
@@ -55,7 +78,7 @@ function kindOf(roles: string[]): MessagingKind {
 
 @Injectable()
 export class MessagingPolicyService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService) { }
 
   /** Active roles of an Active account (role codes), or null when the account cannot message. */
   async profile(userId: string): Promise<MessagingProfile | null> {
@@ -79,15 +102,28 @@ export class MessagingPolicyService {
     const like = q ? `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null;
     const ids = opts.userIds && opts.userIds.length > 0 ? opts.userIds : null;
     const limit = ids ? Math.max(ids.length * 4, MAX_CONTACTS) : MAX_CONTACTS;
-    const nameFilter = (alias: string) =>
-      like
-        ? Prisma.sql`AND (${Prisma.raw(alias)}.first_name || ' ' || ${Prisma.raw(alias)}.last_name ILIKE ${like} OR ua.username ILIKE ${like})`
-        : Prisma.empty;
+    // Matches the full name (with or without the middle name), the login User ID, the Student/Employee ID,
+    // or the account id itself. Codes use the unique person_id indexes on student and employee.
+    const exactId = q && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(q) ? q.toLowerCase() : null;
+    const nameFilter = (alias: string, extraChildExpr?: Prisma.Sql) => {
+      if (!like) return Prisma.empty;
+      const a = Prisma.raw(alias);
+      return Prisma.sql`AND (${a}.first_name || ' ' || ${a}.last_name ILIKE ${like}
+        OR ${a}.first_name || ' ' || ${a}.middle_name || ' ' || ${a}.last_name ILIKE ${like}
+        OR ua.username ILIKE ${like}
+        OR COALESCE(ua.email, '') ILIKE ${like}
+        OR COALESCE(${a}.primary_email, '') ILIKE ${like}
+        OR COALESCE(${a}.primary_phone, '') ILIKE ${like}
+        OR EXISTS (SELECT 1 FROM student sx WHERE sx.person_id = ${a}.id AND sx.student_code ILIKE ${like})
+        OR EXISTS (SELECT 1 FROM employee ex WHERE ex.person_id = ${a}.id AND ex.employee_code ILIKE ${like})
+        ${extraChildExpr ?? Prisma.empty}
+        ${exactId ? Prisma.sql`OR ua.id = ${exactId}::uuid` : Prisma.empty})`;
+    };
     const idFilter = ids ? Prisma.sql`AND ua.id = ANY(${ids}::uuid[])` : Prisma.empty;
 
     // Users holding any of the given roles (Active accounts), with their best role name as the label.
     const usersWithRoles = (roles: string[], extra: Prisma.Sql = Prisma.empty) => Prisma.sql`
-      SELECT ua.id::text AS user_id, p.first_name || ' ' || p.last_name AS name,
+      SELECT ua.id::text AS user_id, trim(concat_ws(' ', p.first_name, NULLIF(p.middle_name, ''), p.last_name)) AS name,
              (SELECT r2.name FROM user_role ur2 JOIN role r2 ON r2.id = ur2.role_id
                WHERE ur2.user_id = ua.id AND ur2.revoked_at IS NULL ORDER BY r2.code LIMIT 1) AS label,
              'staff' AS kind, NULL::text AS student_context_id, NULL::text AS student_context_name
@@ -112,9 +148,9 @@ export class MessagingPolicyService {
         my_grades AS (
           SELECT a.grade_id FROM appointment a
           WHERE a.employee_id IN (SELECT id FROM me_emp) AND a.appointment_type = 'HeadOfGrade' AND a.status = 'Active'
-            AND a.start_date <= CURRENT_DATE AND a.end_date >= CURRENT_DATE AND a.grade_id IS NOT NULL),
+            AND a.start_date <= (NOW() AT TIME ZONE 'Africa/Addis_Ababa')::date AND a.end_date >= (NOW() AT TIME ZONE 'Africa/Addis_Ababa')::date AND a.grade_id IS NOT NULL),
         reach_students AS (
-          SELECT DISTINCT st.id, st.person_id, sp.first_name || ' ' || sp.last_name AS name
+          SELECT DISTINCT st.id, st.person_id, st.student_code, trim(concat_ws(' ', sp.first_name, NULLIF(sp.middle_name, ''), sp.last_name)) AS name
           FROM student st JOIN person sp ON sp.id = st.person_id
           JOIN student_enrollment se ON se.student_id = st.id AND se.academic_year_id IN (SELECT id FROM cur)
                AND se.status IN ('Active', 'Repeating')
@@ -126,12 +162,12 @@ export class MessagingPolicyService {
           FROM reach_students rs JOIN user_account ua ON ua.person_id = rs.person_id JOIN person p ON p.id = rs.person_id
           WHERE ua.status = 'Active' ${nameFilter('p')} ${idFilter}`,
         Prisma.sql`
-          SELECT ua.id::text, p.first_name || ' ' || p.last_name, 'Guardian of ' || rs.name, 'guardian', rs.id::text, rs.name
+          SELECT ua.id::text, trim(concat_ws(' ', p.first_name, NULLIF(p.middle_name, ''), p.last_name)), 'Guardian of ' || rs.name, 'guardian', rs.id::text, rs.name
           FROM reach_students rs
           JOIN parent_student_link l ON l.student_id = rs.id AND l.verification_status = 'Verified' AND l.is_active
           JOIN guardian g ON g.id = l.guardian_id
           JOIN user_account ua ON ua.person_id = g.person_id JOIN person p ON p.id = g.person_id
-          WHERE ua.status = 'Active' ${nameFilter('p')} ${idFilter}`,
+          WHERE ua.status = 'Active' ${nameFilter('p', like ? Prisma.sql`OR rs.name ILIKE ${like} OR rs.student_code ILIKE ${like}` : undefined)} ${idFilter}`,
       ];
       if (desk) {
         parts.push(Prisma.sql`
@@ -179,15 +215,16 @@ export class MessagingPolicyService {
           SELECT c.id, ua.id, NULL
           FROM enr c CROSS JOIN user_account ua
           WHERE EXISTS (SELECT 1 FROM user_role ur JOIN role r ON r.id = ur.role_id
-                        WHERE ur.user_id = ua.id AND ur.revoked_at IS NULL AND r.code = ANY(${OFFICE_ROLES}::text[])))
-        SELECT ua.id::text AS user_id, p.first_name || ' ' || p.last_name AS name,
+                        WHERE ur.user_id = ua.id AND ur.revoked_at IS NULL
+                          AND r.code = ANY(${me.kind === 'student' ? STUDENT_OFFICE_ROLES : OFFICE_ROLES}::text[])))
+        SELECT ua.id::text AS user_id, trim(concat_ws(' ', p.first_name, NULLIF(p.middle_name, ''), p.last_name)) AS name,
                COALESCE(MIN(s.why), (SELECT r2.name FROM user_role ur2 JOIN role r2 ON r2.id = ur2.role_id
                  WHERE ur2.user_id = ua.id AND ur2.revoked_at IS NULL ORDER BY r2.code LIMIT 1)) AS label,
                'staff' AS kind, ${ctx}
         FROM staff s JOIN enr c ON c.id = s.kid
         JOIN user_account ua ON ua.id = s.user_id JOIN person p ON p.id = ua.person_id
         WHERE ua.status = 'Active' AND ua.id <> ${me.userId}::uuid ${nameFilter('p')} ${idFilter}
-        GROUP BY ua.id, p.first_name, p.last_name, c.id, c.name
+        GROUP BY ua.id, p.first_name, p.middle_name, p.last_name, c.id, c.name
         ORDER BY 2 LIMIT ${limit}`;
     } else if (me.kind === 'applicant') {
       const hasApplication = await this.prisma.application.count({ where: { applicantPersonId: me.personId } });
@@ -196,10 +233,23 @@ export class MessagingPolicyService {
     } else {
       return [];
     }
+    // Policy checks (userIds) only need the rule; searches also get the identity details, in the same query.
     const rows = await this.prisma.$queryRaw<
-      Array<{ user_id: string; name: string; label: string | null; kind: string; student_context_id: string | null; student_context_name: string | null }>
-    >(sql);
-    return rows.map((r) => ({
+      Array<{
+        user_id: string; name: string; label: string | null; kind: string; student_context_id: string | null; student_context_name: string | null;
+        username?: string; code?: string | null; detail?: string | null;
+      }>
+    >(
+      ids
+        ? sql
+        : Prisma.sql`
+          SELECT x.user_id, x.name, x.label, x.kind, x.student_context_id, x.student_context_name, ${IDENTITY_COLUMNS}
+          FROM (SELECT y.*, row_number() OVER () AS rn FROM (${sql}) y) x
+          JOIN user_account ua ON ua.id = x.user_id::uuid
+          ${IDENTITY_JOINS}
+          ORDER BY x.rn`,
+    );
+    const contacts = rows.map((r) => ({
       userId: r.user_id,
       name: r.name,
       label: r.label ?? 'Staff',
@@ -207,6 +257,8 @@ export class MessagingPolicyService {
       studentContextId: r.student_context_id,
       studentContextName: r.student_context_name,
     }));
+    if (ids) return contacts;
+    return contacts.map((c, i) => ({ ...c, username: rows[i]!.username, code: rows[i]!.code, detail: rows[i]!.detail }));
   }
 
   /**

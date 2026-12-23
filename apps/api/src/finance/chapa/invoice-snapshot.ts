@@ -32,7 +32,7 @@ export interface InvoiceSnapshot {
     periodLabel: string | null;
   }>;
   adjustments: Array<{ adjustmentType: string; amountEtb: number }>;
-  payments: Array<{ amount: number; status: string; providerReference: string | null; createdAt: Date; checkoutUrl: string | null }>;
+  payments: Array<{ amount: number; status: string; providerReference: string | null; createdAt: Date; checkoutUrl: string | null; refundedEtb: number }>;
 }
 
 type RawDb = { $queryRaw<T = unknown>(query: Prisma.Sql): Prisma.PrismaPromise<T> };
@@ -40,9 +40,8 @@ type RawDb = { $queryRaw<T = unknown>(query: Prisma.Sql): Prisma.PrismaPromise<T
 export interface SnapshotFilter {
   /** Exactly these invoices. */
   invoiceIds?: string[];
-  /** Invoices of these enrollments, plus returning-case invoices of these students not yet linked to an enrollment. */
-  enrollmentIds?: string[];
-  returningStudentIds?: string[];
+  /** Invoices of these students' enrollments, plus their returning-case invoices not yet linked to an enrollment. */
+  studentIds?: string[];
   excludeCancelled?: boolean;
   limit?: number;
   /** Payments read per invoice (newest first); default 20. */
@@ -53,9 +52,9 @@ export interface SnapshotFilter {
 export async function loadInvoiceSnapshots(db: RawDb, provider: string | null, filter: SnapshotFilter): Promise<InvoiceSnapshot[]> {
   const conditions: Prisma.Sql[] = [];
   if (filter.invoiceIds) conditions.push(Prisma.sql`i.id = ANY(${filter.invoiceIds}::uuid[])`);
-  if (filter.enrollmentIds || filter.returningStudentIds) {
-    conditions.push(Prisma.sql`(i.student_enrollment_id = ANY(${filter.enrollmentIds ?? []}::uuid[])
-      OR (i.student_enrollment_id IS NULL AND rc.student_id = ANY(${filter.returningStudentIds ?? []}::uuid[])))`);
+  if (filter.studentIds) {
+    conditions.push(Prisma.sql`(i.student_enrollment_id IN (SELECT se.id FROM student_enrollment se WHERE se.student_id = ANY(${filter.studentIds}::uuid[]))
+      OR (i.student_enrollment_id IS NULL AND rc.student_id = ANY(${filter.studentIds}::uuid[])))`);
   }
   if (filter.excludeCancelled) conditions.push(Prisma.sql`i.status <> 'Cancelled'`);
   if (conditions.length === 0) return [];
@@ -88,8 +87,10 @@ export async function loadInvoiceSnapshots(db: RawDb, provider: string | null, f
       COALESCE((
         SELECT json_agg(json_build_object(
           'amount', p.amount::text, 'status', p.status, 'providerReference', p.provider_reference,
-          'createdAt', p.created_at, 'checkoutUrl', p.checkout_url) ORDER BY p.created_at DESC)
-        FROM (SELECT amount, status, provider_reference, created_at, checkout_url FROM payment
+          'createdAt', p.created_at, 'checkoutUrl', p.checkout_url,
+          'refundedEtb', (SELECT COALESCE(SUM(rf.amount_etb), 0)::text FROM refund rf
+                          WHERE rf.payment_id = p.id AND rf.status IN ('Approved', 'Processed'))) ORDER BY p.created_at DESC)
+        FROM (SELECT id, amount, status, provider_reference, created_at, checkout_url FROM payment
               WHERE invoice_id = i.id AND (${provider}::text IS NULL OR provider = ${provider}::text)
               ORDER BY created_at DESC LIMIT ${paymentLimit}) p
       ), '[]'::json) AS payments
@@ -133,6 +134,7 @@ export async function loadInvoiceSnapshots(db: RawDb, provider: string | null, f
       providerReference: p.providerReference ?? null,
       createdAt: new Date(p.createdAt),
       checkoutUrl: p.checkoutUrl ?? null,
+      refundedEtb: Number(p.refundedEtb ?? 0),
     })),
   }));
 }

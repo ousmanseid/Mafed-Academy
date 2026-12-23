@@ -76,7 +76,7 @@ async function fetchFreshCsrfToken(baseFetch: typeof fetch): Promise<string | nu
 /**
  * Installs a lightweight fetch interceptor once on the browser client so every
  * same-origin /api/* mutation automatically attaches the double-submit XSRF-TOKEN
- * header and sends credentials cleanly across all 16 actor portals.
+ * header and sends credentials cleanly across all 15 actor portals.
  */
 const connectionTracker = createConnectionTracker();
 
@@ -144,7 +144,8 @@ export function installCsrfFetchInterceptor(): void {
     }
 
     // Any write may change what the open reads will return: stop forced refreshes from joining them.
-    markClientCacheWrite();
+    const writePath = apiPathOf(input);
+    markClientCacheWrite(writePath);
 
     let csrfToken = readCsrfCookie();
     if (!csrfToken) {
@@ -164,7 +165,7 @@ export function installCsrfFetchInterceptor(): void {
       headers,
       credentials: init?.credentials ?? 'include',
     });
-    markClientCacheWrite(); // and again once it has landed: reads started during the write are stale too
+    markClientCacheWrite(writePath); // and again once it has landed: reads started during the write are stale too
 
     // Recover seamlessly once if a backend restart rotated or cleared the CSRF cookie
     if (response.status === 403 && !headers.has('x-csrf-retried')) {

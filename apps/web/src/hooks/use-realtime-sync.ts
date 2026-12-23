@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
+import { invalidatePrivateClientCache } from '@/lib/client-cache';
 
 export type RealtimeSyncDomain =
   | 'admissions'
@@ -14,7 +15,11 @@ export type RealtimeSyncDomain =
   /** Sent only to the recipients of a new notification. */
   | 'notifications'
   /** Sent only to the members of a conversation that changed. */
-  | 'messages';
+  | 'messages'
+  /** Staff, vacancies, hiring, contracts and leave. */
+  | 'hr'
+  /** Accounts, roles, sessions and system configuration. */
+  | 'admin';
 
 type Listener = (domain: string | null) => void;
 
@@ -26,12 +31,76 @@ type Listener = (domain: string | null) => void;
  * (and at sign-out).
  */
 const listeners = new Set<Listener>();
+const focusListeners = new Set<() => void>();
 let sharedSource: EventSource | null = null;
+let windowListenersAttached = false;
+
+function handleGlobalVisibility() {
+  if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+    for (const fn of [...focusListeners]) fn();
+  }
+}
+
+function handleGlobalFocus() {
+  for (const fn of [...focusListeners]) fn();
+}
+
+function attachGlobalFocusListeners() {
+  if (windowListenersAttached || typeof window === 'undefined') return;
+  windowListenersAttached = true;
+  window.addEventListener('visibilitychange', handleGlobalVisibility);
+  window.addEventListener('focus', handleGlobalFocus);
+}
+
+function detachGlobalFocusListeners() {
+  if (!windowListenersAttached || typeof window === 'undefined') return;
+  windowListenersAttached = false;
+  window.removeEventListener('visibilitychange', handleGlobalVisibility);
+  window.removeEventListener('focus', handleGlobalFocus);
+}
+
+const DOMAIN_CACHE_PREFIXES: Record<string, string[]> = {
+  admissions: ['/api/v1/admissions/', '/api/v1/registrar/', '/api/v1/finance/', '/api/v1/director/'],
+  finance: ['/api/v1/finance/', '/api/v1/students/', '/api/v1/parents/', '/api/v1/admissions/', '/api/v1/director/'],
+  registrar: ['/api/v1/registrar/', '/api/v1/students/', '/api/v1/parents/', '/api/v1/academics/', '/api/v1/admissions/', '/api/v1/student-services/'],
+  academics: ['/api/v1/academics/', '/api/v1/teacher/', '/api/v1/depthead/', '/api/v1/gradehead/', '/api/v1/students/', '/api/v1/parents/', '/api/v1/registrar/'],
+  students: ['/api/v1/students/', '/api/v1/parents/', '/api/v1/registrar/', '/api/v1/teacher/', '/api/v1/gradehead/'],
+  parents: ['/api/v1/parents/', '/api/v1/registrar/'],
+  results: ['/api/v1/examinations/', '/api/v1/students/', '/api/v1/parents/', '/api/v1/teacher/', '/api/v1/depthead/', '/api/v1/gradehead/', '/api/v1/registrar/'],
+  director: ['/api/v1/director/', '/api/v1/finance/', '/api/v1/hr/'],
+  notifications: ['/api/v1/notifications', '/api/v1/communications/notifications'],
+  messages: ['/api/v1/messaging/', '/api/v1/messages'],
+  hr: ['/api/v1/hr/', '/api/v1/staff/', '/api/v1/depthead/', '/api/v1/director/'],
+  admin: ['/api/v1/superadmin/', '/api/v1/audit'],
+};
+
+const PUBLIC_ROUTE_PREFIXES = [
+  '/admissions/apply',
+  '/admissions/status',
+  '/admissions/track',
+  '/payments/chapa/return',
+  '/vacancies',
+  '/login',
+  '/activate',
+  '/reset-password',
+  '/forgot-password',
+  '/contact',
+  '/about',
+];
+
+function isPublicPathname(pathname: string): boolean {
+  if (!pathname) return false;
+  return PUBLIC_ROUTE_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
+}
 
 function openSharedStream() {
   if (sharedSource || typeof window === 'undefined' || typeof EventSource === 'undefined') return;
+  // Never open an authenticated SSE stream on unauthenticated public routes (e.g. /admissions/apply),
+  // otherwise a 401 from /realtime/stream would redirect active applicants to /login?reason=session_ended.
+  if (isPublicPathname(window.location.pathname)) return;
   try {
     sharedSource = new EventSource('/api/v1/realtime/stream', { withCredentials: true });
+    let lastErrorAt = 0;
     sharedSource.addEventListener('smis_update', (evt) => {
       let domain: string | null = null;
       try {
@@ -39,6 +108,8 @@ function openSharedStream() {
       } catch {
         domain = null;
       }
+      // Drop only the cache prefixes affected by this domain so unrelated tabs keep warm snapshots.
+      invalidatePrivateClientCache(domain ? DOMAIN_CACHE_PREFIXES[domain] : undefined);
       for (const l of [...listeners]) l(domain);
     });
     // The browser reconnects by itself after a dropped connection; events sent while it was down are not
@@ -46,10 +117,31 @@ function openSharedStream() {
     let dropped = false;
     sharedSource.addEventListener('error', () => {
       dropped = true;
+      const now = Date.now();
+      if (now - lastErrorAt > 5_000) {
+        lastErrorAt = now;
+        if (isPublicPathname(window.location.pathname)) {
+          closeSharedStream();
+          return;
+        }
+        // Confirm the session is still valid (kicked/revoked sessions close SSE immediately and fail /auth/me with 401).
+        void fetch('/api/v1/auth/me', { credentials: 'include', cache: 'no-store' })
+          .then((res) => {
+            if (res.status === 401) {
+              closeSharedStream();
+              window.dispatchEvent(new Event('mafed:logout'));
+              if (!isPublicPathname(window.location.pathname)) {
+                window.location.replace('/login?reason=session_ended');
+              }
+            }
+          })
+          .catch(() => { });
+      }
     });
     sharedSource.addEventListener('open', () => {
       if (!dropped) return;
       dropped = false;
+      invalidatePrivateClientCache();
       for (const l of [...listeners]) l(null);
     });
   } catch {
@@ -64,6 +156,14 @@ function closeSharedStream() {
   }
 }
 
+/**
+ * Low-level subscription for code that is not a component (for example the Chapa payment watcher): the
+ * listener gets the domain of each update, or null after a reconnect.
+ */
+export function subscribeRealtime(listener: (domain: string | null) => void): () => void {
+  return subscribe(listener);
+}
+
 function subscribe(listener: Listener): () => void {
   listeners.add(listener);
   openSharedStream();
@@ -76,6 +176,8 @@ function subscribe(listener: Listener): () => void {
 if (typeof window !== 'undefined') {
   window.addEventListener('mafed:logout', () => {
     listeners.clear();
+    focusListeners.clear();
+    detachGlobalFocusListeners();
     closeSharedStream();
   });
 }
@@ -104,13 +206,20 @@ export function useRealtimeSync(
     let timer: ReturnType<typeof setTimeout> | null = null;
     let active = true;
 
+    // Throttled, not debounced: a burst of events (a bulk import, many teachers saving) gives one refresh soon
+    // after the first event and at most one per MIN_EVENT_REFRESH_GAP_MS afterwards. A debounce that restarts on
+    // every event would never refresh while events keep arriving.
+    const MIN_EVENT_REFRESH_GAP_MS = 1_500;
+    let lastEventRefreshAt = 0; // the first event after mounting refreshes after 250 ms
     const scheduleRefresh = () => {
-      if (!active) return;
-      if (timer) clearTimeout(timer);
+      if (!active || timer) return;
+      const wait = Math.max(250, lastEventRefreshAt + MIN_EVENT_REFRESH_GAP_MS - Date.now());
       timer = setTimeout(() => {
+        timer = null;
         lastRefreshAt = Date.now();
+        lastEventRefreshAt = lastRefreshAt;
         onUpdateRef.current();
-      }, 250);
+      }, wait);
     };
 
     const scheduleFocusRefresh = () => {
@@ -130,21 +239,15 @@ export function useRealtimeSync(
       }
     };
 
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        scheduleFocusRefresh();
-      }
-    };
-
-    window.addEventListener('visibilitychange', handleVisibility);
-    window.addEventListener('focus', scheduleFocusRefresh);
+    focusListeners.add(scheduleFocusRefresh);
+    attachGlobalFocusListeners();
     window.addEventListener('mafed:logout', stop);
 
     return () => {
       stop();
       unsubscribe();
-      window.removeEventListener('visibilitychange', handleVisibility);
-      window.removeEventListener('focus', scheduleFocusRefresh);
+      focusListeners.delete(scheduleFocusRefresh);
+      if (focusListeners.size === 0) detachGlobalFocusListeners();
       window.removeEventListener('mafed:logout', stop);
     };
   }, [domainsKey, enabled]);

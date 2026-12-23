@@ -2,7 +2,7 @@
 
 export type CachedJsonResult<T> =
   | { ok: true; data: T }
-  | { ok: false; data: null; error: string };
+  | { ok: false; data: null; error: string; status?: number };
 
 export interface CachedJsonFetchOptions {
   ttlMs?: number;
@@ -12,6 +12,9 @@ export interface CachedJsonFetchOptions {
 
 interface CacheEntry {
   path: string;
+  fetchedAt: number;
+  requestedAt: number;
+  /** Until then the entry answers a read without a request; afterwards it is only a snapshot. */
   expiresAt: number;
   data: unknown;
 }
@@ -30,10 +33,26 @@ interface InFlightEntry {
  */
 const FORCE_JOIN_WINDOW_MS = 1_500;
 
-const DEFAULT_TTL_MS = 15_000;
+const DEFAULT_TTL_MS = 30_000;
+
+/**
+ * An expired answer is kept this long as a snapshot: a page that is opened again shows it at once and
+ * replaces it with the fresh answer it requests at the same time. It never answers a read by itself, it is
+ * dropped as soon as this tab writes to the same area, and sign-out clears everything.
+ */
+const SNAPSHOT_MAX_AGE_MS = 10 * 60_000;
+/** Oldest answers go first beyond this many, so a long session does not keep growing in memory. */
+const MAX_ENTRIES = 80;
+
 const cache = new Map<string, CacheEntry>();
 const inFlight = new Map<string, InFlightEntry>();
 let invalidationVersion = 0;
+/** What was removed so far (a save, sign-out): the URL prefix, or null for everything. */
+const removals: Array<string | null> = [];
+const removedSince = (from: number, path: string) =>
+  removals.slice(from).some((prefix) => prefix === null || matchesPrefix(path, prefix));
+/** Page-speed and error telemetry is sent while pages load and changes nothing a page shows. */
+const TELEMETRY_AREA = '/api/v1/observability';
 
 function normalizeUrl(url: string): { path: string; key: string } {
   const parsed = new URL(url, 'http://mafed-cache.invalid');
@@ -122,7 +141,6 @@ export async function cachedJsonFetch<T>(
     if (cached && cached.expiresAt > Date.now()) {
       return { ok: true, data: cached.data as T };
     }
-    if (cached) cache.delete(key);
 
     const pending = inFlight.get(key);
     if (pending) return pending.promise as Promise<CachedJsonResult<T>>;
@@ -138,6 +156,8 @@ export async function cachedJsonFetch<T>(
   }
 
   const requestVersion = invalidationVersion;
+  const removalsBefore = removals.length;
+  const requestedAt = Date.now();
   const promise: Promise<CachedJsonResult<T>> = (async () => {
     try {
       const controller = new AbortController();
@@ -184,6 +204,7 @@ export async function cachedJsonFetch<T>(
         return {
           ok: false,
           data: null,
+          status: response.status,
           error:
             responseError(payload) ||
             options.fallbackError ||
@@ -192,12 +213,19 @@ export async function cachedJsonFetch<T>(
       }
 
       const result: CachedJsonResult<T> = { ok: true, data: payload as T };
-      if (key && ttlMs > 0 && requestVersion === invalidationVersion) {
+      // An answer overtaken by a live update is still kept as the last known one, already out of date; one read
+      // before a save or sign-out, or before an answer already stored, is not kept at all.
+      const newerStored = key ? (cache.get(key)?.requestedAt ?? 0) > requestedAt : false;
+      if (key && ttlMs > 0 && !removedSince(removalsBefore, path) && !newerStored) {
+        cache.delete(key); // re-insert last: the map order is the eviction order
         cache.set(key, {
           path,
-          expiresAt: Date.now() + ttlMs,
+          fetchedAt: Date.now(),
+          requestedAt,
+          expiresAt: requestVersion === invalidationVersion ? Date.now() + ttlMs : 0,
           data: result.data,
         });
+        while (cache.size > MAX_ENTRIES) cache.delete(cache.keys().next().value as string);
       }
       return result;
     } catch (error) {
@@ -230,6 +258,10 @@ export async function cachedJsonFetch<T>(
   }
 }
 
+/**
+ * The last known answer for this user, to show while the fresh one loads. It may be past its reuse time,
+ * so the caller must also read the URL (`cachedJsonFetch`), never treat the snapshot as the final answer.
+ */
 export function getCachedSnapshot<T = unknown>(url: string): T | undefined {
   const { path, key: urlKey } = normalizeUrl(url);
   const scope = getCacheScope(path);
@@ -237,16 +269,25 @@ export function getCachedSnapshot<T = unknown>(url: string): T | undefined {
 
   const key = cacheKey(scope, urlKey);
   const entry = cache.get(key);
-  if (!entry || entry.expiresAt <= Date.now()) {
+  if (!entry || Date.now() - entry.fetchedAt > SNAPSHOT_MAX_AGE_MS) {
     if (entry) cache.delete(key);
     return undefined;
   }
   return entry.data as T;
 }
 
+/** Whether a read of this URL would be answered from memory without asking the server. */
+export function isCachedAnswerFresh(url: string): boolean {
+  const { path, key: urlKey } = normalizeUrl(url);
+  const scope = getCacheScope(path);
+  const entry = scope ? cache.get(cacheKey(scope, urlKey)) : undefined;
+  return Boolean(entry && entry.expiresAt > Date.now());
+}
+
 export function invalidateClientCache(urlPrefix: string): void {
   const { path: prefix } = normalizeUrl(urlPrefix);
   invalidationVersion += 1;
+  removals.push(prefix);
 
   for (const [key, entry] of cache) {
     if (matchesPrefix(entry.path, prefix)) cache.delete(key);
@@ -256,13 +297,81 @@ export function invalidateClientCache(urlPrefix: string): void {
   }
 }
 
-/** Called for every same-origin write: forced refreshes after it never join reads started before it. */
-export function markClientCacheWrite(): void {
+/**
+ * A role is about to reload its data quietly: answers under the prefix stop answering requests but stay as
+ * snapshots, so a page opened next shows its last rows while the fresh ones load. After a save use
+ * `invalidateClientCache`, which removes them.
+ */
+export function expireClientCache(urlPrefix: string): void {
+  const { path: prefix } = normalizeUrl(urlPrefix);
   invalidationVersion += 1;
+  for (const entry of cache.values()) {
+    if (matchesPrefix(entry.path, prefix)) entry.expiresAt = 0;
+  }
+  for (const [key, entry] of inFlight) {
+    if (matchesPrefix(entry.path, prefix)) inFlight.delete(key);
+  }
+}
+
+/**
+ * Shows the last known answer at once (when there is one), then the fresh one if it differs. `show` runs once or twice;
+ * a failed read leaves what is on screen and is reported in the result.
+ */
+export async function showThenRefresh<T>(
+  url: string,
+  show: (data: T) => void,
+  options: CachedJsonFetchOptions & {
+    /** Always ask the server, even when a cached answer is still within its reuse time. */
+    fresh?: boolean;
+  } = {},
+): Promise<CachedJsonResult<T>> {
+  const snapshot = options.force ? undefined : getCachedSnapshot<T>(url);
+  if (snapshot !== undefined) show(snapshot);
+  const result = await cachedJsonFetch<T>(url, { ...options, force: options.force || options.fresh });
+  // An unchanged answer is not shown again: redrawing a long table for nothing would freeze the page.
+  if (result.ok && (snapshot === undefined || JSON.stringify(snapshot) !== JSON.stringify(result.data))) show(result.data);
+  return result;
+}
+
+/**
+ * Called for every same-origin write: forced refreshes after it never join reads started before it, and
+ * snapshots of the area written to (`/api/v1/<area>/...`) are dropped, so a page opened after a save never
+ * shows the values from before it.
+ */
+export function markClientCacheWrite(writePath?: string): void {
+  const area = writePath ? /^\/api\/v1\/[^/?]+/.exec(writePath)?.[0] : undefined;
+  if (area === TELEMETRY_AREA) return;
+  invalidationVersion += 1;
+  removals.push(area ?? null);
+  if (!area) return;
+  for (const [key, entry] of cache) {
+    if (!key.startsWith('public\u0000') && matchesPrefix(entry.path, area)) cache.delete(key);
+  }
+}
+
+/**
+ * Another user changed something: cached private (per-user) reads stop answering requests but stay as
+ * snapshots, so the page keeps its rows while the fresh ones load. Applies to reads matching the given URL prefixes (or all private reads when omitted),
+ * keeping public reference data (grades, years, subjects).
+ */
+export function invalidatePrivateClientCache(prefixes?: string[]): void {
+  invalidationVersion += 1;
+  const shouldDrop = (key: string, path: string) => {
+    if (key.startsWith('public\u0000')) return false;
+    if (!prefixes || prefixes.length === 0) return true;
+    return prefixes.some((p) => matchesPrefix(path, p));
+  };
+  for (const [key, entry] of cache) {
+    if (shouldDrop(key, entry.path)) entry.expiresAt = 0;
+  }
+  for (const [key, entry] of inFlight) {
+    if (shouldDrop(key, entry.path)) inFlight.delete(key);
+  }
 }
 
 export function clearAllClientCaches(): void {
   invalidationVersion += 1;
+  removals.push(null);
   cache.clear();
   inFlight.clear();
 }

@@ -2,7 +2,8 @@
 
 import React, { useState } from 'react';
 import { useDirectorStore } from '@/lib/use-director-store';
-import { FileSearch, CheckCircle2, AlertTriangle, Loader2 } from 'lucide-react';
+import { FileSearch, AlertTriangle, Loader2 } from 'lucide-react';
+import { toast } from '@/lib/toast';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -11,18 +12,14 @@ export default function DirectorRequestsPage() {
   const { requests, loading, error, handleRequest } = useDirectorStore();
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
 
   const runAction = async (id: string, action: 'assign' | 'comment' | 'resolve' | 'close') => {
     setSubmitting(true);
-    setFormError(null);
     try {
       await handleRequest(id, { action, message: notes[id] });
-      setFeedback(`Request updated (${action}).`);
-      setTimeout(() => setFeedback(null), 3000);
+      toast.success(`Request updated (${action}).`);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to process inquiry.');
+      toast.error(err instanceof Error ? err.message : 'Unable to process inquiry.');
     } finally {
       setSubmitting(false);
     }
@@ -42,17 +39,10 @@ export default function DirectorRequestsPage() {
         </p>
       </div>
 
-      {feedback && (
-        <div className="bg-[#F2F4FA] border border-[#D4DCF0] rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0B1843]">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{feedback}</span>
-        </div>
-      )}
-
-      {(error || formError) && (
+      {error && (
         <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-red-700">
           <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span>{formError || error}</span>
+          <span>{error}</span>
         </div>
       )}
 

@@ -49,15 +49,6 @@ function useAdmissionsStoreState() {
     [],
   );
 
-  // REQ-ADM-04: Record the entrance assessment score (0-100) for an application (UUID).
-  const recordExamScore = useCallback(async (applicationId: string, score: number, notes?: string) => {
-    return postJson(
-      '/api/v1/admissions/examinations',
-      { applicationId, score, notes: notes?.trim() || undefined },
-      'Failed to persist entrance assessment.',
-    );
-  }, []);
-
   // UC-08 & UAT-01: Decide Admission Outcome
   const decideAdmissionOutcome = useCallback(
     async (applicantId: string, outcome: 'Accepted' | 'WaitingList' | 'Rejected', reason?: string) => {
@@ -110,7 +101,6 @@ function useAdmissionsStoreState() {
   return {
     profile,
     verifyDocument,
-    recordExamScore,
     decideAdmissionOutcome,
     updateCampaignStatus,
     registerNewApplicant,

@@ -87,20 +87,28 @@ export default function BoardGovernancePage() {
           </button>
           <button
             type="button"
-            onClick={() => void exportBoardPack()}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-600 transition-colors shadow-2xs"
+            disabled={submitting}
+            onClick={async () => {
+              if (submitting) return;
+              setSubmitting(true);
+              try {
+                await exportBoardPack();
+              } finally {
+                setSubmitting(false);
+              }
+            }}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-600 transition-colors shadow-2xs disabled:opacity-50"
           >
             <Download className="w-4 h-4 text-stitch-gold" />
-            <span>Generate Board Pack</span>
+            <span>{submitting ? 'Generating...' : 'Generate Board Pack'}</span>
           </button>
         </div>
       </div>
 
       {feedbackNotice && (
         <div
-          className={`p-3.5 rounded-xl border text-xs flex items-center justify-between ${
-            feedbackIsError ? 'bg-red-50 border-red-200 text-red-800' : 'bg-emerald-50 border-emerald-200 text-emerald-800'
-          }`}
+          className={`p-3.5 rounded-xl border text-xs flex items-center justify-between ${feedbackIsError ? 'bg-red-50 border-red-200 text-red-800' : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+            }`}
         >
           <span>{feedbackNotice}</span>
           <button onClick={() => setFeedbackNotice(null)} className="font-bold hover:underline">

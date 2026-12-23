@@ -4,15 +4,18 @@ import { AuditModule } from '../audit/audit.module.js';
 import { AuthModule } from '../auth/auth.module.js';
 import { KelemeModule } from '../keleme/keleme.module.js';
 import { IamMailerService } from './iam-mailer.service.js';
+import { ImapInboxService } from './imap-inbox.service.js';
+import { ImapSyncService } from './imap-sync.service.js';
 import { IamService } from './iam.service.js';
 import { IamController } from './iam.controller.js';
-import { AuditorController, SharedAuditController } from './auditor.controller.js';
+import { SharedAuditController } from './shared-audit.controller.js';
+import { EmailSettingsController } from './email-settings.controller.js';
 
 @Global()
 @Module({
   imports: [DatabaseModule, AuditModule, AuthModule, KelemeModule],
-  controllers: [IamController, AuditorController, SharedAuditController],
-  providers: [IamMailerService, IamService],
-  exports: [IamMailerService, IamService],
+  controllers: [IamController, SharedAuditController, EmailSettingsController],
+  providers: [IamMailerService, ImapInboxService, ImapSyncService, IamService],
+  exports: [IamMailerService, ImapInboxService, ImapSyncService, IamService],
 })
-export class IamModule {}
+export class IamModule { }

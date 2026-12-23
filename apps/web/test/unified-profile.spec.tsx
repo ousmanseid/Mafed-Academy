@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { ActorCode } from '@mafed/shared';
 import { clearAuthMeCache } from '../src/lib/auth-me';
+import { subscribeToasts, __resetToasts, type ToastItem } from '../src/lib/toast';
 import {
   PROFILE_TABS,
   preferencesEqual,
@@ -34,6 +35,13 @@ import StudentProfilePage from '../src/app/(authenticated)/student/profile/page'
 import TeacherProfilePage from '../src/app/(authenticated)/teacher/profile/page';
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+
+// Action results are shown as toasts (bottom-right), not inside the page.
+let toasts: ToastItem[] = [];
+subscribeToasts((items) => {
+  toasts = items;
+});
+const toastText = () => toasts.map((t) => `${t.kind}: ${t.title}`).join('\n');
 
 const PREFS: NotificationPreferenceItem[] = [
   { category: 'Academic', label: 'Academic', description: '', mandatory: false, channels: ['inApp', 'email'], inApp: true, email: true },
@@ -200,6 +208,7 @@ describe('UnifiedProfile (client)', () => {
   }
 
   beforeEach(() => {
+    __resetToasts();
     clearAuthMeCache();
     window.history.replaceState(null, '', '/profile');
   });
@@ -249,7 +258,7 @@ describe('UnifiedProfile (client)', () => {
       ],
     });
     expect(put?.body).not.toHaveProperty('userId');
-    expect(host!.textContent).toContain('Notification preferences saved.');
+    expect(toastText()).toContain('success: Notification preferences saved.');
   });
 
   it('switching tabs updates the URL query', async () => {
@@ -287,15 +296,15 @@ describe('UnifiedProfile (client)', () => {
       setValue('profile-confirm-password', 'New#Password456');
     });
     await submit();
-    expect(host!.textContent).toContain('Enter your current password.');
+    expect(toastText()).toContain('error: Enter your current password.');
     expect(calls.some((c) => c.url === '/api/v1/auth/change-password')).toBe(false);
 
     await act(async () => setValue('profile-current-password', 'Wrong#Password1'));
     await submit();
-    expect(host!.textContent).toContain('Current password is incorrect.');
+    expect(toastText()).toContain('error: Current password is incorrect.');
 
     await act(async () => setValue('profile-current-password', 'Old#Password123'));
     await submit();
-    expect(host!.textContent).toContain('Your password has been changed.');
+    expect(toastText()).toContain('success: Your password has been changed.');
   });
 });

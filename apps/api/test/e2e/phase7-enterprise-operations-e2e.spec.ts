@@ -17,6 +17,7 @@ import { DigitalStudentCardService } from '../../src/student-services/digital-st
 import { SystemHealthService } from '../../src/health/system-health.service.js';
 import { OutboxEventType } from '@mafed/shared';
 import { Prisma } from '@prisma/client';
+import { executeRawMock } from '../finance/saved-periods.js';
 
 describe('Phase 7 Enterprise Operations & Governance E2E Integration Suite (MOD-10..MOD-14, MOD-16)', () => {
   let feeVersionService: FeeVersionService;
@@ -163,10 +164,12 @@ describe('Phase 7 Enterprise Operations & Governance E2E Integration Suite (MOD-
       },
       notificationDelivery: {
         create: vi.fn(),
+        createMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
       digitalIdCard: {
         findUnique: vi.fn(),
         findFirst: vi.fn(),
+        findMany: vi.fn().mockResolvedValue([]),
         count: vi.fn(),
         create: vi.fn(),
       },
@@ -257,7 +260,7 @@ describe('Phase 7 Enterprise Operations & Governance E2E Integration Suite (MOD-
 
     // Prospective Obligations: billed from the approved tariff (2,000 ETB x 10 periods)
     const created: any[] = [];
-    mockPrisma.$executeRaw = vi.fn().mockResolvedValue(1);
+    mockPrisma.$executeRaw = executeRawMock();
     mockPrisma.$queryRaw = vi.fn().mockResolvedValue([{ n: 0 }]);
     mockPrisma.studentEnrollment.findFirst = vi.fn().mockResolvedValue({ id: 'enr-e2e' });
     mockPrisma.studentEnrollment.findUnique = vi.fn().mockResolvedValueOnce({
@@ -331,7 +334,7 @@ describe('Phase 7 Enterprise Operations & Governance E2E Integration Suite (MOD-
         amountDue: new Prisma.Decimal(2000),
         amountAllocated: new Prisma.Decimal(0),
       });
-    mockPrisma.paymentAllocation.create.mockResolvedValue({ id: 'pa-1' });
+    mockPrisma.paymentAllocation.createMany = vi.fn().mockResolvedValue({ count: 2 });
 
     const alloc = await paymentAllocationService.allocatePayment(
       'pay-e2e',
@@ -503,6 +506,7 @@ describe('Phase 7 Enterprise Operations & Governance E2E Integration Suite (MOD-
       },
     });
     mockPrisma.digitalIdCard.findFirst.mockResolvedValue(null);
+    mockPrisma.digitalIdCard.findMany.mockResolvedValue([{ cardSerial: `MAFED-ID-${new Date().getFullYear()}-000050` }]);
     mockPrisma.digitalIdCard.count.mockResolvedValue(50);
     mockPrisma.digitalIdCard.create.mockImplementation(async ({ data }: any) => ({ id: 'card-e2e', ...data }));
 

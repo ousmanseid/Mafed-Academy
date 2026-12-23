@@ -45,9 +45,24 @@ export class SectionPlacementService {
       throw Errors.validation('studentId and sectionId are required.');
     }
 
-    const section = await this.prisma.section.findUnique({
-      where: { id: sectionId },
-    });
+    const readEnrollment = (yearId: string) =>
+      this.prisma.studentEnrollment.findFirst({
+        where: {
+          studentId,
+          academicYearId: yearId,
+          status: { in: ['Active', 'Repeating', 'Pending'] },
+        },
+        include: {
+          student: true,
+        },
+      });
+    // With the year given, the enrollment is read together with the section.
+    const [section, enrollmentOfYear] = await Promise.all([
+      this.prisma.section.findUnique({
+        where: { id: sectionId },
+      }),
+      params.academicYearId ? readEnrollment(params.academicYearId) : null,
+    ]);
     if (!section) {
       throw Errors.notFound(`Section ${sectionId} not found.`);
     }
@@ -59,16 +74,7 @@ export class SectionPlacementService {
       );
     }
 
-    const enrollment = await this.prisma.studentEnrollment.findFirst({
-      where: {
-        studentId,
-        academicYearId,
-        status: { in: ['Active', 'Repeating', 'Pending'] },
-      },
-      include: {
-        student: true,
-      },
-    });
+    const enrollment = params.academicYearId ? enrollmentOfYear : await readEnrollment(academicYearId);
 
     if (!enrollment) {
       throw Errors.notFound(

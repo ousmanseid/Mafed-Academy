@@ -1,6 +1,6 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { resolvePublicWebBaseUrl } from '../common/public-web-url.js';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { ActorCode, Errors } from '@mafed/shared';
 import { normalizePhoneOnWrite } from '../common/phone-input.js';
 import { PrismaService } from '../database/prisma.service.js';
@@ -14,6 +14,7 @@ import {
   buildEmailDeliverySummary,
   describeHiringStage,
   getHrRecruitmentEmail,
+  nextApplicationCode,
   normalizeStage,
   parseStringList,
   readContractTerms,
@@ -248,22 +249,18 @@ export class PublicRecruitmentService {
     );
 
     const { rawToken, tokenHash } = this.generateTrackingToken();
-    const hrUsers = await this.prisma.userRole.findMany({
-      where: { revokedAt: null, role: { code: ActorCode.ACT_06 }, user: { status: 'Active' } },
-      select: { userId: true },
-    });
+    const [notified, applicationCode] = await Promise.all([
+      this.prisma.userRole
+        .findMany({
+          where: { revokedAt: null, role: { code: ActorCode.ACT_06 }, user: { status: 'Active' } },
+          select: { userId: true },
+        })
+        .then((hrUsers) =>
+          filterRecipientsByPreference(this.prisma, hrUsers.map((h) => h.userId), 'Announcement'),
+        ),
+      nextApplicationCode(this.prisma),
+    ]);
 
-    const year = new Date().getFullYear();
-    let appSeq = (await this.prisma.recruitmentApplication.count()) + 1;
-    let applicationCode = `REC-${year}-${String(appSeq).padStart(4, '0')}`;
-    if (typeof (this.prisma.recruitmentApplication as any).findUnique === 'function') {
-      while (await this.prisma.recruitmentApplication.findUnique({ where: { applicationCode } })) {
-        appSeq++;
-        applicationCode = `REC-${year}-${String(appSeq).padStart(4, '0')}`;
-      }
-    }
-
-    const notified: string[] = [];
     const created = await this.prisma.$transaction(async (tx) => {
       const person = existingCandidate?.person
         ? await tx.person.update({
@@ -286,16 +283,16 @@ export class PublicRecruitmentService {
             },
           });
 
-      const attachmentsMeta: Array<{
-        documentFileId: string;
-        label: string;
-        originalFilename: string;
-        mimeType: string;
-      }> = [];
-
-      for (const file of savedFiles) {
-        const docRow = await tx.documentFile.create({
-          data: {
+      const attachmentsMeta = savedFiles.map((file) => ({
+        documentFileId: randomUUID() as string,
+        label: file.label,
+        originalFilename: file.originalName,
+        mimeType: file.mimeType as string,
+      }));
+      if (savedFiles.length > 0) {
+        await tx.documentFile.createMany({
+          data: savedFiles.map((file, i) => ({
+            id: attachmentsMeta[i]!.documentFileId,
             storageKey: file.stored.storageKey,
             originalFilename: file.originalName,
             mimeType: file.mimeType,
@@ -303,13 +300,7 @@ export class PublicRecruitmentService {
             sha256Hex: file.stored.sha256Checksum,
             scanStatus: 'Clean',
             uploadedByUserId: person.id,
-          },
-        });
-        attachmentsMeta.push({
-          documentFileId: docRow.id,
-          label: file.label,
-          originalFilename: docRow.originalFilename,
-          mimeType: docRow.mimeType,
+          })),
         });
       }
 
@@ -361,19 +352,14 @@ export class PublicRecruitmentService {
       });
 
       const applicantName = `${firstName} ${lastName}`.trim();
-      const notifiedHr = new Set(
-        await filterRecipientsByPreference(this.prisma, hrUsers.map((h) => h.userId), 'Announcement'),
-      );
-      for (const hr of hrUsers) {
-        if (!notifiedHr.has(hr.userId)) continue;
-        notified.push(hr.userId);
-        await tx.notification.create({
-          data: {
-            recipientUserId: hr.userId,
+      if (notified.length > 0) {
+        await tx.notification.createMany({
+          data: notified.map((recipientUserId) => ({
+            recipientUserId,
             category: 'Announcement',
             title: `New Teacher Application: ${vacancy.title}`,
             body: `${applicantName} submitted application ${applicationCode} for "${vacancy.title}".`,
-          },
+          })),
         });
       }
 
@@ -397,61 +383,61 @@ export class PublicRecruitmentService {
 
       return { application, candidate, person, attachmentsMeta };
     }, { maxWait: 10000, timeout: 30000 });
+    this.realtime?.pushNotifications(notified); // after commit
 
     const trackingUrl = `${this.getWebBaseUrl()}/vacancies/track?token=${encodeURIComponent(rawToken)}`;
     const applicantName = `${firstName} ${lastName}`.trim();
-    const rawEmailResult = this.mailer
-      ? await this.mailer.sendRecruitmentApplicationConfirmation({
-          toEmail: email,
-          applicantName,
-          applicationCode,
-          vacancyTitle: vacancy.title,
-          trackingUrl,
-        })
-      : undefined;
+    const hrRecipientEmail = this.mailer?.getHrRecruitmentEmail() || getHrRecruitmentEmail();
+    const hrReviewUrl = `${this.getWebBaseUrl()}/hr/candidates?applicationId=${encodeURIComponent(created.application.id)}`;
+    // Both results are part of the answer; the two messages do not depend on each other.
+    const [rawEmailResult, rawHrAlertResult] = await Promise.all([
+      this.mailer?.sendRecruitmentApplicationConfirmation({
+        toEmail: email,
+        applicantName,
+        applicationCode,
+        vacancyTitle: vacancy.title,
+        trackingUrl,
+      }),
+      this.mailer?.sendNewApplicationAlertToHr({
+        toEmail: hrRecipientEmail,
+        applicantName,
+        applicantEmail: email,
+        applicantPhone: phone,
+        applicationCode,
+        vacancyTitle: vacancy.title,
+        teachingMajor,
+        experienceYears,
+        reviewUrl: hrReviewUrl,
+      }),
+    ]);
     const emailDelivery = buildEmailDeliverySummary(
       rawEmailResult,
       this.mailer?.isConfigured() ?? false,
     );
-    await this.recordRecruitmentEmailLog({
-      recruitmentApplicationId: created.application.id,
-      recipientEmail: email,
-      recipientType: 'Applicant',
-      templateType: 'ApplicationConfirmation',
-      stageAtDispatch: 'Submitted',
-      fallbackSubject: `MAFED Academy — Teaching Application Received (${applicationCode})`,
-      result: rawEmailResult,
-    });
-    this.realtime?.pushNotifications(notified); // after commit
-
-    const hrRecipientEmail = this.mailer?.getHrRecruitmentEmail() || getHrRecruitmentEmail();
-    const hrReviewUrl = `${this.getWebBaseUrl()}/hr/candidates?applicationId=${encodeURIComponent(created.application.id)}`;
-    const rawHrAlertResult = this.mailer
-      ? await this.mailer.sendNewApplicationAlertToHr({
-          toEmail: hrRecipientEmail,
-          applicantName,
-          applicantEmail: email,
-          applicantPhone: phone,
-          applicationCode,
-          vacancyTitle: vacancy.title,
-          teachingMajor,
-          experienceYears,
-          reviewUrl: hrReviewUrl,
-        })
-      : undefined;
     const hrAlertDelivery = buildEmailDeliverySummary(
       rawHrAlertResult,
       this.mailer?.isConfigured() ?? false,
     );
-    await this.recordRecruitmentEmailLog({
-      recruitmentApplicationId: created.application.id,
-      recipientEmail: hrRecipientEmail,
-      recipientType: 'HR',
-      templateType: 'HrNewApplicationAlert',
-      stageAtDispatch: 'Submitted',
-      fallbackSubject: `MAFED HR Alert — New Application ${applicationCode}: ${vacancy.title}`,
-      result: rawHrAlertResult,
-    });
+    await Promise.all([
+      this.recordRecruitmentEmailLog({
+        recruitmentApplicationId: created.application.id,
+        recipientEmail: email,
+        recipientType: 'Applicant',
+        templateType: 'ApplicationConfirmation',
+        stageAtDispatch: 'Submitted',
+        fallbackSubject: `MAFED Academy — Teaching Application Received (${applicationCode})`,
+        result: rawEmailResult,
+      }),
+      this.recordRecruitmentEmailLog({
+        recruitmentApplicationId: created.application.id,
+        recipientEmail: hrRecipientEmail,
+        recipientType: 'HR',
+        templateType: 'HrNewApplicationAlert',
+        stageAtDispatch: 'Submitted',
+        fallbackSubject: `MAFED HR Alert — New Application ${applicationCode}: ${vacancy.title}`,
+        result: rawHrAlertResult,
+      }),
+    ]);
 
     return {
       applicationId: created.application.id,
@@ -703,8 +689,10 @@ export class PublicRecruitmentService {
       requested: true,
       dispatched: emailDelivery.sent,
       message: emailDelivery.sent
-        ? 'A fresh secure tracking link has been sent to your registered email address.'
-        : 'Email service is not configured, so the tracking link email could not be delivered.',
+        ? 'A fresh secure tracking link has been accepted by the mail server for your registered email address.'
+        : emailDelivery.status === 'SMTP_NOT_CONFIGURED'
+          ? 'Email service is not configured, so the tracking link email could not be sent.'
+          : 'We could not send the tracking link email right now due to a mail delivery error. Please try again shortly.',
       emailDelivery,
     };
   }
@@ -813,7 +801,11 @@ export class PublicRecruitmentService {
       take: 50,
     });
 
-    const notified: string[] = [];
+    const notified = await filterRecipientsByPreference(
+      this.prisma,
+      hrUsers.map((h) => h.userId),
+      'Announcement',
+    );
     const updated = await this.prisma.$transaction(async (tx) => {
       const consumed = await tx.recruitmentApplication.updateMany({
         where: {
@@ -848,22 +840,17 @@ export class PublicRecruitmentService {
         },
       });
 
-      const notifiedHr = new Set(
-        await filterRecipientsByPreference(this.prisma, hrUsers.map((h) => h.userId), 'Announcement'),
-      );
-      for (const hr of hrUsers) {
-        if (!notifiedHr.has(hr.userId)) continue;
-        notified.push(hr.userId);
-        await tx.notification.create({
-          data: {
-            recipientUserId: hr.userId,
+      if (notified.length > 0) {
+        await tx.notification.createMany({
+          data: notified.map((recipientUserId) => ({
+            recipientUserId,
             category: 'Announcement',
             title: decision === 'Accept' ? 'Contract Accepted — Create Teacher Account' : 'Contract Rejected',
             body:
               decision === 'Accept'
                 ? `${candidateName} (${code}) accepted contract v${versionNo} for ${app.vacancy.title}. Create the teacher account from HR Hiring.`
                 : `${candidateName} (${code}) rejected contract v${versionNo} for ${app.vacancy.title}.`,
-          },
+          })),
         });
       }
 
@@ -889,15 +876,29 @@ export class PublicRecruitmentService {
     let hrRaw: EmailDispatchResult | undefined;
     let candidateRaw: EmailDispatchResult | undefined;
     if (this.mailer) {
-      hrRaw = await this.mailer.sendOfferDecisionNotificationToHr({
-        toEmail: hrEmail,
-        applicantName: candidateName,
-        applicationCode: code,
-        vacancyTitle: app.vacancy.title,
-        decision: nextStatus,
-        note: note || undefined,
-      });
-      await this.recordRecruitmentEmailLog({
+      const candidateEmail = app.candidate.person.primaryEmail;
+      [hrRaw, candidateRaw] = await Promise.all([
+        this.mailer.sendOfferDecisionNotificationToHr({
+          toEmail: hrEmail,
+          applicantName: candidateName,
+          applicationCode: code,
+          vacancyTitle: app.vacancy.title,
+          decision: nextStatus,
+          note: note || undefined,
+        }),
+        candidateEmail
+          ? this.mailer.sendContractResponseConfirmation({
+              toEmail: candidateEmail,
+              applicantName: candidateName,
+              applicationCode: code,
+              vacancyTitle: app.vacancy.title,
+              decision: decision === 'Accept' ? 'Accepted' : 'Rejected',
+              respondedAt,
+              versionNo,
+            })
+          : undefined,
+      ]);
+      const hrLog = this.recordRecruitmentEmailLog({
         recruitmentApplicationId: app.id,
         recipientEmail: hrEmail,
         recipientType: 'HR',
@@ -906,17 +907,8 @@ export class PublicRecruitmentService {
         fallbackSubject: `Mafed Academy HR Alert — Contract ${decision === 'Accept' ? 'Accepted' : 'Rejected'} (${code})`,
         result: hrRaw,
       });
-      const candidateEmail = app.candidate.person.primaryEmail;
+      // recordRecruitmentEmailLog never throws, so the first log can run beside the second.
       if (candidateEmail) {
-        candidateRaw = await this.mailer.sendContractResponseConfirmation({
-          toEmail: candidateEmail,
-          applicantName: candidateName,
-          applicationCode: code,
-          vacancyTitle: app.vacancy.title,
-          decision: decision === 'Accept' ? 'Accepted' : 'Rejected',
-          respondedAt,
-          versionNo,
-        });
         await this.recordRecruitmentEmailLog({
           recruitmentApplicationId: app.id,
           recipientEmail: candidateEmail,
@@ -927,6 +919,7 @@ export class PublicRecruitmentService {
           result: candidateRaw,
         });
       }
+      await hrLog;
     }
 
     const configured = this.mailer?.isConfigured() ?? false;

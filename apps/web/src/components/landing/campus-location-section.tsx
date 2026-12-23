@@ -12,9 +12,10 @@ import {
   AlertCircle,
   ArrowRight,
 } from 'lucide-react';
+import { SCHOOL_EMAIL } from '@/lib/school-contact';
 
 const CAMPUS_ADDRESS = 'Bole Bulbula, Addis Ababa, Ethiopia';
-const OFFICIAL_EMAIL = 'mafedacademyteam@gmail.com';
+const OFFICIAL_EMAIL = SCHOOL_EMAIL;
 const CAMPUS_COORDINATES = { lat: 8.950631, lng: 38.79088 };
 
 export const CampusLocationContent: React.FC = () => {
@@ -58,8 +59,8 @@ export const CampusLocationContent: React.FC = () => {
       setSubmitError('Please provide an inquiry subject.');
       return;
     }
-    if (cleanMessage.length < 5) {
-      setSubmitError('Please enter a message with at least 5 characters.');
+    if (cleanMessage.length < 10) {
+      setSubmitError('Please enter a message with at least 10 characters.');
       return;
     }
 
@@ -372,7 +373,7 @@ export const CampusLocationContent: React.FC = () => {
             {isSubmitted ? (
               <div className="p-6 bg-[#F2F4FA] border border-[#D4DCF0] rounded-xl text-center space-y-2">
                 <CheckCircle2 className="w-8 h-8 text-[#0B1843] mx-auto" />
-                <h5 className="font-bold text-[#0B1843] text-sm">Message Delivered</h5>
+                <h5 className="font-bold text-[#0B1843] text-sm">Inquiry Submitted</h5>
                 <p className="text-xs text-slate-700 max-w-md mx-auto leading-relaxed">
                   {submitFeedback}
                 </p>

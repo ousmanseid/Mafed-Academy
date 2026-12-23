@@ -148,14 +148,20 @@ export class LlmAdapterService {
 
   async getEffectiveConfig(): Promise<KelemeEffectiveConfig> {
     const envEnabled = this.getEnvSetting('KELEME_AI_ENABLED', 'true').toLowerCase() !== 'false';
-    const enabled = this.systemConfig
-      ? await this.systemConfig.getBoolean('keleme.enabled', envEnabled)
-      : envEnabled;
-
     const envProvider = this.getEnvSetting('KELEME_AI_PROVIDER', 'local_ollama');
-    const rawProvider = this.systemConfig
-      ? await this.systemConfig.getString('keleme.provider', envProvider)
-      : envProvider;
+    const envLocalEndpoint = this.getEnvSetting('KELEME_LOCAL_ENDPOINT', 'http://localhost:11434');
+    const envOpenAiBaseUrl = this.getEnvSetting('KELEME_AI_BASE_URL', 'https://api.openai.com/v1');
+    // Asked for together, so the settings that are not cached are read with one query.
+    const [enabled, rawProvider, storedModel, storedLocalEndpoint, storedOpenAiBaseUrl, retentionDaysRaw] = this.systemConfig
+      ? await Promise.all([
+          this.systemConfig.getBoolean('keleme.enabled', envEnabled),
+          this.systemConfig.getString('keleme.provider', envProvider),
+          this.systemConfig.getString('keleme.model', ''),
+          this.systemConfig.getString('keleme.local_endpoint', envLocalEndpoint),
+          this.systemConfig.getString('keleme.openai_base_url', envOpenAiBaseUrl),
+          this.systemConfig.getNumber('keleme.retention_days', 90),
+        ])
+      : [envEnabled, envProvider, '', envLocalEndpoint, envOpenAiBaseUrl, 90];
     const provider = this.normalizeProvider(rawProvider);
 
     const envModelSetting = this.getEnvSetting('KELEME_AI_MODEL');
@@ -168,10 +174,7 @@ export class LlmAdapterService {
           : this.getEnvSetting('KELEME_OLLAMA_MODEL') ||
             (envModelSetting && !/^(gemini-|gpt-)/i.test(envModelSetting) ? envModelSetting : 'llama3.2');
 
-    const rawModel = this.systemConfig
-      ? await this.systemConfig.getString('keleme.model', fallbackModel)
-      : fallbackModel;
-    const trimmedRawModel = (rawModel || fallbackModel).trim();
+    const trimmedRawModel = (storedModel || fallbackModel).trim();
     const model =
       provider === 'local_ollama' && /^(gemini-|gpt-)/i.test(trimmedRawModel)
         ? this.getEnvSetting('KELEME_OLLAMA_MODEL', 'llama3.2')
@@ -179,19 +182,9 @@ export class LlmAdapterService {
           ? this.getEnvSetting('KELEME_GEMINI_MODEL', 'gemini-2.5-flash')
           : trimmedRawModel;
 
-    const envLocalEndpoint = this.getEnvSetting('KELEME_LOCAL_ENDPOINT', 'http://localhost:11434');
-    const localEndpoint = this.systemConfig
-      ? (await this.systemConfig.getString('keleme.local_endpoint', envLocalEndpoint)).trim() || envLocalEndpoint
-      : envLocalEndpoint;
+    const localEndpoint = this.systemConfig ? storedLocalEndpoint.trim() || envLocalEndpoint : envLocalEndpoint;
+    const openaiBaseUrl = this.systemConfig ? storedOpenAiBaseUrl.trim() || envOpenAiBaseUrl : envOpenAiBaseUrl;
 
-    const envOpenAiBaseUrl = this.getEnvSetting('KELEME_AI_BASE_URL', 'https://api.openai.com/v1');
-    const openaiBaseUrl = this.systemConfig
-      ? (await this.systemConfig.getString('keleme.openai_base_url', envOpenAiBaseUrl)).trim() || envOpenAiBaseUrl
-      : envOpenAiBaseUrl;
-
-    const retentionDaysRaw = this.systemConfig
-      ? await this.systemConfig.getNumber('keleme.retention_days', 90)
-      : 90;
     const retentionDays =
       Number.isFinite(retentionDaysRaw) && retentionDaysRaw >= 1 && retentionDaysRaw <= 3650
         ? Math.floor(retentionDaysRaw)
@@ -253,8 +246,8 @@ export class LlmAdapterService {
     };
   }
 
-  async probeProviderHealth(timeoutMs = 2500): Promise<KelemeProviderProbeResult> {
-    const cfg = await this.getEffectiveConfig();
+  async probeProviderHealth(timeoutMs = 2500, known?: KelemeEffectiveConfig): Promise<KelemeProviderProbeResult> {
+    const cfg = known ?? (await this.getEffectiveConfig());
     const start = Date.now();
 
     if (!cfg.enabled) {
@@ -876,7 +869,7 @@ export class LlmAdapterService {
 
     if (lower.includes('fee') || lower.includes('tuition') || lower.includes('payment') || lower.includes('telebirr') || lower.includes('bank')) {
       escalationTarget = this.officeEscalationMap.finance!;
-    } else if (lower.includes('admissions') || lower.includes('apply') || lower.includes('entrance') || lower.includes('transfer')) {
+    } else if (lower.includes('admissions') || lower.includes('apply') || lower.includes('transfer')) {
       escalationTarget = this.officeEscalationMap.admissions!;
     } else if (lower.includes('grade') || lower.includes('mark') || lower.includes('exam') || lower.includes('curriculum') || lower.includes('class') || lower.includes('attendance')) {
       escalationTarget = this.officeEscalationMap.academics!;

@@ -12,10 +12,8 @@ vi.mock('../src/components/finance/post-fee-card', () => ({ PostFeeCard: () => n
 vi.mock('../src/components/finance/fee-integrity-card', () => ({ FeeIntegrityCard: () => null }));
 vi.mock('../src/components/finance/billing-client', async (orig) => ({
   ...(await orig<typeof import('../src/components/finance/billing-client')>()),
+  billingReference: vi.fn(async () => ({ academicYears: [{ id: 'ay-1', code: '2026', name: '2026/2027', isCurrent: true, startDate: '2026-09-01', endDate: '2027-07-31' }], grades: [], categories: [] })),
   billingGet: vi.fn(async (path: string) => {
-    if (path === 'reference') {
-      return { academicYears: [{ id: 'ay-1', code: '2026', name: '2026/2027', isCurrent: true, startDate: '2026-09-01', endDate: '2027-07-31' }], grades: [], categories: [] };
-    }
     if (path === 'tariffs') return api.tariffs;
     return [];
   }),

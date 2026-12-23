@@ -7,10 +7,10 @@ import {
   Search,
   ShieldAlert,
   Send,
-  CheckCircle2,
   AlertTriangle,
   Loader2,
 } from 'lucide-react';
+import { toast } from '@/lib/toast';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -25,8 +25,6 @@ export default function ItSupportPasswordsPage() {
     return () => clearTimeout(t);
   }, [search, loadAccounts]);
   const [submittingId, setSubmittingId] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
 
   const filtered = accounts.filter(
     (a) =>
@@ -37,16 +35,16 @@ export default function ItSupportPasswordsPage() {
 
   const handleDispatch = async (userId: string) => {
     setSubmittingId(userId);
-    setFormError(null);
     try {
       const res = await issueRecoveryLink(userId);
       void loadAccounts(search); // status / must-change flags changed
-      setFeedback(
-        `${res.username}: ${res.deliveryMessage} (Status: ${res.emailDeliveryStatus})`,
-      );
-      setTimeout(() => setFeedback(null), 5000);
+      if (res.emailDeliveryStatus === 'SENT') {
+        toast.success(`${res.username}: ${res.deliveryMessage} (Accepted by mail server)`);
+      } else {
+        toast.warning(`${res.username}: ${res.deliveryMessage} (Email status: ${res.emailDeliveryStatus || 'NOT_SENT'})`);
+      }
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to issue recovery link.');
+      toast.error(err instanceof Error ? err.message : 'Unable to issue recovery link.');
     } finally {
       setSubmittingId(null);
     }
@@ -62,21 +60,14 @@ export default function ItSupportPasswordsPage() {
           Account Recovery &amp; One-Time Reset Links
         </h1>
         <p className="text-xs sm:text-sm text-slate-600 mt-1">
-          Issue secure hashed one-time recovery tokens. Protected privileged accounts (Super Admin, Director, Auditor) require Super Admin sign-off.
+          Issue secure hashed one-time recovery tokens. Protected privileged accounts (Super Admin, Director) require Super Admin sign-off.
         </p>
       </div>
 
-      {feedback && (
-        <div className="bg-[#F2F4FA] border border-[#D4DCF0] rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0B1843]">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{feedback}</span>
-        </div>
-      )}
-
-      {(error || formError) && (
+      {error && (
         <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-red-700">
           <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span>{formError || error}</span>
+          <span>{error}</span>
         </div>
       )}
 
@@ -129,11 +120,10 @@ export default function ItSupportPasswordsPage() {
                   <td className="py-3 px-4">{acc.roleName}</td>
                   <td className="py-3 px-4">
                     <span
-                      className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                        acc.status === 'Locked'
-                          ? 'bg-red-50 text-red-700 border border-red-200'
-                          : 'bg-[#F2F4FA] text-[#0B1843] border border-[#D4DCF0]'
-                      }`}
+                      className={`text-[10px] font-bold px-2 py-0.5 rounded ${acc.status === 'Locked'
+                        ? 'bg-red-50 text-red-700 border border-red-200'
+                        : 'bg-[#F2F4FA] text-[#0B1843] border border-[#D4DCF0]'
+                        }`}
                     >
                       {acc.status} {acc.failedLoginAttempts > 0 ? `(${acc.failedLoginAttempts} fails)` : ''}
                     </span>

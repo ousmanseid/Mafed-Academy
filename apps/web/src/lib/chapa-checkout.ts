@@ -1,12 +1,15 @@
 /**
- * The one way every payment screen (student, guardian, applicant) starts a Chapa checkout and leaves for it.
+ * The one way every payment screen (student, guardian, applicant) starts a Chapa checkout.
  *
  * - The browser never sends an amount; the server computes it from the invoice and reuses an open attempt, so
  *   pressing Pay again, refreshing or retrying after a timeout continues the same transaction.
- * - The request has a time limit: a slow gateway or network shows a clear message instead of an endless spinner.
- * - The payer always goes straight to Chapa's hosted checkout in the same tab. When Chapa can send them back
- *   (a public HTTPS return address), it returns them to the status page; otherwise the payment screen checks the
- *   open payment with Chapa as soon as they come back, and the server's sweep settles it in any case.
+ * - Chapa's hosted checkout opens in a NEW TAB; the Mafed Academy tab stays where it is. The tab is opened
+ *   synchronously inside the click (`openCheckoutTab`) so pop-up blockers allow it, shows a short "preparing"
+ *   note, and is sent to Chapa once the server has created the checkout (`goToChapaCheckout`).
+ * - The original tab watches the payment (`watchChapaPayment`): it asks the server (which verifies with Chapa)
+ *   on a short back-off schedule, immediately when the payer comes back to the tab, when the server announces
+ *   a finance update, and when the return page in the Chapa tab reports the outcome. A payment is never
+ *   treated as paid on the browser's word: only the server's verified status counts.
  */
 
 export const CHAPA_CHECKOUT_TIMEOUT_MS = 45_000;
@@ -71,21 +74,229 @@ export async function startChapaCheckout(
   }
 }
 
-/** Leaves for Chapa's hosted checkout in the same tab. */
-export function goToChapaCheckout(out: ChapaCheckoutStart, _statusPage?: string): void {
+const PREPARING_HTML = `<!doctype html><html><head><meta charset="utf-8"><title>Opening Chapa checkout…</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="margin:0;font-family:Inter,system-ui,sans-serif;background:#f8fafc;color:#0f172a;display:flex;min-height:100vh;align-items:center;justify-content:center">
+<div style="text-align:center;padding:24px;max-width:360px">
+<div style="width:36px;height:36px;margin:0 auto 16px;border:4px solid #cbd5e1;border-top-color:#7ac142;border-radius:50%;animation:s 0.9s linear infinite"></div>
+<p style="font-weight:600;margin:0 0 6px">Opening Chapa secure checkout…</p>
+<p style="font-size:13px;color:#475569;margin:0">MAFED Academy is preparing your payment. Your MAFED Academy tab stays open.</p>
+</div><style>@keyframes s{to{transform:rotate(360deg)}}</style></body></html>`;
+
+/**
+ * Opens the tab the checkout will load in. Call it synchronously in the Pay button's click handler, before
+ * any await, or the browser treats it as an unwanted pop-up. Returns null when the browser blocked it.
+ */
+export function openCheckoutTab(): Window | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const tab = window.open('', '_blank');
+    if (!tab) return null;
+    try {
+      tab.document.open();
+      tab.document.write(PREPARING_HTML);
+      tab.document.close();
+      // The Chapa page must not be able to reach back into this application.
+      tab.opener = null;
+    } catch {
+      // Some browsers do not allow writing to it; it still navigates below.
+    }
+    return tab;
+  } catch {
+    return null;
+  }
+}
+
+/** Closes a tab opened by openCheckoutTab when the checkout could not be started. */
+export function closeCheckoutTab(tab: Window | null | undefined) {
+  try {
+    if (tab && !tab.closed) tab.close();
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * Sends the prepared tab to Chapa's hosted checkout. Returns false when there is no tab (the pop-up was
+ * blocked or the payer closed it): the screen then shows an "Open Chapa checkout" link, which opens a new
+ * tab from the payer's own click. The Mafed Academy tab is never redirected.
+ */
+export function goToChapaCheckout(out: ChapaCheckoutStart, tab?: Window | null): boolean {
   try {
     sessionStorage.setItem(CHECKOUT_KEY(out.txRef), out.checkoutUrl);
   } catch {
     // Private mode: nothing else depends on it.
   }
-  window.location.assign(out.checkoutUrl);
+  if (!/^https:\/\//i.test(out.checkoutUrl) && !/^http:\/\/(localhost|127\.0\.0\.1)[:/]/i.test(out.checkoutUrl)) {
+    closeCheckoutTab(tab);
+    return false;
+  }
+  if (tab && !tab.closed) {
+    try {
+      tab.location.replace(out.checkoutUrl);
+      return true;
+    } catch {
+      closeCheckoutTab(tab);
+    }
+  }
+  return false;
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Watching a payment from the original tab
+// ---------------------------------------------------------------------------------------------------------
+
+const CHANNEL = 'mafed-chapa-payments';
+export const OPEN_PAYMENT_STATUSES = ['Initiated', 'Pending'];
+export const PAID_PAYMENT_STATUSES = ['Verified', 'Allocated', 'Receipted'];
+
+/** Called by the return page (in the Chapa tab) so the Mafed Academy tab learns the outcome at once. */
+export function announceChapaStatus(txRef: string, status: string) {
+  try {
+    const ch = new BroadcastChannel(CHANNEL);
+    ch.postMessage({ txRef, status });
+    ch.close();
+  } catch {
+    // Old browsers: the watcher's own checks still find it.
+  }
+}
+
+export interface ChapaAttemptSnapshot {
+  status: string;
+  verified: boolean;
+  receiptNumber: string | null;
+  applicationFinanceStatus: string | null;
+  workflowSynced: boolean;
+}
+
+export interface ChapaWatchOptions {
+  headers?: Record<string, string>;
+  /** Subscribe to authenticated SSE /realtime/stream updates. Keep false on public applicant pages. */
+  useRealtime?: boolean;
+  /** Called with every status the server reports (deduplicated). */
+  onStatus: (status: string, snapshot?: ChapaAttemptSnapshot) => void;
+  /** Called when the watcher stops checking on its own (outcome known, or it timed out). */
+  onStop?: (reason: 'final' | 'timeout') => void;
+  /** Total time to keep checking. Default 20 minutes. */
+  maxMs?: number;
+}
+
+// Quick checks first (a payment usually completes within a minute), then slower ones.
+const WATCH_SCHEDULE_MS = [4000, 4000, 5000, 5000, 6000, 8000, 10000, 15000];
+
+/**
+ * Watches one payment until it is final (and, when linked to an application or returning case, until
+ * its workflow flag is synced and receipted). Never blocks the page; returns a function that stops watching.
+ */
+export function watchChapaPayment(statusUrl: string, txRef: string, opts: ChapaWatchOptions): () => void {
+  const maxMs = opts.maxMs ?? 20 * 60_000;
+  const started = Date.now();
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let inFlight = false;
+  let attempt = 0;
+  let lastKey: string | null = null;
+  let settlingPolls = 0;
+  const cleanups: Array<() => void> = [];
+
+  const stop = (reason?: 'final' | 'timeout') => {
+    if (stopped) return;
+    stopped = true;
+    if (timer) clearTimeout(timer);
+    for (const c of cleanups) c();
+    if (reason) opts.onStop?.(reason);
+  };
+
+  const report = (snap: ChapaAttemptSnapshot) => {
+    const key = `${snap.status}|${snap.receiptNumber ?? ''}|${snap.workflowSynced ? '1' : '0'}`;
+    if (key !== lastKey) {
+      lastKey = key;
+      opts.onStatus(snap.status, snap);
+    }
+    const isOpen = OPEN_PAYMENT_STATUSES.includes(snap.status);
+    const isFailed = !isOpen && !PAID_PAYMENT_STATUSES.includes(snap.status);
+    if (isFailed) {
+      stop('final');
+      return;
+    }
+    if (PAID_PAYMENT_STATUSES.includes(snap.status)) {
+      const fullySynced = Boolean(snap.receiptNumber) && snap.workflowSynced;
+      if (fullySynced || settlingPolls >= 10) {
+        stop('final');
+      } else {
+        settlingPolls += 1;
+      }
+    }
+  };
+
+  const schedule = () => {
+    if (stopped) return;
+    if (Date.now() - started > maxMs) {
+      stop('timeout');
+      return;
+    }
+    if (timer) clearTimeout(timer);
+    const delay = settlingPolls > 0 ? 2500 : WATCH_SCHEDULE_MS[Math.min(attempt, WATCH_SCHEDULE_MS.length - 1)];
+    attempt++;
+    timer = setTimeout(() => void check(), delay);
+  };
+
+  const check = async () => {
+    if (stopped || inFlight) return;
+    inFlight = true;
+    try {
+      const snap = await checkChapaAttempt(statusUrl, opts.headers);
+      if (snap) report(snap);
+    } finally {
+      inFlight = false;
+      schedule();
+    }
+  };
+
+  // Back in this tab (after paying in the Chapa tab): check right away.
+  const onVisible = () => {
+    if (document.visibilityState === 'visible') void check();
+  };
+  window.addEventListener('focus', onVisible);
+  document.addEventListener('visibilitychange', onVisible);
+  cleanups.push(() => {
+    window.removeEventListener('focus', onVisible);
+    document.removeEventListener('visibilitychange', onVisible);
+  });
+
+  // The return page in the Chapa tab reports the outcome; the server is still asked (it is the authority).
+  try {
+    const ch = new BroadcastChannel(CHANNEL);
+    ch.onmessage = (e) => {
+      if (e.data?.txRef === txRef) void check();
+    };
+    cleanups.push(() => ch.close());
+  } catch {
+    // not supported
+  }
+
+  // Only authenticated screens subscribe to the server's SSE stream; public applicants poll + use BroadcastChannel
+  // so a 401 from /realtime/stream never kicks them to /login.
+  if (opts.useRealtime !== false) {
+    void import('@/hooks/use-realtime-sync')
+      .then(({ subscribeRealtime }) => {
+        if (stopped) return;
+        const off = subscribeRealtime((domain) => {
+          if (domain === 'finance' || domain === null) void check();
+        });
+        cleanups.push(off);
+      })
+      .catch(() => undefined);
+  }
+
+  schedule();
+  return () => stop();
 }
 
 /**
- * Asks the server to check an open payment with Chapa (the payer came back without Chapa's redirect).
- * Resolves with the payment's status, or null when it could not be checked; never throws.
+ * Fetches the payment attempt snapshot from the server (never throws).
  */
-export async function checkChapaPayment(statusUrl: string, headers: Record<string, string> = {}): Promise<string | null> {
+export async function checkChapaAttempt(statusUrl: string, headers: Record<string, string> = {}): Promise<ChapaAttemptSnapshot | null> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 20_000);
   try {
@@ -93,12 +304,29 @@ export async function checkChapaPayment(statusUrl: string, headers: Record<strin
     if (!res.ok) return null;
     const body = await res.json().catch(() => null);
     const out = unwrap(body);
-    return typeof out?.status === 'string' ? out.status : null;
+    if (typeof out?.status !== 'string') return null;
+    return {
+      status: out.status,
+      verified: Boolean(out.verified ?? PAID_PAYMENT_STATUSES.includes(out.status)),
+      receiptNumber: typeof out.receiptNumber === 'string' ? out.receiptNumber : null,
+      applicationFinanceStatus: typeof out.applicationFinanceStatus === 'string' ? out.applicationFinanceStatus : null,
+      // Older API responses omit workflowSynced; default true unless an explicit false is returned.
+      workflowSynced: out.workflowSynced !== false,
+    };
   } catch {
     return null;
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * Asks the server to check an open payment with Chapa (the payer came back without Chapa's redirect).
+ * Resolves with the payment's status, or null when it could not be checked; never throws.
+ */
+export async function checkChapaPayment(statusUrl: string, headers: Record<string, string> = {}): Promise<string | null> {
+  const snap = await checkChapaAttempt(statusUrl, headers);
+  return snap?.status ?? null;
 }
 
 /** The checkout link remembered for an attempt that cannot return to this site (only http(s) links). */

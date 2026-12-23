@@ -1,4 +1,11 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { openEntryWindowsFor } from '../helpers/open-entry-windows.js';
+
+// The Registrar has opened every mark-entry period for these happy-path tests.
+vi.mock('../../src/examinations/assessment-entry-windows.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/examinations/assessment-entry-windows.js')>()),
+  loadEntryWindows: async (_db: unknown, ids: string[]) => openEntryWindowsFor(ids),
+}));
 import { withScopedReviewMocks } from '../helpers/marks-review-mocks.js';
 import { AcademicYearService } from '../../src/academics/academic-year.service.js';
 import { CurriculumService } from '../../src/academics/curriculum.service.js';
@@ -304,6 +311,7 @@ describe('Academic Operations & Teaching Lifecycle E2E Suite (WF-05, WF-06, WF-0
         findMany: vi.fn().mockResolvedValue([
           {
             id: 'pres-1',
+            studentEnrollmentId,
             subjectId,
             finalScore: new Prisma.Decimal(90),
             letterGrade: 'A',

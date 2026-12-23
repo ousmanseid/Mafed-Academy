@@ -4,6 +4,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { CookieOptions } from 'express';
 import { ActorCode, Errors } from '@mafed/shared';
 import { PrismaService } from '../database/prisma.service.js';
+import { isDateOnlyRangeActive } from '../common/date-only.js';
 
 export interface ActiveAppointmentSummary {
   id: string;
@@ -76,7 +77,6 @@ const ROLE_DASHBOARD_MAP: Record<string, string> = {
   [ActorCode.ACT_13]: '/applicant',
   [ActorCode.ACT_14]: '/it-support',
   [ActorCode.ACT_15]: '/board',
-  [ActorCode.ACT_16]: '/auditor',
 };
 
 /**
@@ -536,12 +536,12 @@ export class SessionService {
                       JOIN employee e ON e.id = a.employee_id
                      WHERE e.person_id = u.person_id
                        AND a.status = 'Active'
-                       AND a.start_date <= NOW()
-                       AND a.end_date >= NOW()) AS apts_fp
+                       AND a.start_date <= (NOW() AT TIME ZONE 'Africa/Addis_Ababa')::date
+                       AND a.end_date >= (NOW() AT TIME ZONE 'Africa/Addis_Ababa')::date) AS apts_fp
               FROM session s
               JOIN user_account u ON u.id = s.user_id
               LEFT JOIN person p ON p.id = u.person_id
-             WHERE s.token_hash = ${tokenHash}
+             WHERE s.token_hash = ${tokenHash}::bpchar
              LIMIT 1`,
         );
         const row = rows[0];
@@ -651,21 +651,21 @@ export class SessionService {
             include: parallel
               ? { person: true }
               : {
-                  person: true,
-                  userRoles: {
-                    where: { revokedAt: null },
-                    orderBy: { assignedAt: 'asc' },
-                    include: {
-                      role: {
-                        include: {
-                          rolePermissions: {
-                            include: { permission: true },
-                          },
+                person: true,
+                userRoles: {
+                  where: { revokedAt: null },
+                  orderBy: { assignedAt: 'asc' },
+                  include: {
+                    role: {
+                      include: {
+                        rolePermissions: {
+                          include: { permission: true },
                         },
                       },
                     },
                   },
                 },
+              },
           },
         },
       });
@@ -673,35 +673,35 @@ export class SessionService {
       this.withDbRetry(lookupSession),
       parallel
         ? this.withDbRetry(() =>
-            this.prisma.userRole.findMany({
-              where: { revokedAt: null, user: ownedBySession },
-              orderBy: { assignedAt: 'asc' },
-              include: { role: { select: { id: true, code: true, name: true } } },
-            }),
-          )
+          this.prisma.userRole.findMany({
+            where: { revokedAt: null, user: ownedBySession },
+            orderBy: { assignedAt: 'asc' },
+            include: { role: { select: { id: true, code: true, name: true } } },
+          }),
+        )
         : Promise.resolve(null),
       parallel
         ? this.withDbRetry(() =>
-            this.prisma.rolePermission.findMany({
-              where: {
-                role: {
-                  OR: [
-                    { userRoles: { some: { revokedAt: null, user: ownedBySession } } },
-                    { code: { in: [ActorCode.ACT_09, ActorCode.ACT_10] } },
-                  ],
-                },
+          this.prisma.rolePermission.findMany({
+            where: {
+              role: {
+                OR: [
+                  { userRoles: { some: { revokedAt: null, user: ownedBySession } } },
+                  { code: { in: [ActorCode.ACT_09, ActorCode.ACT_10] } },
+                ],
               },
-              select: { role: { select: { code: true } }, permission: { select: { code: true } } },
-            }),
-          )
+            },
+            select: { role: { select: { code: true } }, permission: { select: { code: true } } },
+          }),
+        )
         : Promise.resolve(null),
       parallel && this.prisma.appointment?.findMany
         ? this.withDbRetry(() =>
-            this.prisma.appointment.findMany({
-              where: { employee: { person: { userAccount: { is: ownedBySession } } } },
-              select: SESSION_APPOINTMENT_SELECT,
-            }),
-          )
+          this.prisma.appointment.findMany({
+            where: { employee: { person: { userAccount: { is: ownedBySession } } } },
+            select: SESSION_APPOINTMENT_SELECT,
+          }),
+        )
         : Promise.resolve(null),
     ]);
 
@@ -781,13 +781,13 @@ export class SessionService {
       ? parallelAppointments ?? []
       : this.prisma.appointment?.findMany
         ? await this.withDbRetry(() =>
-            this.prisma.appointment.findMany({
-              where: {
-                employee: { personId: user.personId },
-              },
-              select: SESSION_APPOINTMENT_SELECT,
-            }),
-          )
+          this.prisma.appointment.findMany({
+            where: {
+              employee: { personId: user.personId },
+            },
+            select: SESSION_APPOINTMENT_SELECT,
+          }),
+        )
         : [];
     const activeAppointments = allAppointments.filter(
       (apt) =>
@@ -814,12 +814,12 @@ export class SessionService {
 
     const effectiveUserRoles = gateLeadershipRolesByAppointment
       ? activeRoles.filter((ur) => {
-          const code = ur.role.code;
-          if (code === ActorCode.ACT_09 || code === ActorCode.ACT_10) {
-            return appointedRoleSet.has(code);
-          }
-          return true;
-        })
+        const code = ur.role.code;
+        if (code === ActorCode.ACT_09 || code === ActorCode.ACT_10) {
+          return appointedRoleSet.has(code);
+        }
+        return true;
+      })
       : activeRoles;
 
     const roleSet = new Set<string>([
@@ -976,7 +976,7 @@ export class SessionService {
           FROM session s
           JOIN user_account u ON u.id = s.user_id
           LEFT JOIN person p ON p.id = u.person_id
-         WHERE s.token_hash = ${tokenHash}
+         WHERE s.token_hash = ${tokenHash}::bpchar
          LIMIT 1`,
     );
 
@@ -1042,8 +1042,7 @@ export class SessionService {
       .filter(
         (apt) =>
           apt.status === 'Active' &&
-          apt.startDate.getTime() <= now.getTime() &&
-          apt.endDate.getTime() >= now.getTime(),
+          isDateOnlyRangeActive(apt.startDate, apt.endDate, now),
       );
 
     const appointedRoleSet = new Set<string>();
@@ -1062,10 +1061,10 @@ export class SessionService {
     const gateLeadershipRolesByAppointment = hasTeacherRole || allAppointments.length > 0;
     const effectiveUserRoles = gateLeadershipRolesByAppointment
       ? activeRoles.filter((ur) =>
-          ur.roleCode === ActorCode.ACT_09 || ur.roleCode === ActorCode.ACT_10
-            ? appointedRoleSet.has(ur.roleCode)
-            : true,
-        )
+        ur.roleCode === ActorCode.ACT_09 || ur.roleCode === ActorCode.ACT_10
+          ? appointedRoleSet.has(ur.roleCode)
+          : true,
+      )
       : activeRoles;
 
     const roleSet = new Set<string>([
@@ -1145,13 +1144,13 @@ export class SessionService {
             UPDATE "session"
                SET "revoked_at" = NOW(),
                    "revoke_reason" = ${reason}
-             WHERE "token_hash" = ${tokenHash}
+             WHERE "token_hash" = ${tokenHash}::bpchar
                AND "revoked_at" IS NULL
             RETURNING "id", "user_id"
           )
           INSERT INTO "audit_log" (
             "id", "actor_user_id", "actor_role", "event_category", "action",
-            "target_entity", "target_id", "ip_address", "created_at"
+            "target_entity", "target_id", "reason", "after_redacted", "ip_address", "created_at"
           )
           SELECT
             ${auditId}::uuid,
@@ -1166,6 +1165,8 @@ export class SessionService {
             'LOGOUT',
             'UserAccount',
             rev."user_id"::text,
+            'User signed out',
+            jsonb_build_object('reason', ${reason}::text, 'sessionId', rev."id"::text),
             ${safeIp},
             NOW()
           FROM rev
@@ -1193,6 +1194,19 @@ export class SessionService {
   /**
    * Revokes a session by DB row UUID (Super Admin / IT Support console)
    */
+  /** Owner and client details of one session (for admin revocation and its audit row). */
+  async describeSession(sessionId: string) {
+    if (!/^[0-9a-f-]{36}$/i.test(sessionId)) return null;
+    const rows = await this.prisma.$queryRaw<
+      Array<{ id: string; user_id: string; username: string; ip_address: string | null; user_agent: string | null; created_at: Date; revoked_at: Date | null }>
+    >`SELECT s.id::text, s.user_id::text, u.username, s.ip_address, s.user_agent, s.created_at, s.revoked_at
+      FROM session s JOIN user_account u ON u.id = s.user_id WHERE s.id = ${sessionId}::uuid`;
+    const r = rows[0];
+    return r
+      ? { id: r.id, userId: r.user_id, username: r.username, ipAddress: r.ip_address, userAgent: r.user_agent, createdAt: r.created_at, revokedAt: r.revoked_at }
+      : null;
+  }
+
   async revokeSessionById(sessionId: string, reason = 'AdminRevoked'): Promise<void> {
     this.invalidateResolvedSessions((_hash, session) => session.sessionRecordId === sessionId);
     await this.prisma.session.updateMany({

@@ -83,7 +83,7 @@ export class AppointmentExpirySweeperWorker {
         await this.queueService.add('notification-queue', 'send-email-sms', {
           type: 'LEADERSHIP_ROTATION_EXPIRED',
           recipientUserId: appt.userId,
-          message: `MAFED Academy HR: Appointment for ${appt.staffName} as ${appt.leadershipRole} has concluded (IC-11). Role reverted to Teacher (ACT-08).`,
+          message: `MAFED Academy HR: Appointment for ${appt.staffName} as ${appt.leadershipRole} has concluded (IC-11). Role reverted to Teacher.`,
         });
       }
     }
@@ -184,7 +184,7 @@ export class AppointmentExpirySweeperWorker {
           recipientEmail: staffEmail,
           category: 'Announcement',
           title: 'Leadership Appointment Term Concluded',
-          message: `MAFED Academy: Your temporary leadership appointment (${appt.appointmentType}) has reached its end date (IC-11). Your active authority has reverted to Teacher (ACT-08).`,
+          message: `MAFED Academy: Your temporary leadership appointment (${appt.appointmentType}) has reached its end date (IC-11). Your active authority has reverted to Teacher.`,
         });
       }
 

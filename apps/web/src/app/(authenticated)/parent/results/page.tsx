@@ -15,6 +15,7 @@ import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card'
 import { ActorCode } from '@mafed/shared';
 import { useParentStore } from '@/lib/use-parent-store';
 import { StudentAcademicRecordsPanel } from '@/components/academics/academic-record-views';
+import { PreliminaryResultsPanel } from '@/components/academics/preliminary-results-panel';
 
 export default function ParentResultsPage() {
   const {
@@ -27,6 +28,7 @@ export default function ParentResultsPage() {
   const [inquiryModalOpen, setInquiryModalOpen] = useState(false);
   const [inquiryNotes, setInquiryNotes] = useState('');
   const [inquirySuccess, setInquirySuccess] = useState<string | null>(null);
+  const [submittingInquiry, setSubmittingInquiry] = useState(false);
 
   if (!isAcademicAccessAllowed) {
     return (
@@ -47,20 +49,25 @@ export default function ParentResultsPage() {
 
   const handleInquirySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!inquiryNotes.trim()) return;
-    const ticketNo = await createParentRequest(
-      activeWard.studentCode,
-      'Academic Inquiry',
-      'MEDIUM',
-      `Academic Review Inquiry for ${activeWard.fullName}`,
-      inquiryNotes.trim(),
-    );
-    setInquirySuccess(ticketNo);
-    setTimeout(() => {
-      setInquirySuccess(null);
-      setInquiryModalOpen(false);
-      setInquiryNotes('');
-    }, 1500);
+    if (!inquiryNotes.trim() || submittingInquiry) return;
+    setSubmittingInquiry(true);
+    try {
+      const ticketNo = await createParentRequest(
+        activeWard.studentCode,
+        'Academic Inquiry',
+        'MEDIUM',
+        `Academic Review Inquiry for ${activeWard.fullName}`,
+        inquiryNotes.trim(),
+      );
+      setInquirySuccess(ticketNo);
+      setTimeout(() => {
+        setInquirySuccess(null);
+        setInquiryModalOpen(false);
+        setInquiryNotes('');
+      }, 1500);
+    } finally {
+      setSubmittingInquiry(false);
+    }
   };
 
   return (
@@ -94,6 +101,13 @@ export default function ParentResultsPage() {
         customNotice="MAFED Numerical Grading Standard: Guardian Portal displays Test, Assignment and Final Examination (out of 60) marks, course totals, the semester average and one overall semester rank within the grade (no letter grades or course ranks)."
       />
 
+      {activeWard.studentId && (
+        <Card className="p-6 bg-white border-stitch-border space-y-3">
+          <h2 className="text-sm font-bold text-slate-900">Preliminary marks (not yet official)</h2>
+          <PreliminaryResultsPanel key={`prelim-${activeWard.studentId}`} studentId={activeWard.studentId} canComplain={false} />
+        </Card>
+      )}
+
       <Card className="p-6 bg-white border-stitch-border">
         {activeWard.studentId ? (
           <StudentAcademicRecordsPanel key={activeWard.studentId} studentId={activeWard.studentId} />
@@ -123,7 +137,9 @@ export default function ParentResultsPage() {
                 />
                 <div className="flex justify-end gap-2">
                   <Button type="button" variant="outline" onClick={() => setInquiryModalOpen(false)}>Cancel</Button>
-                  <Button type="submit" className="bg-stitch-primary text-white font-bold">Submit Inquiry</Button>
+                  <Button type="submit" disabled={submittingInquiry} className="bg-stitch-primary text-white font-bold">
+                    {submittingInquiry ? 'Submitting...' : 'Submit Inquiry'}
+                  </Button>
                 </div>
               </form>
             )}

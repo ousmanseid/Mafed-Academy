@@ -1,18 +1,20 @@
 'use client';
 
 import React, { useState } from 'react';
+import { useProgressiveRows } from '@/lib/use-progressive-rows';
 import { useTeacherStore } from '@/lib/use-teacher-store';
 import {
   Users,
   Search,
   MessageSquarePlus,
-  CheckCircle2,
   AlertTriangle,
   Loader2,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { toast } from '@/lib/toast';
+import { ClassYearResults } from '@/components/academics/year-results-table';
 
 export default function TeacherStudentsPage() {
   const { students, teacherAssignments, loading, error, addPastoralNote } = useTeacherStore();
@@ -22,8 +24,6 @@ export default function TeacherStudentsPage() {
   const [noteType, setNoteType] = useState('Pastoral');
   const [summary, setSummary] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
 
   const selectedAssignment = teacherAssignments.find((a) => a.id === selectedAssignmentId) || null;
   const filtered = students.filter((s) => {
@@ -39,24 +39,23 @@ export default function TeacherStudentsPage() {
       s.sectionName.toLowerCase().includes(search.toLowerCase())
     );
   });
+  const drawnStudents = useProgressiveRows(filtered);
 
   const handleSaveNote = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeEnrollmentId || !summary.trim()) return;
     setSubmitting(true);
-    setFormError(null);
     try {
       await addPastoralNote({
         studentEnrollmentId: activeEnrollmentId,
         noteType,
         summary: summary.trim(),
       });
-      setFeedback('Pastoral observation recorded in PostgreSQL.');
+      toast.success('Pastoral observation recorded in PostgreSQL.');
       setActiveEnrollmentId(null);
       setSummary('');
-      setTimeout(() => setFeedback(null), 3500);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to save pastoral note.');
+      toast.error(err instanceof Error ? err.message : 'Unable to save pastoral note.');
     } finally {
       setSubmitting(false);
     }
@@ -76,17 +75,10 @@ export default function TeacherStudentsPage() {
         </p>
       </div>
 
-      {feedback && (
-        <div className="bg-[#F2F4FA] border border-[#D4DCF0] rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0B1843]">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{feedback}</span>
-        </div>
-      )}
-
-      {(error || formError) && (
+      {error && (
         <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-red-700">
           <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span>{formError || error}</span>
+          <span>{error}</span>
         </div>
       )}
 
@@ -165,7 +157,7 @@ export default function TeacherStudentsPage() {
         </Card>
       ) : (
         <div className="grid grid-cols-1 gap-4">
-          {filtered.map((stu) => (
+          {drawnStudents.map((stu) => (
             <Card key={stu.studentEnrollmentId} className="p-5 bg-white border-slate-200 shadow-sm space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
@@ -213,6 +205,9 @@ export default function TeacherStudentsPage() {
           ))}
         </div>
       )}
+
+      {/* Year results of the classes and subjects taught (First Semester, Second Semester, Average). */}
+      <ClassYearResults mode="teacher" />
     </div>
   );
 }

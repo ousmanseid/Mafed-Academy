@@ -23,7 +23,11 @@ export type RealtimeDomain =
   | 'results'
   | 'director'
   | 'notifications'
-  | 'messages';
+  | 'messages'
+  /** Staff, vacancies, hiring, contracts and leave. */
+  | 'hr'
+  /** Accounts, roles, sessions and system configuration. */
+  | 'admin';
 
 export interface RealtimeEventPayload {
   domain: RealtimeDomain;
@@ -35,6 +39,11 @@ export interface RealtimeEventPayload {
   /** Messaging: the conversation that changed (sent only to its participants). */
   conversationId?: string;
   actorCode?: string;
+  /**
+   * Set on the generic "something in this area was written" events. Not delivered to students, guardians or
+   * applicants, whose portals only follow events about their own records.
+   */
+  broad?: boolean;
   timestamp: string;
 }
 
@@ -49,11 +58,12 @@ export interface SseMessageEvent {
 }
 
 const ROLE_SUBSCRIPTIONS: Record<string, Set<RealtimeDomain>> = {
-  [ActorCode.ACT_01]: new Set(['admissions', 'finance', 'registrar', 'academics', 'students', 'parents', 'results', 'director']),
-  [ActorCode.ACT_02]: new Set(['admissions', 'finance', 'registrar', 'academics', 'students', 'parents', 'results', 'director']),
-  [ActorCode.ACT_03]: new Set(['admissions', 'finance', 'registrar', 'academics', 'students', 'parents', 'results', 'director']),
+  [ActorCode.ACT_01]: new Set(['admissions', 'finance', 'registrar', 'academics', 'students', 'parents', 'results', 'director', 'hr', 'admin']),
+  [ActorCode.ACT_02]: new Set(['admissions', 'finance', 'registrar', 'academics', 'students', 'parents', 'results', 'director', 'hr', 'admin']),
+  [ActorCode.ACT_03]: new Set(['admissions', 'finance', 'registrar', 'academics', 'students', 'parents', 'results', 'director', 'hr']),
   [ActorCode.ACT_04]: new Set(['admissions', 'finance', 'registrar', 'academics', 'students', 'parents', 'results', 'director']),
-  [ActorCode.ACT_05]: new Set(['admissions', 'finance', 'academics']),
+  [ActorCode.ACT_05]: new Set(['admissions', 'finance', 'academics', 'registrar']),
+  [ActorCode.ACT_06]: new Set(['hr', 'director']),
   [ActorCode.ACT_07]: new Set(['finance', 'admissions', 'registrar', 'students']),
   [ActorCode.ACT_08]: new Set(['results', 'academics', 'students']),
   [ActorCode.ACT_09]: new Set(['results', 'academics']),
@@ -61,9 +71,8 @@ const ROLE_SUBSCRIPTIONS: Record<string, Set<RealtimeDomain>> = {
   [ActorCode.ACT_11]: new Set(['students', 'results', 'academics', 'finance']),
   [ActorCode.ACT_12]: new Set(['parents', 'students', 'results', 'academics', 'finance']),
   [ActorCode.ACT_13]: new Set(['admissions', 'finance']),
-  [ActorCode.ACT_14]: new Set(['academics', 'registrar']),
-  [ActorCode.ACT_15]: new Set(['director', 'results', 'students']),
-  [ActorCode.ACT_16]: new Set(['admissions', 'finance', 'registrar', 'academics', 'students', 'results', 'director']),
+  [ActorCode.ACT_14]: new Set(['academics', 'registrar', 'admin']),
+  [ActorCode.ACT_15]: new Set(['director', 'results', 'students', 'hr', 'finance']),
 };
 
 /**
@@ -76,6 +85,8 @@ export class RealtimeService implements OnModuleDestroy {
   private readonly logger = new Logger(RealtimeService.name);
   /** Open streams by session record id -> close signals (one session may have several tabs). */
   private readonly openStreams = new Map<string, Set<Subject<void>>>();
+  /** Maps session record id -> owning userId so revoking a user closes all their SSE streams instantly. */
+  private readonly streamOwners = new Map<string, string>();
   private recheckTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(@Optional() private readonly prisma?: PrismaService) {}
@@ -112,10 +123,11 @@ export class RealtimeService implements OnModuleDestroy {
     return n;
   }
 
-  private register(sessionKey: string, close$: Subject<void>) {
+  private register(sessionKey: string, userId: string, close$: Subject<void>) {
     const set = this.openStreams.get(sessionKey) ?? new Set();
     set.add(close$);
     this.openStreams.set(sessionKey, set);
+    if (userId) this.streamOwners.set(sessionKey, userId);
     if (!this.recheckTimer && this.prisma) {
       this.recheckTimer = setInterval(() => void this.recheckSessions(), SESSION_RECHECK_MS);
       this.recheckTimer.unref?.();
@@ -126,11 +138,38 @@ export class RealtimeService implements OnModuleDestroy {
     const set = this.openStreams.get(sessionKey);
     if (!set) return;
     set.delete(close$);
-    if (set.size === 0) this.openStreams.delete(sessionKey);
+    if (set.size === 0) {
+      this.openStreams.delete(sessionKey);
+      this.streamOwners.delete(sessionKey);
+    }
     if (this.openStreams.size === 0 && this.recheckTimer) {
       clearInterval(this.recheckTimer);
       this.recheckTimer = null;
     }
+  }
+
+  /** Ends the live streams of one session at once (used when an administrator revokes it). */
+  closeSessionStreams(sessionId: string): number {
+    let closed = 0;
+    for (const close$ of [...(this.openStreams.get(sessionId) ?? [])]) {
+      close$.next();
+      close$.complete();
+      closed++;
+    }
+    this.openStreams.delete(sessionId);
+    this.streamOwners.delete(sessionId);
+    return closed;
+  }
+
+  /** Ends every live stream owned by a user (password reset, suspension, deletion, role change). */
+  closeUserStreams(userId: string, exceptSessionId?: string): number {
+    let closed = 0;
+    for (const [sessionKey, ownerId] of [...this.streamOwners.entries()]) {
+      if (ownerId !== userId) continue;
+      if (exceptSessionId && sessionKey === exceptSessionId) continue;
+      closed += this.closeSessionStreams(sessionKey);
+    }
+    return closed;
   }
 
   /**
@@ -206,6 +245,7 @@ export class RealtimeService implements OnModuleDestroy {
   private isDeliverable(evt: RealtimeEventPayload, scope: SubscriberScope | null): boolean {
     if (evt.targetUserIds) return false; // user-targeted events are matched by user id, never broadcast
     if (!scope) return true;
+    if (evt.broad) return false; // self-scoped portals follow only events about their own records
     if (evt.targetStudentId && !scope.studentIds.has(evt.targetStudentId)) return false;
     if (evt.targetApplicationId && !scope.applicationIds.has(evt.targetApplicationId)) return false;
     return true;
@@ -251,7 +291,7 @@ export class RealtimeService implements OnModuleDestroy {
     const sessionKey = session.sessionRecordId ?? session.id;
     return defer(() => {
       const close$ = new Subject<void>();
-      this.register(sessionKey, close$);
+      this.register(sessionKey, session.userId, close$);
       return merge(updates$, heartbeat$).pipe(
         takeUntil(close$),
         finalize(() => this.unregister(sessionKey, close$)),

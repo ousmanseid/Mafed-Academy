@@ -92,11 +92,12 @@ export class ChapaController {
   @RequireActor(ActorCode.ACT_11, ActorCode.ACT_12, ActorCode.ACT_07, ActorCode.ACT_01, ActorCode.ACT_03, ActorCode.ACT_02)
   async invoices(@CurrentSession() session: SmisSession, @Query('studentId') studentId?: string) {
     const ids = await this.chapa.resolvePayableStudentIds(session, studentId || undefined);
-    const [invoices, payments] = await Promise.all([
+    const [invoices, payments, onlinePayment] = await Promise.all([
       this.chapa.listInvoicesForStudents(ids),
       this.chapa.listPaymentHistory(ids),
+      this.onlinePayment(),
     ]);
-    return { onlinePayment: await this.onlinePayment(), invoices, payments };
+    return { onlinePayment, invoices, payments };
   }
 
   @Post('checkout')

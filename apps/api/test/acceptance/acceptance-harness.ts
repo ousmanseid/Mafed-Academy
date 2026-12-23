@@ -25,7 +25,6 @@ export interface TestApplication {
   status: string;
   feePaid: boolean;
   documentsComplete: boolean;
-  entranceExamScore?: number;
   assignedStudentId?: string;
 }
 
@@ -58,7 +57,6 @@ export class AcceptanceTestHarness {
       { actor: ActorCode.ACT_12, name: 'parent_1' },
       { actor: ActorCode.ACT_14, name: 'it_support' },
       { actor: ActorCode.ACT_15, name: 'board_member' },
-      { actor: ActorCode.ACT_16, name: 'auditor' },
     ];
 
     for (const r of roles) {

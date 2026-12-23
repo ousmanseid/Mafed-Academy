@@ -7,7 +7,6 @@
  * - WF-02 (Transfer Admission & Prior School Clearance: UC-10, BR-010)
  * - REQ-ADM-01 (Campaign Governance & Seat Capacity: C-23, BR-009)
  * - REQ-ADM-03 & P-9 (Document Upload, Authenticity Review & Advisory Flags: BR-008, BR-031)
- * - REQ-ADM-04 (Entrance Examination & Interview Evaluation)
  * - REQ-ADM-05 & UC-08 (Admission Decision & Mandatory Rejection Reason: UAT-01, IC-10)
  * - Boundary of Authority: Pre-enrollment review only. Cannot mint Student IDs (ACT-04) or verify fees (ACT-07).
  */
@@ -71,8 +70,6 @@ export interface ApplicantDossierItem {
   status: ApplicationStatus;
   documentsVerified: boolean;
   appFeeVerified: boolean;
-  entranceExamScore?: number; // 0 - 100
-  interviewScore?: number; // 0 - 50
   notes?: string;
   decisionReason?: string; // Mandated for Rejection (UAT-01)
   assignedSection?: string;
@@ -97,19 +94,6 @@ export interface DocumentVerificationItem {
   rejectionReason?: string;
   verifiedBy?: string;
   verifiedAt?: string;
-}
-
-export interface EntranceExamScheduleItem {
-  id: string;
-  examCode: string; // e.g. EXM-2026-G9-01
-  title: string;
-  targetGrade: string;
-  examDate: string;
-  hallLocation: string;
-  candidatesScheduled: number;
-  completedScoringCount: number;
-  invigilatorName: string;
-  status: 'Scheduled' | 'In Progress' | 'Completed';
 }
 
 export interface TransferClearanceItem {
@@ -161,7 +145,6 @@ export const INITIAL_APPLICANT_DOSSIERS: ApplicantDossierItem[] = []; // ZERO-MO
 
 export const INITIAL_DOCUMENT_VERIFICATIONS: DocumentVerificationItem[] = []; // ZERO-MOCK: fabricated records removed
 
-export const INITIAL_ENTRANCE_EXAMS: EntranceExamScheduleItem[] = []; // ZERO-MOCK: fabricated records removed
 
 export const INITIAL_TRANSFER_CLEARANCES: TransferClearanceItem[] = []; // ZERO-MOCK: fabricated records removed
 

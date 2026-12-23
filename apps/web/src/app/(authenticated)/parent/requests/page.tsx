@@ -20,6 +20,7 @@ import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card'
 import { ActorCode } from '@mafed/shared';
 import { useParentStore } from '@/lib/use-parent-store';
 import { ParentRequestTicket } from '@/lib/parent-data';
+import { AcademicDocumentRequests } from '@/app/(authenticated)/student/requests/academic-document-requests';
 
 export default function ParentRequestsPage() {
   const {
@@ -127,6 +128,8 @@ export default function ParentRequestsPage() {
         actorCode={ActorCode.ACT_12}
         customNotice="Official Parent Communication Docket: Direct messaging with subject faculty and school administration. Communications are archived in accordance with institutional audit policies."
       />
+
+      <AcademicDocumentRequests />
 
       {/* Main Layout */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

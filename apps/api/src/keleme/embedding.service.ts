@@ -144,11 +144,16 @@ export class EmbeddingService {
     let openaiBaseUrl = this.getSetting('KELEME_AI_BASE_URL', 'https://api.openai.com/v1');
 
     if (this.systemConfig) {
-      const enabled = await this.systemConfig.getBoolean('keleme.enabled', true);
+      const [enabled, storedProvider, storedEndpoint, storedBaseUrl] = await Promise.all([
+        this.systemConfig.getBoolean('keleme.enabled', true),
+        this.systemConfig.getString('keleme.provider', provider),
+        this.systemConfig.getString('keleme.local_endpoint', localEndpoint),
+        this.systemConfig.getString('keleme.openai_base_url', openaiBaseUrl),
+      ]);
       if (!enabled) return null;
-      provider = (await this.systemConfig.getString('keleme.provider', provider)).trim().toLowerCase();
-      localEndpoint = (await this.systemConfig.getString('keleme.local_endpoint', localEndpoint)).trim();
-      openaiBaseUrl = (await this.systemConfig.getString('keleme.openai_base_url', openaiBaseUrl)).trim();
+      provider = storedProvider.trim().toLowerCase();
+      localEndpoint = storedEndpoint.trim();
+      openaiBaseUrl = storedBaseUrl.trim();
     }
 
     if (provider === 'google_gemini' && apiKey) {

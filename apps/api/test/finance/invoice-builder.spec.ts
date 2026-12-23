@@ -9,6 +9,7 @@ import {
   nextReceiptNumber,
   planDueDates,
 } from '../../src/finance/invoice-builder.js';
+import { executeRawMock, savedPeriods } from './saved-periods.js';
 
 const D = (n: number) => new Prisma.Decimal(n);
 
@@ -80,9 +81,9 @@ describe('invoice-builder (MOD-10 billing rules)', () => {
   });
 
   it('a discount cuts the unpaid part from the last period backwards and never touches money received', async () => {
-    const updates: any[] = [];
     const tx: any = {
       $queryRaw: vi.fn().mockResolvedValue([]),
+      $executeRaw: executeRawMock(),
       invoice: {
         findUnique: vi.fn().mockResolvedValue({
           id: 'inv-1',
@@ -97,14 +98,15 @@ describe('invoice-builder (MOD-10 billing rules)', () => {
         }),
         update: vi.fn(),
       },
-      monthlyObligation: { update: vi.fn(async (a: any) => updates.push(a)) },
+      monthlyObligation: { update: vi.fn() },
       adjustment: { create: vi.fn(async ({ data }: any) => ({ id: 'adj-1', ...data })) },
     };
     await applyReduction(tx, { invoiceId: 'inv-1', kind: 'Credit', amountEtb: 1300, reason: 'Sibling discount', approvedByUserId: 'u1' });
-    expect(updates).toEqual([
-      { where: { id: 'p3' }, data: { amountDue: D('0.00'), status: 'Adjusted' } },
-      { where: { id: 'p2' }, data: { amountDue: D('700.00'), status: 'PartiallyPaid' } },
+    expect(savedPeriods(tx.$executeRaw)).toEqual([
+      { id: 'p3', amountDue: '0.00', status: 'Adjusted' },
+      { id: 'p2', amountDue: '700.00', status: 'PartiallyPaid' },
     ]);
+    expect(tx.monthlyObligation.update).not.toHaveBeenCalled();
     await expect(
       applyReduction(tx, { invoiceId: 'inv-1', kind: 'Credit', amountEtb: 1601, reason: 'Too much', approvedByUserId: 'u1' }),
     ).rejects.toMatchObject({ subCode: 'REDUCTION_EXCEEDS_BALANCE' });

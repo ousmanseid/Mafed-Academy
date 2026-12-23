@@ -2,10 +2,11 @@
 
 import React, { useState } from 'react';
 import { useDirectorStore } from '@/lib/use-director-store';
-import { Plus, Send, CheckCircle2, XCircle, AlertTriangle, Loader2 } from 'lucide-react';
+import { Plus, Send, XCircle, AlertTriangle, Loader2 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { toast } from '@/lib/toast';
 
 export default function DirectorCircularsPage() {
   const {
@@ -19,8 +20,26 @@ export default function DirectorCircularsPage() {
 
   const [isCreating, setIsCreating] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [audienceFilter, setAudienceFilter] = useState<string>('ALL');
+
+  const handleTransition = async (id: string, action: 'publish' | 'withdraw') => {
+    if (busyId) return;
+    setBusyId(id);
+    try {
+      if (action === 'publish') {
+        await publishCircular(id);
+        toast.success('Circular published.');
+      } else {
+        await withdrawCircular(id);
+        toast.success('Circular withdrawn.');
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : `Unable to ${action} circular.`);
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
@@ -30,7 +49,6 @@ export default function DirectorCircularsPage() {
     e.preventDefault();
     if (!title.trim() || !body.trim()) return;
     setSubmitting(true);
-    setFormError(null);
     try {
       await createCircular({
         title: title.trim(),
@@ -38,7 +56,7 @@ export default function DirectorCircularsPage() {
         audienceScope,
         publishImmediately,
       });
-      setFeedback(
+      toast.success(
         publishImmediately
           ? 'Official School Director circular published across institutional feed.'
           : 'Circular saved as Draft.',
@@ -46,9 +64,9 @@ export default function DirectorCircularsPage() {
       setIsCreating(false);
       setTitle('');
       setBody('');
-      setTimeout(() => setFeedback(null), 3500);
+      setAudienceScope('AllAuthenticated');
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to save circular.');
+      toast.error(err instanceof Error ? err.message : 'Unable to save circular.');
     } finally {
       setSubmitting(false);
     }
@@ -78,17 +96,10 @@ export default function DirectorCircularsPage() {
         </Button>
       </div>
 
-      {feedback && (
-        <div className="bg-[#F2F4FA] border border-[#D4DCF0] rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0B1843]">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{feedback}</span>
-        </div>
-      )}
-
-      {(error || formError) && (
+      {error && (
         <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-red-700">
           <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span>{formError || error}</span>
+          <span>{error}</span>
         </div>
       )}
 
@@ -159,7 +170,31 @@ export default function DirectorCircularsPage() {
         </Card>
       ) : (
         <div className="space-y-4">
-          {circulars.map((c) => (
+          <div className="flex flex-wrap gap-2">
+            {[
+              { value: 'ALL', label: 'All Audiences' },
+              { value: 'AllAuthenticated', label: 'All Authenticated' },
+              { value: 'Public', label: 'Public Portal & Parents' },
+              { value: 'Role', label: 'Staff & Faculty' },
+              { value: 'Grade', label: 'Grade Cohort' },
+            ].map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => setAudienceFilter(opt.value)}
+                className={`px-3 py-1.5 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                  audienceFilter === opt.value
+                    ? 'bg-[#0B1843] text-white border-[#0B1843]'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+          {circulars
+            .filter((c) => audienceFilter === 'ALL' || c.audienceScope === audienceFilter)
+            .map((c) => (
             <Card key={c.id} className="p-5 bg-white border-slate-200 shadow-sm">
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div>
@@ -183,13 +218,24 @@ export default function DirectorCircularsPage() {
 
                 <div className="flex gap-2 shrink-0">
                   {c.status === 'Draft' && (
-                    <Button size="sm" onClick={() => void publishCircular(c.id)} className="bg-emerald-600 text-white text-xs font-bold cursor-pointer">
-                      <Send className="w-3.5 h-3.5 mr-1" /> Publish
+                    <Button
+                      size="sm"
+                      disabled={busyId === c.id}
+                      onClick={() => void handleTransition(c.id, 'publish')}
+                      className="bg-emerald-600 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                    >
+                      <Send className="w-3.5 h-3.5 mr-1" /> {busyId === c.id ? 'Publishing…' : 'Publish'}
                     </Button>
                   )}
                   {c.status === 'Published' && (
-                    <Button size="sm" variant="outline" onClick={() => void withdrawCircular(c.id)} className="text-red-700 border-red-200 text-xs font-bold cursor-pointer">
-                      <XCircle className="w-3.5 h-3.5 mr-1" /> Withdraw
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busyId === c.id}
+                      onClick={() => void handleTransition(c.id, 'withdraw')}
+                      className="text-red-700 border-red-200 text-xs font-bold cursor-pointer disabled:opacity-50"
+                    >
+                      <XCircle className="w-3.5 h-3.5 mr-1" /> {busyId === c.id ? 'Withdrawing…' : 'Withdraw'}
                     </Button>
                   )}
                 </div>

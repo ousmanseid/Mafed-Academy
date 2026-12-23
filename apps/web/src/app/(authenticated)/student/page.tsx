@@ -33,7 +33,6 @@ export default function StudentDashboardPage() {
     timetable,
     attendance,
     assignments,
-    examinations,
     results,
     feeObligations,
     announcements,
@@ -102,7 +101,6 @@ export default function StudentDashboardPage() {
     (a) => !a.submission || a.submission.status === 'ResubmissionRequested'
   );
 
-  const upcomingExams = examinations.slice(0, 3);
   const recentAnnouncements = announcements.slice(0, 2);
 
   const handleQuickSubmit = async (e: React.FormEvent) => {
@@ -124,7 +122,12 @@ export default function StudentDashboardPage() {
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
       <DashboardWelcome
         meta={<>
-          <span className="font-semibold text-slate-900">{profile.grade} ({profile.section})</span>
+          {(profile.grade || profile.section) && (
+            <span className="font-semibold text-slate-900">
+              {profile.grade || 'Grade pending'}
+              {profile.section ? ` (${profile.section})` : ''}
+            </span>
+          )}
           {profile.stream && <span className="text-stitch-primary font-medium">{profile.stream}</span>}
           {profile.studentIdNumber && (
             <span className="text-slate-500 font-mono bg-slate-100 px-2 py-0.5 rounded">ID: {profile.studentIdNumber}</span>
@@ -212,11 +215,17 @@ export default function StudentDashboardPage() {
               {attendanceRate.toFixed(1)}%
             </span>
             <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full border ${
-              attendanceRate >= 85
-                ? 'text-emerald-700 bg-emerald-50 border-emerald-200'
-                : 'text-amber-700 bg-amber-50 border-amber-200'
+              attendance.length === 0
+                ? 'text-slate-600 bg-slate-50 border-slate-200'
+                : attendanceRate >= 85
+                  ? 'text-emerald-700 bg-emerald-50 border-emerald-200'
+                  : 'text-amber-700 bg-amber-50 border-amber-200'
             }`}>
-              {attendanceRate >= 85 ? 'Eligible (Exam)' : 'At Risk (<85%)'}
+              {attendance.length === 0
+                ? 'No records yet'
+                : attendanceRate >= 85
+                  ? 'Eligible (Exam)'
+                  : 'At Risk (<85%)'}
             </span>
           </div>
           <div className="mt-3 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between">
@@ -406,47 +415,8 @@ export default function StudentDashboardPage() {
           </Card>
         </div>
 
-        {/* Right Col: Examination Alert, Announcements & Quick Links */}
+        {/* Right Col: Announcements & Quick Links */}
         <div className="space-y-6">
-          {/* Upcoming Examinations */}
-          <Card className="p-6 bg-white border-stitch-border">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-2">
-                <Clock className="w-4 h-4 text-stitch-gold-700" />
-                <h3 className="text-sm font-bold text-slate-900">Upcoming Examinations</h3>
-              </div>
-              <Link href="/student/examinations" className="text-xs font-bold text-stitch-primary hover:underline">
-                View All
-              </Link>
-            </div>
-
-            <div className="mt-3 space-y-3">
-              {upcomingExams.map((exam) => (
-                <div key={exam.id} className="p-3 rounded-lg border border-slate-200 bg-slate-50/70">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-900">{exam.subjectName}</span>
-                    {exam.hall ? (
-                      <span className="text-[10px] font-bold text-stitch-primary bg-white border border-stitch-border px-1.5 py-0.5 rounded">
-                        {exam.hall}
-                      </span>
-                    ) : (
-                      <span className="text-[10px] font-semibold text-slate-500">{exam.paperTitle}</span>
-                    )}
-                  </div>
-                  <div className="flex items-center justify-between mt-1 text-[11px] text-slate-600">
-                    <span>{[exam.date, exam.time].filter(Boolean).join(' · ')}</span>
-                    {exam.seatNumber ? <span className="font-mono text-slate-500">Seat #{exam.seatNumber}</span> : null}
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            <div className="mt-4 p-3 rounded-lg bg-amber-50/70 border border-amber-200/80 text-[11px] text-amber-900 flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-              <span>Physical Student ID Card must be placed on desk 15 minutes before exam start time.</span>
-            </div>
-          </Card>
-
           {/* Institutional Announcements Preview */}
           <Card className="p-6 bg-white border-stitch-border">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">

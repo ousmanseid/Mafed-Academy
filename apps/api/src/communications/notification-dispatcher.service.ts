@@ -1,7 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import { Injectable, Optional, Logger } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import { RealtimeService } from '../events/realtime.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
+import { IamMailerService } from '../iam/iam-mailer.service.js';
 import { Errors } from '@mafed/shared';
 import { allowsNotification } from '../notification-preferences/notification-preference.policy.js';
 
@@ -64,26 +66,28 @@ export class NotificationDispatcherService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditLogService,
     @Optional() private readonly realtime?: RealtimeService,
+    @Optional() private readonly mailer?: IamMailerService,
   ) {}
 
   /**
    * Validate TC-053 parent/child isolation for student-contextual notifications
    */
   async assertNotificationIsolation(recipientUserId: string, studentContextId: string) {
-    const user = await this.prisma.userAccount.findUnique({
-      where: { id: recipientUserId },
-      include: { person: true },
-    });
+    const [user, student] = await Promise.all([
+      this.prisma.userAccount.findUnique({
+        where: { id: recipientUserId },
+        include: { person: true },
+      }),
+      this.prisma.student.findUnique({
+        where: { id: studentContextId },
+      }),
+    ]);
 
     if (!user) {
       throw Errors.notFound(`Recipient user account ${recipientUserId} not found.`);
     }
 
     // Check if recipient is the student themselves
-    const student = await this.prisma.student.findUnique({
-      where: { id: studentContextId },
-    });
-
     if (!student) {
       throw Errors.notFound(`Student context ${studentContextId} not found.`);
     }
@@ -185,22 +189,22 @@ export class NotificationDispatcherService {
       });
 
       // 4. Create delivery channels
-      const deliveries = [];
-      for (const channel of channels) {
-        const delivery = await tx.notificationDelivery.create({
-          data: {
+      const deliveries = channels.map((channel) => ({
+        deliveryId: randomUUID() as string,
+        channel: channel as string,
+        status: channel === 'InApp' ? 'Delivered' : 'Pending', // InApp is instantly delivered to database
+      }));
+      if (deliveries.length > 0) {
+        await tx.notificationDelivery.createMany({
+          data: deliveries.map((d) => ({
+            id: d.deliveryId,
             notificationId: notification.id,
-            channel,
-            status: channel === 'InApp' ? 'Delivered' : 'Pending', // InApp is instantly delivered to database
+            channel: d.channel,
+            status: d.status,
             // ZERO-MOCK: an external delivery reference is only recorded once a
             // real provider acknowledges the message. Never fabricate one.
             providerMessageId: null,
-          },
-        });
-        deliveries.push({
-          deliveryId: delivery.id,
-          channel: delivery.channel,
-          status: delivery.status,
+          })),
         });
       }
 
@@ -234,7 +238,46 @@ export class NotificationDispatcherService {
       };
     });
     this.realtime?.pushNotifications([result.recipientUserId]); // after commit
+    // The Email channel used to stay 'Pending' forever: nothing sent it. It is sent after the commit, without
+    // holding up the sender, and its row records what the mail server said.
+    const emailDelivery = result.deliveries.find((d) => d.channel === 'Email');
+    if (emailDelivery) void this.deliverEmail(emailDelivery.deliveryId, result.notificationId, dto, senderUserId);
     return result;
+  }
+
+  private async deliverEmail(deliveryId: string, notificationId: string, dto: DispatchNotificationDto, senderUserId?: string) {
+    const markFailed = (reason: string) =>
+      this.prisma.notificationDelivery
+        .update({ where: { id: deliveryId }, data: { status: 'Failed', attemptedAt: new Date() } })
+        .then(() => this.logger.warn(`Notification ${notificationId} email not delivered: ${reason}`))
+        .catch(() => undefined);
+    try {
+      if (!this.mailer) return void (await markFailed('mail service unavailable'));
+      const user = await this.prisma.userAccount.findUnique({
+        where: { id: dto.recipientUserId },
+        select: { email: true, person: { select: { primaryEmail: true, firstName: true, lastName: true } } },
+      });
+      const to = user?.email || user?.person?.primaryEmail || '';
+      if (!this.mailer.isValidEmail(to)) return void (await markFailed('recipient has no valid email address'));
+      const fullName = [user?.person?.firstName, user?.person?.lastName].filter(Boolean).join(' ') || 'Member of the Mafed Academy community';
+      const res = await this.mailer.sendNotificationEmail({
+        toEmail: to,
+        fullName,
+        category: dto.category,
+        title: dto.title.trim(),
+        body: dto.body.trim(),
+        notificationId,
+        triggeredByUserId: senderUserId,
+      });
+      if (!res.sent) return void (await markFailed(res.error || res.status));
+      await this.prisma.notificationDelivery.update({
+        where: { id: deliveryId },
+        // 'Delivered' here means accepted by the mail server; the provider id proves it.
+        data: { status: 'Delivered', providerMessageId: res.messageId?.slice(0, 120) ?? null, attemptedAt: new Date() },
+      });
+    } catch (err: any) {
+      await markFailed(err?.message || 'unexpected error');
+    }
   }
 
   /**
@@ -252,6 +295,7 @@ export class NotificationDispatcherService {
         studentId,
         verificationStatus: 'Verified',
         notificationAccess: true,
+        isActive: true,
       },
       include: {
         guardian: {
@@ -266,23 +310,22 @@ export class NotificationDispatcherService {
       },
     });
 
-    const results = [];
-    for (const link of links) {
-      const user = link.guardian.person.userAccount;
-      if (user && user.status === 'Active') {
-        const res = await this.dispatchNotification({
-          recipientUserId: user.id,
+    // One notification per active guardian; they do not depend on each other.
+    const userIds = links
+      .map((link) => link.guardian.person.userAccount)
+      .flatMap((user) => (user && user.status === 'Active' ? [user.id] : []));
+    return Promise.all(
+      userIds.map((recipientUserId) =>
+        this.dispatchNotification({
+          recipientUserId,
           studentContextId: studentId,
           category,
           title,
           body,
           channels,
-        });
-        results.push(res);
-      }
-    }
-
-    return results;
+        }),
+      ),
+    );
   }
 
   /**
@@ -311,22 +354,20 @@ export class NotificationDispatcherService {
    * Mark notification as read
    */
   async markAsRead(notificationId: string, userId: string) {
+    // Only the recipient's own notification is updated; when nothing matched, look up why.
+    const [updated] = await this.prisma.notification.updateManyAndReturn({
+      where: { id: notificationId, recipientUserId: userId },
+      data: { readAt: new Date() },
+    });
+    if (updated) return updated;
+
     const notification = await this.prisma.notification.findUnique({
       where: { id: notificationId },
     });
-
     if (!notification) {
       throw Errors.notFound(`Notification ${notificationId} not found.`);
     }
-
-    if (notification.recipientUserId !== userId) {
-      throw Errors.forbidden('Cannot mark another user notification as read.');
-    }
-
-    return await this.prisma.notification.update({
-      where: { id: notificationId },
-      data: { readAt: new Date() },
-    });
+    throw Errors.forbidden('Cannot mark another user notification as read.');
   }
 
   /**

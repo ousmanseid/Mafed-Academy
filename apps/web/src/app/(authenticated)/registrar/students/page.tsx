@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import {
   Users,
@@ -22,7 +22,8 @@ import { Button } from '@/components/ui/button';
 import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
 import { ActorCode } from '@mafed/shared';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
-import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
+import { getCachedSnapshot, invalidateClientCache, showThenRefresh, expireClientCache } from '@/lib/client-cache';
+import { useProgressiveRows } from '@/lib/use-progressive-rows';
 import {
   AcademicYearDto,
   GradeDto,
@@ -41,6 +42,7 @@ import {
 
 export default function RegistrarStudentsPage() {
   const [students, setStudents] = useState<RegistrarStudentRow[]>([]);
+  const drawnStudents = useProgressiveRows(students);
   const [years, setYears] = useState<AcademicYearDto[]>([]);
   const [grades, setGrades] = useState<GradeDto[]>([]);
   const [sections, setSections] = useState<SectionDto[]>([]);
@@ -62,6 +64,7 @@ export default function RegistrarStudentsPage() {
   const [modeFilter, setModeFilter] = useState('ALL');
 
   const [isLoading, setIsLoading] = useState(true);
+  const [busyStudentKey, setBusyStudentKey] = useState<string | null>(null);
   const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null);
 
   const [recordsStudentId, setRecordsStudentId] = useState<string | null>(null);
@@ -69,11 +72,9 @@ export default function RegistrarStudentsPage() {
   const [editStudent, setEditStudent] = useState<RegistrarStudentRow | null>(null);
   const [profileStudent, setProfileStudent] = useState<RegistrarStudentRow | null>(null);
 
+  const requestSeq = useRef(0);
   const loadRoster = useCallback(async (silent = false, force = false) => {
-    if (!silent) {
-      const warm = !force && getCachedSnapshot<any>('/api/v1/registrar/students?');
-      if (!warm) setIsLoading(true);
-    }
+    const mine = ++requestSeq.current;
     try {
       const qs = new URLSearchParams();
       if (debouncedSearch) qs.set('q', debouncedSearch);
@@ -86,18 +87,19 @@ export default function RegistrarStudentsPage() {
       if (modeFilter !== 'ALL') qs.set('accountManagementMode', modeFilter);
 
       const url = `/api/v1/registrar/students?${qs.toString()}`;
-      if (force) invalidateClientCache('/api/v1/registrar/students');
-      const { ok, data: json } = await cachedJsonFetch<any>(url, { ttlMs: 15_000, force });
-      if (ok && json?.success) {
+      if (force) expireClientCache('/api/v1/registrar/students');
+      if (!silent) setIsLoading(force || !getCachedSnapshot(url));
+      await showThenRefresh<any>(url, (json) => {
+        if (mine !== requestSeq.current || !json?.success) return; // a later search or filter has priority
         setStudents(json.students || []);
         setYears(json.academicYears || []);
         setGrades(json.grades || []);
         setSections(json.sections || []);
         setStreams(json.streams || []);
         setCurricula(json.curricula || []);
-      }
+      }, { ttlMs: 15_000, force });
     } finally {
-      setIsLoading(false);
+      if (mine === requestSeq.current) setIsLoading(false);
     }
   }, [debouncedSearch, yearFilter, gradeFilter, sectionFilter, semesterFilter, statusFilter, pathwayFilter, modeFilter]);
 
@@ -108,43 +110,55 @@ export default function RegistrarStudentsPage() {
   useRealtimeSync(['registrar', 'students', 'parents'], () => void loadRoster(true, true));
 
   const handleWithdraw = async (student: RegistrarStudentRow) => {
+    if (busyStudentKey) return;
     const reason = window.prompt(`Enter mandatory withdrawal reason for ${student.fullName}:`);
     if (!reason || reason.trim().length < 3) return;
-    const res = await fetch(`/api/v1/registrar/students/${encodeURIComponent(student.id)}/withdraw`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-      body: JSON.stringify({ withdrawalDate: new Date().toISOString().slice(0, 10), reason: reason.trim() }),
-    });
-    const json = await res.json().catch(() => null);
-    if (res.ok && json?.success !== false) {
-      invalidateClientCache('/api/v1/registrar/');
-      setFeedbackNotice(`Student ${student.studentCode} marked Withdrawn with full history preserved.`);
-      await loadRoster(true, true);
-    } else {
-      setFeedbackNotice(`Error: ${extractApiError(json, 'Failed to withdraw student')}`);
+    setBusyStudentKey(`withdraw:${student.id}`);
+    try {
+      const res = await fetch(`/api/v1/registrar/students/${encodeURIComponent(student.id)}/withdraw`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ withdrawalDate: new Date().toISOString().slice(0, 10), reason: reason.trim() }),
+      });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.success !== false) {
+        invalidateClientCache('/api/v1/registrar/');
+        setFeedbackNotice(`Student ${student.studentCode} marked Withdrawn with full history preserved.`);
+        await loadRoster(true, true);
+      } else {
+        setFeedbackNotice(`Error: ${extractApiError(json, 'Failed to withdraw student')}`);
+      }
+    } finally {
+      setBusyStudentKey(null);
     }
   };
 
   const handleResendEmail = async (student: RegistrarStudentRow) => {
-    const res = await fetch('/api/v1/registrar/resend-credentials', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-      body: JSON.stringify({ identifier: student.studentCode }),
-    });
-    const json = await res.json().catch(() => null);
-    if (res.ok && json?.success !== false) {
-      const sent = Boolean(json.emailSent ?? json.data?.emailSent);
-      setFeedbackNotice(
-        sent
-          ? `Portal credentials email dispatched for ${student.studentCode}.`
-          : `Email dispatch status for ${student.studentCode}: ${json.emailStatus || json.emailError || 'CHECK_SMTP'}.`,
-      );
-      invalidateClientCache('/api/v1/registrar/');
-      await loadRoster(true, true);
-    } else {
-      setFeedbackNotice(`Error: ${extractApiError(json, 'Failed to resend email')}`);
+    if (busyStudentKey) return;
+    setBusyStudentKey(`email:${student.id}`);
+    try {
+      const res = await fetch('/api/v1/registrar/resend-credentials', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ identifier: student.studentCode }),
+      });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.success !== false) {
+        const sent = Boolean(json.emailSent ?? json.data?.emailSent);
+        setFeedbackNotice(
+          sent
+            ? `Portal credentials email dispatched for ${student.studentCode}.`
+            : `Email dispatch status for ${student.studentCode}: ${json.emailStatus || json.emailError || 'CHECK_SMTP'}.`,
+        );
+        invalidateClientCache('/api/v1/registrar/');
+        await loadRoster(true, true);
+      } else {
+        setFeedbackNotice(`Error: ${extractApiError(json, 'Failed to resend email')}`);
+      }
+    } finally {
+      setBusyStudentKey(null);
     }
   };
 
@@ -321,7 +335,7 @@ export default function RegistrarStudentsPage() {
                   </td>
                 </tr>
               ) : (
-                students.map((st) => (
+                drawnStudents.map((st) => (
                   <tr key={st.id} className="hover:bg-slate-50/70">
                     <td className="py-3 px-3 font-mono font-bold text-[#0B1843]">
                       <div>{st.studentCode}</div>
@@ -356,11 +370,10 @@ export default function RegistrarStudentsPage() {
                     </td>
                     <td className="py-3 px-3">
                       <span
-                        className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                          st.lifecycleStatus === 'Withdrawn'
-                            ? 'bg-amber-100 text-amber-800'
-                            : 'bg-emerald-100 text-emerald-800'
-                        }`}
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold ${st.lifecycleStatus === 'Withdrawn'
+                          ? 'bg-amber-100 text-amber-800'
+                          : 'bg-emerald-100 text-emerald-800'
+                          }`}
                       >
                         {st.lifecycleStatus}
                       </span>
@@ -384,18 +397,19 @@ export default function RegistrarStudentsPage() {
                             <ShieldCheck className="w-3 h-3 mr-1" /> Guardians
                           </Button>
                         </Link>
-                        <Link href={`/registrar/id-cards`}>
+                        <Link href={`/registrar/id-cards?q=${encodeURIComponent(st.studentCode)}`}>
                           <Button size="sm" variant="outline">
                             <QrCode className="w-3 h-3 mr-1" /> ID
                           </Button>
                         </Link>
-                        <Button size="sm" variant="outline" onClick={() => void handleResendEmail(st)}>
+                        <Button size="sm" variant="outline" disabled={busyStudentKey !== null} onClick={() => void handleResendEmail(st)}>
                           <Mail className="w-3 h-3 mr-1" /> Email
                         </Button>
                         {st.lifecycleStatus !== 'Withdrawn' && (
                           <Button
                             size="sm"
                             variant="outline"
+                            disabled={busyStudentKey !== null}
                             onClick={() => void handleWithdraw(st)}
                             className="text-rose-700 border-rose-200 hover:bg-rose-50"
                           >

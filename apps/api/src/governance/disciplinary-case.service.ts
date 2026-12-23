@@ -71,18 +71,19 @@ export class DisciplinaryCaseService {
       throw Errors.validation('Disciplinary incident summary must be at least 10 characters.');
     }
 
-    const student = await this.prisma.student.findUnique({
-      where: { id: dto.studentId },
-      include: { person: true },
-    });
+    const [student, academicYear] = await Promise.all([
+      this.prisma.student.findUnique({
+        where: { id: dto.studentId },
+        include: { person: true },
+      }),
+      this.prisma.academicYear.findUnique({
+        where: { id: dto.academicYearId },
+      }),
+    ]);
 
     if (!student) {
       throw Errors.notFound(`Student ${dto.studentId} not found.`);
     }
-
-    const academicYear = await this.prisma.academicYear.findUnique({
-      where: { id: dto.academicYearId },
-    });
 
     if (!academicYear) {
       throw Errors.notFound(`Academic year ${dto.academicYearId} not found.`);

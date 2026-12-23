@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
 import {
   FileText,
@@ -34,6 +34,18 @@ export default function SchoolBoardConsolePage() {
     exportBoardPack,
   } = useBoardStore();
 
+  const [exportingPack, setExportingPack] = useState(false);
+
+  const handleExportPack = async () => {
+    if (exportingPack) return;
+    setExportingPack(true);
+    try {
+      await exportBoardPack();
+    } finally {
+      setExportingPack(false);
+    }
+  };
+
   const currentFiduciary = fiduciary[0];
   const pendingExpulsionsCount = expulsions.filter((e) => e.boardDecision === 'PENDING_RATIFICATION').length;
   const recordedDecisionsCount = resolutions.length;
@@ -54,11 +66,12 @@ export default function SchoolBoardConsolePage() {
         actions={
           <button
             type="button"
-            onClick={() => void exportBoardPack()}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-600 transition-colors shadow-2xs self-start sm:self-auto"
+            disabled={exportingPack}
+            onClick={() => void handleExportPack()}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-600 transition-colors shadow-2xs self-start sm:self-auto disabled:opacity-50"
           >
             <Download className="w-4 h-4 text-stitch-gold" />
-            <span>Generate Board Pack</span>
+            <span>{exportingPack ? 'Generating...' : 'Generate Board Pack'}</span>
           </button>
         }
       />

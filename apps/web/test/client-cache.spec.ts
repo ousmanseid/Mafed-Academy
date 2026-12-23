@@ -1,8 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   cachedJsonFetch,
+  clearAllClientCaches,
   getCachedSnapshot,
+  expireClientCache,
   invalidateClientCache,
+  markClientCacheWrite,
+  showThenRefresh,
+  invalidatePrivateClientCache,
+  isCachedAnswerFresh,
 } from '../src/lib/client-cache';
 
 function jsonResponse(data: unknown, status = 200): Response {
@@ -129,11 +135,13 @@ describe('shared client API cache', () => {
     expect(first).toEqual({
       ok: false,
       data: null,
+      status: 403,
       error: 'Finance permission required.',
     });
     expect(second).toEqual({
       ok: false,
       data: null,
+      status: 503,
       error: 'Still unavailable.',
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -188,5 +196,124 @@ describe('shared client API cache', () => {
     expect(await forced).toEqual({ ok: true, data: { version: 2 } });
     await first;
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  describe('last known data while the fresh answer loads', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    function countingFetch() {
+      let version = 0;
+      const mock = vi.fn(async () => jsonResponse({ version: (version += 1) }));
+      vi.stubGlobal('fetch', mock);
+      return mock;
+    }
+
+    it('a quiet role refresh keeps the last answers to show, a clear after a save removes them', async () => {
+      setSession('teacher', 'ACT-08');
+      const fetchMock = countingFetch();
+      await cachedJsonFetch('/api/v1/teacher/students');
+      expireClientCache('/api/v1/teacher/');
+      expect(getCachedSnapshot('/api/v1/teacher/students')).toEqual({ version: 1 });
+      await cachedJsonFetch('/api/v1/teacher/students');
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      invalidateClientCache('/api/v1/teacher/');
+      expect(getCachedSnapshot('/api/v1/teacher/students')).toBeUndefined();
+    });
+
+    it('does not show an unchanged answer a second time', async () => {
+      setSession('registrar', 'ACT-04');
+      vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ rows: [1, 2] })));
+      await cachedJsonFetch('/api/v1/registrar/students');
+      const show = vi.fn();
+      const res = await showThenRefresh('/api/v1/registrar/students', show, { fresh: true });
+      expect(res.ok).toBe(true);
+      expect(show).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows an expired answer at once, then the fresh one, and always asks the server', async () => {
+      vi.useFakeTimers();
+      setSession('registrar', 'ACT-04');
+      const fetchMock = countingFetch();
+      await cachedJsonFetch('/api/v1/registrar/students', { ttlMs: 15_000 });
+      vi.advanceTimersByTime(60_000);
+
+      const shown: unknown[] = [];
+      await showThenRefresh('/api/v1/registrar/students', (d) => shown.push(d), { ttlMs: 15_000 });
+      expect(shown).toEqual([{ version: 1 }, { version: 2 }]);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+
+      vi.advanceTimersByTime(11 * 60_000); // too old to show at all
+      expect(getCachedSnapshot('/api/v1/registrar/students')).toBeUndefined();
+    });
+
+    it('never shows values from before a save in the area that was written to', async () => {
+      setSession('registrar', 'ACT-04');
+      countingFetch();
+      await cachedJsonFetch('/api/v1/registrar/students');
+      await cachedJsonFetch('/api/v1/academics/years-overview');
+      markClientCacheWrite('/api/v1/registrar/students/s1/withdraw');
+      expect(getCachedSnapshot('/api/v1/registrar/students')).toBeUndefined();
+      expect(getCachedSnapshot('/api/v1/academics/years-overview')).toBeDefined();
+    });
+
+    it('is separate for each user and gone after sign-out', async () => {
+      setSession('guardian-a', 'ACT-12');
+      countingFetch();
+      await cachedJsonFetch('/api/v1/parents/portal');
+      setSession('guardian-b', 'ACT-12');
+      expect(getCachedSnapshot('/api/v1/parents/portal')).toBeUndefined();
+      setSession('guardian-a', 'ACT-12');
+      clearAllClientCaches();
+      expect(getCachedSnapshot('/api/v1/parents/portal')).toBeUndefined();
+    });
+
+    it('keeps what is on screen when the refresh fails, and reports the failure', async () => {
+      setSession('finance-user');
+      countingFetch();
+      await cachedJsonFetch('/api/v1/finance/receipts');
+      vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ message: 'Down' }, 503)));
+      const shown: unknown[] = [];
+      const result = await showThenRefresh('/api/v1/finance/receipts', (d) => shown.push(d), { fresh: true });
+      expect(shown).toEqual([{ version: 1 }]);
+      expect(result).toEqual({ ok: false, data: null, status: 503, error: 'Down' });
+    });
+
+    it('keeps an answer overtaken by a live update as the last known one, but not one read before a save', async () => {
+      setSession('finance-user');
+      let answer: (r: Response) => void = () => undefined;
+      vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((r) => { answer = r; })));
+      const overtaken = cachedJsonFetch('/api/v1/finance/receipts');
+      invalidatePrivateClientCache();
+      answer(jsonResponse({ version: 1 }));
+      await overtaken;
+      expect(getCachedSnapshot('/api/v1/finance/receipts')).toEqual({ version: 1 });
+      expect(isCachedAnswerFresh('/api/v1/finance/receipts')).toBe(false);
+
+      const beforeSave = cachedJsonFetch('/api/v1/finance/receipts', { force: true });
+      markClientCacheWrite('/api/v1/finance/receipts/1');
+      answer(jsonResponse({ version: 1 }));
+      await beforeSave;
+      expect(getCachedSnapshot('/api/v1/finance/receipts')).toBeUndefined();
+    });
+
+    it('keeps an answer when telemetry is sent, or another area is saved, while it loads', async () => {
+      setSession('finance-user');
+      let answer: (r: Response) => void = () => undefined;
+      vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((r) => { answer = r; })));
+      const first = cachedJsonFetch('/api/v1/finance/receipts');
+      markClientCacheWrite('/api/v1/observability/web-vitals');
+      answer(jsonResponse({ version: 1 }));
+      await first;
+      expect(isCachedAnswerFresh('/api/v1/finance/receipts')).toBe(true);
+
+      const second = cachedJsonFetch('/api/v1/finance/receipts', { force: true });
+      markClientCacheWrite('/api/v1/messaging/messages');
+      answer(jsonResponse({ version: 2 }));
+      await second;
+      expect(getCachedSnapshot('/api/v1/finance/receipts')).toEqual({ version: 2 });
+      expect(isCachedAnswerFresh('/api/v1/finance/receipts')).toBe(false);
+    });
   });
 });

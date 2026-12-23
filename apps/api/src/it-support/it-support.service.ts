@@ -12,7 +12,6 @@ import { SessionService, type SmisSession } from '../auth/session.service.js';
 const PRIVILEGED_RECOVERY_BLOCKED_ACTORS = new Set<string>([
   ActorCode.ACT_01,
   ActorCode.ACT_03,
-  ActorCode.ACT_16,
 ]);
 
 @Injectable()
@@ -266,11 +265,30 @@ export class ItSupportService {
       afterState: { ticketCode, category: created.category },
     });
 
-    try {
-      const reqUser = await this.prisma.userAccount.findUnique({
-        where: { id: session.userId },
+    // Best effort: the ticket is saved, so the answer does not wait for the mail server.
+    void this.emailNewTicket(created, session.userId).catch(() => undefined);
+
+    return created;
+  }
+
+  private async emailNewTicket(
+    created: { ticketCode: string; category: string; summary: string },
+    requesterUserId: string,
+  ): Promise<void> {
+    const { ticketCode } = created;
+    const [reqUser, itUsers] = await Promise.all([
+      this.prisma.userAccount.findUnique({
+        where: { id: requesterUserId },
         include: { person: { select: { firstName: true, lastName: true, primaryEmail: true } } },
-      });
+      }),
+      // Active IT Support Officers hear about the newly filed ticket (excluding creator if self-assigned).
+      this.prisma.userRole.findMany({
+        where: { revokedAt: null, role: { code: ActorCode.ACT_14 }, user: { status: 'Active' }, userId: { not: requesterUserId } },
+        select: { user: { select: { email: true, username: true, person: { select: { firstName: true, lastName: true, primaryEmail: true } } } } },
+        take: 10,
+      }),
+    ]);
+    const emailRequester = async () => {
       const toEmail = (reqUser?.email || reqUser?.person?.primaryEmail || '').trim();
       if (toEmail) {
         const name = `${reqUser?.person?.firstName ?? ''} ${reqUser?.person?.lastName ?? ''}`.trim() || reqUser?.username || 'User';
@@ -282,9 +300,22 @@ export class ItSupportService {
           summary: created.summary,
         });
       }
-    } catch {}
-
-    return created;
+    };
+    await Promise.allSettled([
+      emailRequester(),
+      ...itUsers.map((r) => {
+        const email = (r.user?.email || r.user?.person?.primaryEmail || '').trim();
+        if (!email) return Promise.resolve();
+        const name = `${r.user?.person?.firstName ?? ''} ${r.user?.person?.lastName ?? ''}`.trim() || r.user?.username || 'IT Support Officer';
+        return this.mailer.sendSupportTicketEmail({
+          toEmail: email,
+          recipientName: name,
+          ticketCode,
+          status: 'New Ticket Assigned to IT Support',
+          summary: `[${created.category}] ${created.summary}`,
+        });
+      }),
+    ]);
   }
 
   async updateTicketStatus(
@@ -320,11 +351,21 @@ export class ItSupportService {
       afterState: { status: dto.status },
     });
 
-    try {
-      const reqUser = await this.prisma.userAccount.findUnique({
-        where: { id: existing.requesterUserId },
-        include: { person: { select: { firstName: true, lastName: true, primaryEmail: true } } },
-      });
+    // Best effort: the change is saved, so the answer does not wait for the mail server.
+    void this.emailTicketUpdate(existing, dto.status).catch(() => undefined);
+
+    return updated;
+  }
+
+  private async emailTicketUpdate(
+    existing: { requesterUserId: string; ticketCode: string; category: string; summary: string },
+    status: string,
+  ): Promise<void> {
+    const reqUser = await this.prisma.userAccount.findUnique({
+      where: { id: existing.requesterUserId },
+      include: { person: { select: { firstName: true, lastName: true, primaryEmail: true } } },
+    });
+    const emailRequester = async () => {
       const toEmail = (reqUser?.email || reqUser?.person?.primaryEmail || '').trim();
       if (toEmail) {
         const name = `${reqUser?.person?.firstName ?? ''} ${reqUser?.person?.lastName ?? ''}`.trim() || reqUser?.username || 'User';
@@ -332,13 +373,35 @@ export class ItSupportService {
           toEmail,
           recipientName: name,
           ticketCode: existing.ticketCode,
-          status: dto.status,
+          status,
           summary: existing.summary,
         });
       }
-    } catch {}
-
-    return updated;
+    };
+    const emailAdmins = async () => {
+      if (status === 'EscalatedToSuperAdmin') {
+        const admins = await this.prisma.userRole.findMany({
+          where: { revokedAt: null, role: { code: ActorCode.ACT_01 }, user: { status: 'Active' } },
+          select: { user: { select: { email: true, username: true, person: { select: { firstName: true, lastName: true, primaryEmail: true } } } } },
+          take: 5,
+        });
+        await Promise.allSettled(
+          admins.map((r) => {
+            const email = (r.user?.email || r.user?.person?.primaryEmail || '').trim();
+            if (!email) return Promise.resolve();
+            const name = `${r.user?.person?.firstName ?? ''} ${r.user?.person?.lastName ?? ''}`.trim() || r.user?.username || 'Super Admin';
+            return this.mailer.sendSupportTicketEmail({
+              toEmail: email,
+              recipientName: name,
+              ticketCode: existing.ticketCode,
+              status: 'Escalated to Super Admin',
+              summary: `[${existing.category}] ${existing.summary}`,
+            });
+          }),
+        );
+      }
+    };
+    await Promise.allSettled([emailRequester(), emailAdmins()]);
   }
 
   async listWorkstations() {
@@ -619,7 +682,7 @@ export class ItSupportService {
 
   /**
    * Supervised Password / Recovery Dispatch (SC-05 / BR-030)
-   * Blocks IT Support (ACT-14) from recovering SuperAdmin/Director/Auditor accounts.
+   * Blocks IT Support (ACT-14) from recovering SuperAdmin/Director accounts.
    * Never exposes or generates plaintext passwords.
    */
   async issueSupervisedRecoveryLink(
@@ -646,26 +709,31 @@ export class ItSupportService {
       (user.isProtected || roleCodes.some((code) => PRIVILEGED_RECOVERY_BLOCKED_ACTORS.has(code)))
     ) {
       throw Errors.forbidden(
-        'SC-05 / BR-030 Separation of Duties: IT Support cannot issue password resets for Super Admin, Director, or Auditor accounts. Escalate to Super Admin.',
+        'SC-05 / BR-030 Separation of Duties: IT Support cannot issue password resets for Super Admin or Director accounts. Escalate to Super Admin.',
         'PRIVILEGED_ACCOUNT_RECOVERY_BLOCKED',
       );
     }
 
-    const { rawToken, tokenHash, expiresAt } = this.accountService.generateSecureToken(24);
+    const isPending =
+      user.status === 'PendingActivation' ||
+      user.status === 'Invited' ||
+      (!user.activatedAt && Boolean(user.mustChangePassword));
+    const purpose: 'Activation' | 'Recovery' = isPending ? 'Activation' : 'Recovery';
+    const { rawToken, tokenHash, expiresAt } = this.accountService.generateSecureToken(isPending ? 72 : 24);
     const fullName = `${user.person.firstName} ${user.person.lastName}`.trim() || user.username;
     const targetEmail = user.email || user.person.primaryEmail || '';
 
     await this.prisma.$transaction(async (tx) => {
-      // Invalidate any unconsumed previous recovery tokens for this user
+      // Retire only prior tokens of the same purpose so recovery never invalidates a live activation link
       await tx.activationToken.updateMany({
-        where: { userId: user.id, purpose: 'Recovery', consumedAt: null },
+        where: { userId: user.id, purpose, consumedAt: null },
         data: { consumedAt: new Date() },
       });
 
       await tx.activationToken.create({
         data: {
           userId: user.id,
-          purpose: 'Recovery',
+          purpose,
           tokenHash,
           channel: targetEmail ? 'Email' : 'Manual',
           expiresAt,
@@ -675,7 +743,7 @@ export class ItSupportService {
       await tx.userAccount.update({
         where: { id: user.id },
         data: {
-          mustChangePassword: true,
+          ...(purpose === 'Recovery' ? { mustChangePassword: true } : {}),
           failedLoginCount: 0,
           ...(user.status === 'Locked' ? { status: 'Active', lockedUntil: null } : {}),
         },
@@ -692,6 +760,7 @@ export class ItSupportService {
           ...(ipAddress ? { ipAddress } : {}),
           afterState: {
             targetUsername: user.username,
+            purpose,
             expiresAt: expiresAt.toISOString(),
             channel: targetEmail ? 'Email' : 'Manual',
           },
@@ -700,7 +769,9 @@ export class ItSupportService {
       );
     });
 
-    await this.sessionService?.revokeAllUserSessions?.(user.id, 'SupervisedPasswordRecovery');
+    if (purpose === 'Recovery') {
+      await this.sessionService?.revokeAllUserSessions?.(user.id, 'SupervisedPasswordRecovery');
+    }
 
     const mailResult = targetEmail
       ? await this.mailer.sendActivationInvite({
@@ -710,7 +781,7 @@ export class ItSupportService {
           roleTitle: user.userRoles[0]?.role.name || 'SMIS User',
           activationToken: rawToken,
           expiresAt,
-          purpose: 'Recovery',
+          purpose,
         })
       : { sent: false, status: 'SMTP_NOT_CONFIGURED' as const, error: 'User has no email on file.' };
 

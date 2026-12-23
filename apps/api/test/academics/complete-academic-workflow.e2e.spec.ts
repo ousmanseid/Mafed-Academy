@@ -1,4 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { openEntryWindowsFor } from '../helpers/open-entry-windows.js';
+
+// The Registrar has opened every mark-entry period for these happy-path tests.
+vi.mock('../../src/examinations/assessment-entry-windows.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/examinations/assessment-entry-windows.js')>()),
+  loadEntryWindows: async (_db: unknown, ids: string[]) => openEntryWindowsFor(ids),
+}));
 import { Prisma } from '@prisma/client';
 import { ActorCode, SmisDomainError } from '@mafed/shared';
 import { CurriculumService, STANDARD_COURSE_CATALOG } from '../../src/academics/curriculum.service.js';
@@ -241,9 +248,11 @@ describe('Complete Connected Academic Management Workflow E2E', () => {
       const copy = { ...row };
       if (table === 'curriculum') {
         copy.subject = hydrate('subject', db.subject.find((s) => s.id === row.subjectId), depth + 1);
-        copy.grade = db.grade.find((g) => g.id === row.gradeId) || null;
+        const curGrade = db.grade.find((g) => g.id === row.gradeId);
+        copy.grade = curGrade ? { ...curGrade, sections: db.section.filter((s) => s.gradeId === curGrade.id) } : null;
         copy.academicYear = db.academicYear.find((y) => y.id === row.academicYearId) || null;
-        copy.stream = row.streamId ? db.stream.find((st) => st.id === row.streamId) || null : null;
+        const curStream = row.streamId ? db.stream.find((st) => st.id === row.streamId) : null;
+        copy.stream = curStream ? { ...curStream, sections: db.section.filter((s) => s.streamId === curStream.id) } : null;
       } else if (table === 'subject') {
         copy.department = db.department.find((d) => d.id === row.departmentId) || null;
       } else if (table === 'section') {
@@ -262,6 +271,7 @@ describe('Complete Connected Academic Management Workflow E2E', () => {
         copy.grade = row.gradeId ? db.grade.find((g) => g.id === row.gradeId) || null : null;
       } else if (table === 'person') {
         copy.userAccount = db.userAccount.find((u) => u.personId === row.id) || null;
+        copy.student = db.student.find((s) => s.personId === row.id) || null;
       } else if (table === 'guardian') {
         copy.person = hydrate('person', db.person.find((p) => p.id === row.personId), depth + 1);
         copy.parentStudentLinks = db.parentStudentLink.filter((l) => l.guardianId === row.id);
@@ -279,6 +289,7 @@ describe('Complete Connected Academic Management Workflow E2E', () => {
             section: e.sectionId ? db.section.find((s) => s.id === e.sectionId) || null : null,
             grade: db.grade.find((g) => g.id === e.gradeId) || null,
             academicYear: db.academicYear.find((y) => y.id === e.academicYearId) || null,
+            assignmentSubmissions: db.assignmentSubmission.filter((s) => s.studentEnrollmentId === e.id),
           }));
         copy.parentStudentLinks = db.parentStudentLink
           .filter((l) => l.studentId === row.id)
@@ -802,7 +813,10 @@ describe('Complete Connected Academic Management Workflow E2E', () => {
       teacherASess,
     );
     expect(createdHw.status).toBe('Published');
-    expect(db.notification.some((n) => n.recipientUserId === USER_STU_1 && n.category === 'Academic')).toBe(true);
+    // The class is notified in the background after the assignment is saved.
+    await vi.waitFor(() =>
+      expect(db.notification.some((n) => n.recipientUserId === USER_STU_1 && n.category === 'Academic')).toBe(true),
+    );
 
     // Student 1 sees assignment, Student 2 (Section 9B) does NOT
     const stu1Assignments = await studentPortalService.getMyAssignments(stu1Sess);

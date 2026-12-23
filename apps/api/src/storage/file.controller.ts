@@ -49,7 +49,6 @@ const STAFF_FILE_VIEW_ACTORS = new Set<string>([
   ActorCode.ACT_05,
   ActorCode.ACT_06,
   ActorCode.ACT_07,
-  ActorCode.ACT_16,
 ]);
 
 /**
@@ -111,23 +110,23 @@ export class FileController {
     }
 
     if (session.actorCode === ActorCode.ACT_13) {
-      const appDoc = await this.prisma.applicationDocument.findFirst({
-        where: {
-          documentFileId: fileId,
-          application: { applicantUserId: session.userId },
-        },
-        select: { id: true },
-      });
-      if (appDoc) return;
-
-      const transferDoc = await this.prisma.transferRecord.findFirst({
-        where: {
-          transcriptFileId: fileId,
-          application: { applicantUserId: session.userId },
-        },
-        select: { id: true },
-      });
-      if (transferDoc) return;
+      const [appDoc, transferDoc] = await Promise.all([
+        this.prisma.applicationDocument.findFirst({
+          where: {
+            documentFileId: fileId,
+            application: { applicantUserId: session.userId },
+          },
+          select: { id: true },
+        }),
+        this.prisma.transferRecord.findFirst({
+          where: {
+            transcriptFileId: fileId,
+            application: { applicantUserId: session.userId },
+          },
+          select: { id: true },
+        }),
+      ]);
+      if (appDoc || transferDoc) return;
     }
 
     if (session.actorCode === ActorCode.ACT_11) {
@@ -136,49 +135,50 @@ export class FileController {
         select: { id: true, personId: true },
       });
       if (student) {
-        const appDoc = await this.prisma.applicationDocument.findFirst({
-          where: {
-            documentFileId: fileId,
-            application: { applicantPersonId: student.personId },
-          },
-          select: { id: true },
-        });
-        if (appDoc) return;
-
-        if (typeof (this.prisma as any).transferRecord?.findFirst === 'function') {
-          const transferDoc = await this.prisma.transferRecord.findFirst({
+        const readsMaterials = typeof (this.prisma as any).teachingMaterial?.findFirst === 'function';
+        const [appDoc, transferDoc, subFile, enrollments] = await Promise.all([
+          this.prisma.applicationDocument.findFirst({
             where: {
-              transcriptFileId: fileId,
+              documentFileId: fileId,
               application: { applicantPersonId: student.personId },
             },
             select: { id: true },
-          });
-          if (transferDoc) return;
-        }
-
-        // Student's own assignment submission file
-        if (typeof (this.prisma as any).submissionFile?.findFirst === 'function') {
-          const subFile = await this.prisma.submissionFile.findFirst({
-            where: {
-              documentFileId: fileId,
-              assignmentSubmission: { studentEnrollment: { studentId: student.id } },
-            },
-            select: { id: true },
-          });
-          if (subFile) return;
-        }
+          }),
+          typeof (this.prisma as any).transferRecord?.findFirst === 'function'
+            ? this.prisma.transferRecord.findFirst({
+                where: {
+                  transcriptFileId: fileId,
+                  application: { applicantPersonId: student.personId },
+                },
+                select: { id: true },
+              })
+            : null,
+          // Student's own assignment submission file
+          typeof (this.prisma as any).submissionFile?.findFirst === 'function'
+            ? this.prisma.submissionFile.findFirst({
+                where: {
+                  documentFileId: fileId,
+                  assignmentSubmission: { studentEnrollment: { studentId: student.id } },
+                },
+                select: { id: true },
+              })
+            : null,
+          readsMaterials
+            ? this.prisma.studentEnrollment.findMany({
+                where: { studentId: student.id, sectionId: { not: null }, status: { in: ['Active', 'Repeating', 'Completed'] } },
+                select: {
+                  academicYearId: true,
+                  sectionId: true,
+                  courseRegistrations: { where: { status: { not: 'Dropped' } }, select: { subjectId: true } },
+                },
+                take: 10,
+              })
+            : [],
+        ]);
+        if (appDoc || transferDoc || subFile) return;
 
         // Teaching materials & assignment attachments for courses the student is actively registered in
-        if (typeof (this.prisma as any).teachingMaterial?.findFirst === 'function') {
-          const enrollments = await this.prisma.studentEnrollment.findMany({
-            where: { studentId: student.id, sectionId: { not: null }, status: { in: ['Active', 'Repeating', 'Completed'] } },
-            select: {
-              academicYearId: true,
-              sectionId: true,
-              courseRegistrations: { where: { status: { not: 'Dropped' } }, select: { subjectId: true } },
-            },
-            take: 10,
-          });
+        if (readsMaterials) {
           const secFilters = enrollments
             .filter((e) => e.sectionId)
             .map((e) => ({
@@ -209,40 +209,43 @@ export class FileController {
       session.actorCode === ActorCode.ACT_10
     ) {
       // Teacher can inspect submission files for assignments they own
-      if (typeof (this.prisma as any).submissionFile?.findFirst === 'function') {
-        const subFile = await this.prisma.submissionFile.findFirst({
-          where: {
-            documentFileId: fileId,
-            assignmentSubmission: {
-              assignment: {
+      const readsEvidence = typeof (this.prisma as any).absenceExplanation?.findFirst === 'function';
+      const [subFile, mat, teacherTAs] = await Promise.all([
+        typeof (this.prisma as any).submissionFile?.findFirst === 'function'
+          ? this.prisma.submissionFile.findFirst({
+              where: {
+                documentFileId: fileId,
+                assignmentSubmission: {
+                  assignment: {
+                    teacherAssignment: { employee: { person: { userAccount: { id: session.userId } } } },
+                  },
+                },
+              },
+              select: { id: true },
+            })
+          : null,
+        // Teacher can inspect their own published teaching materials & assignment attachments
+        typeof (this.prisma as any).teachingMaterial?.findFirst === 'function'
+          ? this.prisma.teachingMaterial.findFirst({
+              where: {
+                documentFileId: fileId,
                 teacherAssignment: { employee: { person: { userAccount: { id: session.userId } } } },
               },
-            },
-          },
-          select: { id: true },
-        });
-        if (subFile) return;
-      }
-
-      // Teacher can inspect their own published teaching materials & assignment attachments
-      if (typeof (this.prisma as any).teachingMaterial?.findFirst === 'function') {
-        const mat = await this.prisma.teachingMaterial.findFirst({
-          where: {
-            documentFileId: fileId,
-            teacherAssignment: { employee: { person: { userAccount: { id: session.userId } } } },
-          },
-          select: { id: true },
-        });
-        if (mat) return;
-      }
+              select: { id: true },
+            })
+          : null,
+        readsEvidence
+          ? this.prisma.teacherAssignment.findMany({
+              where: { isActive: true, employee: { person: { userAccount: { id: session.userId } } } },
+              select: { sectionId: true },
+              take: 50,
+            })
+          : [],
+      ]);
+      if (subFile || mat) return;
 
       // Teacher can inspect absence-explanation evidence for sections they are assigned to
-      if (typeof (this.prisma as any).absenceExplanation?.findFirst === 'function') {
-        const teacherTAs = await this.prisma.teacherAssignment.findMany({
-          where: { isActive: true, employee: { person: { userAccount: { id: session.userId } } } },
-          select: { sectionId: true },
-          take: 50,
-        });
+      if (readsEvidence) {
         const sectionIds = [...new Set(teacherTAs.map((t) => t.sectionId))];
         if (sectionIds.length > 0) {
           const exp = await this.prisma.absenceExplanation.findFirst({
@@ -258,56 +261,57 @@ export class FileController {
     }
 
     if (session.actorCode === ActorCode.ACT_12) {
-      const ownGuardianDoc = await this.prisma.parentStudentLink.findFirst({
-        where: {
-          legalDocumentFileId: fileId,
-          guardian: { person: { userAccount: { id: session.userId } } },
-        },
-        select: { id: true },
-      });
+      const [ownGuardianDoc, guardianLinks] = await Promise.all([
+        this.prisma.parentStudentLink.findFirst({
+          where: {
+            legalDocumentFileId: fileId,
+            guardian: { person: { userAccount: { id: session.userId } } },
+          },
+          select: { id: true },
+        }),
+        this.prisma.parentStudentLink.findMany({
+          where: {
+            verificationStatus: 'Verified',
+            isActive: true,
+            guardian: { person: { userAccount: { id: session.userId } } },
+          },
+          include: { student: { select: { id: true, personId: true } } },
+        }),
+      ]);
       if (ownGuardianDoc) return;
 
-      const guardianLinks = await this.prisma.parentStudentLink.findMany({
-        where: {
-          verificationStatus: 'Verified',
-          isActive: true,
-          guardian: { person: { userAccount: { id: session.userId } } },
-        },
-        include: { student: { select: { id: true, personId: true } } },
-      });
       const personIds = guardianLinks.map((g) => g.student.personId);
       const academicStudentIds = guardianLinks.filter((g) => (g as any).academicAccess !== false).map((g) => g.student.id);
-      if (personIds.length > 0) {
-        const appDoc = await this.prisma.applicationDocument.findFirst({
-          where: {
-            documentFileId: fileId,
-            application: { applicantPersonId: { in: personIds } },
-          },
-          select: { id: true },
-        });
-        if (appDoc) return;
-
-        if (typeof (this.prisma as any).transferRecord?.findFirst === 'function') {
-          const transferDoc = await this.prisma.transferRecord.findFirst({
-            where: {
-              transcriptFileId: fileId,
-              application: { applicantPersonId: { in: personIds } },
-            },
-            select: { id: true },
-          });
-          if (transferDoc) return;
-        }
-      }
-      if (academicStudentIds.length > 0 && typeof (this.prisma as any).submissionFile?.findFirst === 'function') {
-        const wardSubFile = await this.prisma.submissionFile.findFirst({
-          where: {
-            documentFileId: fileId,
-            assignmentSubmission: { studentEnrollment: { studentId: { in: academicStudentIds } } },
-          },
-          select: { id: true },
-        });
-        if (wardSubFile) return;
-      }
+      const [appDoc, transferDoc, wardSubFile] = await Promise.all([
+        personIds.length > 0
+          ? this.prisma.applicationDocument.findFirst({
+              where: {
+                documentFileId: fileId,
+                application: { applicantPersonId: { in: personIds } },
+              },
+              select: { id: true },
+            })
+          : null,
+        personIds.length > 0 && typeof (this.prisma as any).transferRecord?.findFirst === 'function'
+          ? this.prisma.transferRecord.findFirst({
+              where: {
+                transcriptFileId: fileId,
+                application: { applicantPersonId: { in: personIds } },
+              },
+              select: { id: true },
+            })
+          : null,
+        academicStudentIds.length > 0 && typeof (this.prisma as any).submissionFile?.findFirst === 'function'
+          ? this.prisma.submissionFile.findFirst({
+              where: {
+                documentFileId: fileId,
+                assignmentSubmission: { studentEnrollment: { studentId: { in: academicStudentIds } } },
+              },
+              select: { id: true },
+            })
+          : null,
+      ]);
+      if (appDoc || transferDoc || wardSubFile) return;
     }
 
     throw Errors.forbidden('You do not have permission to view or download this document.');
@@ -419,7 +423,6 @@ export class FileController {
     ActorCode.ACT_11,
     ActorCode.ACT_12,
     ActorCode.ACT_13,
-    ActorCode.ACT_16,
   )
   async viewInline(
     @Param('fileId', ParseUUIDPipe) fileId: string,
@@ -497,7 +500,6 @@ export class FileController {
     ActorCode.ACT_11,
     ActorCode.ACT_12,
     ActorCode.ACT_13,
-    ActorCode.ACT_16,
   )
   async getSignedUrl(
     @Param('fileId', ParseUUIDPipe) fileId: string,

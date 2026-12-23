@@ -34,4 +34,11 @@ describe('buildPooledDatabaseUrl: prepared-statement mode through the pooler (St
     expect(url.searchParams.get('connect_timeout')).toBe('10');
     expect(url.searchParams.get('connection_limit')).toBe('20');
   });
+
+  it('keeps idle connections for an hour unless the URL says otherwise', () => {
+    const url = new URL(buildPooledDatabaseUrl(`${POOLER}?pgbouncer=false`)!);
+    expect(url.searchParams.get('max_idle_connection_lifetime')).toBe('3600');
+    const explicit = new URL(buildPooledDatabaseUrl(`${POOLER}?pgbouncer=false&max_idle_connection_lifetime=60`)!);
+    expect(explicit.searchParams.get('max_idle_connection_lifetime')).toBe('60');
+  });
 });

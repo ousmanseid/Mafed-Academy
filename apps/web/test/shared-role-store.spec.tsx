@@ -7,7 +7,7 @@ vi.mock('next/navigation', () => ({ usePathname: () => currentPath, useRouter: (
 
 import { useRealtimeSync } from '../src/hooks/use-realtime-sync';
 import { DirectorStoreProvider, useDirectorStore } from '../src/lib/use-director-store';
-import { SHARED_STORE_REVALIDATE_MS } from '../src/lib/shared-role-store';
+import { prefetchSection, SHARED_STORE_REVALIDATE_MS } from '../src/lib/shared-role-store';
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -145,5 +145,70 @@ describe('one Director store per section (DirectorStoreProvider in director/layo
     await render(<PageA />);
     await flush();
     expect(calls).toEqual(['/api/v1/director/overview']);
+  });
+
+  it('a save is acknowledged by the server answer: no loading state, no wait for the reload, then fresh data', async () => {
+    let overviewVersion = 0;
+    let releaseReload: () => void = () => undefined;
+    const reloadGate = new Promise<void>((resolve) => { releaseReload = resolve; });
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+      if (init?.method === 'POST') return json({ ok: true });
+      overviewVersion += 1;
+      const version = overviewVersion;
+      if (version > 1) await reloadGate;
+      return json({ ...overviewBody, version });
+    }));
+    let store: any = null;
+    const loadingSeen: boolean[] = [];
+    function Page() { store = useDirectorStore(); loadingSeen.push(store.loading); return null; }
+    await render(<DirectorStoreProvider><Page /></DirectorStoreProvider>);
+    await flush();
+    expect(store.overview.version).toBe(1);
+
+    loadingSeen.length = 0;
+    let saved = false;
+    await act(async () => { await store.createCircular({ title: 'T', body: 'C', audienceScope: 'ALL' }); saved = true; });
+    expect(saved).toBe(true); // resolved while the reload is still held back
+    expect(store.overview.version).toBe(1);
+    releaseReload();
+    await flush();
+    expect(store.overview.version).toBe(2);
+    expect(loadingSeen).not.toContain(true);
+  });
+
+  it('pointing at a link loads that page before it is opened, once, and only inside the section', async () => {
+    const calls = stubDirectorApi();
+    await render(<DirectorStoreProvider><PageA /></DirectorStoreProvider>);
+    await flush();
+    await act(async () => { prefetchSection('/hr/employees'); prefetchSection('/director/analytics'); });
+    await flush();
+    expect(calls).toEqual(['/api/v1/director/overview', '/api/v1/director/analytics']);
+
+    currentPath = '/director/analytics';
+    seen.length = 0;
+    await render(<DirectorStoreProvider><PageB /></DirectorStoreProvider>);
+    await flush();
+    expect(calls).toHaveLength(2);
+    expect(seen.some((s) => s.loading)).toBe(false);
+  });
+
+  it('coming back to a section after its reuse time shows the last answer at once and confirms it once', async () => {
+    const calls = stubDirectorApi();
+    let now = Date.now();
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    await render(<DirectorStoreProvider><PageA /></DirectorStoreProvider>);
+    await flush();
+    await render(<div />); // e.g. Messages: the section is unmounted
+    now += 60_000;
+    let store: any = null;
+    const withoutData: boolean[] = [];
+    function Page() { store = useDirectorStore(); return null; }
+    await render(<DirectorStoreProvider><Page /></DirectorStoreProvider>);
+    withoutData.push(!store.overview);
+    await flush();
+    expect(withoutData).toEqual([false]);
+    expect(store.loading).toBe(false);
+    expect(calls).toEqual(['/api/v1/director/overview', '/api/v1/director/overview']);
   });
 });

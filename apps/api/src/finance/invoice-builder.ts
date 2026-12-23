@@ -256,18 +256,26 @@ export async function resolveApplicationFee(
     input.academicYearId ?? (await db.academicYear.findFirst({ where: { isCurrent: true }, select: { id: true } }))?.id ?? null;
   if (!academicYearId) return null;
   const version = await loadEffectiveFeeVersion(db, academicYearId, input.asOf);
-  if (!version) return null;
+  return version ? applicationFeeOf(version, academicYearId, input.gradeId) : null;
+}
+
+/** The registration fee of an already loaded tariff (see resolveApplicationFee). */
+export function applicationFeeOf(
+  version: NonNullable<Awaited<ReturnType<typeof loadEffectiveFeeVersion>>>,
+  academicYearId: string,
+  gradeId?: string | null,
+): ApplicationFee | null {
   const lines: ApplicationFeeLine[] = [];
   let gradeSpecific = false;
   const positive = version.feeItems.filter((fi) => Number(fi.amountEtb) > 0);
   // Registration: every line that applies to the grade (school-wide lines and the grade's own lines), as billed
   // before; Application (older tariffs): the grade's own line, else the school-wide line.
   const registration = positive.filter(
-    (fi) => fi.category.toLowerCase() === 'registration' && (!fi.gradeId || (!!input.gradeId && fi.gradeId === input.gradeId)),
+    (fi) => fi.category.toLowerCase() === 'registration' && (!fi.gradeId || (!!gradeId && fi.gradeId === gradeId)),
   );
   const applicationCandidates = positive.filter((fi) => fi.category.toLowerCase() === APPLICATION_FEE_CATEGORY);
   const application =
-    (input.gradeId ? applicationCandidates.find((fi) => fi.gradeId === input.gradeId) : undefined) ??
+    (gradeId ? applicationCandidates.find((fi) => fi.gradeId === gradeId) : undefined) ??
     applicationCandidates.find((fi) => !fi.gradeId);
   for (const item of [...registration, ...(application ? [application] : [])]) {
     if (item.gradeId) gradeSpecific = true;
@@ -427,6 +435,49 @@ export async function createInvoiceWithObligations(tx: Tx, input: CreateInvoiceI
   return { ...invoice, monthlyObligations: obligations, totalAmountEtbNumber: total };
 }
 
+/**
+ * Row-locks invoices until the transaction ends. Everything that changes a period's amounts holds the lock of its
+ * invoice BEFORE reading them; otherwise two payments (or a payment and a refund or discount) both start from the
+ * old balance and one is lost. Order: payment first, then invoices, always by id, so two writers never block
+ * each other.
+ */
+export async function lockInvoicesTx(tx: Tx, which: { invoiceId: string } | { obligationIds: string[] } | { paymentId: string }) {
+  if (typeof (tx as any).$queryRaw !== 'function') return;
+  const match =
+    'invoiceId' in which
+      ? Prisma.sql`i.id = ${which.invoiceId}::uuid`
+      : 'obligationIds' in which
+        ? Prisma.sql`i.id IN (SELECT mo.invoice_id FROM monthly_obligation mo WHERE mo.id = ANY(${which.obligationIds}::uuid[]))`
+        : Prisma.sql`(i.id IN (SELECT mo.invoice_id FROM payment_allocation pa JOIN monthly_obligation mo ON mo.id = pa.obligation_id
+                               WHERE pa.payment_id = ${which.paymentId}::uuid)
+                      OR i.id = (SELECT p.invoice_id FROM payment p WHERE p.id = ${which.paymentId}::uuid))`;
+  await tx.$queryRaw(Prisma.sql`SELECT i.id FROM invoice i WHERE ${match} ORDER BY i.id FOR UPDATE`);
+}
+
+/**
+ * Saves the amount (due or allocated) and status of the periods a payment, discount or refund touches. Several
+ * periods are written with one statement, all or none.
+ */
+export async function saveObligationsTx(
+  tx: Tx,
+  field: 'amountDue' | 'amountAllocated',
+  rows: Array<{ id: string; amount: number; status: string }>,
+) {
+  if (rows.length === 0) return;
+  if (rows.length === 1) {
+    const [r] = rows;
+    await tx.monthlyObligation.update({ where: { id: r!.id }, data: { [field]: new Prisma.Decimal(r!.amount.toFixed(2)), status: r!.status } });
+    return;
+  }
+  const column = field === 'amountDue' ? Prisma.sql`amount_due` : Prisma.sql`amount_allocated`;
+  const values = Prisma.join(rows.map((r) => Prisma.sql`(${r.id}::uuid, ${r.amount.toFixed(2)}::numeric, ${r.status}::text)`));
+  const saved = await tx.$executeRaw(Prisma.sql`
+    UPDATE monthly_obligation mo SET ${column} = v.amount, status = v.status
+    FROM (VALUES ${values}) AS v(id, amount, status)
+    WHERE mo.id = v.id`);
+  if (saved !== rows.length) throw Errors.conflict('A period of this invoice no longer exists. Reload and try again.', 'OBLIGATION_MISSING');
+}
+
 export type ReductionKind = 'Credit' | 'Waiver';
 
 /**
@@ -484,11 +535,7 @@ export async function applyReduction(
     cuts.push({ id: o.id, amountDue: newDue, status: newDue <= 0 ? 'Adjusted' : allocated >= newDue ? 'Paid' : allocated > 0 ? 'PartiallyPaid' : 'Unpaid' });
     left = round2(left - cut);
   }
-  await Promise.all(
-    cuts.map((c) =>
-      tx.monthlyObligation.update({ where: { id: c.id }, data: { amountDue: new Prisma.Decimal(c.amountDue.toFixed(2)), status: c.status } }),
-    ),
-  );
+  await saveObligationsTx(tx, 'amountDue', cuts.map((c) => ({ id: c.id, amount: c.amountDue, status: c.status })));
 
   const adjustment = await tx.adjustment.create({
     data: {
@@ -504,16 +551,40 @@ export async function applyReduction(
   return adjustment;
 }
 
-/** Invoice-level figures from its obligations and adjustments. */
 /** Payment states that mean the school has verified the money. Pending, failed or quarantined money never counts. */
 export const SETTLED_PAYMENT_STATUSES = ['Verified', 'Allocated', 'Receipted'];
+
+/** Refund states whose money has left the school (approved; 'Processed' = paid out to the payer). */
+export const TAKEN_BACK_REFUND_STATUSES = ['Approved', 'Processed'];
+
+/** A payment as invoice figures need it. Refunds (or a pre-summed `refundedEtb`) matter only for obligation-less invoices. */
+export interface PaymentFigure {
+  amount: Prisma.Decimal | number;
+  status: string;
+  refundedEtb?: number | null;
+  refunds?: Array<{ amountEtb: Prisma.Decimal | number; status: string }>;
+}
+
+function refundedOf(p: PaymentFigure): number {
+  if (p.refundedEtb != null) return Number(p.refundedEtb);
+  return (p.refunds ?? []).filter((r) => TAKEN_BACK_REFUND_STATUSES.includes(r.status)).reduce((s, r) => s + Number(r.amountEtb), 0);
+}
+
+/** Prisma select for invoice payments, carrying the refunds `invoiceFigures` subtracts. */
+export const PAYMENT_FIGURE_SELECT = {
+  amount: true,
+  status: true,
+  refunds: { where: { status: { in: TAKEN_BACK_REFUND_STATUSES } }, select: { amountEtb: true, status: true } },
+} as const;
+
+/** Invoice-level figures from its obligations and adjustments. */
 
 export function invoiceFigures(inv: {
   status?: string;
   totalAmountEtb: Prisma.Decimal | number;
   monthlyObligations: Array<{ amountDue: Prisma.Decimal | number; amountAllocated: Prisma.Decimal | number; status: string }>;
   adjustments?: Array<{ adjustmentType: string; amountEtb: Prisma.Decimal | number }>;
-  payments?: Array<{ amount: Prisma.Decimal | number; status: string }>;
+  payments?: Array<PaymentFigure>;
 }) {
   const original = round2(Number(inv.totalAmountEtb));
   const reductions = round2(
@@ -524,8 +595,13 @@ export function invoiceFigures(inv: {
   );
   if (inv.monthlyObligations.length === 0) {
     // Older invoices without period obligations: verified payments linked to the invoice are what was paid.
+    // An approved partial refund leaves the payment settled but takes that money back, so it is subtracted here.
+    // A fully refunded payment is 'Refunded' (not settled) and is already left out: its refunds are not subtracted
+    // a second time.
     const paid = round2(
-      (inv.payments ?? []).filter((p) => SETTLED_PAYMENT_STATUSES.includes(p.status)).reduce((s, p) => s + Number(p.amount), 0),
+      (inv.payments ?? [])
+        .filter((p) => SETTLED_PAYMENT_STATUSES.includes(p.status))
+        .reduce((s, p) => s + Math.max(0, Number(p.amount) - refundedOf(p)), 0),
     );
     const net = round2(original - reductions + charges);
     const outstanding = inv.status === 'Paid' || inv.status === 'Cancelled' ? 0 : round2(Math.max(0, net - paid));
@@ -557,4 +633,28 @@ export async function refreshInvoiceStatusTx(tx: Tx, invoiceId: string) {
   if (!inv || inv.status === 'Cancelled' || inv.monthlyObligations.length === 0) return;
   const next = derivedInvoiceStatus(inv.status, invoiceFigures(inv));
   if (next !== inv.status) await tx.invoice.update({ where: { id: invoiceId }, data: { status: next } });
+}
+
+/**
+ * Status of an invoice without period obligations after a refund was approved on one of its payments. Such an
+ * invoice has no allocations to reverse, so its status is derived from the settled payments net of approved
+ * refunds (the stored 'Paid' status is ignored, since it is what the refund changes). Invoices with obligations
+ * are left to refreshInvoiceStatusTx.
+ */
+export async function refreshRefundedInvoiceTx(tx: Tx, invoiceId: string) {
+  const inv = await tx.invoice.findUnique({
+    where: { id: invoiceId },
+    select: {
+      status: true,
+      totalAmountEtb: true,
+      monthlyObligations: { select: { amountDue: true, amountAllocated: true, status: true }, take: 1 },
+      adjustments: { select: { adjustmentType: true, amountEtb: true } },
+      payments: { select: PAYMENT_FIGURE_SELECT, take: 200 },
+    },
+  });
+  if (!inv || inv.status === 'Cancelled' || inv.monthlyObligations.length > 0) return null;
+  const f = invoiceFigures({ ...inv, status: undefined });
+  const next = derivedInvoiceStatus(inv.status, f);
+  if (next !== inv.status) await tx.invoice.update({ where: { id: invoiceId }, data: { status: next } });
+  return next;
 }

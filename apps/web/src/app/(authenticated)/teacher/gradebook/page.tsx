@@ -4,11 +4,10 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useTeacherStore, type TeacherGradebookData } from '@/lib/use-teacher-store';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { parseMarkCell, fmtMark } from '@/components/teacher/mark-cell';
+import { ResultComplaintsPanel } from '@/components/teacher/result-complaints-panel';
 import {
   Save,
   Send,
-  CheckCircle2,
-  AlertTriangle,
   Loader2,
   History,
   FileEdit,
@@ -16,6 +15,7 @@ import {
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { toast } from '@/lib/toast';
 
 type CellMap = Record<string, Record<string, string>>;
 
@@ -48,8 +48,100 @@ function writeUnsaved(key: string, value: CellMap | null) {
   }
 }
 
+type RosterRow = TeacherGradebookData['roster'][number];
+
+/** One student's marks. Memoized: typing in a cell re-renders this row, not the whole class. */
+const MarkRow = React.memo(function MarkRow({
+  stu,
+  no,
+  components,
+  openColumns,
+  rowCells,
+  published,
+  pubResult,
+  onCell,
+  onCorrect,
+}: {
+  stu: RosterRow;
+  no: number;
+  components: TeacherGradebookData['components'];
+  openColumns: ReadonlySet<string>;
+  rowCells: Record<string, string> | undefined;
+  published: boolean;
+  pubResult: { finalScore: number } | undefined;
+  onCell: (enrollmentId: string, componentId: string, value: string) => void;
+  onCorrect: (stu: RosterRow, currentScore: number) => void;
+}) {
+  let total = 0;
+  let entered = 0;
+  for (const comp of components) {
+    const p = parseMarkCell(rowCells?.[comp.id] ?? '', comp.maxScore);
+    if (p.ok && p.score !== null && comp.maxScore > 0) {
+      total += (p.score / comp.maxScore) * comp.weightPercent;
+      entered += 1;
+    }
+  }
+  const rowComplete = entered === components.length;
+
+  return (
+    <tr className="hover:bg-slate-50/70">
+      <td className="py-2.5 px-4 text-slate-500 font-mono">{no}</td>
+      <td className="py-2.5 px-4">
+        <p className="font-bold text-slate-900">{stu.studentName}</p>
+        <p className="text-[11px] font-mono text-slate-500">{stu.studentCode}</p>
+      </td>
+      {components.map((comp) => {
+        const value = rowCells?.[comp.id] ?? '';
+        const bad = !parseMarkCell(value, comp.maxScore).ok;
+        return (
+          <td key={comp.id} className="py-2.5 px-4">
+            <Input
+              type="number"
+              inputMode="decimal"
+              min={0}
+              max={comp.maxScore}
+              step="0.5"
+              disabled={!openColumns.has(comp.id)}
+              title={comp.entryOpen === false ? comp.entryClosedReason ?? undefined : undefined}
+              value={value}
+              placeholder="—"
+              aria-label={`${comp.name} for ${stu.studentName}`}
+              aria-invalid={bad || undefined}
+              onChange={(e) => onCell(stu.studentEnrollmentId, comp.id, e.target.value)}
+              className={`w-20 h-8 text-xs font-mono ${bad ? 'border-red-500 bg-red-50 text-red-700' : ''}`}
+            />
+          </td>
+        );
+      })}
+      <td
+        className={`py-2.5 px-4 text-right font-mono font-bold text-sm ${rowComplete ? 'text-[#0B1843]' : 'text-slate-400'}`}
+      >
+        {entered === 0 ? '—' : fmtMark(Math.round(total * 100) / 100)}
+      </td>
+      {published && (
+        <td className="py-2.5 px-4 text-right">
+          {pubResult ? (
+            <div className="inline-flex flex-col items-end gap-1">
+              <span className="font-mono font-bold text-slate-800">{pubResult.finalScore} / 100</span>
+              <button
+                type="button"
+                onClick={() => onCorrect(stu, pubResult.finalScore)}
+                className="text-[10px] font-bold text-[#0B1843] hover:underline inline-flex items-center gap-1 cursor-pointer"
+              >
+                <FileEdit className="w-3 h-3" /> Request correction
+              </button>
+            </div>
+          ) : (
+            <span className="text-[10px] text-slate-400">—</span>
+          )}
+        </td>
+      )}
+    </tr>
+  );
+});
+
 export default function TeacherGradebookPage() {
-  const { loadGradebook, saveAllDraftMarks, submitMarks, requestCorrection } = useTeacherStore();
+  const { loadGradebook, peekGradebook, saveAllDraftMarks, submitMarks, requestCorrection } = useTeacherStore();
   const [data, setData] = useState<TeacherGradebookData | null>(null);
   const [selectedSectionKey, setSelectedSectionKey] = useState('');
   const [selectedExamId, setSelectedExamId] = useState('');
@@ -57,10 +149,11 @@ export default function TeacherGradebookPage() {
   const [savedCells, setSavedCells] = useState<CellMap>({});
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
+  /** The sheet on screen is the last one seen; marks stay locked until the server's copy replaces it. */
+  const [confirming, setConfirming] = useState(false);
+  const latestLoad = useRef(0);
   const [saving, setSaving] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [restored, setRestored] = useState(0);
   const [semesterFilter, setSemesterFilter] = useState('');
 
@@ -76,10 +169,9 @@ export default function TeacherGradebookPage() {
 
   const hydrateGradebook = useCallback(
     async (examinationId?: string, sectionId?: string, subjectId?: string, quiet = false, academicYearId?: string) => {
-      if (!quiet) setLoading(true);
-      if (!quiet) setError(null);
-      try {
-        const res = await loadGradebook({ examinationId, sectionId, subjectId, academicYearId });
+      const request = ++latestLoad.current;
+      const params = { examinationId, sectionId, subjectId, academicYearId };
+      const showSheet = (res: TeacherGradebookData) => {
         setData(res);
         if (res.activeAssignment) {
           setSelectedSectionKey(`${res.activeAssignment.academicYearId ?? ''}::${res.activeAssignment.sectionId}::${res.activeAssignment.subjectId}`);
@@ -125,13 +217,28 @@ export default function TeacherGradebookPage() {
         }
         const activeSem = res.examinations.find((e) => e.id === res.activeExaminationId)?.semester ?? '';
         setSemesterFilter(activeSem ?? '');
+      };
+      const lastSeen = quiet ? undefined : peekGradebook?.(params);
+      if (lastSeen) {
+        setConfirming(true);
+        showSheet(lastSeen);
+        setLoading(false);
+      } else if (!quiet) {
+        setLoading(true);
+      }
+      try {
+        const res = await loadGradebook(params);
+        if (request !== latestLoad.current) return;
+        showSheet(res);
+        setConfirming(false);
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Unable to load the gradebook.');
+        // After a failed check the last seen sheet stays visible but locked.
+        if (request === latestLoad.current) toast.error(err instanceof Error ? err.message : 'Unable to load the gradebook.');
       } finally {
-        if (!quiet) setLoading(false);
+        if (request === latestLoad.current) setLoading(false);
       }
     },
-    [loadGradebook],
+    [loadGradebook, peekGradebook],
   );
 
   useEffect(() => {
@@ -161,16 +268,28 @@ export default function TeacherGradebookPage() {
   }, [cells, savedCells, data]);
   const dirty = changedEntries.length > 0;
 
-  // Keep unsaved typing in this browser until it is saved, and warn before leaving the page with it.
+  // Keep unsaved typing in this browser until it is saved (debounced so typing never blocks on JSON.stringify + localStorage).
   useEffect(() => {
-    if (!data?.activeExaminationId || !data.activeAssignment) return;
+    // A sheet not yet confirmed by the server never touches the stored typing.
+    if (confirming || !data?.activeExaminationId || !data.activeAssignment) return;
     const key = unsavedKey(data.activeExaminationId, data.activeAssignment.sectionId, data.activeAssignment.subjectId);
-    const pending: CellMap = {};
-    for (const e of changedEntries) {
-      pending[e.studentEnrollmentId] = { ...(pending[e.studentEnrollmentId] || {}), [e.assessmentComponentId]: e.value };
+    const flushDraft = () => {
+      const pending: CellMap = {};
+      for (const e of changedEntries) {
+        pending[e.studentEnrollmentId] = { ...(pending[e.studentEnrollmentId] || {}), [e.assessmentComponentId]: e.value };
+      }
+      writeUnsaved(key, pending);
+    };
+    if (changedEntries.length === 0) {
+      writeUnsaved(key, null);
+      return;
     }
-    writeUnsaved(key, pending);
-  }, [changedEntries, data?.activeExaminationId, data?.activeAssignment]);
+    const timer = window.setTimeout(flushDraft, 300);
+    return () => {
+      window.clearTimeout(timer);
+      flushDraft();
+    };
+  }, [changedEntries, confirming, data?.activeExaminationId, data?.activeAssignment]);
   useEffect(() => {
     if (!dirty) return;
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
@@ -232,9 +351,14 @@ export default function TeacherGradebookPage() {
     void hydrateGradebook(examId, sectionId, subjectId, false, academicYearId);
   };
 
-  const handleCell = (enrollmentId: string, componentId: string, value: string) => {
+  const handleCell = useCallback((enrollmentId: string, componentId: string, value: string) => {
     setCells((prev) => ({ ...prev, [enrollmentId]: { ...(prev[enrollmentId] || {}), [componentId]: value } }));
-  };
+  }, []);
+  const openCorrection = useCallback((stu: RosterRow, currentScore: number) => {
+    setCorrectingStudent({ studentEnrollmentId: stu.studentEnrollmentId, studentName: stu.studentName, currentScore });
+    setProposedScore(String(currentScore));
+    setCorrectionReason('');
+  }, []);
 
   const invalidCount = useMemo(() => {
     if (!data) return 0;
@@ -254,7 +378,7 @@ export default function TeacherGradebookPage() {
       return !parseMarkCell(e.value, comp?.maxScore ?? 0).ok;
     }).length;
     if (badInScope > 0) {
-      setError(`${badInScope} mark${badInScope === 1 ? ' is' : 's are'} out of range (marked in red). Fix ${badInScope === 1 ? 'it' : 'them'} before saving.`);
+      toast.error(`${badInScope} mark${badInScope === 1 ? ' is' : 's are'} out of range (marked in red). Fix ${badInScope === 1 ? 'it' : 'them'} before saving.`);
       return;
     }
     const compMax = new Map(data.components.map((c) => [c.id, c.maxScore]));
@@ -267,7 +391,6 @@ export default function TeacherGradebookPage() {
       };
     });
     setSaving(true);
-    setError(null);
     try {
       await saveAllDraftMarks({
         examinationId: data.activeExaminationId,
@@ -276,7 +399,7 @@ export default function TeacherGradebookPage() {
         entries,
       });
       const compName = onlyComponentId ? data.components.find((c) => c.id === onlyComponentId)?.name : null;
-      setFeedback(
+      toast.success(
         `Saved ${entries.length} ${compName ? `${compName} ` : ''}mark${entries.length === 1 ? '' : 's'} as a draft. Nothing is sent to the Department Head until you submit.`,
       );
       // Saved marks are now on the server; keep only what is still unsaved (other columns) in this browser.
@@ -293,10 +416,9 @@ export default function TeacherGradebookPage() {
         true,
         data.activeAssignment.academicYearId,
       );
-      setTimeout(() => setFeedback(null), 3500);
     } catch (err) {
       // Nothing was saved; the typed marks stay on screen.
-      setError(err instanceof Error ? err.message : 'Unable to save the marks.');
+      toast.error(err instanceof Error ? err.message : 'Unable to save the marks.');
     } finally {
       setSaving(false);
     }
@@ -305,7 +427,7 @@ export default function TeacherGradebookPage() {
   const handleSubmitForModeration = async () => {
     if (!data?.activeAssignment || !data.activeExaminationId) return;
     if (dirty) {
-      setError('Save your marks before submitting.');
+      toast.error('Save your marks before submitting.');
       return;
     }
     if (
@@ -315,14 +437,13 @@ export default function TeacherGradebookPage() {
     )
       return;
     setSubmitting(true);
-    setError(null);
     try {
       await submitMarks({
         examinationId: data.activeExaminationId,
         sectionId: data.activeAssignment.sectionId,
         subjectId: data.activeAssignment.subjectId,
       });
-      setFeedback('Marks submitted. They are now with the Department Head for approval.');
+      toast.success('Marks submitted. They are now with the Department Head for approval.');
       await hydrateGradebook(
         data.activeExaminationId,
         data.activeAssignment.sectionId,
@@ -330,9 +451,8 @@ export default function TeacherGradebookPage() {
         true,
         data.activeAssignment.academicYearId,
       );
-      setTimeout(() => setFeedback(null), 4000);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to submit marks.');
+      toast.error(err instanceof Error ? err.message : 'Unable to submit marks.');
     } finally {
       setSubmitting(false);
     }
@@ -342,7 +462,6 @@ export default function TeacherGradebookPage() {
     e.preventDefault();
     if (!correctingStudent || !data?.publication || !data.activeAssignment) return;
     setSendingCorrection(true);
-    setError(null);
     try {
       await requestCorrection({
         resultPublicationId: data.publication.id,
@@ -351,7 +470,7 @@ export default function TeacherGradebookPage() {
         proposedScore: Number(proposedScore),
         reason: correctionReason.trim(),
       });
-      setFeedback(`Post-publication correction petition submitted for ${correctingStudent.studentName}.`);
+      toast.success(`Post-publication correction petition submitted for ${correctingStudent.studentName}.`);
       setCorrectingStudent(null);
       setCorrectionReason('');
       await hydrateGradebook(
@@ -361,9 +480,8 @@ export default function TeacherGradebookPage() {
         false,
         data.activeAssignment.academicYearId,
       );
-      setTimeout(() => setFeedback(null), 4000);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to submit post-publication correction.');
+      toast.error(err instanceof Error ? err.message : 'Unable to submit post-publication correction.');
     } finally {
       setSendingCorrection(false);
     }
@@ -379,6 +497,14 @@ export default function TeacherGradebookPage() {
   const activeExam = data?.examinations.find((e) => e.id === data.activeExaminationId) ?? null;
   const marksOpen = Boolean(data?.marksOpen);
   const editable = marksOpen && !isLocked;
+  // Submitting needs the examination open (Active), not an open entry period: marks entered in time can be sent.
+  const examActive = activeExam?.status === 'Active';
+  const columnOpen = (comp: { entryOpen?: boolean }) => editable && comp.entryOpen !== false;
+  // Same object while typing, so memoized rows are not re-rendered.
+  const openColumns = useMemo(
+    () => new Set((data?.components ?? []).filter((c) => editable && !confirming && c.entryOpen !== false).map((c) => c.id)),
+    [data?.components, editable, confirming],
+  );
   const completeCount = data
     ? data.roster.filter((r) =>
         data.components.every((c) => {
@@ -389,12 +515,12 @@ export default function TeacherGradebookPage() {
     : 0;
   const allComplete = Boolean(data && data.roster.length > 0 && completeCount === data.roster.length);
   const canSubmit =
-    editable && !dirty && allComplete && !data?.structureProblem && (data?.components.length ?? 0) > 0;
+    examActive && !confirming && !isLocked && !dirty && allComplete && !data?.structureProblem && (data?.components.length ?? 0) > 0;
   const submitHint = !data?.activeExaminationId
     ? null
     : isLocked
       ? null
-      : !marksOpen
+      : !examActive
         ? null
         : data?.structureProblem
           ? 'The assessments are not fully set up.'
@@ -434,7 +560,7 @@ export default function TeacherGradebookPage() {
             {editable && (
               <Button
                 onClick={() => void handleSaveAll()}
-                disabled={saving || !dirty}
+                disabled={saving || confirming || !dirty}
                 variant="outline"
                 className={`rounded-xl px-4 py-2 text-xs font-bold flex items-center gap-2 cursor-pointer ${
                   dirty && invalidCount === 0
@@ -467,19 +593,7 @@ export default function TeacherGradebookPage() {
         </div>
       </div>
 
-      {feedback && (
-        <div role="status" className="bg-[#F2F4FA] border border-[#D4DCF0] rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0B1843]">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{feedback}</span>
-        </div>
-      )}
-
-      {error && (
-        <div role="alert" className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-red-700">
-          <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span>{error}</span>
-        </div>
-      )}
+      <ResultComplaintsPanel />
 
       {/* Selectors */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4 bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
@@ -566,7 +680,7 @@ export default function TeacherGradebookPage() {
             <span className="font-bold text-[#0B1843]">
               {!marksOpen && !latestSubmission
                 ? activeExam?.status === 'Active'
-                  ? 'Open'
+                  ? `Mark entry closed — ${(data.entryWindows ?? []).map((w) => w.reason).filter(Boolean).join(' ') || 'the Registrar has not opened a mark-entry period.'}`
                   : `Examination ${activeExam?.status ?? ''} — view only`
                 : statusLabel[latestSubmission?.status ?? 'Draft'] ?? latestSubmission?.status}
             </span>
@@ -734,10 +848,15 @@ export default function TeacherGradebookPage() {
                         <span>
                           {comp.name} <span className="font-normal text-[#0B1843]">({fmtMark(comp.maxScore)})</span>
                         </span>
-                        {editable && pendingHere > 0 && (
+                        {comp.entryOpen === false && (
+                          <span className="block mt-1 text-[10px] font-semibold normal-case tracking-normal text-rose-700" title={comp.entryClosedReason ?? undefined}>
+                            🔒 {comp.entryClosedReason ?? 'Mark entry closed'}
+                          </span>
+                        )}
+                        {columnOpen(comp) && pendingHere > 0 && (
                           <button
                             type="button"
-                            disabled={saving}
+                            disabled={saving || confirming}
                             onClick={() => void handleSaveAll(comp.id)}
                             className="block mt-1 text-[10px] font-bold normal-case tracking-normal text-[#0B1843] underline cursor-pointer"
                           >
@@ -752,83 +871,23 @@ export default function TeacherGradebookPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-xs">
-                {visibleRoster.map((stu) => {
-                  let total = 0;
-                  let entered = 0;
-                  for (const comp of data.components) {
-                    const p = parseMarkCell(cells[stu.studentEnrollmentId]?.[comp.id] ?? '', comp.maxScore);
-                    if (p.ok && p.score !== null && comp.maxScore > 0) {
-                      total += (p.score / comp.maxScore) * comp.weightPercent;
-                      entered += 1;
-                    }
-                  }
-                  const rowComplete = entered === data.components.length;
-                  const pubResult = data.publication?.resultsByEnrollment?.[stu.studentEnrollmentId];
-                  const no = data.roster.indexOf(stu) + 1;
-
-                  return (
-                    <tr key={stu.studentEnrollmentId} className="hover:bg-slate-50/70">
-                      <td className="py-2.5 px-4 text-slate-500 font-mono">{no}</td>
-                      <td className="py-2.5 px-4">
-                        <p className="font-bold text-slate-900">{stu.studentName}</p>
-                        <p className="text-[11px] font-mono text-slate-500">{stu.studentCode}</p>
-                      </td>
-                      {data.components.map((comp) => {
-                        const value = cells[stu.studentEnrollmentId]?.[comp.id] ?? '';
-                        const bad = !parseMarkCell(value, comp.maxScore).ok;
-                        return (
-                          <td key={comp.id} className="py-2.5 px-4">
-                            <Input
-                              type="number"
-                              inputMode="decimal"
-                              min={0}
-                              max={comp.maxScore}
-                              step="0.5"
-                              disabled={!editable}
-                              value={value}
-                              placeholder="—"
-                              aria-label={`${comp.name} for ${stu.studentName}`}
-                              aria-invalid={bad || undefined}
-                              onChange={(e) => handleCell(stu.studentEnrollmentId, comp.id, e.target.value)}
-                              className={`w-20 h-8 text-xs font-mono ${bad ? 'border-red-500 bg-red-50 text-red-700' : ''}`}
-                            />
-                          </td>
-                        );
-                      })}
-                      <td
-                        className={`py-2.5 px-4 text-right font-mono font-bold text-sm ${rowComplete ? 'text-[#0B1843]' : 'text-slate-400'}`}
-                      >
-                        {entered === 0 ? '—' : fmtMark(Math.round(total * 100) / 100)}
-                      </td>
-                      {data.publication && (
-                        <td className="py-2.5 px-4 text-right">
-                          {pubResult ? (
-                            <div className="inline-flex flex-col items-end gap-1">
-                              <span className="font-mono font-bold text-slate-800">{pubResult.finalScore} / 100</span>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setCorrectingStudent({
-                                    studentEnrollmentId: stu.studentEnrollmentId,
-                                    studentName: stu.studentName,
-                                    currentScore: pubResult.finalScore,
-                                  });
-                                  setProposedScore(String(pubResult.finalScore));
-                                  setCorrectionReason('');
-                                }}
-                                className="text-[10px] font-bold text-[#0B1843] hover:underline inline-flex items-center gap-1 cursor-pointer"
-                              >
-                                <FileEdit className="w-3 h-3" /> Request correction
-                              </button>
-                            </div>
-                          ) : (
-                            <span className="text-[10px] text-slate-400">—</span>
-                          )}
-                        </td>
-                      )}
-                    </tr>
-                  );
-                })}
+                {(() => {
+                  const rosterIndexById = new Map(data.roster.map((r, i) => [r.studentEnrollmentId, i + 1]));
+                  return visibleRoster.map((stu) => (
+                    <MarkRow
+                      key={stu.studentEnrollmentId}
+                      stu={stu}
+                      no={rosterIndexById.get(stu.studentEnrollmentId) ?? 0}
+                      components={data.components}
+                      openColumns={openColumns}
+                      rowCells={cells[stu.studentEnrollmentId]}
+                      published={Boolean(data.publication)}
+                      pubResult={data.publication?.resultsByEnrollment?.[stu.studentEnrollmentId]}
+                      onCell={handleCell}
+                      onCorrect={openCorrection}
+                    />
+                  ));
+                })()}
               </tbody>
             </table>
           </div>

@@ -10,11 +10,14 @@ import { IamMailerService } from '../iam/iam-mailer.service.js';
 import { AccountService } from '../auth/account.service.js';
 import { PasswordService } from '../auth/password.service.js';
 import { SessionService } from '../auth/session.service.js';
+import { bumpSyncEpoch } from '../common/sync-epoch.js';
 import { filterRecipientsByPreference } from '../notification-preferences/notification-preference.policy.js';
 import {
   buildEmailDeliverySummary,
   generateTemporaryPassword,
   getTemporaryPasswordTtlHours,
+  nextEmployeeCode,
+  nextFreeUsername,
   parseStringList,
 } from './recruitment-helpers.js';
 
@@ -91,7 +94,7 @@ export class StaffProfileService {
     @Optional() private readonly sessionService?: SessionService,
     @Optional() private readonly passwordService?: PasswordService,
     @Optional() private readonly realtime?: RealtimeService,
-  ) {}
+  ) { }
 
   private async hashTemporaryPassword(password: string): Promise<string> {
     if (this.passwordService) {
@@ -230,17 +233,7 @@ export class StaffProfileService {
 
       let employeeCode = dto.employeeCode?.trim().toUpperCase();
       if (!employeeCode) {
-        const year = new Date().getFullYear();
-        let seq = (await tx.employee.count()) + 1;
-        while (true) {
-          const candidate = `EMP-${year}-${String(seq).padStart(4, '0')}`;
-          const clash = await tx.employee.findUnique({ where: { employeeCode: candidate } });
-          if (!clash) {
-            employeeCode = candidate;
-            break;
-          }
-          seq++;
-        }
+        employeeCode = await nextEmployeeCode(tx);
       }
 
       const hireDate = dto.hireDate ? new Date(dto.hireDate) : new Date();
@@ -393,13 +386,13 @@ export class StaffProfileService {
     const directors =
       policyConflictFlags.length > 0
         ? await this.prisma.userRole.findMany({
-            where: { revokedAt: null, role: { code: ActorCode.ACT_03 }, user: { status: 'Active' } },
-            select: { userId: true },
-          })
+          where: { revokedAt: null, role: { code: ActorCode.ACT_03 }, user: { status: 'Active' } },
+          select: { userId: true },
+        })
         : [];
 
     const qualifiedSubjectIds = parseStringList(dto.qualifiedSubjectIds);
-    const notified: string[] = [];
+    const notified = await filterRecipientsByPreference(this.prisma, directors.map((d) => d.userId), 'Academic');
     const created = await this.prisma.$transaction(async (tx) => {
       const person =
         existingPersonEmail ||
@@ -419,28 +412,14 @@ export class StaffProfileService {
         }));
 
       const year = new Date().getFullYear();
-      let seq = (await tx.employee.count()) + 1;
-      let employeeCode = '';
-      while (true) {
-        const candidateCode = `EMP-${year}-${String(seq).padStart(4, '0')}`;
-        const clash = await tx.employee.findUnique({ where: { employeeCode: candidateCode } });
-        if (!clash) {
-          employeeCode = candidateCode;
-          break;
-        }
-        seq++;
-      }
+      const employeeCode = await nextEmployeeCode(tx);
 
       const usernameSlug =
         `${firstName}.${lastName}`
           .toLowerCase()
           .replace(/[^a-z0-9.]/g, '')
           .slice(0, 40) || 'teacher';
-      let username = usernameSlug;
-      let suffix = 1;
-      while (await tx.userAccount.findUnique({ where: { username } })) {
-        username = `${usernameSlug}.${suffix++}`;
-      }
+      const username = await nextFreeUsername(tx, usernameSlug);
 
       const employee = await tx.employee.create({
         data: {
@@ -494,8 +473,8 @@ export class StaffProfileService {
           email,
           phone,
           passwordHash: temporaryPasswordHash,
-          status: 'Active',
-          mustChangePassword: true,
+          status: 'PendingActivation',
+          mustChangePassword: false,
           activatedAt: null,
           department: department.name,
           createdByUserId: actorUserId,
@@ -553,19 +532,14 @@ export class StaffProfileService {
       }
 
       const fullName = `${firstName} ${lastName}`.trim();
-      const notifiedDirectors = new Set(
-        await filterRecipientsByPreference(this.prisma, directors.map((d) => d.userId), 'Academic'),
-      );
-      for (const dir of directors) {
-        if (!notifiedDirectors.has(dir.userId)) continue;
-        notified.push(dir.userId);
-        await tx.notification.create({
-          data: {
-            recipientUserId: dir.userId,
+      if (notified.length > 0) {
+        await tx.notification.createMany({
+          data: notified.map((recipientUserId) => ({
+            recipientUserId,
             category: 'Academic',
             title: 'Director Approval Required: Leadership Appointment Draft',
             body: `HR registered existing teacher ${fullName} (${employeeCode}) and drafted ${draftAppointments.map((a) => a.appointmentType).join(' & ')} responsibility awaiting Director authorization.`,
-          },
+          })),
         });
       }
 
@@ -597,15 +571,14 @@ export class StaffProfileService {
     const recipientName = `${firstName} ${lastName}`.trim();
     const rawEmail = this.mailer
       ? await this.mailer.sendActivationInvite({
-          toEmail: email,
-          fullName: recipientName,
-          username: created.userAccount.username,
-          roleTitle: 'Teacher',
-          activationToken: rawToken,
-          temporaryPassword,
-          expiresAt,
-          purpose: 'Activation',
-        })
+        toEmail: email,
+        fullName: recipientName,
+        username: created.userAccount.username,
+        roleTitle: 'Teacher',
+        activationToken: rawToken,
+        expiresAt,
+        purpose: 'Activation',
+      })
       : undefined;
 
     const emailDelivery = buildEmailDeliverySummary(
@@ -639,7 +612,7 @@ export class StaffProfileService {
       username: created.userAccount.username,
       email,
       accountStatus: created.userAccount.status,
-      mustChangePassword: true,
+      mustChangePassword: Boolean(created.userAccount.mustChangePassword),
       draftAppointments: created.draftAppointments,
       policyConflictFlags,
       emailDelivery,
@@ -688,26 +661,31 @@ export class StaffProfileService {
     const temporaryPassword = generateTemporaryPassword();
     const temporaryPasswordHash = await this.hashTemporaryPassword(temporaryPassword);
 
+    const isPending = account.status === 'PendingActivation' || account.status === 'Invited' || !account.activatedAt;
+    const purpose: 'Activation' | 'Recovery' = isPending ? 'Activation' : 'Recovery';
+
     await this.prisma.$transaction(async (tx) => {
-      await tx.userAccount.update({
-        where: { id: account.id },
-        data: {
-          passwordHash: temporaryPasswordHash,
-          status: 'Active',
-          mustChangePassword: true,
-          activatedAt: null,
-          failedLoginCount: 0,
-          lockedUntil: null,
-        },
-      });
+      if (isPending) {
+        await tx.userAccount.update({
+          where: { id: account.id },
+          data: {
+            passwordHash: temporaryPasswordHash,
+            status: 'PendingActivation',
+            mustChangePassword: false,
+            activatedAt: null,
+            failedLoginCount: 0,
+            lockedUntil: null,
+          },
+        });
+      }
       await tx.activationToken.updateMany({
-        where: { userId: account.id, consumedAt: null },
+        where: { userId: account.id, purpose, consumedAt: null },
         data: { expiresAt: new Date() },
       });
       await tx.activationToken.create({
         data: {
           userId: account.id,
-          purpose: 'Activation',
+          purpose,
           channel: 'Email',
           tokenHash,
           expiresAt,
@@ -721,7 +699,7 @@ export class StaffProfileService {
           action: 'EMPLOYEE_ACTIVATION_RESENT',
           actorUserId,
           actorCode,
-          afterState: { employeeId, username: account.username, mustChangePassword: true },
+          afterState: { employeeId, username: account.username, purpose },
         },
         tx,
       );
@@ -731,15 +709,14 @@ export class StaffProfileService {
     const roleLabel = account.userRoles?.[0]?.role?.name || 'Staff Member';
     const rawEmail = this.mailer
       ? await this.mailer.sendActivationInvite({
-          toEmail: email,
-          fullName: recipientName,
-          username: account.username,
-          roleTitle: roleLabel,
-          activationToken: rawToken,
-          temporaryPassword,
-          expiresAt,
-          purpose: 'Activation',
-        })
+        toEmail: email,
+        fullName: recipientName,
+        username: account.username,
+        roleTitle: roleLabel,
+        activationToken: rawToken,
+        expiresAt,
+        purpose,
+      })
       : undefined;
 
     const emailDelivery = buildEmailDeliverySummary(
@@ -870,6 +847,15 @@ export class StaffProfileService {
         ? await this.prisma.$transaction(runUpdate)
         : await runUpdate(this.prisma);
 
+    if (
+      dto.departmentId !== undefined ||
+      dto.teachingMajor !== undefined ||
+      dto.qualifiedSubjectIds !== undefined
+    ) {
+      bumpSyncEpoch('academics');
+      this.realtime?.publish({ domain: 'academics', action: 'EMPLOYEE_QUALIFICATIONS_UPDATED' });
+    }
+
     return updated;
   }
 
@@ -949,18 +935,18 @@ export class StaffProfileService {
       })),
       userAccount: account
         ? {
-            id: account.id,
-            username: account.username,
-            email: account.email,
-            status: account.status,
-            mustChangePassword: Boolean(account.mustChangePassword),
-            activatedAt: account.activatedAt,
-            lastLoginAt: account.lastLoginAt,
-            roles: (account.userRoles || []).map((ur: any) => ({
-              code: ur.role.code,
-              name: ur.role.name,
-            })),
-          }
+          id: account.id,
+          username: account.username,
+          email: account.email,
+          status: account.status,
+          mustChangePassword: Boolean(account.mustChangePassword),
+          activatedAt: account.activatedAt,
+          lastLoginAt: account.lastLoginAt,
+          roles: (account.userRoles || []).map((ur: any) => ({
+            code: ur.role.code,
+            name: ur.role.name,
+          })),
+        }
         : null,
     };
   }
@@ -1126,13 +1112,13 @@ export class StaffProfileService {
             addressJson: emp.addressJson,
             userAccount: emp.accountId
               ? {
-                  id: emp.accountId,
-                  username: emp.accountUsername,
-                  email: emp.accountEmail,
-                  status: emp.accountStatus,
-                  mustChangePassword: Boolean(emp.accountMustChangePassword),
-                  activatedAt: emp.accountActivatedAt,
-                }
+                id: emp.accountId,
+                username: emp.accountUsername,
+                email: emp.accountEmail,
+                status: emp.accountStatus,
+                mustChangePassword: Boolean(emp.accountMustChangePassword),
+                activatedAt: emp.accountActivatedAt,
+              }
               : null,
           },
           employmentContracts: activeContract ? [activeContract] : [],
@@ -1186,15 +1172,15 @@ export class StaffProfileService {
           : {}),
         ...(search
           ? {
-              OR: [
-                { employeeCode: { contains: search, mode: 'insensitive' } },
-                { jobTitle: { contains: search, mode: 'insensitive' } },
-                { teachingMajor: { contains: search, mode: 'insensitive' } },
-                { person: { firstName: { contains: search, mode: 'insensitive' } } },
-                { person: { lastName: { contains: search, mode: 'insensitive' } } },
-                { person: { primaryEmail: { contains: search, mode: 'insensitive' } } },
-              ],
-            }
+            OR: [
+              { employeeCode: { contains: search, mode: 'insensitive' } },
+              { jobTitle: { contains: search, mode: 'insensitive' } },
+              { teachingMajor: { contains: search, mode: 'insensitive' } },
+              { person: { firstName: { contains: search, mode: 'insensitive' } } },
+              { person: { lastName: { contains: search, mode: 'insensitive' } } },
+              { person: { primaryEmail: { contains: search, mode: 'insensitive' } } },
+            ],
+          }
           : {}),
       },
       include: {
@@ -1245,9 +1231,9 @@ export class StaffProfileService {
           .trim() || emp.employeeCode;
       const tenureYears = emp.hireDate
         ? Math.max(
-            0,
-            Math.floor((Date.now() - new Date(emp.hireDate).getTime()) / (365.25 * 86400000)),
-          )
+          0,
+          Math.floor((Date.now() - new Date(emp.hireDate).getTime()) / (365.25 * 86400000)),
+        )
         : 0;
       const account = emp.person?.userAccount || null;
 
@@ -1276,9 +1262,9 @@ export class StaffProfileService {
         })),
         activeContract: activeContract
           ? {
-              ...activeContract,
-              salaryEtb: Number(activeContract.salaryEtb),
-            }
+            ...activeContract,
+            salaryEtb: Number(activeContract.salaryEtb),
+          }
           : null,
         credentialStatus:
           (emp.credentials?.length ?? 0) === 0
@@ -1297,7 +1283,7 @@ export class StaffProfileService {
   }
 
   async getMyProfile(userId: string, personId: string) {
-    const [user, employee, departments] = await Promise.all([
+    const [user, employee, [dept]] = await Promise.all([
       this.prisma.userAccount.findUnique({
         where: { id: userId },
         include: {
@@ -1318,14 +1304,18 @@ export class StaffProfileService {
           },
         },
       }),
-      this.prisma.department.findMany({ select: { id: true, name: true } }),
+      this.prisma.$queryRaw<Array<{ name: string }>>`
+        SELECT d.name
+          FROM employee e
+          JOIN department d ON d.id = e.department_id
+         WHERE e.person_id = ${personId}::uuid`,
     ]);
 
     if (!user) {
       throw Errors.notFound('User account not found.');
     }
 
-    const deptMap = new Map(departments.map((d) => [d.id, d.name]));
+    const isStaff = Boolean(employee);
     const address = (user.person?.addressJson as Record<string, unknown> | null) || {};
     const fullName =
       `${user.person?.firstName ?? ''} ${user.person?.middleName ?? ''} ${user.person?.lastName ?? ''}`
@@ -1339,11 +1329,8 @@ export class StaffProfileService {
       fullName,
       email: user.email || user.person?.primaryEmail || '',
       phone: user.phone || user.person?.primaryPhone || '',
-      department:
-        (employee?.departmentId ? deptMap.get(employee.departmentId) : null) ||
-        user.department ||
-        'Institutional Staff',
-      roleTitle: employee?.jobTitle || user.userRoles?.[0]?.role?.name || 'Institutional Staff',
+      department: dept?.name || user.department || (isStaff ? 'Institutional Staff' : ''),
+      roleTitle: employee?.jobTitle || user.userRoles?.[0]?.role?.name || 'Member',
       actorCode: user.userRoles?.[0]?.role?.code || '',
       staffId: employee?.employeeCode || '',
       employeeId: employee?.id || null,
@@ -1353,11 +1340,13 @@ export class StaffProfileService {
       officeLocation:
         typeof address.officeLocation === 'string'
           ? address.officeLocation
-          : 'Main Administration Wing',
+          : isStaff
+            ? 'Main Administration Wing'
+            : '',
       campusAllocation:
         typeof address.campusAllocation === 'string'
           ? address.campusAllocation
-          : 'MAFED Academy Campus',
+          : 'Bole Bulbula Campus',
       appointments: employee?.appointments ?? [],
       teacherAssignments: employee?.teacherAssignments ?? [],
     };

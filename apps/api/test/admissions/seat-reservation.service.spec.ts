@@ -98,6 +98,6 @@ describe('SeatReservationService (UC-09, IC-10, WF-01, TC-010)', () => {
     const expiredCount = await service.expireOverdueOffers();
 
     expect(expiredCount).toBe(1);
-    expect(mockCapacity.releaseReservation).toHaveBeenCalledWith('cap_grade_9', expect.anything());
+    expect(mockCapacity.releaseReservation).toHaveBeenCalledWith('cap_grade_9', expect.anything(), 1);
   });
 });

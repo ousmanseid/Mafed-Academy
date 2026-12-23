@@ -3,7 +3,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import {
-  CheckCircle2,
   AlertTriangle,
   FolderOpen,
   RefreshCw,
@@ -11,13 +10,15 @@ import {
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
-import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
+import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache, expireClientCache } from '@/lib/client-cache';
 import {
   normalizeApplicationRecord,
   NormalizedApplicationRecord,
+  evaluateFinanceTransferReadiness,
   getReadableAdmissionStatus,
   getAdmissionStatusBadgeClass,
 } from '@/lib/admissions-normalize';
+import { toast } from '@/lib/toast';
 
 export default function AdmissionsDecisionsPage() {
   const [applicants, setApplicants] = useState<NormalizedApplicationRecord[]>(() => {
@@ -29,13 +30,12 @@ export default function AdmissionsDecisionsPage() {
   );
   const [rejectingAppNumber, setRejectingAppNumber] = useState<string | null>(null);
   const [rejectionReason, setRejectionReason] = useState('');
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [submittingAppNumber, setSubmittingAppNumber] = useState<string | null>(null);
 
   const loadApplications = useCallback(async (silent = false, force = false) => {
-    if (!silent) setIsLoading(true);
+    if (!silent && (force || !getCachedSnapshot('/api/v1/admissions/applications'))) setIsLoading(true);
     try {
-      if (force) invalidateClientCache('/api/v1/admissions/applications');
+      if (force) expireClientCache('/api/v1/admissions/applications');
       const { ok, data: json } = await cachedJsonFetch<{ data?: any[] }>(
         '/api/v1/admissions/applications',
         { ttlMs: 15_000, force },
@@ -55,22 +55,35 @@ export default function AdmissionsDecisionsPage() {
   useRealtimeSync(['admissions', 'finance'], () => void loadApplications(true, true));
 
   const submitDecision = async (appNumber: string, payload: Record<string, any>, successMsg: string) => {
-    setErrorMsg(null);
-    const res = await fetch(`/api/v1/admissions/applications/${encodeURIComponent(appNumber)}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-      body: JSON.stringify(payload),
-    });
-    const json = await res.json().catch(() => null);
-    if (!res.ok || json?.success === false) {
-      setErrorMsg(json?.error?.message || json?.error || 'Failed to record admission decision');
-      return false;
+    if (submittingAppNumber) return false;
+    setSubmittingAppNumber(appNumber);
+    try {
+      const res = await fetch(`/api/v1/admissions/applications/${encodeURIComponent(appNumber)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || json?.success === false) {
+        const msg =
+          json?.error?.message ||
+          (typeof json?.error === 'string' ? json.error : null) ||
+          json?.message ||
+          'Failed to record admission decision';
+        toast.error(msg);
+        return false;
+      }
+      invalidateClientCache('/api/v1/admissions/');
+      invalidateClientCache('/api/v1/finance/');
+      invalidateClientCache('/api/v1/registrar/');
+      const emailHint = json?.emailStatus && json.emailStatus !== 'SENT' ? ` (email notice: ${json.emailStatus})` : '';
+      toast.success(`${successMsg}${emailHint}`);
+      void loadApplications(true, true); // confirmed by the server: close the dialog now, the list reloads behind it
+      return true;
+    } finally {
+      setSubmittingAppNumber(null);
     }
-    invalidateClientCache('/api/v1/admissions/');
-    setFeedback(successMsg);
-    await loadApplications(true, true);
-    return true;
   };
 
   return (
@@ -92,26 +105,6 @@ export default function AdmissionsDecisionsPage() {
         </Button>
       </div>
 
-      {feedback && (
-        <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl text-xs text-emerald-900 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-            <span>{feedback}</span>
-          </div>
-          <button onClick={() => setFeedback(null)} className="font-bold">✕</button>
-        </div>
-      )}
-
-      {errorMsg && (
-        <div className="p-4 bg-red-50 border border-red-200 rounded-2xl text-xs text-red-900 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
-            <span>{errorMsg}</span>
-          </div>
-          <button onClick={() => setErrorMsg(null)} className="font-bold">✕</button>
-        </div>
-      )}
-
       {rejectingAppNumber && (
         <Card className="p-6 bg-white border border-red-200 rounded-3xl shadow-lg space-y-4">
           <div className="flex items-center justify-between border-b border-slate-100 pb-2">
@@ -122,7 +115,6 @@ export default function AdmissionsDecisionsPage() {
             <button
               onClick={() => {
                 setRejectingAppNumber(null);
-                setErrorMsg(null);
               }}
               className="text-xs text-slate-400 hover:text-slate-600 font-bold"
             >
@@ -172,7 +164,8 @@ export default function AdmissionsDecisionsPage() {
             </thead>
             <tbody className="divide-y divide-slate-100 font-sans">
               {applicants.map((app) => {
-                const canDecide = ['Submitted', 'UnderReview', 'WaitingList', 'NeedsCorrection'].includes(app.status);
+                const readiness = evaluateFinanceTransferReadiness(app);
+                const canDecide = readiness.canDecideStatus;
                 return (
                   <tr key={app.id} className="hover:bg-slate-50/80">
                     <td className="py-4 px-6 font-mono font-bold text-slate-900">
@@ -185,7 +178,14 @@ export default function AdmissionsDecisionsPage() {
                       </span>
                     </td>
                     <td className="py-4 px-4 text-slate-600">
-                      {app.documents.filter((d) => d.verificationStatus === 'Verified').length} / {app.documents.length} Verified
+                      <span>
+                        {app.documents.filter((d) => d.verificationStatus === 'Verified').length} / {app.documents.length} Verified
+                      </span>
+                      {app.pathway === 'Transfer' && app.transferRecord && (
+                        <span className="block text-[10px] text-slate-500">
+                          Clearance: {app.transferRecord.verificationStatus}
+                        </span>
+                      )}
                     </td>
                     <td className="py-4 px-4">
                       <span className={`text-[10px] font-bold px-2.5 py-1 rounded-full ${getAdmissionStatusBadgeClass(app.status)}`}>
@@ -204,6 +204,8 @@ export default function AdmissionsDecisionsPage() {
                           <>
                             <Button
                               size="sm"
+                              disabled={!readiness.readyToSend || submittingAppNumber !== null}
+                              title={readiness.blockerReason || 'Approve and forward to Finance'}
                               onClick={() =>
                                 void submitDecision(
                                   app.applicationNumber,
@@ -211,12 +213,13 @@ export default function AdmissionsDecisionsPage() {
                                   `Application ${app.applicationNumber} approved and forwarded to Finance.`,
                                 )
                               }
-                              className="bg-[#0B1843] text-white hover:bg-[#07102E] text-[11px] font-bold rounded-lg px-2.5 py-1"
+                              className="bg-[#0B1843] text-white hover:bg-[#07102E] text-[11px] font-bold rounded-lg px-2.5 py-1 disabled:opacity-45"
                             >
-                              Approve
+                              {readiness.readyToSend ? 'Approve' : 'Verify First'}
                             </Button>
                             <Button
                               size="sm"
+                              disabled={submittingAppNumber !== null}
                               onClick={() =>
                                 void submitDecision(
                                   app.applicationNumber,
@@ -231,6 +234,7 @@ export default function AdmissionsDecisionsPage() {
                             <Button
                               size="sm"
                               variant="outline"
+                              disabled={submittingAppNumber !== null}
                               onClick={() => {
                                 setRejectingAppNumber(app.applicationNumber);
                                 setRejectionReason('');

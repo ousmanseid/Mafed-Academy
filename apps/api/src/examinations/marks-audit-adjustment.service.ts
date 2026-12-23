@@ -1,8 +1,10 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { OutboxService } from '../events/outbox.service.js';
 import { GradeScaleService } from './grade-scale.service.js';
+import { AcademicProgressionService } from './academic-progression.service.js';
+import { bumpSyncEpoch } from '../common/sync-epoch.js';
 import { Errors, OutboxEventType } from '@mafed/shared';
 import { Prisma } from '@prisma/client';
 
@@ -39,6 +41,7 @@ export class MarksAuditAdjustmentService {
     private readonly audit: AuditLogService,
     private readonly outbox: OutboxService,
     private readonly gradeScale: GradeScaleService,
+    @Optional() private readonly progression?: AcademicProgressionService,
   ) { }
 
   /**
@@ -55,9 +58,16 @@ export class MarksAuditAdjustmentService {
       throw Errors.validation('Proposed score must be between 0.00 and 100.00.');
     }
 
-    const publication = await this.prisma.resultPublication.findUnique({
-      where: { id: dto.resultPublicationId },
-    });
+    const [publication, existingResult] = await Promise.all([
+      this.prisma.resultPublication.findUnique({ where: { id: dto.resultPublicationId } }),
+      this.prisma.publishedResult.findFirst({
+        where: {
+          resultPublicationId: dto.resultPublicationId,
+          studentEnrollmentId: dto.studentEnrollmentId,
+          subjectId: dto.subjectId,
+        },
+      }),
+    ]);
 
     if (!publication) {
       throw Errors.notFound(`Result publication ${dto.resultPublicationId} not found.`);
@@ -68,14 +78,6 @@ export class MarksAuditAdjustmentService {
     }
 
     // Verify existing published result exists for this student and subject
-    const existingResult = await this.prisma.publishedResult.findFirst({
-      where: {
-        resultPublicationId: dto.resultPublicationId,
-        studentEnrollmentId: dto.studentEnrollmentId,
-        subjectId: dto.subjectId,
-      },
-    });
-
     if (!existingResult) {
       throw Errors.notFound('Published result not found for specified student and subject in this publication.');
     }
@@ -177,6 +179,7 @@ export class MarksAuditAdjustmentService {
         resultPublication: {
           include: {
             publishedResults: true,
+            examination: { select: { academicYearId: true } },
           },
         },
       },
@@ -193,7 +196,7 @@ export class MarksAuditAdjustmentService {
     const currentPub = request.resultPublication;
     const nextVersionNo = currentPub.versionNo + 1;
 
-    return await this.prisma.$transaction(async (tx) => {
+    const outcome = await this.prisma.$transaction(async (tx) => {
       // 1. Mark previous publication as non-current
       await tx.resultPublication.update({
         where: { id: currentPub.id },
@@ -291,5 +294,21 @@ export class MarksAuditAdjustmentService {
         totalResultsCloned: newPublishedResults.length,
       };
     });
+
+    const examYearId = (currentPub as any).examination?.academicYearId;
+    if (examYearId) {
+      await this.progression
+        ?.evaluateAcademicYearGrade(examYearId, currentPub.gradeId, publisherUserId)
+        .catch((err: any) => {
+          this.logger.warn(`Post-correction annual decision evaluation skipped: ${err?.message || err}`);
+        });
+    }
+    bumpSyncEpoch('results');
+    bumpSyncEpoch('academics');
+    bumpSyncEpoch('registrar');
+    bumpSyncEpoch('students');
+    bumpSyncEpoch('parents');
+
+    return outcome;
   }
 }

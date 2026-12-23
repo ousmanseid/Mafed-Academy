@@ -14,6 +14,7 @@ import {
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { toast } from '@/lib/toast';
 
 const DECIDED_LABEL: Record<string, string> = {
   Approved: 'Approved — HR preparing contract',
@@ -39,21 +40,23 @@ export default function DirectorAppealsPage() {
 
   const [activeTab, setActiveTab] = useState<'hiring' | 'corrections' | 'restrictions' | 'disciplinary'>('hiring');
   const [reasonNote, setReasonNote] = useState<Record<string, string>>({});
-  const [submitting, setSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
 
-  const runAction = async (fn: () => Promise<unknown>, successMsg: string) => {
-    setSubmitting(true);
-    setFormError(null);
+  const runAction = async (rowId: string, fn: () => Promise<unknown>, successMsg: string) => {
+    if (busyId) return;
+    setBusyId(rowId);
     try {
       await fn();
-      setFeedback(successMsg);
-      setTimeout(() => setFeedback(null), 3500);
+      toast.success(successMsg);
+      setReasonNote((prev) => {
+        const next = { ...prev };
+        delete next[rowId];
+        return next;
+      });
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to record Director decision.');
+      toast.error(err instanceof Error ? err.message : 'Unable to record Director decision.');
     } finally {
-      setSubmitting(false);
+      setBusyId(null);
     }
   };
 
@@ -71,17 +74,10 @@ export default function DirectorAppealsPage() {
         </p>
       </div>
 
-      {feedback && (
-        <div className="bg-[#F2F4FA] border border-[#D4DCF0] rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0B1843]">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{feedback}</span>
-        </div>
-      )}
-
-      {(error || formError) && (
+      {error && (
         <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-red-700">
           <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span>{formError || error}</span>
+          <span>{error}</span>
         </div>
       )}
 
@@ -152,9 +148,10 @@ export default function DirectorAppealsPage() {
                       />
                       <Button
                         size="sm"
-                        disabled={submitting}
+                        disabled={busyId === item.id}
                         onClick={() =>
                           void runAction(
+                            item.id,
                             () => decideHiring(item.id, 'Approved', reasonNote[item.id]),
                             `Hiring approved for ${item.candidateName}. HR has been notified to send the employment contract; no further Director approval is required.`,
                           )
@@ -166,9 +163,10 @@ export default function DirectorAppealsPage() {
                       <Button
                         size="sm"
                         variant="outline"
-                        disabled={submitting}
+                        disabled={busyId === item.id}
                         onClick={() =>
                           void runAction(
+                            item.id,
                             () => decideHiring(item.id, 'Rejected', reasonNote[item.id] || ''),
                             `Hiring declined for ${item.candidateName}.`,
                           )
@@ -235,15 +233,22 @@ export default function DirectorAppealsPage() {
                     </p>
                   </div>
 
-                  <div className="flex gap-2 shrink-0">
+                  <div className="flex flex-col sm:flex-row gap-2 shrink-0">
                     {c.status === 'CorrectionRequested' && (
                       <>
+                        <Input
+                          placeholder="Decision rationale (required to reject)..."
+                          value={reasonNote[`corr:${c.id}`] || ''}
+                          onChange={(e) => setReasonNote((prev) => ({ ...prev, [`corr:${c.id}`]: e.target.value }))}
+                          className="h-9 text-xs sm:w-56"
+                        />
                         <Button
                           size="sm"
-                          disabled={submitting}
+                          disabled={busyId === `corr:${c.id}`}
                           onClick={() =>
                             void runAction(
-                              () => decideCorrection(c.id, 'Approved', 'Approved by School Director'),
+                              `corr:${c.id}`,
+                              () => decideCorrection(c.id, 'Approved', reasonNote[`corr:${c.id}`]?.trim() || 'Approved by School Director'),
                               'Correction approved (ready to mint N+1 revision).',
                             )
                           }
@@ -254,13 +259,19 @@ export default function DirectorAppealsPage() {
                         <Button
                           size="sm"
                           variant="outline"
-                          disabled={submitting}
-                          onClick={() =>
+                          disabled={busyId === `corr:${c.id}`}
+                          onClick={() => {
+                            const note = reasonNote[`corr:${c.id}`]?.trim() || '';
+                            if (note.length < 5) {
+                              toast.error('Please enter a rationale (at least 5 characters) before rejecting.');
+                              return;
+                            }
                             void runAction(
-                              () => decideCorrection(c.id, 'Rejected', 'Rejected by School Director'),
+                              `corr:${c.id}`,
+                              () => decideCorrection(c.id, 'Rejected', note),
                               'Correction petition rejected.',
-                            )
-                          }
+                            );
+                          }}
                           className="text-red-700 border-red-200 text-xs font-bold cursor-pointer"
                         >
                           Reject
@@ -270,9 +281,10 @@ export default function DirectorAppealsPage() {
                     {c.status === 'Approved' && (
                       <Button
                         size="sm"
-                        disabled={submitting}
+                        disabled={busyId === `corr:${c.id}`}
                         onClick={() =>
                           void runAction(
+                            `corr:${c.id}`,
                             () => publishCorrection(c.id),
                             'Revision N+1 published (IC-06 append-only preserved).',
                           )
@@ -317,13 +329,20 @@ export default function DirectorAppealsPage() {
                   </div>
 
                   {r.outcome === 'Pending' && (
-                    <div className="flex gap-2 shrink-0">
+                    <div className="flex flex-col sm:flex-row gap-2 shrink-0">
+                      <Input
+                        placeholder="Decision rationale (required to uphold)..."
+                        value={reasonNote[`rest:${r.id}`] || ''}
+                        onChange={(e) => setReasonNote((prev) => ({ ...prev, [`rest:${r.id}`]: e.target.value }))}
+                        className="h-9 text-xs sm:w-56"
+                      />
                       <Button
                         size="sm"
-                        disabled={submitting}
+                        disabled={busyId === `rest:${r.id}`}
                         onClick={() =>
                           void runAction(
-                            () => decideRestrictionAppeal(r.id, 'Restored', 'Restored by Director appeal review'),
+                            `rest:${r.id}`,
+                            () => decideRestrictionAppeal(r.id, 'Restored', reasonNote[`rest:${r.id}`]?.trim() || 'Restored by Director appeal review'),
                             'Account access restored.',
                           )
                         }
@@ -334,13 +353,19 @@ export default function DirectorAppealsPage() {
                       <Button
                         size="sm"
                         variant="outline"
-                        disabled={submitting}
-                        onClick={() =>
+                        disabled={busyId === `rest:${r.id}`}
+                        onClick={() => {
+                          const note = reasonNote[`rest:${r.id}`]?.trim() || '';
+                          if (note.length < 5) {
+                            toast.error('Please enter a rationale (at least 5 characters) to uphold the restriction.');
+                            return;
+                          }
                           void runAction(
-                            () => decideRestrictionAppeal(r.id, 'Upheld', 'Restriction upheld by Director'),
+                            `rest:${r.id}`,
+                            () => decideRestrictionAppeal(r.id, 'Upheld', note),
                             'Restriction upheld.',
-                          )
-                        }
+                          );
+                        }}
                         className="text-red-700 border-red-200 text-xs font-bold cursor-pointer"
                       >
                         Uphold Restriction
@@ -380,14 +405,21 @@ export default function DirectorAppealsPage() {
                   </div>
 
                   {d.status !== 'Closed' && (
-                    <div className="flex gap-2 shrink-0">
+                    <div className="flex flex-col sm:flex-row gap-2 shrink-0">
+                      <Input
+                        placeholder="Ruling / closing note..."
+                        value={reasonNote[`disc:${d.id}`] || ''}
+                        onChange={(e) => setReasonNote((prev) => ({ ...prev, [`disc:${d.id}`]: e.target.value }))}
+                        className="h-9 text-xs sm:w-56"
+                      />
                       <Button
                         size="sm"
                         variant="outline"
-                        disabled={submitting}
+                        disabled={busyId === `disc:${d.id}`}
                         onClick={() =>
                           void runAction(
-                            () => transitionDisciplinary(d.id, 'DecisionMade', 'Executive ruling issued'),
+                            `disc:${d.id}`,
+                            () => transitionDisciplinary(d.id, 'DecisionMade', reasonNote[`disc:${d.id}`]?.trim() || 'Executive ruling issued'),
                             'Disciplinary ruling recorded.',
                           )
                         }
@@ -397,10 +429,11 @@ export default function DirectorAppealsPage() {
                       </Button>
                       <Button
                         size="sm"
-                        disabled={submitting}
+                        disabled={busyId === `disc:${d.id}`}
                         onClick={() =>
                           void runAction(
-                            () => transitionDisciplinary(d.id, 'Closed', 'Closed by School Director'),
+                            `disc:${d.id}`,
+                            () => transitionDisciplinary(d.id, 'Closed', reasonNote[`disc:${d.id}`]?.trim() || 'Closed by School Director'),
                             'Case closed.',
                           )
                         }

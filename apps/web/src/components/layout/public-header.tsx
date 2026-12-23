@@ -19,6 +19,7 @@ import {
 import { useAdmissionStatus } from '@/lib/admissions';
 import { fetchAuthMe } from '@/lib/auth-me';
 import { performServerLogoutAndCleanup } from '@/lib/logout-cleanup';
+import { SCHOOL_EMAIL } from '@/lib/school-contact';
 
 export interface PublicHeaderProps {
   currentLang?: 'en' | 'am';
@@ -42,7 +43,7 @@ interface NavItem {
 const CONTACT_LOCATION = 'Addis Ababa, Bole Bulbula';
 const CONTACT_PHONE_DISPLAY = '+251 912 344 908';
 const CONTACT_PHONE_TEL = '+251912344908';
-const CONTACT_EMAIL = 'mafedacademyteam@gmail.com';
+const CONTACT_EMAIL = SCHOOL_EMAIL;
 
 const NAV_ITEMS: NavItem[] = [
   {

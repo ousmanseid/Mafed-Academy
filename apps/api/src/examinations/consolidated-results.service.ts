@@ -2,8 +2,11 @@ import { Injectable } from '@nestjs/common';
 import { Errors } from '@mafed/shared';
 import { PrismaService } from '../database/prisma.service.js';
 import { semesterForTerm } from '../academics/course-enrollment.js';
+import { canonicalGradeLabel, canonicalYearLabel } from '../portals/previous-history-slots.js';
 import { componentCategory } from './assessment-structure.js';
-import { competitionRanks } from '../portals/student-academic-results.service.js';
+import { competitionRanks, round2 } from './academic-calculation.js';
+
+const PREVIOUS_SOURCES = ['TransferHistorical', 'Transfer', 'DirectEntry', 'ExcelImport'];
 
 /**
  * Where one student's course stands for one examination:
@@ -47,7 +50,6 @@ function cellStatusFor(sheetStatus: string | undefined): CellStatus {
   }
 }
 
-const round2 = (n: number) => Math.round(n * 100) / 100;
 
 const STAGE_PROBLEM: Record<CellStatus, string> = {
   NotSubmitted: 'Marks not submitted by the teacher',
@@ -74,7 +76,7 @@ const STAGE_PROBLEM: Record<CellStatus, string> = {
  */
 @Injectable()
 export class ConsolidatedResultsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService) { }
 
   /** Examinations of a grade and year (newest first) with their semester, for the selectors. */
   async listExaminations(gradeId: string, academicYearId?: string) {
@@ -125,7 +127,7 @@ export class ConsolidatedResultsService {
     const semester = semesterForTerm(term);
 
     // Round trip 2: everything else at once (was three dependent rounds).
-    const [grade, year, sections, students, registrations, sheets, lines, assignments, componentRows] = await Promise.all([
+    const [grade, year, sections, students, registrations, sheets, lines, assignments, componentRows, previousRecords] = await Promise.all([
       this.prisma.grade.findUnique({ where: { id: exam.gradeId }, select: { id: true, name: true } }),
       this.prisma.academicYear.findUnique({ where: { id: exam.academicYearId }, select: { id: true, name: true, code: true } }),
       this.prisma.section.findMany({
@@ -152,7 +154,8 @@ export class ConsolidatedResultsService {
         WHERE se.academic_year_id = ${exam.academicYearId}::uuid AND se.grade_id = ${exam.gradeId}::uuid
           AND se.status IN ('Active', 'Repeating')
           AND cr.status = 'Registered'
-          AND (${semester}::text IS NULL OR cr.semester = ${semester}::text)`,
+          AND (${semester}::text IS NULL OR cr.semester = ${semester}::text)
+          AND (${semester}::text IS DISTINCT FROM 'Semester 1' OR se.admission_semester IS NULL OR se.admission_semester < 2)`,
       this.prisma.$queryRaw<
         Array<{ id: string; section_id: string; subject_id: string; status: string; submitted_at: Date | null; teacher: string | null; versions: number }>
       >`
@@ -189,11 +192,46 @@ export class ConsolidatedResultsService {
         select: { subjectId: true, name: true },
         take: 2000,
       }),
+      semester && typeof (this.prisma as any).studentAcademicRecord?.findMany === 'function'
+        ? this.prisma.studentAcademicRecord.findMany({
+          where: {
+            semester,
+            sourceType: { in: PREVIOUS_SOURCES },
+            student: { enrollments: { some: { academicYearId: exam.academicYearId, gradeId: exam.gradeId, status: { in: ['Active', 'Repeating'] } } } },
+          },
+          select: { studentId: true, academicYearId: true, academicYear: true, gradeId: true, grade: true, subjectsJson: true },
+          take: 5000,
+        })
+        : Promise.resolve([]),
     ]);
     if (sectionFilter && !sections.some((s) => s.id === sectionFilter)) {
       throw Errors.notFound('Section not found in this grade and academic year.');
     }
-    const subjects = [...new Map(registrations.map((r) => [r.subject_id, { id: r.subject_id, code: r.code ?? '', name: r.name }])).values()];
+    const yearKeys = new Set([year?.name, year?.code].filter(Boolean).map((y) => canonicalYearLabel(y!)));
+    const gradeKey = grade?.name ? canonicalGradeLabel(grade.name) : '';
+    const enrollmentOfStudent = new Map(students.map((st) => [st.student_id, st.enrollment_id]));
+    const previousCovered = new Set<string>();
+    for (const rec of previousRecords) {
+      if (
+        (rec.academicYearId !== exam.academicYearId && !yearKeys.has(canonicalYearLabel(rec.academicYear))) ||
+        (rec.gradeId !== exam.gradeId && (!gradeKey || canonicalGradeLabel(rec.grade) !== gradeKey))
+      ) {
+        continue;
+      }
+      const enrId = enrollmentOfStudent.get(rec.studentId);
+      if (!enrId) continue;
+      for (const s of Array.isArray(rec.subjectsJson) ? (rec.subjectsJson as Array<Record<string, unknown>>) : []) {
+        if (typeof s.subjectId === 'string') previousCovered.add(`${enrId}|${s.subjectId}`);
+        const nm = String(s.subjectName ?? '').trim().toLowerCase();
+        if (nm) previousCovered.add(`${enrId}|name:${nm}`);
+      }
+    }
+    const activeRegistrations = registrations.filter(
+      (r) =>
+        !previousCovered.has(`${r.enrollment_id}|${r.subject_id}`) &&
+        !previousCovered.has(`${r.enrollment_id}|name:${r.name.trim().toLowerCase()}`),
+    );
+    const subjects = [...new Map(activeRegistrations.map((r) => [r.subject_id, { id: r.subject_id, code: r.code ?? '', name: r.name }])).values()];
     // Which of Test / Assignment / Final Examination each course of this examination is marked on.
     const expectedBySubject = new Map<string, Set<'test' | 'assignment' | 'final'>>();
     for (const c of componentRows) {
@@ -210,7 +248,7 @@ export class ConsolidatedResultsService {
     const lineByKey = new Map(lines.map((l) => [`${l.sheet_id}|${l.enrollment_id}`, l]));
     const teacherByKey = new Map(assignments.map((a) => [`${a.section_id}|${a.subject_id}`, a.teacher]));
     const regsByEnrollment = new Map<string, Set<string>>();
-    for (const r of registrations) {
+    for (const r of activeRegistrations) {
       const set = regsByEnrollment.get(r.enrollment_id) ?? new Set<string>();
       set.add(r.subject_id);
       regsByEnrollment.set(r.enrollment_id, set);

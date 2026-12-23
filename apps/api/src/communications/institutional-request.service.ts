@@ -393,7 +393,14 @@ export class InstitutionalRequestService {
         status: filter?.status,
         ownerUserId: filter?.ownerUserId,
       },
+      include: {
+        comments: {
+          orderBy: { createdAt: 'asc' },
+          select: { id: true, authorUserId: true, bodySanitized: true, isInternalNote: true, createdAt: true },
+        },
+      },
       orderBy: [{ priority: 'desc' }, { dueAt: 'asc' }],
+      take: 150,
     });
   }
 }

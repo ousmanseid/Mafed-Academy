@@ -62,7 +62,7 @@ export default function StudentAnnouncementsPage() {
 
       <PrivilegeBanner
         actorCode={ActorCode.ACT_11}
-        customNotice="Official Announcement Feed: Broadcasts are target-filtered for Grade 11 Secondary Scholars and Bole Bulbula, Addis Ababa, Ethiopia Campus. Pinned messages take precedence."
+        customNotice="Official Announcement Feed: Broadcasts are target-filtered for your enrolled grade and Bole Bulbula, Addis Ababa, Ethiopia Campus. Pinned messages take precedence."
       />
 
       {/* Category Filter Pills */}
@@ -71,11 +71,10 @@ export default function StudentAnnouncementsPage() {
           <button
             key={cat}
             onClick={() => setSelectedCategory(cat)}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors shrink-0 ${
-              selectedCategory === cat
-                ? 'bg-stitch-primary text-white shadow-xs'
-                : 'bg-white text-slate-700 hover:bg-slate-50 border border-stitch-border'
-            }`}
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors shrink-0 ${selectedCategory === cat
+              ? 'bg-stitch-primary text-white shadow-xs'
+              : 'bg-white text-slate-700 hover:bg-slate-50 border border-stitch-border'
+              }`}
           >
             {cat === 'ALL' ? 'All Broadcasts' : cat}
           </button>
@@ -87,9 +86,8 @@ export default function StudentAnnouncementsPage() {
         {filteredAnnouncements.map((item) => (
           <Card
             key={item.id}
-            className={`p-6 bg-white border-stitch-border transition-all shadow-2xs space-y-3 ${
-              item.isPinned ? 'ring-2 ring-stitch-gold/40 border-stitch-gold/60' : ''
-            }`}
+            className={`p-6 bg-white border-stitch-border transition-all shadow-2xs space-y-3 ${item.isPinned ? 'ring-2 ring-stitch-gold/40 border-stitch-gold/60' : ''
+              }`}
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">

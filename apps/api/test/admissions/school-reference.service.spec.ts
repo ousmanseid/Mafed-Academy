@@ -82,6 +82,7 @@ describe('high-school grade structure (Part 12)', () => {
           create: vi.fn(),
           update: vi.fn(),
         },
+        section: { findFirst: vi.fn().mockResolvedValue(null) },
       } as never,
       { log: vi.fn() } as never,
     );

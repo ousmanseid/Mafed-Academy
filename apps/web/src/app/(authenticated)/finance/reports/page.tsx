@@ -6,12 +6,15 @@ import { ArrowLeft, Download, Printer, RefreshCw } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import {
-  billingGet,
+  billingGet, billingReference,
   ETB,
   INVOICE_KIND_LABEL,
   type BillingReference,
   type FinanceReport,
 } from '@/components/finance/billing-client';
+import { BarChart, DonutChart, monthLabel } from '@/components/finance/report-charts';
+import { downloadCsv } from '@/lib/export-csv';
+import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 
 const PROVIDER_LABEL: Record<string, string> = {
   chapa: 'Chapa',
@@ -22,14 +25,14 @@ const PROVIDER_LABEL: Record<string, string> = {
   cash: 'Cash',
 };
 
-/** CSV cell: quoted, inner quotes doubled; formula-leading characters neutralised for spreadsheet safety. */
-const cell = (v: unknown) => {
-  let t = String(v ?? '');
-  if (/^[=+\-@]/.test(t)) t = `'${t}`;
-  return `"${t.replace(/"/g, '""')}"`;
+const INVOICE_STATUS_LABEL: Record<string, string> = {
+  Issued: 'Unpaid',
+  PartiallyPaid: 'Partly paid',
+  Paid: 'Paid',
+  Waived: 'Waived',
 };
 
-function toCsv(r: FinanceReport, yearName: string) {
+function reportRows(r: FinanceReport, yearName: string) {
   const rows: unknown[][] = [];
   rows.push(['MAFED Academy financial report', yearName, `Generated ${r.generatedAt}`]);
   rows.push([]);
@@ -59,7 +62,7 @@ function toCsv(r: FinanceReport, yearName: string) {
   rows.push([]);
   rows.push(['Refunds', 'Count', 'Amount']);
   for (const f of r.refunds) rows.push([f.status, f.count, f.amountEtb]);
-  return rows.map((r2) => r2.map(cell).join(',')).join('\r\n');
+  return rows;
 }
 
 function Table({ head, rows }: { head: string[]; rows: React.ReactNode[][] }) {
@@ -112,7 +115,7 @@ export default function FinancialReportsPage() {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    billingGet<BillingReference>('reference')
+    billingReference()
       .then((r) => {
         setRef(r);
         setYearId(r.academicYears.find((y) => y.isCurrent)?.id ?? r.academicYears[0]?.id ?? '');
@@ -137,17 +140,13 @@ export default function FinancialReportsPage() {
     void load();
   }, [load]);
 
+  useRealtimeSync(['finance'], () => void load());
+
   const yearName = ref?.academicYears.find((y) => y.id === yearId)?.name ?? '';
 
   const download = () => {
     if (!report) return;
-    const blob = new Blob([`﻿${toCsv(report, yearName)}`], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `mafed-financial-report-${(yearName || 'year').replace(/[^A-Za-z0-9-]+/g, '-')}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadCsv(`mafed-financial-report-${yearName || 'year'}.csv`, null, reportRows(report, yearName));
   };
 
   return (
@@ -233,6 +232,72 @@ export default function FinancialReportsPage() {
                 {report.totals.invoices}
                 <span className="text-xs font-normal text-slate-500"> · {report.totals.cancelledInvoices} cancelled</span>
               </p>
+            </Card>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <Card className="p-4">
+              <DonutChart
+                title="Billed by fee category"
+                explanation="How the year's billed amount splits across fee categories: the bigger the slice, the larger that category's share of all fees billed."
+                slices={report.billedByCategory.map((c) => ({ label: c.category, value: c.billedEtb }))}
+                emptyText="No fees billed for this year yet."
+              />
+            </Card>
+            <Card className="p-4">
+              <DonutChart
+                title="Verified collections by channel"
+                explanation="Where verified money came in from (bank, Chapa, cash and so on); pending or failed attempts are not counted."
+                slices={report.collectionsByChannel.map((c) => ({
+                  label: PROVIDER_LABEL[c.provider] ?? c.provider,
+                  value: c.amountEtb,
+                  note: `${c.count} payment${c.count === 1 ? '' : 's'}`,
+                }))}
+                emptyText="No verified payments for this year yet."
+              />
+            </Card>
+            <Card className="p-4">
+              <DonutChart
+                title="Invoices by status"
+                explanation="How many of this year's invoices are paid, partly paid, still unpaid or waived (cancelled invoices are left out)."
+                slices={report.byInvoiceStatus.map((st) => ({ label: INVOICE_STATUS_LABEL[st.status] ?? st.status, value: st.count }))}
+                format={(n) => `${n.toLocaleString()} invoice${n === 1 ? '' : 's'}`}
+                centerLabel="Invoices"
+                emptyText="No invoices for this year yet."
+              />
+            </Card>
+            <Card className="p-4">
+              <BarChart
+                title="Verified collections by month"
+                explanation="Verified money received in each month (by the date it was verified), so you can see when fees come in."
+                bars={report.collectionsByMonth.map((m) => ({ label: monthLabel(m.month), value: m.amountEtb }))}
+              />
+            </Card>
+            <Card className="p-4">
+              <DonutChart
+                title="Outstanding balance by grade"
+                explanation="Unpaid amounts still owed for this academic year broken down by grade level."
+                slices={report.byGrade
+                  .filter((g) => g.outstandingEtb > 0)
+                  .map((g) => ({
+                    label: g.key,
+                    value: g.outstandingEtb,
+                    note: `${g.invoices} invoice${g.invoices === 1 ? '' : 's'}`,
+                  }))}
+                emptyText="No outstanding balances for this year."
+              />
+            </Card>
+            <Card className="p-4">
+              <DonutChart
+                title="Refunds by status"
+                explanation="Refund requests grouped by workflow state (Pending, Approved, Processed, Rejected) by total ETB."
+                slices={report.refunds.map((f) => ({
+                  label: f.status,
+                  value: f.amountEtb,
+                  note: `${f.count} request${f.count === 1 ? '' : 's'}`,
+                }))}
+                emptyText="No refund requests recorded for this year."
+              />
             </Card>
           </div>
 

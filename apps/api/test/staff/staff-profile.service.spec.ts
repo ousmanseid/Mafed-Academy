@@ -144,12 +144,12 @@ describe('StaffProfileService (MOD-06, BR-016)', () => {
       role: { findUnique: vi.fn().mockResolvedValue({ id: 'role-t', code: 'ACT-08' }) },
       userAccount: {
         findFirst: vi.fn().mockResolvedValue(null),
-        findUnique: vi.fn().mockResolvedValue(null),
+        findMany: vi.fn().mockResolvedValue([]),
         create: vi.fn().mockResolvedValue({
           id: 'ua-1',
           username: 'hanna.tesfaye',
-          status: 'Active',
-          mustChangePassword: true,
+          status: 'PendingActivation',
+          mustChangePassword: false,
         }),
       },
       person: {
@@ -158,7 +158,7 @@ describe('StaffProfileService (MOD-06, BR-016)', () => {
       },
       employee: {
         count: vi.fn().mockResolvedValue(12),
-        findUnique: vi.fn().mockResolvedValue(null),
+        findMany: vi.fn().mockResolvedValue([]),
         create: vi.fn().mockResolvedValue({
           id: 'emp-existing',
           employeeCode: 'EMP-2026-0013',
@@ -176,7 +176,7 @@ describe('StaffProfileService (MOD-06, BR-016)', () => {
       appointment: {
         create: vi.fn().mockResolvedValue({ id: 'appt-draft', appointmentType: 'DepartmentHead', status: 'Draft' }),
       },
-      notification: { create: vi.fn().mockResolvedValue({ id: 'n-1' }) },
+      notification: { createMany: vi.fn(), create: vi.fn().mockResolvedValue({ id: 'n-1' }) },
       notificationDelivery: { create: vi.fn() },
       $transaction: vi.fn(async (cb: any) => await cb(regPrisma)),
     };
@@ -205,8 +205,8 @@ describe('StaffProfileService (MOD-06, BR-016)', () => {
       'ACT-06',
     );
 
-    expect(res.accountStatus).toBe('Active');
-    expect(res.mustChangePassword).toBe(true);
+    expect(res.accountStatus).toBe('PendingActivation');
+    expect(res.mustChangePassword).toBe(false);
     expect(res.policyConflictFlags).toHaveLength(1);
     expect(res.policyConflictFlags[0]?.roleCode).toBe('ACT-09');
     expect(res.draftAppointments[0]?.status).toBe('Draft');

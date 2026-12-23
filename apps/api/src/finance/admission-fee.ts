@@ -6,9 +6,12 @@ import {
   createInvoiceWithObligations,
   loadEffectiveFeeVersion,
   invoiceFigures,
+  PAYMENT_FIGURE_SELECT,
   isApplicantFeeCategory,
   lockInvoicing,
   refreshInvoiceStatusTx,
+  lockInvoicesTx,
+  saveObligationsTx,
   resolveApplicationFee,
   round2,
   type ApplicationFee,
@@ -184,33 +187,42 @@ export async function invoiceOutstandingTx(db: Pick<Tx, 'invoice'>, invoiceId: s
       totalAmountEtb: true,
       monthlyObligations: { select: { amountDue: true, amountAllocated: true, status: true } },
       adjustments: { select: { adjustmentType: true, amountEtb: true }, take: 50 },
-      payments: { select: { amount: true, status: true }, take: 50 },
+      payments: { select: PAYMENT_FIGURE_SELECT, take: 50 },
     },
   });
   if (!inv || inv.status === 'Cancelled') return null;
-  return invoiceFigures(inv);
+  return { ...invoiceFigures(inv), status: inv.status };
 }
 
 /**
  * Allocates a payment Finance verified by hand (bank slip, reference) to the application invoice, so the
  * invoice, the ledger and the dashboard agree with the application. Allocates at most what is still due.
  */
-export async function allocateManualPaymentTx(tx: Tx, invoiceId: string, paymentId: string, amountEtb: number, userId: string) {
+export async function allocateManualPaymentTx(
+  tx: Tx,
+  invoiceId: string,
+  paymentId: string,
+  amountEtb: number,
+  userId: string,
+  /** The payment was created with this invoice already set, by a caller that holds the invoice's lock. */
+  paymentHasInvoice = false,
+) {
+  if (!paymentHasInvoice) await lockInvoicesTx(tx, { invoiceId });
   const obligations = await tx.monthlyObligation.findMany({
     where: { invoiceId, status: { in: ['Unpaid', 'PartiallyPaid'] } },
     orderBy: [{ dueDate: 'asc' }, { periodNo: 'asc' }],
-    select: { id: true, amountDue: true, amountAllocated: true },
+    select: { id: true, amountDue: true, amountAllocated: true, periodNo: true, periodLabel: true },
     take: 12,
   });
   let left = round2(amountEtb);
-  const allocations: Array<{ obligationId: string; amount: number; allocated: number; due: number }> = [];
+  const allocations: Array<{ obligationId: string; amount: number; allocated: number; due: number; periodNo: number; periodLabel: string }> = [];
   for (const o of obligations) {
     if (left <= 0.009) break;
     const due = round2(Number(o.amountDue));
     const already = round2(Number(o.amountAllocated));
     const amt = round2(Math.min(due - already, left));
     if (amt <= 0) continue;
-    allocations.push({ obligationId: o.id, amount: amt, allocated: round2(already + amt), due });
+    allocations.push({ obligationId: o.id, amount: amt, allocated: round2(already + amt), due, periodNo: o.periodNo, periodLabel: o.periodLabel });
     left = round2(left - amt);
   }
   if (allocations.length) {
@@ -223,17 +235,14 @@ export async function allocateManualPaymentTx(tx: Tx, invoiceId: string, payment
       })),
     });
   }
-  // An application invoice has one obligation; the updates are independent rows.
-  await Promise.all(
-    allocations.map((a) =>
-      tx.monthlyObligation.update({
-        where: { id: a.obligationId },
-        data: { amountAllocated: new Prisma.Decimal(a.allocated.toFixed(2)), status: a.allocated + 0.009 >= a.due ? 'Paid' : 'PartiallyPaid' },
-      }),
-    ),
+  await saveObligationsTx(
+    tx,
+    'amountAllocated',
+    allocations.map((a) => ({ id: a.obligationId, amount: a.allocated, status: a.allocated + 0.009 >= a.due ? 'Paid' : 'PartiallyPaid' })),
   );
-  await tx.payment.update({ where: { id: paymentId }, data: { invoiceId } });
+  if (!paymentHasInvoice) await tx.payment.update({ where: { id: paymentId }, data: { invoiceId } });
   await refreshInvoiceStatusTx(tx, invoiceId);
+  return allocations.map((a) => ({ obligationId: a.obligationId, periodNo: a.periodNo, periodLabel: a.periodLabel, amountAllocated: a.amount }));
 }
 
 export interface AdmissionPaymentVerified {

@@ -15,6 +15,7 @@ import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
+import { SCHOOL_EMAIL } from '@/lib/school-contact';
 
 export default function HrOfficerConsolePage() {
   const {
@@ -67,7 +68,7 @@ export default function HrOfficerConsolePage() {
         actions={
           <Button
             variant="outline"
-            onClick={() => void refresh()}
+            onClick={() => void refresh(true)}
             className="text-xs font-bold rounded-xl gap-2 self-start sm:self-center"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -149,7 +150,7 @@ export default function HrOfficerConsolePage() {
           <div className="flex flex-wrap items-center gap-2">
             {metrics.smtpConfigured === false && (
               <span className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg">
-                Email delivery pending: configure {(metrics.missingSmtpConfig || []).join(', ')} (HR Inbox: mafedacademyteam@gmail.com)
+                Email delivery pending: configure {(metrics.missingSmtpConfig || []).join(', ')} (HR Inbox: {SCHOOL_EMAIL})
               </span>
             )}
             <Link

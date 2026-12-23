@@ -6,6 +6,7 @@ import { AuthenticatedLayout, AuthenticatedUser } from '@/components/layout/auth
 import { ActorCode, getActorDisplayName } from '@mafed/shared';
 import { ShieldAlert, ArrowLeft, LogOut, Loader2, WifiOff, RefreshCw } from 'lucide-react';
 import { fetchAuthMe } from '@/lib/auth-me';
+import { prefetchPageReads } from '@/lib/shared-role-store';
 import { performClientLogoutCleanup, performServerLogoutAndCleanup } from '@/lib/logout-cleanup';
 
 /**
@@ -28,10 +29,15 @@ interface RouteAccessRule {
 }
 
 const ROUTE_ACCESS_RULES: RouteAccessRule[] = [
-  { pathPrefix: '/admin/super', allowedActors: [ActorCode.ACT_01], title: 'Super Administrator Command Console' },
+  // Admins use the Super Admin console too (no account creation, roles, keys or backups; enforced by the API).
+  { pathPrefix: '/admin/super/security', allowedActors: [ActorCode.ACT_01], title: 'Security & Cryptographic Keys' },
+  { pathPrefix: '/admin/super/backups', allowedActors: [ActorCode.ACT_01], title: 'Database Backups' },
+  { pathPrefix: '/admin/super/keleme', allowedActors: [ActorCode.ACT_01], title: 'Keleme Security Copilot' },
+  { pathPrefix: '/admin/super/profile', allowedActors: [ActorCode.ACT_01], title: 'Profile' },
+  { pathPrefix: '/admin/super', allowedActors: [ActorCode.ACT_01, ActorCode.ACT_02], title: 'Super Administrator Command Console' },
   { pathPrefix: '/roles', allowedActors: [ActorCode.ACT_01], title: 'Role & Authority Management' },
   { pathPrefix: '/sessions', allowedActors: [ActorCode.ACT_01, ActorCode.ACT_14], title: 'Session Telemetry & Lockouts' },
-  { pathPrefix: '/audit', allowedActors: [ActorCode.ACT_01, ActorCode.ACT_16], title: 'System Audit Trail' },
+  { pathPrefix: '/audit', allowedActors: [ActorCode.ACT_01], title: 'System Audit Trail' },
   { pathPrefix: '/admin/facilities', allowedActors: [ActorCode.ACT_02, ActorCode.ACT_03], title: 'Facilities Scheduling' },
   { pathPrefix: '/admin', allowedActors: [ActorCode.ACT_02, ActorCode.ACT_03], title: 'Administrator Operations Console' },
   { pathPrefix: '/director', allowedActors: [ActorCode.ACT_03], title: 'School Director Executive Console' },
@@ -51,7 +57,6 @@ const ROUTE_ACCESS_RULES: RouteAccessRule[] = [
   { pathPrefix: '/applicant', allowedActors: [ActorCode.ACT_13], title: 'Applicant Tracking Dashboard' },
   { pathPrefix: '/it-support', allowedActors: [ActorCode.ACT_14], title: 'IT Support Helpdesk Console' },
   { pathPrefix: '/board', allowedActors: [ActorCode.ACT_15, ActorCode.ACT_03], title: 'School Board Committee Portal' },
-  { pathPrefix: '/auditor', allowedActors: [ActorCode.ACT_16], title: 'Auditor & Inspector Oversight' },
   { pathPrefix: '/dashboard', allowedActors: Object.values(ActorCode), title: 'Workspace Router' },
   { pathPrefix: '/profile', allowedActors: Object.values(ActorCode), title: 'Account Profile' },
   { pathPrefix: '/messages', allowedActors: Object.values(ActorCode), title: 'Messages' },
@@ -69,10 +74,18 @@ export default function AuthenticatedGroupLayout({
   const [problem, setProblem] = useState<VerificationProblem | null>(null);
   const [retryNonce, setRetryNonce] = useState(0);
   const failedAttemptsRef = useRef(0);
+  const firstReadsStarted = useRef(false);
 
   useEffect(() => {
     let active = true;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
+
+    // On a reload, ask for the page's data at the same time as the session check instead of after it. The
+    // API authorizes each of these reads itself, and nothing is rendered until the session is verified.
+    if (!firstReadsStarted.current) {
+      firstReadsStarted.current = true;
+      if (localStorage.getItem('mafed_user_session')) prefetchPageReads(pathname);
+    }
 
     const markUnavailable = (status: number | null) => {
       if (!active) return;

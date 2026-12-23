@@ -338,3 +338,86 @@ input:is([type='checkbox'], [type='radio']):active:not(:disabled, .ui-motion-non
     translate: none !important;
   }
 }
+
+/*
+ * Printing and "Save as PDF": only the document or data on the page. The sidebar, its toggle, the header, the
+ * mobile bar, Keleme, toasts, buttons and anything marked data-print-hide are left out; an open dialog marked
+ * data-print-modal (a receipt, for example) prints on its own.
+ */
+@media print {
+  @page {
+    margin: 12mm;
+  }
+  html,
+  body {
+    background: #fff !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  thead {
+    display: table-header-group;
+  }
+  h1,
+  h2,
+  h3 {
+    break-after: avoid;
+  }
+  [data-print-hide],
+  [data-print-hide] * {
+    display: none !important;
+  }
+  [data-print-shell] {
+    display: block !important;
+    min-height: 0 !important;
+    background: #fff !important;
+  }
+  [data-print-main] {
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: none !important;
+  }
+  /* Action controls are not part of the document. */
+  [data-print-main] button,
+  [data-print-main] [role='button'],
+  [data-print-main] input[type='button'],
+  [data-print-main] input[type='submit'],
+  [data-print-modal] button {
+    display: none !important;
+  }
+  /* Wide tables print whole instead of being clipped by their scroll container. */
+  .overflow-x-auto,
+  .overflow-auto,
+  .overflow-y-auto,
+  .overflow-hidden {
+    overflow: visible !important;
+    max-height: none !important;
+  }
+  tr,
+  img {
+    break-inside: avoid;
+  }
+  .shadow,
+  .shadow-xs,
+  .shadow-sm,
+  .shadow-md,
+  .shadow-lg,
+  .shadow-xl {
+    box-shadow: none !important;
+  }
+  /* An open dialog prints alone. */
+  body:has([data-print-modal]) [data-print-main] * {
+    visibility: hidden;
+  }
+  body:has([data-print-modal]) [data-print-modal],
+  body:has([data-print-modal]) [data-print-modal] * {
+    visibility: visible;
+  }
+  [data-print-modal] {
+    position: absolute !important;
+    inset: 0 auto auto 0 !important;
+    width: 100% !important;
+    background: #fff !important;
+    padding: 0 !important;
+    display: block !important;
+  }
+}

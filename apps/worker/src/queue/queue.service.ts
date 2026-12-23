@@ -50,6 +50,7 @@ export class QueueService {
   private readonly deadLetterQueue: Job[] = [];
   private readonly processors = new Map<string, JobProcessor>();
   private readonly pollIntervals = new Map<string, NodeJS.Timeout>();
+  private readonly retryTimers = new Set<NodeJS.Timeout>();
   private readonly redisUrl: string;
   /** Jobs enqueued with removeOnComplete: false stay in the queue after completing. */
   private readonly retainCompleted = new WeakSet<Job>();
@@ -100,6 +101,10 @@ export class QueueService {
    */
   public async stop(): Promise<void> {
     this.isRunning = false;
+    for (const timer of this.retryTimers) {
+      clearTimeout(timer);
+    }
+    this.retryTimers.clear();
     for (const interval of this.pollIntervals.values()) {
       clearInterval(interval);
     }
@@ -242,9 +247,12 @@ export class QueueService {
           // Exponential backoff retry
           waitingJob.status = 'delayed';
           const backoff = waitingJob.backoffMs * Math.pow(2, waitingJob.attemptsMade - 1);
-          setTimeout(() => {
-            waitingJob.status = 'waiting';
+          const timer = setTimeout(() => {
+            this.retryTimers.delete(timer);
+            if (this.isRunning) waitingJob.status = 'waiting';
           }, backoff);
+          timer.unref?.();
+          this.retryTimers.add(timer);
         }
       }
     }, 20);

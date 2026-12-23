@@ -230,6 +230,7 @@ export class ReceiptService {
         coveredPeriods,
         issuedAt: now,
         studentId: payment.studentId || null,
+        payerUserId: payment.payerUserId || null,
         verification: {
           receiptId: receipt.id,
           receiptNumber,
@@ -244,48 +245,97 @@ export class ReceiptService {
 
     // The receipt email goes out in the background: the payer's confirmation must not wait for the
     // recipient lookups and the mail server. Failures are logged; the receipt itself is already stored.
-    if (this.mailer && issued.studentId && typeof (this.prisma as any).student?.findUnique === 'function') {
+    if (
+      this.mailer &&
+      ((issued.studentId && typeof (this.prisma as any).student?.findUnique === 'function') ||
+        (issued.payerUserId && typeof (this.prisma as any).userAccount?.findUnique === 'function') ||
+        (!issued.studentId && issued.paymentId && typeof (this.prisma as any).payment?.findUnique === 'function'))
+    ) {
       void this.emailReceipt(issued);
     }
 
-    const { studentId: _omitStudentId, ...publicResult } = issued;
+    const { studentId: _omitStudentId, payerUserId: _omitPayerUserId, ...publicResult } = issued;
     return publicResult;
   }
 
   private async emailReceipt(issued: {
     receiptNumber: string;
+    paymentId?: string;
     issuedToName: string;
     amountEtb: number;
     studentId: string | null;
+    payerUserId?: string | null;
     coveredPeriods: Array<{ periodLabel: string }>;
   }): Promise<void> {
-    if (!this.mailer || !issued.studentId) return;
+    if (!this.mailer) return;
+    if (!issued.studentId && !issued.paymentId && !issued.payerUserId) return;
     {
       try {
-        const student = await this.prisma.student.findUnique({
-          where: { id: issued.studentId },
-          include: {
-            person: { select: { firstName: true, lastName: true, primaryEmail: true } },
-            parentStudentLinks: {
-              where: { verificationStatus: 'Verified', notificationAccess: true },
-              include: { guardian: { include: { person: { select: { primaryEmail: true, firstName: true, lastName: true } } } } },
+        const recipients = new Map<string, { email: string; name: string }>();
+        const addRecipient = (rawEmail?: string | null, name?: string | null) => {
+          const email = rawEmail?.trim();
+          if (!email) return;
+          const key = email.toLowerCase();
+          if (!recipients.has(key)) {
+            recipients.set(key, { email, name: name?.trim() || issued.issuedToName });
+          }
+        };
+        let sName = issued.issuedToName;
+        if (issued.studentId && typeof (this.prisma as any).student?.findUnique === 'function') {
+          const student = await this.prisma.student.findUnique({
+            where: { id: issued.studentId },
+            include: {
+              person: { select: { firstName: true, lastName: true, primaryEmail: true } },
+              parentStudentLinks: {
+                where: { verificationStatus: 'Verified', notificationAccess: true, isActive: true },
+                include: { guardian: { include: { person: { select: { primaryEmail: true, firstName: true, lastName: true } } } } },
+              },
             },
-          },
-        });
-        const recipientEmails = new Set<string>();
-        if (student?.person?.primaryEmail) recipientEmails.add(student.person.primaryEmail.trim());
-        for (const link of student?.parentStudentLinks || []) {
-          const gEmail = link.guardian?.person?.primaryEmail?.trim();
-          if (gEmail) recipientEmails.add(gEmail);
+          });
+          sName =
+            `${student?.person?.firstName ?? ''} ${student?.person?.lastName ?? ''}`.trim() || issued.issuedToName;
+          addRecipient(student?.person?.primaryEmail, sName);
+          for (const link of student?.parentStudentLinks || []) {
+            const gName = `${link.guardian?.person?.firstName ?? ''} ${link.guardian?.person?.lastName ?? ''}`.trim();
+            addRecipient(link.guardian?.person?.primaryEmail, gName || 'Parent / Guardian');
+          }
+        } else if (
+          issued.paymentId &&
+          typeof this.prisma.payment?.findUnique === 'function' &&
+          typeof this.prisma.application?.findUnique === 'function'
+        ) {
+          const pay = await this.prisma.payment.findUnique({
+            where: { id: issued.paymentId },
+            select: { applicationId: true },
+          });
+          if (pay?.applicationId) {
+            const app = await this.prisma.application.findUnique({
+              where: { id: pay.applicationId },
+              select: { applicantEmail: true, studentName: true },
+            });
+            if (app?.studentName) sName = app.studentName;
+            addRecipient(app?.applicantEmail, app?.studentName || issued.issuedToName);
+          }
         }
-        const sName =
-          `${student?.person?.firstName ?? ''} ${student?.person?.lastName ?? ''}`.trim() || issued.issuedToName;
+        // Always include the actual payer's account email when distinct from student/guardian/applicant.
+        if (issued.payerUserId && typeof (this.prisma as any).userAccount?.findUnique === 'function') {
+          const payer = await this.prisma.userAccount.findUnique({
+            where: { id: issued.payerUserId },
+            select: {
+              email: true,
+              person: { select: { firstName: true, lastName: true, primaryEmail: true } },
+            },
+          });
+          const payerName = `${payer?.person?.firstName ?? ''} ${payer?.person?.lastName ?? ''}`.trim() || issued.issuedToName;
+          addRecipient(payer?.email || payer?.person?.primaryEmail, payerName);
+        }
+        if (recipients.size === 0) return;
         const mailer = this.mailer;
         await Promise.allSettled(
-          Array.from(recipientEmails).map((toEmail) =>
+          Array.from(recipients.values()).map(({ email, name }) =>
             mailer.sendOfficialReceiptEmail({
-              toEmail,
-              recipientName: issued.issuedToName,
+              toEmail: email,
+              recipientName: name,
               receiptNumber: issued.receiptNumber,
               amountEtb: issued.amountEtb,
               studentName: sName,

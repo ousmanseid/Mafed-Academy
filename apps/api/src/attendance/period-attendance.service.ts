@@ -6,6 +6,7 @@ import { ActorCode, Errors, OutboxEventType } from '@mafed/shared';
 import { OutboxService } from '../events/outbox.service.js';
 import { IamMailerService } from '../iam/iam-mailer.service.js';
 import type { StudentAttendanceEntry } from './daily-attendance.service.js';
+import { eager } from '../academic-ops/eager.js';
 
 export interface RecordPeriodAttendanceDto {
   academicYearId: string;
@@ -37,7 +38,7 @@ export class PeriodAttendanceService {
     private readonly teacherAssignment: TeacherSubjectAssignmentService,
     private readonly outbox: OutboxService,
     @Optional() private readonly mailer?: IamMailerService,
-  ) {}
+  ) { }
 
   /**
    * Record period attendance for a subject class (TC-025)
@@ -55,6 +56,12 @@ export class PeriodAttendanceService {
       throw Errors.validation('Period number must be between 1 and 8.');
     }
 
+    const section$ = eager(() =>
+      this.prisma.section.findUnique({
+        where: { id: dto.sectionId },
+      }),
+    );
+
     // Verify Teacher Assignment Authority (BR-017)
     const isAuthorized = await this.teacherAssignment.isTeacherAssigned(
       dto.employeeId,
@@ -70,9 +77,7 @@ export class PeriodAttendanceService {
       );
     }
 
-    const section = await this.prisma.section.findUnique({
-      where: { id: dto.sectionId },
-    });
+    const section = await section$;
 
     if (!section) {
       throw Errors.notFound(`Section ${dto.sectionId} not found.`);
@@ -84,15 +89,15 @@ export class PeriodAttendanceService {
       const canBatchLookup = typeof (tx.attendanceRecord as any).findMany === 'function';
       const existingRows = canBatchLookup
         ? await (tx.attendanceRecord as any).findMany({
-            where: {
-              sectionId: dto.sectionId,
-              subjectId: dto.subjectId,
-              periodNo: dto.periodNo,
-              attendanceDate,
-              studentEnrollmentId: { in: enrollmentIds },
-            },
-            take: Math.max(enrollmentIds.length, 1),
-          })
+          where: {
+            sectionId: dto.sectionId,
+            subjectId: dto.subjectId,
+            periodNo: dto.periodNo,
+            attendanceDate,
+            studentEnrollmentId: { in: enrollmentIds },
+          },
+          take: Math.max(enrollmentIds.length, 1),
+        })
         : null;
       const existingByEnrollment = Array.isArray(existingRows)
         ? new Map<string, any>(existingRows.map((r: any) => [r.studentEnrollmentId, r]))
@@ -323,37 +328,49 @@ export class PeriodAttendanceService {
                 include: {
                   person: { select: { firstName: true, lastName: true, primaryEmail: true } },
                   parentStudentLinks: {
-                    where: { verificationStatus: 'Verified', notificationAccess: true },
-                    include: { guardian: { include: { person: { select: { primaryEmail: true, firstName: true, lastName: true } } } } },
+                    where: { verificationStatus: 'Verified', notificationAccess: true, isActive: true },
+                    include: {
+                      guardian: {
+                        include: {
+                          person: {
+                            select: { primaryEmail: true, firstName: true, lastName: true, userAccount: { select: { email: true } } },
+                          },
+                        },
+                      },
+                    },
                   },
                 },
               },
             },
           });
-          const tasks: Promise<unknown>[] = [];
+          const tasks: Array<() => Promise<unknown>> = [];
           for (const enr of enrollments) {
             const sName =
               `${enr.student?.person?.firstName ?? ''} ${enr.student?.person?.lastName ?? ''}`.trim() ||
               enr.student?.studentCode ||
               'Student';
             for (const l of enr.student?.parentStudentLinks || []) {
-              const gEmail = l.guardian?.person?.primaryEmail?.trim();
+              const gPerson = l.guardian?.person;
+              const gEmail = (gPerson?.primaryEmail || gPerson?.userAccount?.email || '').trim();
               if (!gEmail) continue;
               const gName =
-                `${l.guardian?.person?.firstName ?? ''} ${l.guardian?.person?.lastName ?? ''}`.trim() || 'Parent/Guardian';
-              tasks.push(
+                `${gPerson?.firstName ?? ''} ${gPerson?.lastName ?? ''}`.trim() || 'Parent / Guardian';
+              tasks.push(() =>
                 mailer.sendAttendanceAbsenceEmail({
                   toEmail: gEmail,
                   recipientName: gName,
                   studentName: sName,
                   studentCode: enr.student?.studentCode,
                   details: `Absent recorded on ${dateStr} during Period ${periodNo} in Section ${sectionName}.`,
+                  dedupeKey: `att_abs_${dateStr}_p${periodNo}_${enr.studentId}_${gEmail.toLowerCase()}`,
+                  dedupeWindowMs: 24 * 60 * 60 * 1000,
                 }),
               );
             }
           }
-          if (tasks.length > 0) {
-            await Promise.allSettled(tasks);
+          // Bounded concurrency prevents SMTP connection bursts on large roll calls.
+          for (let i = 0; i < tasks.length; i += 3) {
+            await Promise.allSettled(tasks.slice(i, i + 3).map((fn) => fn()));
           }
         } catch (err: any) {
           this.logger.warn(`Non-blocking attendance email failed: ${err?.message || err}`);
@@ -406,33 +423,36 @@ export class PeriodAttendanceService {
    * Active teaching assignments for the authenticated teacher (BR-017).
    */
   async getMyAssignments(personId: string) {
+    const assignments$ = eager(() =>
+      this.prisma.teacherAssignment.findMany({
+        where: { employee: { personId }, isActive: true },
+        take: 200,
+      }),
+    );
+    const streams$ = eager(() => this.prisma.stream.findMany());
     const employee = await this.prisma.employee.findUnique({
       where: { personId },
       select: { id: true, employeeCode: true },
     });
     if (!employee) return [];
 
-    const assignments = await this.prisma.teacherAssignment.findMany({
-      where: { employeeId: employee.id, isActive: true },
-      take: 200,
-    });
+    const assignments = await assignments$;
     if (assignments.length === 0) return [];
 
-    const [years, sections, subjects, streams] = await Promise.all([
+    const sectionIds = [...new Set(assignments.map((a) => a.sectionId))];
+    const [years, sections, subjects, streams, gradeRecords] = await Promise.all([
       this.prisma.academicYear.findMany({
         where: { id: { in: [...new Set(assignments.map((a) => a.academicYearId))] } },
       }),
       this.prisma.section.findMany({
-        where: { id: { in: [...new Set(assignments.map((a) => a.sectionId))] } },
+        where: { id: { in: sectionIds } },
       }),
       this.prisma.subject.findMany({
         where: { id: { in: [...new Set(assignments.map((a) => a.subjectId))] } },
       }),
-      this.prisma.stream.findMany(),
+      streams$,
+      this.prisma.grade.findMany({ where: { sections: { some: { id: { in: sectionIds } } } } }),
     ]);
-
-    const gradeIds = [...new Set(sections.map((section) => section.gradeId))];
-    const gradeRecords = await this.prisma.grade.findMany({ where: { id: { in: gradeIds } } });
 
     const yearMap = new Map(years.map((year) => [year.id, year.name]));
     const sectionMap = new Map(sections.map((section) => [section.id, section]));
@@ -450,9 +470,8 @@ export class PeriodAttendanceService {
         academicYearId: assignment.academicYearId,
         academicYearName: yearMap.get(assignment.academicYearId) || assignment.academicYearId,
         sectionId: assignment.sectionId,
-        sectionName: `${gradeNumber ? `Grade ${gradeNumber}-` : ''}${section?.name || assignment.sectionId}${
-          streamName ? ` (${streamName})` : ''
-        }`,
+        sectionName: `${gradeNumber ? `Grade ${gradeNumber}-` : ''}${section?.name || assignment.sectionId}${streamName ? ` (${streamName})` : ''
+          }`,
         subjectId: assignment.subjectId,
         subjectName: subjectMap.get(assignment.subjectId) || assignment.subjectId,
         assignmentRole: assignment.assignmentRole,
@@ -470,6 +489,20 @@ export class PeriodAttendanceService {
     sectionId: string,
     subjectId: string,
   ) {
+    // Read alongside the authorization below and returned only when it passes.
+    const enrollments$ = eager(() =>
+      this.prisma.studentEnrollment.findMany({
+        where: {
+          academicYearId,
+          sectionId,
+          status: { in: ['Active', 'Repeating'] },
+        },
+        include: {
+          student: { include: { person: true } },
+        },
+        take: 500,
+      }),
+    );
     const employee = await this.prisma.employee.findUnique({
       where: { personId },
       select: { id: true },
@@ -491,17 +524,7 @@ export class PeriodAttendanceService {
       );
     }
 
-    const enrollments = await this.prisma.studentEnrollment.findMany({
-      where: {
-        academicYearId,
-        sectionId,
-        status: { in: ['Active', 'Repeating'] },
-      },
-      include: {
-        student: { include: { person: true } },
-      },
-      take: 500,
-    });
+    const enrollments = await enrollments$;
 
     return enrollments
       .map((enrollment) => {

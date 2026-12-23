@@ -137,15 +137,15 @@ export class RagRetrieverService {
     const dominantProvider = Array.from(providerCounts.entries()).sort((a, b) => b[1] - a[1])[0]?.[0] || 'lexical_hash_v2';
 
     const queryHashEmbedding = this.chunker.generateDeterministicEmbedding(cleanQuery);
-    const liveQueryEmbedding =
+    const queryTerms = this.extractTerms(cleanQuery);
+    const [liveQueryEmbedding, pgFtsRanks] = await Promise.all([
       this.embeddingService && dominantProvider !== 'lexical_hash_v2'
-        ? await this.embeddingService.embedQuery(cleanQuery, dominantProvider, {
+        ? this.embeddingService.embedQuery(cleanQuery, dominantProvider, {
             allowLiveProvider: options.allowLiveEmbeddings,
           })
-        : null;
-
-    const queryTerms = this.extractTerms(cleanQuery);
-    const pgFtsRanks = await this.tryQueryPgFtsRanks(cleanQuery, allowedScopes);
+        : null,
+      this.tryQueryPgFtsRanks(cleanQuery, allowedScopes),
+    ]);
 
     const candidates: RetrievedChunkContext[] = [];
 

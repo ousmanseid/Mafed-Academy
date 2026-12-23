@@ -1,5 +1,6 @@
 'use client';
 
+import { getActorDisplayName } from '@mafed/shared';
 import React, { Suspense, useState, useEffect } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useHrStore, HrCandidateRecord } from '@/lib/use-hr-store';
@@ -7,7 +8,6 @@ import {
   Search,
   Award,
   Send,
-  CheckCircle2,
   UserPlus,
   Calendar,
   ClipboardCheck,
@@ -22,11 +22,13 @@ import {
   RefreshCw,
   X,
 } from 'lucide-react';
+import { toast } from '@/lib/toast';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { PhoneInput } from '@/components/ui/phone-input';
 import { isValidEthiopianPhone, ETHIOPIAN_PHONE_FORMAT_MESSAGE } from '@mafed/shared';
+import { SCHOOL_EMAIL } from '@/lib/school-contact';
 
 const LIFECYCLE_STATUSES = [
   'ALL',
@@ -104,8 +106,6 @@ function HrCandidatesContent() {
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [submittedFrom, setSubmittedFrom] = useState('');
   const [submittedTo, setSubmittedTo] = useState('');
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
   const [showRegister, setShowRegister] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
@@ -195,22 +195,20 @@ function HrCandidatesContent() {
     } else if (emailDelivery?.sent) {
       suffix = ' (Email notification dispatched to applicant.)';
     }
-    setFeedback(`${msg}${suffix}`);
-    setTimeout(() => setFeedback(null), 6500);
+    (emailDelivery && !emailDelivery.sent ? toast.warning : toast.success)(`${msg}${suffix}`);
   };
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!cvFile) {
-      setFormError('Please select a PDF, JPEG, or PNG CV file for security screening.');
+      toast.error('Please select a PDF, JPEG, or PNG CV file for security screening.');
       return;
     }
     if (phone && !isValidEthiopianPhone(phone)) {
-      setFormError(ETHIOPIAN_PHONE_FORMAT_MESSAGE);
+      toast.error(ETHIOPIAN_PHONE_FORMAT_MESSAGE);
       return;
     }
     setSubmitting(true);
-    setFormError(null);
     try {
       await registerCandidate({ fullName, email, phone, qualifications, vacancyId, cvFile });
       setShowRegister(false);
@@ -221,7 +219,7 @@ function HrCandidatesContent() {
       setCvFile(null);
       notifyResult('Candidate CV scanned, stored privately, and application recorded.');
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Candidate registration failed.');
+      toast.error(err instanceof Error ? err.message : 'Candidate registration failed.');
     } finally {
       setSubmitting(false);
     }
@@ -229,12 +227,11 @@ function HrCandidatesContent() {
 
   const runAction = async (fn: () => Promise<any>, successMsg: string) => {
     setSubmitting(true);
-    setFormError(null);
     try {
       const res = await fn();
       notifyResult(successMsg, res?.emailDelivery);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Action failed.');
+      toast.error(err instanceof Error ? err.message : 'Action failed.');
     } finally {
       setSubmitting(false);
     }
@@ -279,17 +276,10 @@ function HrCandidatesContent() {
         </Button>
       </div>
 
-      {feedback && (
-        <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl text-xs text-emerald-900 flex items-center gap-3">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>{feedback}</span>
-        </div>
-      )}
-
-      {(error || formError) && (
+      {error && (
         <div className="p-4 bg-red-50 border border-red-200 rounded-2xl text-xs text-red-900 flex items-center gap-3">
           <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
-          <span>{formError || error}</span>
+          <span>{error}</span>
         </div>
       )}
 
@@ -379,7 +369,7 @@ function HrCandidatesContent() {
               <p className="text-[11px] text-slate-400 mt-0.5">
                 Submitted: {activeApp.submittedAtIso ? new Date(activeApp.submittedAtIso).toLocaleString() : activeApp.submittedAt}
                 {activeApp.lastUpdatedAt ? ` · Last Updated: ${new Date(activeApp.lastUpdatedAt).toLocaleString()}` : ''}
-                {` · HR Contact: ${activeApp.hrContactEmail || 'mafedacademyteam@gmail.com'}`}
+                {` · HR Contact: ${activeApp.hrContactEmail || SCHOOL_EMAIL}`}
               </p>
             </div>
             <button type="button" onClick={() => setActiveAppId(null)} className="p-1 text-slate-400 hover:text-slate-700">
@@ -499,7 +489,7 @@ function HrCandidatesContent() {
                   </Button>
                 </div>
                 <p className="text-[11px] text-slate-500">
-                  Replies route directly to <strong className="text-slate-700">{activeApp.hrContactEmail || 'mafedacademyteam@gmail.com'}</strong>.
+                  Replies route directly to <strong className="text-slate-700">{activeApp.hrContactEmail || SCHOOL_EMAIL}</strong>.
                 </p>
                 <Input
                   value={emailSubject}
@@ -872,7 +862,7 @@ function HrCandidatesContent() {
                   <div key={h.id} className="py-2 flex items-center justify-between gap-2">
                     <span>
                       <strong>{h.fromStatus ? `${h.fromStatus} → ${h.toStatus}` : h.toStatus}</strong>{' '}
-                      by <span className="font-semibold text-slate-800">{h.changedByName || h.changedByActorCode || 'SYSTEM'}</span>
+                      by <span className="font-semibold text-slate-800">{h.changedByName || (h.changedByActorCode ? getActorDisplayName(h.changedByActorCode, 'Staff') : 'SYSTEM')}</span>
                       {h.comment ? ` — ${h.comment}` : ''}
                     </span>
                     <span className="text-slate-400 shrink-0">

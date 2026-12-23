@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { extractApiError } from './api-error';
 import { announceDataLoad, onDataRetry } from './section-loader';
-import { invalidateClientCache } from './client-cache';
+import { cachedJsonFetch, expireClientCache, getCachedSnapshot } from './client-cache';
 import { cachedSectionJson, useOptionalPathname } from './route-scope';
 import { createSharedRoleStore } from './shared-role-store';
 
@@ -259,7 +259,17 @@ export interface TeacherGradebookData {
   marksOpen?: boolean;
   /** Why marks cannot be submitted because of the assessment set-up, or null. */
   structureProblem?: string | null;
-  components: { id: string; name: string; maxScore: number; weightPercent: number }[];
+  components: {
+    id: string;
+    name: string;
+    maxScore: number;
+    weightPercent: number;
+    /** Whether the Registrar's mark-entry period for this assessment type is open now. */
+    entryOpen?: boolean;
+    entryClosedReason?: string | null;
+  }[];
+  /** Registrar's mark-entry periods per assessment type (Test / Assignment / Final). */
+  entryWindows?: Array<{ category: string; label: string; opensAt: string | null; closesAt: string | null; open: boolean; reason: string | null }>;
   roster: {
     studentEnrollmentId: string;
     studentCode: string;
@@ -329,11 +339,31 @@ function assignmentSignature(data: TeacherOverviewData): string {
     .join(',')}`;
 }
 
+interface GradebookParams {
+  examinationId?: string;
+  sectionId?: string;
+  subjectId?: string;
+  academicYearId?: string;
+}
+
+function gradebookUrl(params?: GradebookParams): string {
+  const sp = new URLSearchParams();
+  if (params?.examinationId) sp.set('examinationId', params.examinationId);
+  if (params?.sectionId) sp.set('sectionId', params.sectionId);
+  if (params?.subjectId) sp.set('subjectId', params.subjectId);
+  if (params?.academicYearId) sp.set('academicYearId', params.academicYearId);
+  const q = sp.toString();
+  return `/api/v1/teacher/marks${q ? `?${q}` : ''}`;
+}
+
 function useTeacherStoreState(enabled = true) {
   const pathname = useOptionalPathname();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const loadedSlicesRef = useRef<Set<string>>(new Set());
+  /** Slices whose data has been shown before (kept across refreshes; see `blocking` in refresh). */
+  const seenSlicesRef = useRef<Set<string>>(new Set());
+  const blockingLoadsRef = useRef(0);
   const assignmentSignatureRef = useRef<string | null>(null);
   const [overview, setOverview] = useState<TeacherOverviewData | null>(null);
   const [timetable, setTimetable] = useState<TeacherScheduleSlot[]>([]);
@@ -370,22 +400,30 @@ function useTeacherStoreState(enabled = true) {
   } | null>(null);
 
   const refresh = useCallback(
-    async (force = false, quiet = false) => {
+    async (force = false, quiet = false, prefetchPath: string | null = null) => {
       if (!enabled) return;
       if (force) {
+        for (const slice of loadedSlicesRef.current) seenSlicesRef.current.add(slice);
         loadedSlicesRef.current.clear();
-        invalidateClientCache('/api/v1/teacher/');
+        expireClientCache('/api/v1/teacher/');
       }
-      const needed = getTeacherSlices(pathname).filter(
+      const needed = getTeacherSlices(prefetchPath ?? pathname).filter(
         (slice) => force || !loadedSlicesRef.current.has(slice),
       );
       if (needed.length === 0) {
-        setLoading(false);
+        if (!prefetchPath) setLoading(false);
         return;
       }
 
-      if (!quiet) setLoading(true); // a live refresh keeps the current data on screen
-      setError(null);
+      // The loading state is only for data that has never been on screen. A slice shown before keeps its
+      // rows while it reloads (after a save, on retry, on a live event).
+      const blocking = !quiet && needed.some((slice) => !seenSlicesRef.current.has(slice));
+      if (blocking) {
+        blockingLoadsRef.current += 1;
+        setLoading(true);
+      }
+      const showError = prefetchPath ? () => undefined : setError;
+      showError(null);
       const failedSections: string[] = [];
       try {
         const jobs: Array<Promise<void>> = [];
@@ -396,7 +434,7 @@ function useTeacherStoreState(enabled = true) {
                 ({ ok, data, error: errMsg }) => {
                   if (!ok || !data) {
                     failedSections.push('Overview');
-                    setError(errMsg || 'Unable to load Teacher workspace data.');
+                    showError(errMsg || 'Unable to load Teacher workspace data.');
                   } else {
                     setOverview(data);
                     assignmentSignatureRef.current = assignmentSignature(data);
@@ -493,10 +531,11 @@ function useTeacherStoreState(enabled = true) {
         }
         await Promise.all(jobs);
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Unable to synchronize Teacher portal.');
+        showError(err instanceof Error ? err.message : 'Unable to synchronize Teacher portal.');
       } finally {
-        announceDataLoad({ source: 'teacher', failedSections });
-        setLoading(false);
+        if (!prefetchPath) announceDataLoad({ source: 'teacher', failedSections });
+        if (blocking) blockingLoadsRef.current -= 1;
+        if (blocking && blockingLoadsRef.current === 0) setLoading(false);
       }
     },
     [enabled, pathname],
@@ -513,6 +552,7 @@ function useTeacherStoreState(enabled = true) {
   // whenever the tab regains focus; any change in the assignment set reloads every teacher slice.
   useEffect(() => {
     if (!enabled || typeof window === 'undefined') return;
+    if (!getTeacherSlices(pathname).includes('overview')) return;
     let cancelled = false;
     let inFlight = false;
     const check = async () => {
@@ -525,7 +565,7 @@ function useTeacherStoreState(enabled = true) {
         if (cancelled || !ok || !data) return;
         const next = assignmentSignature(data);
         if (assignmentSignatureRef.current !== null && next !== assignmentSignatureRef.current) {
-          await refresh(true);
+          await refresh(true, true);
         } else {
           assignmentSignatureRef.current = next;
           setOverview(data);
@@ -534,19 +574,12 @@ function useTeacherStoreState(enabled = true) {
         inFlight = false;
       }
     };
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') void check();
-    };
-    const timer = window.setInterval(() => void check(), 60_000);
-    window.addEventListener('focus', onVisible);
-    document.addEventListener('visibilitychange', onVisible);
+    const timer = window.setInterval(() => void check(), 120_000);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
-      window.removeEventListener('focus', onVisible);
-      document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [enabled, refresh]);
+  }, [enabled, pathname, refresh]);
 
   const postJson = useCallback(
     async (url: string, body: unknown, method: 'POST' | 'PUT' = 'POST') => {
@@ -560,7 +593,7 @@ function useTeacherStoreState(enabled = true) {
         throw new Error(await extractApiError(res, 'Request failed.'));
       }
       const data = await res.json();
-      await refresh(true);
+      void refresh(true, true); // confirmed by the server: reload in the background
       return data;
     },
     [refresh],
@@ -587,23 +620,16 @@ function useTeacherStoreState(enabled = true) {
     [],
   );
 
-  const loadGradebook = useCallback(
-    async (params?: { examinationId?: string; sectionId?: string; subjectId?: string; academicYearId?: string }): Promise<TeacherGradebookData> => {
-      const sp = new URLSearchParams();
-      if (params?.examinationId) sp.set('examinationId', params.examinationId);
-      if (params?.sectionId) sp.set('sectionId', params.sectionId);
-      if (params?.subjectId) sp.set('subjectId', params.subjectId);
-      if (params?.academicYearId) sp.set('academicYearId', params.academicYearId);
-      const q = sp.toString();
-      const res = await fetch(`/api/v1/teacher/marks${q ? `?${q}` : ''}`, {
-        cache: 'no-store',
-        credentials: 'include',
-      });
-      if (!res.ok) {
-        throw new Error(await extractApiError(res, 'Unable to load classroom gradebook.'));
-      }
-      return await res.json();
-    },
+  /** The mark sheet, always read from the server. */
+  const loadGradebook = useCallback(async (params?: GradebookParams): Promise<TeacherGradebookData> => {
+    const res = await cachedJsonFetch<TeacherGradebookData>(gradebookUrl(params), { force: true });
+    if (!res.ok) throw new Error(res.error || 'Unable to load classroom gradebook.');
+    return res.data;
+  }, []);
+
+  /** The same sheet as last seen, to show (read-only) while the server's copy loads. */
+  const peekGradebook = useCallback(
+    (params?: GradebookParams) => getCachedSnapshot<TeacherGradebookData>(gradebookUrl(params)),
     [],
   );
 
@@ -733,7 +759,7 @@ function useTeacherStoreState(enabled = true) {
         throw new Error(await extractApiError(res, 'Unable to upload teaching material.'));
       }
       const data = await res.json();
-      await refresh();
+      void refresh(true, true); // confirmed by the server: reload in the background
       return data;
     },
     [refresh],
@@ -750,7 +776,7 @@ function useTeacherStoreState(enabled = true) {
         throw new Error(await extractApiError(res, 'Unable to update teaching material.'));
       }
       const data = await res.json();
-      await refresh(true);
+      void refresh(true, true); // confirmed by the server: reload in the background
       return data;
     },
     [refresh],
@@ -767,7 +793,7 @@ function useTeacherStoreState(enabled = true) {
         throw new Error(await extractApiError(res, 'Unable to upload supporting file for assignment.'));
       }
       const data = await res.json();
-      await refresh(true);
+      void refresh(true, true); // confirmed by the server: reload in the background
       return data;
     },
     [refresh],
@@ -785,7 +811,7 @@ function useTeacherStoreState(enabled = true) {
         throw new Error(await extractApiError(res, 'Unable to update assignment status.'));
       }
       const data = await res.json();
-      await refresh(true);
+      void refresh(true, true); // confirmed by the server: reload in the background
       return data;
     },
     [refresh],
@@ -829,6 +855,7 @@ function useTeacherStoreState(enabled = true) {
     profile,
     loadSubmissions,
     loadGradebook,
+    peekGradebook,
     saveDraftMarks,
     saveAllDraftMarks,
     submitMarks,
@@ -847,9 +874,9 @@ function useTeacherStoreState(enabled = true) {
 }
 
 // One store per role section (mounted by the role's layout); see shared-role-store.tsx.
-const sharedTeacherStore = createSharedRoleStore(useTeacherStoreState, (store) => void store.refresh(true), {
-  domains: ['notifications', 'academics', 'results', 'students'],
+const sharedTeacherStore = createSharedRoleStore(useTeacherStoreState, (store) => void store.refresh(true, true), {
+  domains: ['academics', 'results', 'students', 'notifications'],
   refresh: (store) => void store.refresh(true, true),
-});
+}, '/teacher');
 export const TeacherStoreProvider = sharedTeacherStore.Provider;
 export const useTeacherStore = sharedTeacherStore.useStore;

@@ -1,4 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { DEFAULT_PASSING_THRESHOLD, mean, rankCohort, resolveEffectivePassMark } from './academic-calculation.js';
+import { semesterForTerm } from '../academics/course-enrollment.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { GradeScaleService } from './grade-scale.service.js';
 import { AttendanceAbsenceThresholdService } from '../attendance/attendance-absence-threshold.service.js';
@@ -67,7 +69,10 @@ export interface StudentReportCard {
     maxTotalScore: number;
     averageScore: number;
     averagePercentage: number;
-    sectionRank: number;
+    /** False when published results do not yet cover every registered course for the semester. */
+    isComplete?: boolean;
+    /** Null while the student's semester is incomplete (not every registered course has a published total). */
+    sectionRank: number | null;
     totalStudentsInSection: number;
     isPromotedEligible: boolean;
   };
@@ -124,7 +129,10 @@ export class StudentReportCardService {
     const legacyEnrollment = enrollment as unknown as LegacyEnrollmentContext;
     const legacySection = legacyEnrollment.section;
 
-    const [exam, academicYear, grade, section] = await Promise.all([
+    const subjectRepository = this.prisma.subject;
+    const regRepo = (this.prisma as any).studentCourseRegistration;
+    const configRepo = (this.prisma as any).systemConfig;
+    const [exam, academicYear, grade, section, publishedResults, subjects, courseRegs, configRows] = await Promise.all([
       this.prisma.examination.findUnique({ where: { id: examinationId } }),
       legacySection?.academicYear ??
       this.prisma.academicYear?.findUnique({ where: { id: enrollment.academicYearId } }),
@@ -134,47 +142,52 @@ export class StudentReportCardService {
       (enrollment.sectionId
         ? this.prisma.section?.findUnique({ where: { id: enrollment.sectionId } })
         : Promise.resolve(null)),
+      // Fetch published results for this student strictly from current publications (P-8, TC-036)
+      this.prisma.publishedResult.findMany({
+        where: {
+          studentEnrollmentId,
+          resultPublication: {
+            examinationId,
+            isCurrent: true,
+          },
+        },
+      }),
+      subjectRepository && typeof subjectRepository.findMany === 'function'
+        ? subjectRepository.findMany({
+          select: { id: true, name: true, code: true },
+          take: 500,
+        })
+        : [],
+      (regRepo && typeof regRepo.findMany === 'function'
+        ? regRepo.findMany({
+          where: { studentEnrollmentId, status: { not: 'Dropped' } },
+          select: { subjectId: true, maxMarks: true },
+          take: 100,
+        })
+        : []) as Promise<Array<{ subjectId: string; maxMarks: any }>>,
+      (configRepo && typeof configRepo.findMany === 'function'
+        ? configRepo.findMany({
+          where: { key: { in: ['PASSING_SCORE_PERCENTAGE', 'academics.pass_mark'] } },
+          select: { key: true, valueJson: true },
+        })
+        : []) as Promise<any[]>,
     ]);
 
     if (!exam) {
       throw Errors.notFound(`Examination ${examinationId} not found.`);
     }
 
-    // Fetch published results for this student strictly from current publications (P-8, TC-036)
-    const publishedResults = await this.prisma.publishedResult.findMany({
-      where: {
-        studentEnrollmentId,
-        resultPublication: {
-          examinationId,
-          isCurrent: true,
-        },
-      },
-    });
-
-    const subjectRepository = this.prisma.subject;
-    const subjects =
-      subjectRepository && typeof subjectRepository.findMany === 'function'
-        ? await subjectRepository.findMany({
-            select: { id: true, name: true, code: true },
-            take: 500,
-          })
-        : [];
     const subjectById = new Map(subjects.map((subject) => [subject.id, subject]));
 
-    const regRepo = (this.prisma as any).studentCourseRegistration;
-    const courseRegs: Array<{ subjectId: string; maxMarks: any }> =
-      regRepo && typeof regRepo.findMany === 'function'
-        ? await regRepo.findMany({
-            where: { studentEnrollmentId, status: { not: 'Dropped' } },
-            select: { subjectId: true, maxMarks: true },
-            take: 100,
-          })
-        : [];
+
     const maxMarksBySubject = new Map(courseRegs.map((r) => [r.subjectId, Number(r.maxMarks || 100)]));
 
     if (publishedResults.length === 0) {
       throw Errors.notFound('No published results found for this student and examination.');
     }
+
+
+    const defaultPassThreshold = resolveEffectivePassMark(configRows) || DEFAULT_PASSING_THRESHOLD;
 
     // Map subject report entries
     const subjectEntries: SubjectReportEntry[] = [];
@@ -183,7 +196,7 @@ export class StudentReportCardService {
     for (const res of publishedResults) {
       const score = Number(res.finalScore);
       const customMax = maxMarksBySubject.get(res.subjectId) ?? 100;
-      const defaultPassing = Math.round((customMax * 0.5) * 100) / 100;
+      const defaultPassing = Math.round((customMax * (defaultPassThreshold / 100)) * 100) / 100;
       const evalResult = this.gradeScale.evaluateScore(score, defaultPassing, customMax);
       const legacyResult = res as unknown as LegacyPublishedResult;
       const subject = legacyResult.subject ?? subjectById.get(res.subjectId);
@@ -201,17 +214,42 @@ export class StudentReportCardService {
 
       scoreInputs.push({
         subjectId: res.subjectId,
+        subjectCode: subject?.code ?? undefined,
+        subjectName: subject?.name ?? undefined,
         score,
         maxScore: customMax,
+        passingMark: defaultPassing,
       });
     }
 
-    // Calculate numerical totals, percentage average, and promotion status
-    const summaryResult = this.gradeScale.calculateNumericalSummary(scoreInputs);
+    // Calculate numerical totals, percentage average, and unified pass/fail eligibility
+    const summaryResult = this.gradeScale.calculateNumericalSummary(scoreInputs, defaultPassThreshold);
+    const examTermName = (exam as any).term?.name ?? '';
+    const examSemester = examTermName ? semesterForTerm(examTermName) : null;
+    const expectedCourseRegs =
+      examSemester && regRepo && typeof regRepo.findMany === 'function'
+        ? await regRepo.findMany({
+          where: {
+            studentEnrollmentId,
+            status: { not: 'Dropped' },
+            OR: [{ semester: examSemester }, { semester: 'Both' }],
+          },
+          select: { subjectId: true },
+          take: 100,
+        })
+        : courseRegs;
+    const publishedSubjectIds = new Set(publishedResults.map((r) => r.subjectId));
+    const requiredSubjectIds = expectedCourseRegs
+      .map((r: { subjectId?: string }) => r.subjectId)
+      .filter((id: string | undefined): id is string => Boolean(id));
+    const isComplete =
+      requiredSubjectIds.length === 0 ||
+      requiredSubjectIds.every((id: string) => publishedSubjectIds.has(id));
 
     // Calculate Grade/Section Cohort Rank (including Active & Repeating enrollments) & Attendance Summary concurrently
     const [sectionRank, attendanceMetrics] = await Promise.all([
       this.calculateSectionRank(
+        studentEnrollmentId,
         enrollment.sectionId ?? undefined,
         enrollment.academicYearId,
         enrollment.gradeId,
@@ -256,9 +294,10 @@ export class StudentReportCardService {
         maxTotalScore: summaryResult.maxTotalScore,
         averageScore: summaryResult.averageScore,
         averagePercentage: summaryResult.averagePercentage,
-        sectionRank: sectionRank.rank,
+        isComplete,
+        sectionRank: isComplete ? sectionRank.rank : null,
         totalStudentsInSection: sectionRank.totalStudents,
-        isPromotedEligible: summaryResult.isPromotedEligible,
+        isPromotedEligible: isComplete ? summaryResult.isPromotedEligible : false,
       },
       attendance: {
         totalSessions: attendanceMetrics.totalSessions,
@@ -277,6 +316,7 @@ export class StudentReportCardService {
    * Helper to compute a student's rank within their grade cohort (or section fallback), including Active & Repeating students
    */
   private async calculateSectionRank(
+    studentEnrollmentId: string,
     sectionId: string | undefined,
     academicYearId: string | undefined,
     gradeId: string | undefined,
@@ -287,44 +327,72 @@ export class StudentReportCardService {
       academicYearId && gradeId
         ? { academicYearId, gradeId, status: { in: ['Active', 'Repeating', 'Completed'] } }
         : { sectionId, status: { in: ['Active', 'Repeating'] } };
-    const peers = await this.prisma.studentEnrollment.findMany({
-      where: peerFilter,
-      select: { id: true },
-      take: 2000,
-    });
-
-    const totalStudents = peers.length;
-    let rank = 1;
+    const [peers, exam] = await Promise.all([
+      this.prisma.studentEnrollment.findMany({
+        where: peerFilter,
+        select: { id: true },
+        take: 2000,
+      }),
+      this.prisma.examination.findUnique({ where: { id: examinationId }, select: { termId: true } }),
+    ]);
 
     // One query for the whole cohort instead of one sequential query per classmate (N+1).
-    const peerResults =
-      peers.length > 0
-        ? await this.prisma.publishedResult.findMany({
-            where: {
-              studentEnrollmentId: { in: peers.map((peer) => peer.id) },
-              resultPublication: { examinationId, isCurrent: true },
-            },
-            select: { studentEnrollmentId: true, finalScore: true },
-            take: 15000,
-          })
-        : [];
-    const scoresByPeer = new Map<string, number[]>();
-    for (const result of peerResults) {
-      const scores = scoresByPeer.get(result.studentEnrollmentId) ?? [];
-      scores.push(Number(result.finalScore));
-      scoresByPeer.set(result.studentEnrollmentId, scores);
-    }
+    const peerIds = peers.map((peer) => peer.id);
+    if (!peerIds.includes(studentEnrollmentId)) peerIds.push(studentEnrollmentId);
+    const term = exam?.termId ? await this.prisma.term.findUnique({ where: { id: exam.termId } }) : null;
+    const semester = term ? semesterForTerm(term as any) : null;
+    const [peerResults, registrations] = await Promise.all([
+      this.prisma.publishedResult.findMany({
+        where: {
+          studentEnrollmentId: { in: peerIds },
+          resultPublication: { examinationId, isCurrent: true },
+        },
+        select: { studentEnrollmentId: true, subjectId: true, finalScore: true, publishedAt: true },
+        take: 15000,
+      }),
+      semester
+        ? this.prisma.studentCourseRegistration.findMany({
+          where: { studentEnrollmentId: { in: peerIds }, semester, status: { not: 'Dropped' } },
+          select: { studentEnrollmentId: true, subjectId: true },
+        })
+        : Promise.resolve([] as Array<{ studentEnrollmentId: string; subjectId: string }>),
+    ]);
 
-    for (const peer of peers) {
-      const scores = scoresByPeer.get(peer.id) ?? [];
-      if (scores.length > 0) {
-        const sum = scores.reduce((s, score) => s + score, 0);
-        const peerAvg = sum / scores.length;
-        if (peerAvg > studentAvgScore) {
-          rank++;
-        }
-      }
+    // Same rule as the student portal, the Registrar, Grade Head and Department Head views: one total per course
+    // (the newest published row when a course was re-published), a semester average only when every registered
+    // course has a published total, competition ranking (equal averages share a rank), and students with an
+    // incomplete semester are not ranked.
+    const latest = new Map<string, { enrollmentId: string; subjectId: string; score: number; at: number }>();
+    for (const r of peerResults) {
+      const key = `${r.studentEnrollmentId}|${r.subjectId}`;
+      const at = r.publishedAt ? new Date(r.publishedAt).getTime() : 0;
+      const prev = latest.get(key);
+      if (!prev || prev.at < at) latest.set(key, { enrollmentId: r.studentEnrollmentId, subjectId: r.subjectId, score: Number(r.finalScore), at });
     }
+    const totals = new Map<string, Map<string, number>>();
+    for (const r of latest.values()) {
+      const m = totals.get(r.enrollmentId) ?? new Map<string, number>();
+      m.set(r.subjectId, r.score);
+      totals.set(r.enrollmentId, m);
+    }
+    const registered = new Map<string, Set<string>>();
+    for (const r of registrations) {
+      const set = registered.get(r.studentEnrollmentId) ?? new Set<string>();
+      set.add(r.subjectId);
+      registered.set(r.studentEnrollmentId, set);
+    }
+    const averages = new Map<string, number | null>();
+    for (const id of peerIds) {
+      const subjectTotals = totals.get(id);
+      if (!subjectTotals || subjectTotals.size === 0) continue;
+      const expected = registered.get(id);
+      const complete = !expected || [...expected].every((sid) => subjectTotals.has(sid));
+      averages.set(id, complete ? mean([...subjectTotals.values()]) : null);
+    }
+    void studentAvgScore; // the student's own average comes from the same published rows as everyone else's
+    const { ranks, rankedCount } = rankCohort(averages);
+    const rank = ranks.get(studentEnrollmentId) ?? null;
+    const totalStudents = rankedCount;
 
     return { rank, totalStudents };
   }

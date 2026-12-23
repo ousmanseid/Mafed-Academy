@@ -9,6 +9,7 @@ import {
   UseGuards,
   HttpCode,
   ForbiddenException,
+  Optional,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
@@ -17,9 +18,11 @@ import { SessionService, type SmisSession } from './session.service.js';
 import { MfaService } from './mfa.service.js';
 import { RateLimiterService } from '../common/guards/rate-limiter.service.js';
 import { normalizePhoneOnWrite } from '../common/phone-input.js';
+import { addisTodayDateOnly, isDateOnlyRangeActive } from '../common/date-only.js';
 import { RateLimiterGuard, AuthRateLimit } from '../common/guards/rate-limiter.guard.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
+import { IamMailerService } from '../iam/iam-mailer.service.js';
 import { PublicRoute, SkipSessionHydration, CurrentSession } from './decorators/auth.decorators.js';
 import {
   ActorCode,
@@ -50,7 +53,6 @@ export const ACTOR_DASHBOARDS: Record<string, string> = {
   [ActorCode.ACT_13]: '/applicant',
   [ActorCode.ACT_14]: '/it-support',
   [ActorCode.ACT_15]: '/board',
-  [ActorCode.ACT_16]: '/auditor',
 };
 
 const LOCKOUT_MAX_ATTEMPTS = 5;
@@ -77,6 +79,7 @@ export class AuthController {
     private readonly rateLimiter: RateLimiterService,
     private readonly prisma: PrismaService,
     private readonly audit: AuditLogService,
+    @Optional() private readonly mailer?: IamMailerService,
   ) { }
 
   private withDbRetry<T>(op: () => Promise<T>): Promise<T> {
@@ -327,8 +330,7 @@ export class AuthController {
       .filter(
         (apt) =>
           apt.status === 'Active' &&
-          apt.startDate.getTime() <= nowMs &&
-          apt.endDate.getTime() >= nowMs,
+          isDateOnlyRangeActive(apt.startDate, apt.endDate),
       );
 
     const user = {
@@ -389,14 +391,14 @@ export class AuthController {
     if (!personId || !this.prisma.appointment?.findMany) {
       return [];
     }
-    const now = new Date();
+    const today = addisTodayDateOnly();
     const rows = await this.withDbRetry(() =>
       this.prisma.appointment.findMany({
         where: {
           employee: { personId },
           status: 'Active',
-          startDate: { lte: now },
-          endDate: { gte: now },
+          startDate: { lte: today },
+          endDate: { gte: today },
         },
         select: {
           id: true,
@@ -719,22 +721,24 @@ export class AuthController {
     }
 
     if (user && (user.status === 'Suspended' || user.status === 'Archived')) {
-      await this.recordLoginAttempt({
-        userId: user.id,
-        identifier,
-        outcome: 'Suspended',
-        ipAddress: req.ip,
-        userAgent: req.headers['user-agent'],
-      });
-      await this.audit.log({
-        entityType: 'UserAccount',
-        entityId: user.id,
-        eventCategory: 'Auth',
-        action: 'LOGIN_BLOCKED_INACTIVE',
-        actorUserId: user.id,
-        ipAddress: req.ip,
-        afterState: { status: user.status },
-      });
+      await Promise.all([
+        this.recordLoginAttempt({
+          userId: user.id,
+          identifier,
+          outcome: 'Suspended',
+          ipAddress: req.ip,
+          userAgent: req.headers['user-agent'],
+        }),
+        this.audit.log({
+          entityType: 'UserAccount',
+          entityId: user.id,
+          eventCategory: 'Auth',
+          action: 'LOGIN_BLOCKED_INACTIVE',
+          actorUserId: user.id,
+          ipAddress: req.ip,
+          afterState: { status: user.status },
+        }),
+      ]);
       throw Errors.forbidden(
         'This account is currently suspended or archived. Contact your system administrator.',
         'ACCOUNT_SUSPENDED',
@@ -759,28 +763,30 @@ export class AuthController {
       const nextFailures = (user.failedLoginCount ?? 0) + 1;
       const shouldLock = lockResult.isLocked || nextFailures >= LOCKOUT_MAX_ATTEMPTS;
 
-      if (this.prisma.userAccount?.update) {
-        await this.prisma.userAccount.update({
-          where: { id: user.id },
-          data: {
-            failedLoginCount: nextFailures,
-            ...(shouldLock
-              ? {
-                status: 'Locked',
-                lockedUntil: new Date(Date.now() + LOCKOUT_DURATION_MS),
-              }
-              : {}),
-          },
-        });
-      }
-
-      await this.recordLoginAttempt({
-        userId: user.id,
-        identifier,
-        outcome: shouldLock ? 'Locked' : 'FailedCredentials',
-        ipAddress: req.ip,
-        userAgent: req.headers['user-agent'],
-      });
+      // The failure count (or lock) and the login history row are independent; both are saved before the answer.
+      await Promise.all([
+        this.prisma.userAccount?.update
+          ? this.prisma.userAccount.update({
+              where: { id: user.id },
+              data: {
+                failedLoginCount: nextFailures,
+                ...(shouldLock
+                  ? {
+                    status: 'Locked',
+                    lockedUntil: new Date(Date.now() + LOCKOUT_DURATION_MS),
+                  }
+                  : {}),
+              },
+            })
+          : null,
+        this.recordLoginAttempt({
+          userId: user.id,
+          identifier,
+          outcome: shouldLock ? 'Locked' : 'FailedCredentials',
+          ipAddress: req.ip,
+          userAgent: req.headers['user-agent'],
+        }),
+      ]);
 
       if (shouldLock) {
         await this.audit.log({
@@ -792,6 +798,24 @@ export class AuthController {
           ipAddress: req.ip,
           afterState: { failedLoginCount: nextFailures },
         });
+        // Security alert to the account owner, sent in the background; once per lockout period.
+        const lockedUntil = new Date(Date.now() + LOCKOUT_DURATION_MS);
+        const ownerEmail = (user.email || user.person?.primaryEmail || '').trim();
+        if (this.mailer && ownerEmail && this.mailer.isValidEmail(ownerEmail)) {
+          void this.mailer
+            .sendSecurityAlertEmail({
+              toEmail: ownerEmail,
+              title: 'Your account was locked',
+              details:
+                `Your Mafed Academy account (${user.username}) was locked after ${nextFailures} unsuccessful sign-in attempts. ` +
+                `It unlocks automatically at ${lockedUntil.toISOString().slice(11, 16)} UTC (15 minutes). ` +
+                'If this was you, wait and sign in again or use "Forgot Password". If it was not you, contact the school at once.',
+              dedupeKey: `account-locked:${user.id}`,
+              dedupeWindowMs: LOCKOUT_DURATION_MS,
+              targetEntityId: user.id,
+            })
+            .catch(() => undefined);
+        }
         throw Errors.forbidden(
           'Account is now locked due to 5 consecutive failed attempts (BR-032, TC-083).',
           'ACCOUNT_LOCKED',
@@ -1225,30 +1249,44 @@ export class AuthController {
       },
     });
 
-    // Permanently invalidate any outstanding activation / temporary-credential tokens once user rotates password
-    if (typeof (this.prisma as any).activationToken?.updateMany === 'function') {
-      await this.prisma.activationToken.updateMany({
-        where: { userId: user.id, consumedAt: null },
-        data: { consumedAt: new Date() },
-      });
+    await Promise.all([
+      // Permanently invalidate any outstanding activation / temporary-credential tokens once user rotates password
+      typeof (this.prisma as any).activationToken?.updateMany === 'function'
+        ? this.prisma.activationToken.updateMany({
+            where: { userId: user.id, consumedAt: null },
+            data: { consumedAt: new Date() },
+          })
+        : null,
+      this.sessionService.revokeAllUserSessions(
+        user.id,
+        'PasswordRotated',
+        session.id,
+      ),
+      this.audit.log({
+        entityType: 'UserAccount',
+        entityId: user.id,
+        eventCategory: 'Auth',
+        action: 'PASSWORD_CHANGED',
+        actorUserId: user.id,
+        actorCode: session.actorCode,
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      }),
+    ]);
+
+    if (this.mailer && typeof this.mailer.sendPasswordChangedNotice === 'function') {
+      const notifyEmail = (user.email || session.email || '').trim();
+      if (notifyEmail) {
+        void this.mailer
+          .sendPasswordChangedNotice({
+            toEmail: notifyEmail,
+            fullName: session.name || user.username,
+            username: user.username,
+            source: 'password_change',
+          })
+          .catch(() => undefined);
+      }
     }
-
-    await this.sessionService.revokeAllUserSessions(
-      user.id,
-      'PasswordRotated',
-      session.id,
-    );
-
-    await this.audit.log({
-      entityType: 'UserAccount',
-      entityId: user.id,
-      eventCategory: 'Auth',
-      action: 'PASSWORD_CHANGED',
-      actorUserId: user.id,
-      actorCode: session.actorCode,
-      ipAddress: req.ip,
-      userAgent: req.headers['user-agent'],
-    });
 
     return {
       success: true,

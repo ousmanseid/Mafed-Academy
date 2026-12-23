@@ -2,7 +2,8 @@
 
 import React, { useState } from 'react';
 import { useItSupportStore } from '@/lib/use-itsupport-store';
-import { ClipboardCheck, Plus, CheckCircle2, AlertTriangle, Loader2 } from 'lucide-react';
+import { ClipboardCheck, Plus, AlertTriangle, Loader2 } from 'lucide-react';
+import { toast } from '@/lib/toast';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -11,8 +12,6 @@ export default function ItSupportTicketsPage() {
   const { tickets, loading, error, createTicket, updateTicketStatus } = useItSupportStore();
   const [isCreating, setIsCreating] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
 
   const [category, setCategory] = useState('Hardware');
   const [summary, setSummary] = useState('');
@@ -21,28 +20,28 @@ export default function ItSupportTicketsPage() {
     e.preventDefault();
     if (summary.trim().length < 5) return;
     setSubmitting(true);
-    setFormError(null);
     try {
       await createTicket({ category, summary: summary.trim() });
-      setFeedback('Support incident logged in PostgreSQL.');
+      toast.success('Support incident logged in PostgreSQL.');
       setIsCreating(false);
       setSummary('');
-      setTimeout(() => setFeedback(null), 3500);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to create ticket.');
+      toast.error(err instanceof Error ? err.message : 'Unable to create ticket.');
     } finally {
       setSubmitting(false);
     }
   };
 
   const handleStatus = async (id: string, status: string) => {
-    setFormError(null);
+    if (submitting) return;
+    setSubmitting(true);
     try {
       await updateTicketStatus(id, status);
-      setFeedback(`Ticket moved to ${status}.`);
-      setTimeout(() => setFeedback(null), 3000);
+      toast.success(`Ticket moved to ${status}.`);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to update ticket.');
+      toast.error(err instanceof Error ? err.message : 'Unable to update ticket.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -70,17 +69,10 @@ export default function ItSupportTicketsPage() {
         </Button>
       </div>
 
-      {feedback && (
-        <div className="bg-[#F2F4FA] border border-[#D4DCF0] rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0B1843]">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{feedback}</span>
-        </div>
-      )}
-
-      {(error || formError) && (
+      {error && (
         <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-red-700">
           <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span>{formError || error}</span>
+          <span>{error}</span>
         </div>
       )}
 
@@ -151,21 +143,21 @@ export default function ItSupportTicketsPage() {
               {t.status !== 'Closed' && (
                 <div className="flex flex-wrap gap-2 shrink-0">
                   {t.status === 'Open' && (
-                    <Button size="sm" variant="outline" onClick={() => void handleStatus(t.id, 'InProgress')} className="text-xs font-bold cursor-pointer">
+                    <Button size="sm" variant="outline" disabled={submitting} onClick={() => void handleStatus(t.id, 'InProgress')} className="text-xs font-bold cursor-pointer">
                       Start Triage
                     </Button>
                   )}
                   {['Open', 'InProgress'].includes(t.status) && (
-                    <Button size="sm" variant="outline" onClick={() => void handleStatus(t.id, 'EscalatedToSuperAdmin')} className="text-amber-800 border-amber-200 text-xs font-bold cursor-pointer">
+                    <Button size="sm" variant="outline" disabled={submitting} onClick={() => void handleStatus(t.id, 'EscalatedToSuperAdmin')} className="text-amber-800 border-amber-200 text-xs font-bold cursor-pointer">
                       Escalate → Super Admin
                     </Button>
                   )}
                   {t.status !== 'Resolved' && (
-                    <Button size="sm" onClick={() => void handleStatus(t.id, 'Resolved')} className="bg-emerald-600 text-white text-xs font-bold cursor-pointer">
+                    <Button size="sm" disabled={submitting} onClick={() => void handleStatus(t.id, 'Resolved')} className="bg-emerald-600 text-white text-xs font-bold cursor-pointer">
                       Resolve
                     </Button>
                   )}
-                  <Button size="sm" variant="outline" onClick={() => void handleStatus(t.id, 'Closed')} className="text-xs font-bold cursor-pointer">
+                  <Button size="sm" variant="outline" disabled={submitting} onClick={() => void handleStatus(t.id, 'Closed')} className="text-xs font-bold cursor-pointer">
                     Close
                   </Button>
                 </div>

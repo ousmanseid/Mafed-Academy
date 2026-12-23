@@ -149,7 +149,7 @@ export class KelemeContextResolverService {
     if (roleSet.has(ActorCode.ACT_11)) {
       routes.push(
         '• Student Portal: /student',
-        '• My Timetable, Attendance, Assignments, Exams & Results: /student/timetable · /student/attendance · /student/assignments · /student/examinations · /student/results',
+        '• My Timetable, Attendance, Assignments & Results: /student/timetable · /student/attendance · /student/assignments · /student/results',
         '• My Tuition Fees & Service Requests: /student/finance · /student/requests',
       );
     }
@@ -158,9 +158,6 @@ export class KelemeContextResolverService {
     }
     if (roleSet.has(ActorCode.ACT_15)) {
       routes.push('• School Board Governance Portal: /board');
-    }
-    if (roleSet.has(ActorCode.ACT_16)) {
-      routes.push('• Institutional Audit Portal: /admin/super/audit');
     }
 
     return routes.join('\n');

@@ -60,7 +60,10 @@ export interface AttendanceRecordItem {
   sessionType: 'Morning' | 'Afternoon' | 'Full Day';
   periodNo?: number;
   subjectName?: string;
+  subjectCode?: string;
   teacherName?: string;
+  /** Teacher assigned to the course, section and year; empty when none is assigned. */
+  instructorName?: string;
   status: 'Present' | 'AbsentUnexcused' | 'AbsentExcused' | 'Late' | 'PartialDay' | 'PendingReview';
   recordedByTeacher: string;
   explanationSubmitted?: boolean;
@@ -103,30 +106,6 @@ export interface AssignmentItem {
   };
 }
 
-export interface ExaminationScheduleItem {
-  id: string;
-  title: string;
-  subjectName: string;
-  examType: 'Test' | 'Final' | 'National Model' | 'Practical';
-  date: string;
-  startTime: string;
-  durationMinutes: number;
-  classroomVenue: string;
-  maxMarks: number;
-  instructions: string;
-  isPublished: boolean;
-  subjectCode?: string;
-  paperTitle?: string;
-  time?: string;
-  hall?: string;
-  seatNumber?: string;
-  invigilator?: string;
-  allowedAids?: string[];
-  /** Examination window (from the examination setup) when no per-paper sitting is scheduled. */
-  windowStart?: string;
-  windowEnd?: string;
-}
-
 export interface PublishedResultItem {
   id: string;
   subjectName: string;
@@ -134,7 +113,6 @@ export interface PublishedResultItem {
   teacherName: string;
   credits: number;
   assignmentScore: number; // Max 20
-  midtermScore: number; // Max 30
   finalExamScore: number; // Max 50
   totalScore: number; // Max 100
   letterGrade: string;
@@ -263,7 +241,6 @@ export const INITIAL_ATTENDANCE_RECORDS: AttendanceRecordItem[] = []; // ZERO-MO
 
 export const INITIAL_ASSIGNMENTS: AssignmentItem[] = []; // ZERO-MOCK: fabricated records removed
 
-export const INITIAL_EXAMINATIONS: ExaminationScheduleItem[] = []; // ZERO-MOCK: fabricated records removed
 
 export const INITIAL_PUBLISHED_RESULTS: PublishedResultItem[] = []; // ZERO-MOCK: fabricated records removed
 

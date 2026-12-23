@@ -5,19 +5,50 @@ import { Award, Plus, Trash2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { HistoryEntry, PreviousHistoryPlan, HistorySlot } from '@/components/academics/academic-record-views';
 import { extractApiError } from './types';
+import { HistoryCoursePicker, useGradeCourses } from './history-course-picker';
+import { toast } from '@/lib/toast';
 
 type SourceKind = 'TransferHistorical' | 'DirectEntry';
 type Semester = 'Semester 1' | 'Semester 2';
 
 interface SubjectRow {
+  /** The MAFED course (course storage) this row records marks for. */
+  subjectId: string;
   subjectName: string;
   semester1: string;
   semester2: string;
+  /**
+   * A yearly average printed on an already-saved source report card. It is kept as source data and sent back
+   * unchanged; it is never typed: the yearly average shown in the form is calculated from the semester marks.
+   */
   yearlyAverage: string;
   maxMarks: string;
 }
 
-const emptyRow = (): SubjectRow => ({ subjectName: '', semester1: '', semester2: '', yearlyAverage: '', maxMarks: '100' });
+/** Yearly course average: the mean of the semester marks entered (the server's annual merge uses the same rule). */
+function courseYearly(r: SubjectRow, semesters: Semester[]): number | null {
+  const vals = semesters
+    .map((s) => toNum(r[s === 'Semester 1' ? 'semester1' : 'semester2']))
+    .filter((v): v is number => v !== null && Number.isFinite(v));
+  return vals.length ? Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 100) / 100 : null;
+}
+
+/** Semester average across courses: total marks / total "out of" × 100 (the server stores the same figure). */
+function semesterAverage(rows: SubjectRow[], semester: Semester): number | null {
+  const key = semester === 'Semester 1' ? 'semester1' : 'semester2';
+  let total = 0;
+  let max = 0;
+  for (const r of rows) {
+    const v = toNum(r[key]);
+    const m = toNum(r.maxMarks) ?? 100;
+    if (!r.subjectId || v === null || !Number.isFinite(v) || !Number.isFinite(m) || m <= 0) continue;
+    total += Math.round(v * 100) / 100;
+    max += Math.round(m * 100) / 100;
+  }
+  return max > 0 ? Math.round((total / max) * 10000) / 100 : null;
+}
+
+const emptyRow = (): SubjectRow => ({ subjectId: '', subjectName: '', semester1: '', semester2: '', yearlyAverage: '', maxMarks: '100' });
 const toNum = (v: string) => (v.trim() === '' ? null : Number(v));
 const str = (v: number | string | null | undefined) => (v === null || v === undefined ? '' : String(v));
 const YEAR_RE = /^(\d{4})\s*[-/]\s*(\d{4})$/;
@@ -79,10 +110,10 @@ export function PreviousRecordsEditor({
   const [rows, setRows] = useState<SubjectRow[]>([emptyRow()]);
   const [s1Rank, setS1Rank] = useState('');
   const [s2Rank, setS2Rank] = useState('');
-  const [annualAverage, setAnnualAverage] = useState('');
   const [overallRank, setOverallRank] = useState('');
   const [promotionStatus, setPromotionStatus] = useState('');
   const [saving, setSaving] = useState(false);
+  const [departmentFilter, setDepartmentFilter] = useState('');
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
   const reset = (next: Target | null) => {
@@ -90,7 +121,6 @@ export function PreviousRecordsEditor({
     setRows([emptyRow()]);
     setS1Rank('');
     setS2Rank('');
-    setAnnualAverage('');
     setOverallRank('');
     setPromotionStatus('');
     setMinistryScore('');
@@ -126,17 +156,17 @@ export function PreviousRecordsEditor({
     setRows(
       editing.subjects.length
         ? editing.subjects.map((s) => ({
-            subjectName: s.subjectName,
-            semester1: str(s.semester1),
-            semester2: str(s.semester2),
-            yearlyAverage: str(s.yearlyAverage),
-            maxMarks: str(s.maxMarks || 100),
-          }))
+          subjectId: s.subjectId ?? '',
+          subjectName: s.subjectName,
+          semester1: str(s.semester1),
+          semester2: str(s.semester2),
+          yearlyAverage: str(s.yearlyAverage),
+          maxMarks: str(s.maxMarks || 100),
+        }))
         : [emptyRow()],
     );
     setS1Rank(str(editing.semester1?.rank));
     setS2Rank(str(editing.semester2?.rank));
-    setAnnualAverage(str(editing.yearly?.average));
     setOverallRank(str(editing.yearly?.rank));
     setPromotionStatus(editing.promotionStatus || '');
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -152,6 +182,22 @@ export function PreviousRecordsEditor({
     if (fixedYear && !editing) setAcademicYear(fixedYear.replace('-', '/'));
   }, [fixedYear, editing]);
 
+  const gradeCourses = useGradeCourses(target?.kind === 'report' ? target.gradeNumber : null);
+  const takenIds = useMemo(() => new Set(rows.map((r) => r.subjectId).filter(Boolean)), [rows]);
+  // Rows saved before course linking have a name but no course: match the name to the grade's course once loaded.
+  useEffect(() => {
+    if (!gradeCourses.courses.length) return;
+    setRows((prev) =>
+      prev.some((r) => !r.subjectId && r.subjectName)
+        ? prev.map((r) => {
+          if (r.subjectId || !r.subjectName) return r;
+          const m = gradeCourses.courses.find((c) => c.name.toLowerCase() === r.subjectName.trim().toLowerCase());
+          return m ? { ...r, subjectId: m.id, subjectName: m.name } : r;
+        })
+        : prev,
+    );
+  }, [gradeCourses.courses]);
+
   const update = (idx: number, patch: Partial<SubjectRow>) => setRows((prev) => prev.map((r, i) => (i === idx ? { ...r, ...patch } : r)));
 
   const validate = (): string | null => {
@@ -163,22 +209,30 @@ export function PreviousRecordsEditor({
       if (score === null || !Number.isFinite(score) || score < 0 || score > 100) return 'Enter the Grade 8 Ministry examination result: one score between 0 and 100.';
       return null;
     }
-    const filled = rows.filter((r) => r.subjectName.trim());
-    if (filled.length === 0) return 'Add at least one subject.';
+    const unlinked = rows.find((r) => !r.subjectId && (r.subjectName.trim() || r.semester1.trim() || r.semester2.trim()));
+    if (unlinked) {
+      return unlinked.subjectName.trim()
+        ? `"${unlinked.subjectName.trim()}" is not a registered course of this grade. Select the matching course from course storage.`
+        : 'Select a course for every row that has marks.';
+    }
+    const filled = rows.filter((r) => r.subjectId);
+    if (filled.length === 0) return 'Add at least one course.';
     const names = new Set<string>();
     for (const r of filled) {
-      const key = r.subjectName.trim().toLowerCase();
+      const key = r.subjectId;
       if (names.has(key)) return `${r.subjectName.trim()} is listed twice.`;
       names.add(key);
-      const max = toNum(r.maxMarks) ?? 100;
-      if (!Number.isFinite(max) || max <= 0 || max > 1000) return `Invalid "out of" value for ${r.subjectName.trim()}.`;
-      for (const k of ['semester1', 'semester2', 'yearlyAverage'] as const) {
+      // Previous-school marks preserve their original mark and grading scale (default out of 100).
+      const parsedScale = toNum(r.maxMarks);
+      const max = parsedScale === null ? 100 : parsedScale;
+      if (!Number.isFinite(max) || max <= 0 || max > 1000) {
+        return `${r.subjectName.trim()}: grading scale must be a positive number up to 1000.`;
+      }
+      for (const k of ['semester1', 'semester2'] as const) {
         const v = toNum(r[k]);
         if (v !== null && (!Number.isFinite(v) || v < 0 || v > max)) return `${r.subjectName.trim()}: marks must be between 0 and ${max}.`;
       }
     }
-    const avg = toNum(annualAverage);
-    if (avg !== null && (!Number.isFinite(avg) || avg < 0 || avg > 100)) return 'The yearly average must be between 0 and 100.';
     const anyMarks = filled.some((r) => semesters.some((s) => r[s === 'Semester 1' ? 'semester1' : 'semester2'].trim() !== ''));
     if (!anyMarks) return `Enter ${semesters.join(' and/or ')} marks for at least one subject.`;
     return null;
@@ -199,13 +253,14 @@ export function PreviousRecordsEditor({
     if (target.kind === 'ministry') {
       records.push({ ...base, sourceType: 'MinistryExam', termName: 'Ministry Examination', semesterRank: overallRank || null, ministryScore: toNum(ministryScore), subjects: [] });
     } else {
-      const filled = rows.filter((r) => r.subjectName.trim());
-      const annual = { annualAverage: toNum(annualAverage), overallRank: overallRank || null, promotionStatus: promotionStatus || undefined };
+      const filled = rows.filter((r) => r.subjectId);
+      // Averages are never sent: the server calculates semester and yearly averages from the marks.
+      const annual = { overallRank: overallRank || null, promotionStatus: promotionStatus || undefined };
       for (const sem of semesters) {
         const key = sem === 'Semester 1' ? 'semester1' : 'semester2';
         const subjects = filled
           .filter((r) => r[key].trim() !== '')
-          .map((r) => ({ subjectName: r.subjectName.trim(), score: toNum(r[key]), maxMarks: toNum(r.maxMarks) ?? 100, yearlyAverage: toNum(r.yearlyAverage) }));
+          .map((r) => ({ subjectId: r.subjectId, subjectName: r.subjectName.trim(), score: toNum(r[key]), maxMarks: toNum(r.maxMarks) ?? 100 }));
         if (subjects.length) {
           records.push({ ...base, sourceType: source, termName: sem, semesterRank: (sem === 'Semester 1' ? s1Rank : s2Rank) || null, subjects, ...annual });
         }
@@ -221,14 +276,15 @@ export function PreviousRecordsEditor({
       });
       const json = await res.json().catch(() => null);
       if (!res.ok || json?.success === false) {
-        setMessage({ ok: false, text: extractApiError(json, 'Could not save previous records') });
+        const err = extractApiError(json, 'Could not save previous records');
+        toast.error('Previous record not saved', { description: err });
         return;
       }
       const text =
         target.kind === 'ministry'
           ? `${editing ? 'Updated' : 'Saved'} the Grade 8 Ministry examination result: ${ministryScore} / 100.`
           : `${editing ? 'Updated' : 'Saved'} the ${gradeLevel} report card (${records.map((r) => r.termName).join(' & ')}, ${base.academicYear}).`;
-      setMessage({ ok: true, text });
+      toast.success('Previous academic record saved', { description: text });
       if (!editing) reset(null);
       await onSaved?.(text);
     } finally {
@@ -349,15 +405,38 @@ export function PreviousRecordsEditor({
             </div>
           ) : (
             <>
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-2">
+                <span className="text-[10px] font-bold uppercase text-slate-500">
+                  Grade {target?.kind === 'report' ? target.gradeNumber : ''} courses from course storage
+                </span>
+                <select
+                  value={departmentFilter}
+                  onChange={(e) => setDepartmentFilter(e.target.value)}
+                  className={`${input} bg-white`}
+                  aria-label="Filter courses by department"
+                >
+                  <option value="">All departments</option>
+                  {gradeCourses.departments.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </select>
+                <span className="text-[11px] text-slate-500">
+                  {gradeCourses.loading ? 'Loading courses…' : gradeCourses.error ?? `${gradeCourses.courses.length} courses available`}
+                </span>
+              </div>
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[520px]">
                   <thead className="text-[10px] uppercase text-slate-500">
                     <tr>
-                      <th className="text-left py-1">Subject</th>
+                      <th className="text-left py-1">Course</th>
                       {semesters.map((s) => (
                         <th key={s} className="text-right py-1">{s}</th>
                       ))}
-                      <th className="text-right py-1">Yearly avg.</th>
+                      {semesters.length === 2 && (
+                        <th className="text-right py-1" title="Calculated automatically from the two semester marks">Yearly avg. (auto)</th>
+                      )}
                       <th className="text-right py-1">Out of</th>
                       <th />
                     </tr>
@@ -366,21 +445,52 @@ export function PreviousRecordsEditor({
                     {rows.map((r, idx) => (
                       <tr key={idx}>
                         <td className="py-1 pr-2">
-                          <input value={r.subjectName} onChange={(e) => update(idx, { subjectName: e.target.value })} placeholder="Subject" className={`${input} w-full`} aria-label={`Subject ${idx + 1}`} />
+                          <HistoryCoursePicker
+                            courses={gradeCourses.courses}
+                            value={r.subjectId}
+                            departmentId={departmentFilter}
+                            takenIds={takenIds}
+                            label={`Course ${idx + 1}`}
+                            onChange={(c) => update(idx, { subjectId: c?.id ?? '', subjectName: c?.name ?? '' })}
+                          />
+                          {!r.subjectId && r.subjectName && (
+                            <p className="mt-0.5 text-[10px] text-amber-700">Saved as “{r.subjectName}”: select the matching course.</p>
+                          )}
                         </td>
                         {semesters.map((s) => {
                           const k = s === 'Semester 1' ? 'semester1' : 'semester2';
+                          const maxScale = toNum(r.maxMarks) ?? 100;
                           return (
                             <td key={s} className="py-1 px-1">
-                              <input type="number" step="0.01" min="0" value={r[k]} onChange={(e) => update(idx, { [k]: e.target.value })} className={`${input} w-20 text-right font-mono`} aria-label={`${s} mark ${idx + 1}`} />
+                              <input type="number" step="0.01" min="0" max={maxScale > 0 ? maxScale : 1000} value={r[k]} onChange={(e) => update(idx, { [k]: e.target.value })} className={`${input} w-20 text-right font-mono`} aria-label={`${s} mark ${idx + 1}`} />
                             </td>
                           );
                         })}
-                        <td className="py-1 px-1">
-                          <input type="number" step="0.01" min="0" value={r.yearlyAverage} onChange={(e) => update(idx, { yearlyAverage: e.target.value })} className={`${input} w-20 text-right font-mono`} />
-                        </td>
-                        <td className="py-1 px-1">
-                          <input type="number" min="1" value={r.maxMarks} onChange={(e) => update(idx, { maxMarks: e.target.value })} className={`${input} w-16 text-right font-mono`} />
+                        {semesters.length === 2 && (
+                          <td className="py-1 px-1 text-right font-mono text-slate-700" data-testid={`yearly-auto-${idx}`}>
+                            {courseYearly(r, semesters) ?? '—'}
+                            {r.yearlyAverage && toNum(r.yearlyAverage) !== courseYearly(r, semesters) && (
+                              <span className="block text-[9px] text-slate-400" title="As printed on the source report card (kept as source data)">
+                                printed {r.yearlyAverage}
+                              </span>
+                            )}
+                          </td>
+                        )}
+                        <td className="py-1 px-1 text-right font-mono text-slate-700">
+                          <div className="inline-flex items-center justify-end gap-1">
+                            <span className="text-slate-400">/</span>
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="1"
+                              max="1000"
+                              value={r.maxMarks}
+                              onChange={(e) => update(idx, { maxMarks: e.target.value })}
+                              className={`${input} w-16 text-right font-mono`}
+                              aria-label={`Grading scale out of for row ${idx + 1}`}
+                              title="Original grading scale on the source report card (e.g. 100, 60, 50)"
+                            />
+                          </div>
                         </td>
                         <td className="py-1 pl-1">
                           <button type="button" aria-label="Remove subject" onClick={() => setRows((p) => (p.length > 1 ? p.filter((_, i) => i !== idx) : p))} className="text-rose-600 p-1">
@@ -392,30 +502,47 @@ export function PreviousRecordsEditor({
                   </tbody>
                 </table>
                 <button type="button" onClick={() => setRows((p) => [...p, emptyRow()])} className="mt-1 text-[#0B1843] font-bold hover:underline inline-flex items-center gap-1">
-                  <Plus className="w-3.5 h-3.5" /> Add subject
+                  <Plus className="w-3.5 h-3.5" /> Add course
                 </button>
+              </div>
+              <div className="flex flex-wrap gap-3 rounded-lg bg-slate-50 border border-slate-100 px-3 py-2 text-[11px] text-slate-600" data-testid="history-auto-averages">
+                {semesters.map((s) => (
+                  <span key={s}>
+                    {s} average: <strong className="font-mono text-slate-900">{semesterAverage(rows, s) ?? '—'}</strong>
+                  </span>
+                ))}
+                {semesters.length === 2 && (
+                  <span>
+                    Yearly average:{' '}
+                    <strong className="font-mono text-slate-900">
+                      {(() => {
+                        const a = semesterAverage(rows, 'Semester 1');
+                        const b = semesterAverage(rows, 'Semester 2');
+                        const v = [a, b].filter((x): x is number => x !== null);
+                        return v.length ? Math.round((v.reduce((x, y) => x + y, 0) / v.length) * 100) / 100 : '—';
+                      })()}
+                    </strong>
+                  </span>
+                )}
+                <span className="text-slate-400">Calculated automatically from the marks. Ranks are only copied from the source report card.</span>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
                 {semesters.includes('Semester 1') && (
                   <label className="space-y-1">
-                    <span className="text-[10px] font-bold text-slate-500 uppercase">Semester 1 rank</span>
+                    <span className="text-[10px] font-bold text-slate-500 uppercase">Semester 1 rank on source card</span>
                     <input value={s1Rank} onChange={(e) => setS1Rank(e.target.value)} placeholder="e.g. 4 / 52" className={`${input} w-full`} />
                   </label>
                 )}
                 {semesters.includes('Semester 2') && (
                   <label className="space-y-1">
-                    <span className="text-[10px] font-bold text-slate-500 uppercase">Semester 2 rank</span>
+                    <span className="text-[10px] font-bold text-slate-500 uppercase">Semester 2 rank on source card</span>
                     <input value={s2Rank} onChange={(e) => setS2Rank(e.target.value)} placeholder="e.g. 3 / 52" className={`${input} w-full`} />
                   </label>
                 )}
                 {semesters.length === 2 && (
                   <>
                     <label className="space-y-1">
-                      <span className="text-[10px] font-bold text-slate-500 uppercase">Yearly average</span>
-                      <input type="number" step="0.01" min="0" max="100" value={annualAverage} onChange={(e) => setAnnualAverage(e.target.value)} className={`${input} w-full`} />
-                    </label>
-                    <label className="space-y-1">
-                      <span className="text-[10px] font-bold text-slate-500 uppercase">Yearly rank</span>
+                      <span className="text-[10px] font-bold text-slate-500 uppercase">Yearly rank on source card</span>
                       <input value={overallRank} onChange={(e) => setOverallRank(e.target.value)} placeholder="optional" className={`${input} w-full`} />
                     </label>
                     <label className="space-y-1">

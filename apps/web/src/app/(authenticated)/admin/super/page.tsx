@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import {
   Shield,
   RefreshCw,
@@ -14,7 +15,6 @@ import {
   Search,
   Trash2,
   Edit3,
-  CheckCircle,
   AlertTriangle,
   X,
   Copy,
@@ -24,12 +24,14 @@ import {
   GraduationCap,
 } from 'lucide-react';
 import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
+import { useAuthenticatedUser } from '@/components/layout/authenticated-user-context';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ActorCode, getActorDisplayName, isValidEthiopianPhone, ETHIOPIAN_PHONE_FORMAT_MESSAGE } from '@mafed/shared';
 import { PhoneInput } from '@/components/ui/phone-input';
-import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
+import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache, showThenRefresh, expireClientCache } from '@/lib/client-cache';
+import { toast } from '@/lib/toast';
 
 export interface ActorAccount {
   id: string;
@@ -70,19 +72,17 @@ export interface AuditLogItem {
   details: string;
 }
 
+// Accounts created here: Administrator and the office roles. Teachers come from HR hiring, Department Heads and
+// Heads of Grade from leadership appointments; there is one Super Admin. The API enforces the same list.
 const SYSTEM_ROLE_OPTIONS = [
-  { code: ActorCode.ACT_01, title: 'Super Administrator', dept: 'Executive Administration' },
+  { code: ActorCode.ACT_02, title: 'Administrator', dept: 'School Administration' },
   { code: ActorCode.ACT_03, title: 'School Director', dept: 'School Leadership' },
   { code: ActorCode.ACT_04, title: 'Chief Registrar', dept: 'Office of the Registrar' },
   { code: ActorCode.ACT_05, title: 'Admissions Officer', dept: 'Admissions & Enrollment' },
   { code: ActorCode.ACT_06, title: 'HR Manager', dept: 'Human Resources' },
   { code: ActorCode.ACT_07, title: 'Finance Officer', dept: 'Finance & Treasury' },
-  { code: ActorCode.ACT_08, title: 'Subject Teacher', dept: 'Academic Faculty' },
-  { code: ActorCode.ACT_09, title: 'Department Head', dept: 'Academic Departments' },
-  { code: ActorCode.ACT_10, title: 'Grade Level Head', dept: 'Academic Coordination' },
   { code: ActorCode.ACT_14, title: 'IT Support Specialist', dept: 'Information Technology' },
   { code: ActorCode.ACT_15, title: 'School Board Member', dept: 'Governance Board' },
-  { code: ActorCode.ACT_16, title: 'Internal Auditor', dept: 'Compliance & Audit' },
 ];
 
 function extractErrorMessage(data: any, fallback: string): string {
@@ -103,6 +103,9 @@ function extractErrorMessage(data: any, fallback: string): string {
 }
 
 export default function SuperAdminConsolePage() {
+  // Admins (ACT-02) use this console too, but only the Super Admin creates accounts.
+  const viewer = useAuthenticatedUser();
+  const canCreate = viewer?.actorCode === ActorCode.ACT_01;
   const [activeTab, setActiveTab] = useState<'actors' | 'audit' | 'roles' | 'overview'>('actors');
   const [actors, setActors] = useState<ActorAccount[]>([]);
   const [metrics, setMetrics] = useState<SystemMetrics>({
@@ -116,7 +119,6 @@ export default function SuperAdminConsolePage() {
   });
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
   const [isLoading, setIsLoading] = useState(false);
-  const [notice, setNotice] = useState<{ type: 'success' | 'error' | 'info'; message: string } | null>(null);
 
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
@@ -148,13 +150,13 @@ export default function SuperAdminConsolePage() {
   const [activeActor, setActiveActor] = useState<ActorAccount | null>(null);
 
   // Form states for creation
-  const [createRoleCode, setCreateRoleCode] = useState<string>(ActorCode.ACT_04);
-  const [createRoleTitle, setCreateRoleTitle] = useState('Chief Registrar');
+  const [createRoleCode, setCreateRoleCode] = useState<string>(ActorCode.ACT_02);
+  const [createRoleTitle, setCreateRoleTitle] = useState('Administrator');
   const [createFullName, setCreateFullName] = useState('');
   const [createUsername, setCreateUsername] = useState('');
   const [createEmail, setCreateEmail] = useState('');
   const [createPhone, setCreatePhone] = useState('');
-  const [createDepartment, setCreateDepartment] = useState('Office of the Registrar');
+  const [createDepartment, setCreateDepartment] = useState('School Administration');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Form states for edit
@@ -184,45 +186,49 @@ export default function SuperAdminConsolePage() {
   };
 
   // Fetch real actors and telemetry from API
+  const actorsRequest = useRef(0);
   const fetchActorsAndMetrics = useCallback(async (force = false) => {
+    // A slower answer to an earlier search or filter must not replace the current one.
+    const mine = ++actorsRequest.current;
+    const show = (data: any) => {
+      if (mine !== actorsRequest.current) return;
+      const rawActors = data?.actors || data?.data?.actors || [];
+      const summary = data?.summary || data?.data?.metrics;
+      // The API returns the primary role as roleCode; the page reads actorCode.
+      setActors(rawActors.map((a: any) => ({ ...a, actorCode: a.actorCode ?? a.roleCode ?? '' })));
+      setActorTotal(typeof data?.total === 'number' ? data.total : rawActors.length);
+      setRoleCounts(data?.roleCounts ?? null);
+      if (summary) {
+        setMetrics((prev) => ({
+          ...prev,
+          totalActors: summary.totalActors ?? prev.totalActors,
+          activeActors: summary.activeActors ?? prev.activeActors,
+          suspendedActors: summary.suspendedActors ?? prev.suspendedActors,
+          inactiveActors: (summary.pendingActivation ?? 0) + (summary.archivedActors ?? 0),
+          totalStudents: summary.totalStudents ?? prev.totalStudents,
+          auditLogsCount: summary.auditLogs24h ?? prev.auditLogsCount,
+        }));
+      }
+    };
     const cached = !force ? getCachedSnapshot<any>(actorsUrl) : undefined;
     if (!cached) setIsLoading(true);
     try {
-      if (force) invalidateClientCache('/api/v1/superadmin/actors');
-      const { ok, data } = await cachedJsonFetch<any>(actorsUrl, {
-        ttlMs: 15_000,
-        force,
-      });
-      const rawActors = data?.actors || data?.data?.actors || [];
-      const summary = data?.summary || data?.data?.metrics;
-      if (ok) {
-        // The API returns the primary role as roleCode; the page reads actorCode.
-        setActors(rawActors.map((a: any) => ({ ...a, actorCode: a.actorCode ?? a.roleCode ?? '' })));
-        setActorTotal(typeof data?.total === 'number' ? data.total : rawActors.length);
-        setRoleCounts(data?.roleCounts ?? null);
-        if (summary) {
-          setMetrics((prev) => ({
-            ...prev,
-            totalActors: summary.totalActors ?? prev.totalActors,
-            activeActors: summary.activeActors ?? prev.activeActors,
-            suspendedActors: summary.suspendedActors ?? prev.suspendedActors,
-            inactiveActors: (summary.pendingActivation ?? 0) + (summary.archivedActors ?? 0),
-          }));
-        }
-      } else {
-        setNotice({ type: 'error', message: extractErrorMessage(data, 'Failed to load user accounts.') });
+      if (force) expireClientCache('/api/v1/superadmin/actors');
+      const { ok, data } = await showThenRefresh<any>(actorsUrl, show, { ttlMs: 15_000, force });
+      if (!ok && mine === actorsRequest.current) {
+        toast.error(extractErrorMessage(data, 'Failed to load user accounts.'));
       }
     } catch (err: any) {
-      setNotice({ type: 'error', message: err?.message || 'Network error loading user accounts.' });
+      if (mine === actorsRequest.current) toast.error(err?.message || 'Network error loading user accounts.');
     } finally {
-      setIsLoading(false);
+      if (mine === actorsRequest.current) setIsLoading(false);
     }
   }, [actorsUrl]);
 
   // Fetch real audit logs
   const fetchAuditLogs = useCallback(async (force = false) => {
     try {
-      if (force) invalidateClientCache('/api/v1/superadmin/audit');
+      if (force) expireClientCache('/api/v1/superadmin/audit');
       const { ok, data } = await cachedJsonFetch<any>('/api/v1/superadmin/audit?limit=100', {
         ttlMs: 15_000,
         force,
@@ -237,8 +243,17 @@ export default function SuperAdminConsolePage() {
 
   useEffect(() => {
     fetchActorsAndMetrics();
-    fetchAuditLogs();
-  }, [fetchActorsAndMetrics, fetchAuditLogs]);
+  }, [fetchActorsAndMetrics]);
+  useEffect(() => {
+    if (activeTab === 'audit') {
+      void fetchAuditLogs();
+    }
+  }, [activeTab, fetchAuditLogs]);
+  // Accounts and roles changed by another administrator appear without a reload.
+  useRealtimeSync(['admin', 'hr'], () => {
+    void fetchActorsAndMetrics(true);
+    if (activeTab === 'audit') void fetchAuditLogs(true);
+  });
 
   // Handle role change in create modal
   const handleRoleSelection = (code: string) => {
@@ -278,11 +293,11 @@ export default function SuperAdminConsolePage() {
   const handleCreateActor = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!createFullName || !createUsername || !createEmail || !createPhone) {
-      setNotice({ type: 'error', message: 'Please fill in all mandatory user details.' });
+      toast.error('Please fill in all mandatory user details.');
       return;
     }
     if (!isValidEthiopianPhone(createPhone)) {
-      setNotice({ type: 'error', message: ETHIOPIAN_PHONE_FORMAT_MESSAGE });
+      toast.error(ETHIOPIAN_PHONE_FORMAT_MESSAGE);
       return;
     }
 
@@ -306,20 +321,23 @@ export default function SuperAdminConsolePage() {
       const data = await res.json();
       const createdActor = data?.actor || data?.data?.actor;
       if (res.ok && data.success && createdActor) {
+        const emailSent = Boolean(data.inviteSent ?? data.data?.emailSent);
+        const emailStatus = data.emailStatus || data.data?.emailStatus || 'SMTP_NOT_CONFIGURED';
         setCredentialCard({
           username: createdActor.username,
           temporaryPassword: '',
           fullName: createdActor.fullName,
           roleTitle: createdActor.roleTitle,
           email: createdActor.email,
-          emailSent: Boolean(data.inviteSent ?? data.data?.emailSent),
-          emailStatus: data.emailStatus || data.data?.emailStatus || 'SMTP_NOT_CONFIGURED',
+          emailSent,
+          emailStatus,
         });
 
-        setNotice({
-          type: 'success',
-          message: `User account created for ${createdActor.fullName} (${createdActor.username}). Activation invite issued.`,
-        });
+        if (emailSent) {
+          toast.success(`Account created for ${createdActor.fullName} (${createdActor.username}). Activation email accepted by mail server.`);
+        } else {
+          toast.warning(`Account created for ${createdActor.fullName} (${createdActor.username}), but activation email was NOT sent (${emailStatus}).`);
+        }
 
         setIsCreateModalOpen(false);
         // Reset form
@@ -329,12 +347,14 @@ export default function SuperAdminConsolePage() {
         setCreatePhone('');
         setCreateDepartment('');
         invalidateClientCache('/api/v1/superadmin/');
-        await Promise.all([fetchActorsAndMetrics(true), fetchAuditLogs(true)]);
+        // Confirmed by the server: the list reloads behind the closed dialog.
+        void fetchActorsAndMetrics(true);
+        if (activeTab === 'audit') void fetchAuditLogs(true);
       } else {
-        setNotice({ type: 'error', message: extractErrorMessage(data, 'Failed to create user account.') });
+        toast.error(extractErrorMessage(data, 'Failed to create user account.'));
       }
     } catch (err: any) {
-      setNotice({ type: 'error', message: err?.message || 'Network error creating user.' });
+      toast.error(err?.message || 'Network error creating user.');
     } finally {
       setIsSubmitting(false);
     }
@@ -356,7 +376,7 @@ export default function SuperAdminConsolePage() {
     e.preventDefault();
     if (!activeActor) return;
     if (editPhone && !isValidEthiopianPhone(editPhone)) {
-      setNotice({ type: 'error', message: ETHIOPIAN_PHONE_FORMAT_MESSAGE });
+      toast.error(ETHIOPIAN_PHONE_FORMAT_MESSAGE);
       return;
     }
 
@@ -369,21 +389,25 @@ export default function SuperAdminConsolePage() {
           fullName: editFullName,
           phone: editPhone,
           department: editDepartment,
-          roleCode: editRoleCode,
+          ...(canCreate && editRoleCode && editRoleCode !== activeActor.actorCode
+            ? { roleCode: editRoleCode }
+            : {}),
         }),
       });
 
       const data = await res.json();
       if (res.ok && data.success) {
-        setNotice({ type: 'success', message: `User "${editFullName}" updated successfully.` });
+        toast.success(`User "${editFullName}" updated successfully.`);
         setIsEditModalOpen(false);
         invalidateClientCache('/api/v1/superadmin/');
-        await Promise.all([fetchActorsAndMetrics(true), fetchAuditLogs(true)]);
+        // Confirmed by the server: the list reloads behind the closed dialog.
+        void fetchActorsAndMetrics(true);
+        if (activeTab === 'audit') void fetchAuditLogs(true);
       } else {
-        setNotice({ type: 'error', message: extractErrorMessage(data, 'Failed to update user.') });
+        toast.error(extractErrorMessage(data, 'Failed to update user.'));
       }
     } catch (err: any) {
-      setNotice({ type: 'error', message: err?.message || 'Network error updating user.' });
+      toast.error(err?.message || 'Network error updating user.');
     } finally {
       setIsSubmitting(false);
     }
@@ -392,7 +416,7 @@ export default function SuperAdminConsolePage() {
   // Toggle Actor Status (Active / Suspended / Archived)
   const handleStatusToggle = async (actor: ActorAccount, targetStatus: string) => {
     if (actor.isProtected && targetStatus !== 'Active') {
-      setNotice({ type: 'error', message: 'The primary Super Administrator account cannot be deactivated or suspended.' });
+      toast.error('The primary Super Administrator account cannot be deactivated or suspended.');
       return;
     }
 
@@ -414,17 +438,16 @@ export default function SuperAdminConsolePage() {
 
       const data = await res.json();
       if (res.ok && data.success) {
-        setNotice({
-          type: 'success',
-          message: `User account "${actor.fullName}" status updated to ${mappedStatus}.`,
-        });
+        toast.success(`User account "${actor.fullName}" status updated to ${mappedStatus}.`);
         invalidateClientCache('/api/v1/superadmin/');
-        await Promise.all([fetchActorsAndMetrics(true), fetchAuditLogs(true)]);
+        // Confirmed by the server: the list reloads behind the closed dialog.
+        void fetchActorsAndMetrics(true);
+        if (activeTab === 'audit') void fetchAuditLogs(true);
       } else {
-        setNotice({ type: 'error', message: extractErrorMessage(data, 'Failed to update user status.') });
+        toast.error(extractErrorMessage(data, 'Failed to update user status.'));
       }
     } catch (err: any) {
-      setNotice({ type: 'error', message: err?.message || 'Network error updating status.' });
+      toast.error(err?.message || 'Network error updating status.');
     }
   };
 
@@ -446,29 +469,34 @@ export default function SuperAdminConsolePage() {
 
       const data = await res.json();
       if (res.ok && data.success) {
+        const emailSent = Boolean(data.emailSent);
+        const emailStatus = data.emailStatus || (emailSent ? 'SENT' : 'SMTP_NOT_CONFIGURED');
         setCredentialCard({
           username: activeActor.username,
           temporaryPassword: '',
           fullName: activeActor.fullName,
           roleTitle: activeActor.roleTitle,
           email: activeActor.email,
-          emailSent: Boolean(data.emailSent),
-          emailStatus: data.emailStatus || (data.emailSent ? 'SENT' : 'SMTP_NOT_CONFIGURED'),
+          emailSent,
+          emailStatus,
         });
 
-        setNotice({
-          type: 'success',
-          message: `One-time password reset link generated for "${activeActor.fullName}" and previous sessions revoked.`,
-        });
+        if (emailSent) {
+          toast.success(`Reset link generated for "${activeActor.fullName}" (accepted by mail server) and prior sessions revoked.`);
+        } else {
+          toast.warning(`Reset link generated for "${activeActor.fullName}", but the email was NOT sent (${emailStatus}).`);
+        }
 
         setIsResetPasswordModalOpen(false);
         invalidateClientCache('/api/v1/superadmin/');
-        await Promise.all([fetchActorsAndMetrics(true), fetchAuditLogs(true)]);
+        // Confirmed by the server: the list reloads behind the closed dialog.
+        void fetchActorsAndMetrics(true);
+        if (activeTab === 'audit') void fetchAuditLogs(true);
       } else {
-        setNotice({ type: 'error', message: extractErrorMessage(data, 'Failed to issue password recovery.') });
+        toast.error(extractErrorMessage(data, 'Failed to issue password recovery.'));
       }
     } catch (err: any) {
-      setNotice({ type: 'error', message: err?.message || 'Network error resetting password.' });
+      toast.error(err?.message || 'Network error resetting password.');
     } finally {
       setIsSubmitting(false);
     }
@@ -478,7 +506,7 @@ export default function SuperAdminConsolePage() {
   const handleDeleteActor = async () => {
     if (!activeActor) return;
     if (activeActor.isProtected) {
-      setNotice({ type: 'error', message: 'The primary Super Administrator account is protected and cannot be deleted.' });
+      toast.error('The primary Super Administrator account is protected and cannot be deleted.');
       setIsDeleteModalOpen(false);
       return;
     }
@@ -491,19 +519,24 @@ export default function SuperAdminConsolePage() {
 
       const data = await res.json();
       if (res.ok && data.success) {
-        setNotice({
-          type: 'success',
-          message: `User account "${activeActor.fullName}" (${activeActor.username}) deleted permanently from the database.`,
-        });
+        // Confirmed by the server: drop the row at once, then reload the counts.
+        const deletedId = activeActor.id;
+        setActors((prev) => prev.filter((a) => a.id !== deletedId));
+        toast.success(
+          `Account "${activeActor.fullName}" (${activeActor.username}) was permanently deleted.`,
+          data.keptRecords ? { description: `Kept without a login: ${data.keptRecords}.` } : undefined,
+        );
         setIsDeleteModalOpen(false);
         setActiveActor(null);
         invalidateClientCache('/api/v1/superadmin/');
-        await Promise.all([fetchActorsAndMetrics(true), fetchAuditLogs(true)]);
+        // Confirmed by the server: the list reloads behind the closed dialog.
+        void fetchActorsAndMetrics(true);
+        if (activeTab === 'audit') void fetchAuditLogs(true);
       } else {
-        setNotice({ type: 'error', message: extractErrorMessage(data, 'Failed to delete user.') });
+        toast.error(extractErrorMessage(data, 'Failed to delete user.'));
       }
     } catch (err: any) {
-      setNotice({ type: 'error', message: err?.message || 'Network error deleting user.' });
+      toast.error(err?.message || 'Network error deleting user.');
     } finally {
       setIsSubmitting(false);
     }
@@ -532,55 +565,35 @@ export default function SuperAdminConsolePage() {
     <div className="space-y-6 max-w-7xl mx-auto pb-16">
       <DashboardWelcome
         actions={
-            <div className="flex items-center gap-2 self-start sm:self-auto">
+          <div className="flex items-center gap-2 self-start sm:self-auto">
+            {canCreate && (
               <Button
                 onClick={() => setIsCreateModalOpen(true)}
                 className="bg-stitch-primary hover:bg-stitch-primary-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl flex items-center gap-1.5 shadow-sm"
               >
                 <UserPlus className="w-4 h-4 text-stitch-gold" />
-                <span>Create User</span>
+                <span>Create Admin</span>
               </Button>
+            )}
 
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  void fetchActorsAndMetrics(true);
-                  void fetchAuditLogs(true);
-                }}
-                disabled={isLoading}
-                className="text-xs flex items-center gap-1.5 border-slate-300 bg-white"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
-                <span>Refresh Live Database</span>
-              </Button>
-            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                void fetchActorsAndMetrics(true);
+                if (activeTab === 'audit') void fetchAuditLogs(true);
+              }}
+              disabled={isLoading}
+              className="text-xs flex items-center gap-1.5 border-slate-300 bg-white"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+              <span>Refresh</span>
+            </Button>
+          </div>
         }
       />
 
       {/* Action Notification */}
-      {notice && (
-        <div
-          className={`p-3.5 rounded-xl border text-xs flex items-center justify-between shadow-xs ${notice.type === 'success'
-            ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-            : notice.type === 'error'
-              ? 'bg-rose-50 border-rose-200 text-rose-800'
-              : 'bg-blue-50 border-blue-200 text-blue-800'
-            }`}
-        >
-          <span className="flex items-center gap-2 font-semibold">
-            {notice.type === 'success' ? (
-              <CheckCircle className="w-4 h-4 text-emerald-600" />
-            ) : (
-              <AlertTriangle className="w-4 h-4 text-rose-600" />
-            )}
-            {typeof notice.message === 'string' ? notice.message : String(notice.message)}
-          </span>
-          <button onClick={() => setNotice(null)} className="font-bold hover:underline ml-4">
-            Dismiss
-          </button>
-        </div>
-      )}
 
       {/* Credential Confirmation Card (when actor created or password reset) */}
       {credentialCard && (
@@ -597,11 +610,13 @@ export default function SuperAdminConsolePage() {
                 </Badge>
                 {credentialCard.emailSent ? (
                   <Badge variant="verified" className="bg-[#07102E] text-white font-bold text-[10px]">
-                    <Mail className="w-3 h-3 mr-1 inline" /> Email Delivered
+                    <Mail className="w-3 h-3 mr-1 inline" /> Accepted by Mail Server
                   </Badge>
                 ) : (
                   <Badge variant="warning" className="bg-amber-600 text-white font-bold text-[10px]">
-                    Email Queued
+                    {credentialCard.emailStatus === 'SMTP_NOT_CONFIGURED'
+                      ? 'SMTP Off — Not Sent'
+                      : `Email Failed (${credentialCard.emailStatus || 'ERROR'})`}
                   </Badge>
                 )}
               </div>
@@ -687,7 +702,7 @@ export default function SuperAdminConsolePage() {
 
         <Card className="p-5 bg-white border-slate-200 shadow-2xs">
           <div className="flex items-center justify-between text-slate-500 text-xs font-semibold">
-            <span>Forensic Audit Logs</span>
+            <span>Audit Entries (24 h)</span>
             <FileText className="w-4 h-4 text-blue-600" />
           </div>
           <div className="text-2xl font-black text-slate-900 mt-2 font-mono">
@@ -708,7 +723,7 @@ export default function SuperAdminConsolePage() {
             <span>OPERATIONAL</span>
           </div>
           <p className="text-[11px] text-slate-500 font-medium mt-1">
-            Zero Mock Data
+            Live database
           </p>
         </Card>
       </div>
@@ -806,14 +821,16 @@ export default function SuperAdminConsolePage() {
                   <option value="SUSPENDED">Suspended</option>
                 </select>
 
-                <Button
-                  onClick={() => setIsCreateModalOpen(true)}
-                  size="sm"
-                  className="bg-stitch-primary hover:bg-stitch-primary-700 text-white text-xs font-bold px-3 py-1.5 rounded-lg flex items-center gap-1.5"
-                >
-                  <UserPlus className="w-3.5 h-3.5" />
-                  <span>Create User</span>
-                </Button>
+                {canCreate && (
+                  <Button
+                    onClick={() => setIsCreateModalOpen(true)}
+                    size="sm"
+                    className="bg-stitch-primary hover:bg-stitch-primary-700 text-white text-xs font-bold px-3 py-1.5 rounded-lg flex items-center gap-1.5"
+                  >
+                    <UserPlus className="w-3.5 h-3.5" />
+                    <span>Create Admin</span>
+                  </Button>
+                )}
               </div>
             </div>
           </Card>
@@ -1005,11 +1022,13 @@ export default function SuperAdminConsolePage() {
                   auditLogs.map((log) => (
                     <tr key={log.id} className="hover:bg-slate-50/70">
                       <td className="py-2.5 px-4 text-slate-500 whitespace-nowrap">
-                        {new Date(log.timestamp).toLocaleString()}
+                        {new Date((log as any).createdAt ?? log.timestamp).toLocaleString()}
                       </td>
                       <td className="py-2.5 px-4">
-                        <span className="font-bold text-slate-900">{log.actorName}</span>{' '}
-                        {log.actorCode && <span className="text-slate-500">[{getActorDisplayName(log.actorCode, log.actorCode)}]</span>}
+                        <span className="font-bold text-slate-900">{log.actorName || 'System'}</span>{' '}
+                        {((log as any).actorRole ?? log.actorCode) && (
+                          <span className="text-slate-500">[{getActorDisplayName((log as any).actorRole ?? log.actorCode, (log as any).actorRole ?? log.actorCode)}]</span>
+                        )}
                       </td>
                       <td className="py-2.5 px-4">
                         <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-800 font-bold">
@@ -1017,10 +1036,12 @@ export default function SuperAdminConsolePage() {
                         </span>
                       </td>
                       <td className="py-2.5 px-4 text-slate-600">
-                        {log.entityType} ({log.entityId})
+                        <span className="font-semibold">{(log as any).targetEntity ?? log.entityType ?? '—'}</span>
+                        {(log as any).targetLabel ? <span className="block text-[10px] text-slate-500">{(log as any).targetLabel}</span> : null}
+                        <span className="block text-[10px] font-mono text-slate-400">{(log as any).targetId ?? log.entityId ?? ''}</span>
                       </td>
                       <td className="py-2.5 px-4 font-sans text-slate-700">
-                        {log.details}
+                        {(log as any).summary ?? log.details ?? '—'}
                       </td>
                     </tr>
                   ))
@@ -1050,18 +1071,20 @@ export default function SuperAdminConsolePage() {
                   <span className="text-[10px] text-slate-500">
                     Accounts: {roleCounts?.[role.code] ?? actors.filter((a) => a.actorCode === role.code).length}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCreateRoleCode(role.code);
-                      setCreateRoleTitle(role.title);
-                      setCreateDepartment(role.dept);
-                      setIsCreateModalOpen(true);
-                    }}
-                    className="text-stitch-primary font-bold hover:underline text-[11px] flex items-center gap-1"
-                  >
-                    <span>+ Add {role.title}</span>
-                  </button>
+                  {canCreate && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCreateRoleCode(role.code);
+                        setCreateRoleTitle(role.title);
+                        setCreateDepartment(role.dept);
+                        setIsCreateModalOpen(true);
+                      }}
+                      className="text-stitch-primary font-bold hover:underline text-[11px] flex items-center gap-1"
+                    >
+                      <span>+ Add {role.title}</span>
+                    </button>
+                  )}
                 </div>
               </div>
             ))}
@@ -1075,12 +1098,15 @@ export default function SuperAdminConsolePage() {
       {isCreateModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto animate-fade-in-up">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
-              <div className="flex items-center gap-2">
-                <UserPlus className="w-5 h-5 text-stitch-primary" />
-                <h3 className="text-base font-bold text-slate-900 font-heading">
-                  Create User
-                </h3>
+            <div className="flex items-start justify-between border-b border-slate-100 pb-3 mb-4 gap-3">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <UserPlus className="w-5 h-5 text-stitch-primary shrink-0" />
+                  <h3 className="text-base font-bold text-slate-900 font-heading">
+                    Create Admin or Office Account
+                  </h3>
+                </div>
+                <p className="text-[11px] text-slate-500">Teachers are hired through HR; Department Heads and Heads of Grade are appointed.</p>
               </div>
               <button
                 type="button"
@@ -1184,7 +1210,7 @@ export default function SuperAdminConsolePage() {
                   disabled={isSubmitting}
                   className="bg-stitch-primary hover:bg-stitch-primary-700 text-white text-xs font-bold px-4"
                 >
-                  {isSubmitting ? 'Creating in Database...' : 'Create User'}
+                  {isSubmitting ? 'Creating in Database...' : 'Create Account'}
                 </Button>
               </div>
             </form>
@@ -1326,7 +1352,7 @@ export default function SuperAdminConsolePage() {
 
             <p className="text-xs text-slate-600 mb-4 leading-relaxed">
               Are you sure you want to permanently delete the account for <strong>{activeActor.fullName}</strong> (<code>{activeActor.username}</code>)?
-              This user will lose immediate access to the system. This action is permanently audited.
+              The account is removed from the database and the user is signed out at once. This cannot be undone; the deletion stays in the audit trail.
             </p>
 
             <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">

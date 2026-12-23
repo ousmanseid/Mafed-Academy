@@ -7,24 +7,21 @@ import { FileSearch, CheckCircle2, XCircle, ArrowLeft, ShieldAlert, AlertTriangl
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { toast } from '@/lib/toast';
 
 export default function TeacherDepartmentLessonReviewsPage() {
   const { lessonReviews, loading, error, reviewLessonPlan } = useDeptHeadStore();
   const [revisingId, setRevisingId] = useState<string | null>(null);
   const [reviewComment, setReviewComment] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
 
   const handleApprove = async (id: string) => {
     setSubmitting(true);
-    setFormError(null);
     try {
       await reviewLessonPlan(id, 'Approved', 'Aligned with department syllabus');
-      setFeedback('Lesson plan approved.');
-      setTimeout(() => setFeedback(null), 3000);
+      toast.success('Lesson plan approved.');
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to approve lesson plan.');
+      toast.error(err instanceof Error ? err.message : 'Unable to approve lesson plan.');
     } finally {
       setSubmitting(false);
     }
@@ -34,15 +31,13 @@ export default function TeacherDepartmentLessonReviewsPage() {
     e.preventDefault();
     if (!revisingId || !reviewComment.trim()) return;
     setSubmitting(true);
-    setFormError(null);
     try {
       await reviewLessonPlan(revisingId, 'RevisionRequested', reviewComment.trim());
-      setFeedback('Revision requested from teacher.');
+      toast.success('Revision requested from teacher.');
       setRevisingId(null);
       setReviewComment('');
-      setTimeout(() => setFeedback(null), 3000);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to request revision.');
+      toast.error(err instanceof Error ? err.message : 'Unable to request revision.');
     } finally {
       setSubmitting(false);
     }
@@ -62,17 +57,10 @@ export default function TeacherDepartmentLessonReviewsPage() {
         </p>
       </div>
 
-      {feedback && (
-        <div className="bg-[#F2F4FA] border border-[#D4DCF0] rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0B1843]">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{feedback}</span>
-        </div>
-      )}
-
-      {(error || formError) && (
+      {error && (
         <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-red-700">
           <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span>{formError || error}</span>
+          <span>{error}</span>
         </div>
       )}
 

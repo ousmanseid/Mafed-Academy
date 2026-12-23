@@ -95,7 +95,8 @@ export default function TeacherGradeOverviewPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {[
               { title: 'Disciplinary & Pastoral Cases', href: '/teacher/grade/cases', icon: ShieldCheck, desc: 'Log and transition student conduct cases in grade.' },
-              { title: 'Cohort Academic Consensus', href: '/teacher/grade/academics', icon: GraduationCap, desc: 'Approve or return Tier 2 subject mark batches.' },
+              { title: 'Cohort Academic Census', href: '/teacher/grade/academics', icon: GraduationCap, desc: 'Approve or return Tier 2 subject mark batches.' },
+              { title: 'Grade Timetable Builder', href: '/teacher/grade/timetable', icon: ClipboardCheck, desc: 'Manage and publish class schedules for your grade.' },
               { title: 'Academic Probation & At-Risk', href: '/teacher/grade/probation', icon: Activity, desc: 'Track intervention plans for at-risk learners.' },
               { title: 'Cross-Section Attendance', href: '/teacher/grade/attendance', icon: ClipboardCheck, desc: 'Audit absence threshold warnings across sections.' },
               { title: 'Section Balancing Roster', href: '/teacher/grade/sections', icon: Users, desc: 'Monitor section capacity and gender balance.' },

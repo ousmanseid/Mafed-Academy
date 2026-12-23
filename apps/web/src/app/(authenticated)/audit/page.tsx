@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { getActorDisplayName } from '@mafed/shared';
 import { FileSearch, Search, Loader2, Lock, RefreshCw } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { cachedJsonFetch, getCachedSnapshot } from '@/lib/client-cache';
+import { getCachedSnapshot, showThenRefresh } from '@/lib/client-cache';
 
 export default function SystemAuditTrailPage() {
   const [logs, setLogs] = useState<any[]>(() => {
@@ -16,18 +17,23 @@ export default function SystemAuditTrailPage() {
     () => !getCachedSnapshot<{ logs?: any[] }>('/api/v1/audit?limit=200')?.logs,
   );
 
+  const requestSeq = useRef(0);
   const loadAudit = async (q = search, force = false) => {
     const qs = new URLSearchParams({ limit: '200' });
     if (q.trim()) qs.set('search', q.trim());
     const url = `/api/v1/audit?${qs.toString()}`;
-    if (force || !getCachedSnapshot(url)) setLoading(true);
+    const mine = ++requestSeq.current;
+    setLoading(force || !getCachedSnapshot(url));
     try {
-      const { ok, data } = await cachedJsonFetch<{ logs?: any[] }>(url, { ttlMs: 15_000, force });
-      if (ok && data) {
-        setLogs(data.logs || []);
-      }
+      await showThenRefresh<{ logs?: any[] }>(
+        url,
+        (data) => {
+          if (mine === requestSeq.current) setLogs(data?.logs || []); // a later search has priority
+        },
+        { ttlMs: 15_000, force },
+      );
     } finally {
-      setLoading(false);
+      if (mine === requestSeq.current) setLoading(false);
     }
   };
 
@@ -88,18 +94,18 @@ export default function SystemAuditTrailPage() {
                     <span className="font-mono font-bold text-slate-900">{entry.action}</span>
                     <span className="px-2 py-0.5 rounded bg-slate-100 font-mono text-[10px]">
                       {entry.targetEntity}
-                      {entry.targetId ? `:${entry.targetId.slice(0, 10)}` : ''}
+                      {entry.targetLabel ? ` · ${entry.targetLabel}` : entry.targetId ? `:${entry.targetId.slice(0, 10)}` : ''}
                     </span>
                     {entry.actorRole && (
                       <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-bold text-[10px]">
-                        {entry.actorRole}
+                        {getActorDisplayName(entry.actorRole, entry.actorRole)}
                       </span>
                     )}
                   </div>
                   <div className="text-[11px] text-slate-500">
                     {entry.actorUsername ? `@${entry.actorUsername} (${entry.actorName || 'User'})` : 'System'}
                     {entry.ipAddress ? ` · IP ${entry.ipAddress}` : ''}
-                    {entry.reason ? ` · ${entry.reason}` : ''}
+                    {entry.summary || entry.reason ? ` · ${entry.summary || entry.reason}` : ''}
                   </div>
                 </div>
                 <div className="text-[11px] font-mono text-slate-400">

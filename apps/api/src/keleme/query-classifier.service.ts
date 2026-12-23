@@ -115,7 +115,6 @@ export class QueryClassifierService {
     ActorCode.ACT_10,
     ActorCode.ACT_14,
     ActorCode.ACT_15,
-    ActorCode.ACT_16,
   ]);
 
   /**

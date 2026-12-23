@@ -79,7 +79,7 @@ model UserAccount {
 
 model Role {
   id                String   @id @default(uuid()) @db.Uuid
-  code              String   @unique @db.VarChar(50) // ACT-01..ACT-16
+  code              String   @unique @db.VarChar(50) // ACT-01..ACT-15
   name              String   @db.VarChar(100)
   isSystemRole      Boolean  @default(true) @map("is_system_role")
   authorityBoundary String?  @map("authority_boundary") @db.Text
@@ -226,6 +226,7 @@ model SystemConfig {
   updatedByUserId     String?  @map("updated_by_user_id") @db.Uuid
   updatedAt           DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
+  @@index([category, updatedAt])
   @@map("system_config")
 }
 
@@ -370,6 +371,8 @@ model Student {
   returningCases      ReturningCase[]
   withdrawals         StudentWithdrawal[]
   courseRegistrations StudentCourseRegistration[]
+  annualDecisions     AnnualAcademicDecision[]
+  supplementaryExams  SupplementaryExamRecord[]
 
   @@index([currentLifecycleStatus, createdAt])
   @@map("student")
@@ -398,12 +401,16 @@ model StudentEnrollment {
   publishedResults      PublishedResult[]
   correctionRequests    CorrectionRequest[]
   courseRegistrations   StudentCourseRegistration[]
+  annualDecision        AnnualAcademicDecision?   @relation("SourceEnrollmentDecision")
+  progressedFrom        AnnualAcademicDecision?   @relation("ProgressionTargetEnrollment")
+  supplementaryExams    SupplementaryExamRecord[]
 
   @@unique([studentId, academicYearId], name: "ic_02_unique_student_year") // IC-02: 1 enrollment per student per academic year
   @@index([academicYearId, gradeId, sectionId])
   @@index([sectionId, status])
   @@index([studentId, status])
   @@index([status, enrolledAt])
+  @@index([gradeId, status])
   @@map("student_enrollment")
 }
 
@@ -586,6 +593,7 @@ model ParentStudentLink {
   @@index([studentId, verificationStatus])
   @@index([guardianId, verificationStatus, academicAccess, financialAccess], map: "idx_parent_link_verified_lookup")
   @@index([guardianId, isActive])
+  @@index([verificationStatus, isActive, createdAt])
   @@map("parent_student_link")
 }
 
@@ -599,6 +607,7 @@ model Document {
 
   student Student @relation(fields: [studentId], references: [id], onDelete: Restrict)
 
+  @@index([studentId])
   @@map("document")
 }
 
@@ -615,6 +624,7 @@ model DisciplinaryCase {
   student Student @relation(fields: [studentId], references: [id], onDelete: Restrict)
 
   @@index([studentId, academicYearId])
+  @@index([academicYearId, status, severity])
   @@map("disciplinary_case")
 }
 
@@ -933,10 +943,12 @@ model AcademicYear {
   status    String   @default("Active") @db.VarChar(30)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
 
-  terms      Term[]
-  sections   Section[]
-  curricula  Curriculum[]
-  timetables Timetable[]
+  terms               Term[]
+  sections            Section[]
+  curricula           Curriculum[]
+  timetables          Timetable[]
+  annualDecisions     AnnualAcademicDecision[]
+  supplementaryExams  SupplementaryExamRecord[]
 
   @@map("academic_year")
 }
@@ -964,10 +976,12 @@ model Grade {
   requiresStream Boolean @default(false) @map("requires_stream") // true for G11, G12
   isActive       Boolean @default(true) @map("is_active")
 
-  streamGrades StreamGrade[]
-  sections     Section[]
-  curricula    Curriculum[]
-  subjectLinks SubjectGrade[]
+  streamGrades        StreamGrade[]
+  sections            Section[]
+  curricula           Curriculum[]
+  subjectLinks        SubjectGrade[]
+  annualDecisions     AnnualAcademicDecision[]
+  supplementaryExams  SupplementaryExamRecord[]
 
   @@map("grade")
 }
@@ -1057,6 +1071,7 @@ model Subject {
   timetableSlots      TimetableSlot[]
   courseRegistrations StudentCourseRegistration[]
   gradeLinks          SubjectGrade[]
+  supplementaryExams  SupplementaryExamRecord[]
 
   @@index([departmentId, isActive])
   @@map("subject")
@@ -1102,6 +1117,7 @@ model Curriculum {
 
   @@unique([academicYearId, gradeId, streamId, subjectId, semester], map: "curriculum_academic_year_id_grade_id_stream_id_subject_id_semes")
   @@index([academicYearId, gradeId])
+  @@index([gradeId, isActive])
   @@map("curriculum")
 }
 
@@ -1215,6 +1231,8 @@ model AttendanceRecord {
   @@index([studentEnrollmentId, status])
   @@index([sectionId, attendanceDate, status], map: "idx_attendance_scope")
   @@index([recordedByUserId, attendanceDate])
+  @@index([attendanceDate, status])
+  @@index([sectionId, subjectId, attendanceDate, periodNo])
   @@map("attendance_record")
 }
 
@@ -1329,15 +1347,36 @@ model Examination {
   examWindowStart DateTime @map("exam_window_start") @db.Date
   examWindowEnd   DateTime @map("exam_window_end") @db.Date
   status          String   @default("Draft") @db.VarChar(30) // Draft, Active, Completed, Closed
+  /// Assessments this examination uses (comma-separated: test, assignment, final). Default = the full set.
+  requiredAssessments String @default("test,assignment,final") @map("assessment_components") @db.VarChar(40)
   createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   assessmentComponents AssessmentComponent[]
+  entryWindows         AssessmentEntryWindow[]
   markSubmissions      MarkSubmission[]
   resultPublications   ResultPublication[]
 
   @@index([academicYearId, termId, gradeId])
   @@index([status, examWindowStart])
   @@map("examination")
+}
+
+/// Mark Submission: the Registrar's mark-entry period for one assessment type (test / assignment / final) of an
+/// examination. Teachers may enter marks of that type only while is_active and opens_at <= now <= closes_at.
+model AssessmentEntryWindow {
+  id              String      @id @default(uuid()) @db.Uuid
+  examinationId   String      @map("examination_id") @db.Uuid
+  category        String      @db.VarChar(20)
+  opensAt         DateTime    @map("opens_at") @db.Timestamptz
+  closesAt        DateTime    @map("closes_at") @db.Timestamptz
+  isActive        Boolean     @default(true) @map("is_active")
+  updatedByUserId String?     @map("updated_by_user_id") @db.Uuid
+  createdAt       DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime    @default(now()) @map("updated_at") @db.Timestamptz
+  examination     Examination @relation(fields: [examinationId], references: [id], onDelete: Cascade)
+
+  @@unique([examinationId, category])
+  @@map("assessment_entry_window")
 }
 
 model AssessmentComponent {
@@ -1388,6 +1427,9 @@ model MarkSubmission {
 
   @@index([examinationId, sectionId, subjectId])
   @@index([status, examinationId])
+  @@index([sectionId, status])
+  @@index([subjectId, status])
+  @@index([createdAt])
   @@map("mark_submission")
 }
 
@@ -1457,7 +1499,32 @@ model PublishedResult {
   // IC-06: Database trigger rejects UPDATE and DELETE
   @@index([studentEnrollmentId, subjectId])
   @@index([studentEnrollmentId, resultPublicationId], map: "idx_published_result_lookup")
+  @@index([resultPublicationId])
   @@map("published_result")
+}
+
+/// A student's question about a preliminary (not yet official) mark; reviewed by the assigned teacher.
+model ResultComplaint {
+  id                    String    @id @default(uuid()) @db.Uuid
+  studentEnrollmentId   String    @map("student_enrollment_id") @db.Uuid
+  examinationId         String    @map("examination_id") @db.Uuid
+  subjectId             String    @map("subject_id") @db.Uuid
+  sectionId             String?   @map("section_id") @db.Uuid
+  assessmentComponentId String?   @map("assessment_component_id") @db.Uuid
+  submittedByUserId     String    @map("submitted_by_user_id") @db.Uuid
+  description           String    @db.Text
+  status                String    @default("Open") @db.VarChar(20) // Open, Corrected, Rejected, Withdrawn
+  scoreAtSubmission     Decimal?  @map("score_at_submission") @db.Decimal(6, 2)
+  correctedScore        Decimal?  @map("corrected_score") @db.Decimal(6, 2)
+  response              String?   @db.Text
+  reviewedByUserId      String?   @map("reviewed_by_user_id") @db.Uuid
+  reviewedAt            DateTime? @map("reviewed_at") @db.Timestamptz
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt             DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@index([studentEnrollmentId, createdAt(sort: Desc)], map: "result_complaint_enrollment_idx")
+  @@index([examinationId, sectionId, subjectId, status], map: "result_complaint_sheet_idx")
+  @@map("result_complaint")
 }
 
 model CorrectionRequest {
@@ -1556,6 +1623,8 @@ model Invoice {
   @@index([applicationId])
   @@index([returningCaseId])
   @@index([status, issuedAt])
+  @@index([issuedAt])
+  @@index([feeVersionId, status])
   @@map("invoice")
 }
 
@@ -1625,6 +1694,8 @@ model Payment {
   @@index([applicationId])
   @@index([status, provider, createdAt], map: "idx_payment_verification_queue")
   @@index([invoiceId, status], map: "idx_payment_invoice_status")
+  @@index([createdAt])
+  @@index([invoiceId, createdAt])
   @@map("payment")
 }
 
@@ -1696,10 +1767,15 @@ model Refund {
   requestedByUserId String   @map("requested_by_user_id") @db.Uuid
   approvedByUserId  String?  @map("approved_by_user_id") @db.Uuid // ACT-03 Director co-approval
   createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz
+  reviewComment     String?   @map("review_comment") @db.Text // Director's comment (required to reject)
+  reviewedAt        DateTime? @map("reviewed_at") @db.Timestamptz
+  processedByUserId String?   @map("processed_by_user_id") @db.Uuid // Finance: refund paid out to the payer
+  processedAt       DateTime? @map("processed_at") @db.Timestamptz
 
   payment Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
 
   @@index([status, createdAt])
+  @@index([createdAt])
   @@index([paymentId])
   @@map("refund")
 }
@@ -1717,6 +1793,7 @@ model Adjustment {
   invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
 
   @@index([invoiceId, createdAt])
+  @@index([createdAt])
   @@map("adjustment")
 }
 
@@ -1730,6 +1807,8 @@ model ReconciliationRecord {
   notes              String?  @db.Text
   createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz
 
+  @@index([status, createdAt])
+  @@index([paymentId, status, createdAt])
   @@map("reconciliation_record")
 }
 
@@ -1783,6 +1862,7 @@ model RequestAttachment {
 
   request InstitutionalRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
 
+  @@index([requestId])
   @@map("request_attachment")
 }
 
@@ -1828,6 +1908,7 @@ model NotificationDelivery {
 
   notification Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
 
+  @@index([notificationId])
   @@map("notification_delivery")
 }
 
@@ -1864,6 +1945,7 @@ model Conversation {
   messages     Message[]
   participants ConversationParticipant[]
 
+  @@index([lastMessageAt(sort: Desc)])
   @@map("conversation")
 }
 
@@ -1893,6 +1975,7 @@ model Message {
   attachments  MessageAttachment[]
 
   @@index([conversationId, createdAt])
+  @@index([conversationId, senderUserId, createdAt])
   @@map("message")
 }
 
@@ -1919,6 +2002,7 @@ model MeetingRequest {
 
   @@index([staffUserId, proposedSlot])
   @@index([requesterUserId, createdAt])
+  @@index([studentId, status])
   @@map("meeting_request")
 }
 
@@ -1980,6 +2064,7 @@ model GovernanceDecision {
   meeting             GovernanceMeeting?   @relation(fields: [governanceMeetingId], references: [id], onDelete: SetNull)
   accountRestrictions AccountRestriction[]
 
+  @@index([decidedAt])
   @@map("governance_decision")
 }
 
@@ -2101,6 +2186,7 @@ model RecruitmentApplication {
   @@unique([vacancyId, candidateId])
   @@index([status, submittedAt])
   @@index([candidateId])
+  @@index([hiredEmployeeId])
   @@map("recruitment_application")
 }
 
@@ -2205,9 +2291,20 @@ model DocumentRequest {
   issuedFileId      String?   @map("issued_file_id") @db.Uuid
   issuedAt          DateTime? @map("issued_at") @db.Timestamptz
   createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  /// Why the document is needed (optional, written by the requester).
+  purpose             String?   @db.Text
+  /// Registrar's note on the last decision; mandatory for a rejection.
+  decisionNote        String?   @map("decision_note") @db.Text
+  /// Staff user who last moved the request (Processing / Issued / Rejected).
+  handledByUserId     String?   @map("handled_by_user_id") @db.Uuid
+  processingStartedAt DateTime? @map("processing_started_at") @db.Timestamptz
+  /// When the request was issued or rejected.
+  decidedAt           DateTime? @map("decided_at") @db.Timestamptz
+  updatedAt           DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
   @@index([status, createdAt])
   @@index([studentId, createdAt])
+  @@index([requestedByUserId, createdAt])
   @@map("document_request")
 }
 
@@ -2227,6 +2324,7 @@ model DigitalIdCard {
 
   @@index([studentEnrollmentId])
   @@index([status, issuedAt])
+  @@index([studentEnrollmentId, status])
   @@map("digital_id_card")
 }
 
@@ -2418,6 +2516,7 @@ model AuditLog {
 
   // IC-14 / SC-21: Database trigger rejects UPDATE and DELETE
   @@index([targetEntity, targetId])
+  @@index([targetEntity, targetId, action, createdAt])
   @@index([actorUserId, createdAt])
   @@index([eventCategory, createdAt])
   @@index([createdAt])
@@ -2438,6 +2537,7 @@ model SupportTicket {
 
   @@index([status, createdAt])
   @@index([requesterUserId, createdAt])
+  @@index([updatedAt])
   @@map("support_ticket")
 }
 
@@ -2543,6 +2643,102 @@ model AcademicProbationCase {
   @@index([gradeId, status])
   @@index([studentEnrollmentId])
   @@map("academic_probation_case")
+}
+
+/// Official annual academic decision (Mathematics >= 50%, English >= 50%, Overall >= 50%) and progression outcome
+/// for one student's academic-year enrollment. Evaluated strictly from official published semester results (and
+/// verified transfer Semester 1 history for Semester-2 admits). Never overwrites published semester snapshots.
+model AnnualAcademicDecision {
+  id                      String    @id @default(uuid()) @db.Uuid
+  studentEnrollmentId     String    @unique @map("student_enrollment_id") @db.Uuid
+  studentId               String    @map("student_id") @db.Uuid
+  academicYearId          String    @map("academic_year_id") @db.Uuid
+  gradeId                 String    @map("grade_id") @db.Uuid
+  sectionId               String?   @map("section_id") @db.Uuid
+  /// Pending | Passed | Failed | SupplementaryEligible | SupplementaryPending | Promoted | Repeating | Graduated
+  status                  String    @default("Pending") @db.VarChar(40)
+  /// Pass | Fail | Pending
+  decisionOutcome         String    @default("Pending") @map("decision_outcome") @db.VarChar(20)
+  /// None | EligibleForPromotion | EligibleForRepeating | EligibleForGraduation | Promoted | Repeating | Graduated
+  progressionStatus       String    @default("None") @map("progression_status") @db.VarChar(30)
+  mathSubjectId           String?   @map("math_subject_id") @db.Uuid
+  mathAnnualAverage       Decimal?  @map("math_annual_average") @db.Decimal(6, 2)
+  mathPassed              Boolean?  @map("math_passed")
+  englishSubjectId        String?   @map("english_subject_id") @db.Uuid
+  englishAnnualAverage    Decimal?  @map("english_annual_average") @db.Decimal(6, 2)
+  englishPassed           Boolean?  @map("english_passed")
+  overallAnnualAverage    Decimal?  @map("overall_annual_average") @db.Decimal(6, 2)
+  overallPassed           Boolean?  @map("overall_passed")
+  passingThresholdUsed    Decimal   @default(50) @map("passing_threshold_used") @db.Decimal(5, 2)
+  supplementaryApplied    Boolean   @default(false) @map("supplementary_applied")
+  failedSubjectIdsJson    Json?     @map("failed_subject_ids_json")
+  calculationDetailsJson  Json?     @map("calculation_details_json")
+  publicationVersionsJson Json?     @map("publication_versions_json")
+  blockingReasonsJson     Json?     @map("blocking_reasons_json")
+  evaluatedAt             DateTime? @map("evaluated_at") @db.Timestamptz
+  evaluatedByUserId       String?   @map("evaluated_by_user_id") @db.Uuid
+  progressionEnrollmentId String?   @unique @map("progression_enrollment_id") @db.Uuid
+  targetAcademicYearId    String?   @map("target_academic_year_id") @db.Uuid
+  targetGradeId           String?   @map("target_grade_id") @db.Uuid
+  targetSectionId         String?   @map("target_section_id") @db.Uuid
+  progressedByUserId      String?   @map("progressed_by_user_id") @db.Uuid
+  progressedAt            DateTime? @map("progressed_at") @db.Timestamptz
+  progressionNotes        String?   @map("progression_notes") @db.Text
+  createdAt               DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt               DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  studentEnrollment     StudentEnrollment         @relation("SourceEnrollmentDecision", fields: [studentEnrollmentId], references: [id], onDelete: Restrict)
+  progressionEnrollment StudentEnrollment?        @relation("ProgressionTargetEnrollment", fields: [progressionEnrollmentId], references: [id], onDelete: SetNull)
+  student               Student                   @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  academicYear          AcademicYear              @relation(fields: [academicYearId], references: [id], onDelete: Restrict)
+  grade                 Grade                     @relation(fields: [gradeId], references: [id], onDelete: Restrict)
+  supplementaryExams    SupplementaryExamRecord[]
+
+  @@index([academicYearId, gradeId, status])
+  @@index([studentId, academicYearId])
+  @@index([progressionStatus, academicYearId])
+  @@map("annual_academic_decision")
+}
+
+/// Separate supplementary examination eligibility and score record for a failed subject.
+/// Never overwrites original published_result records.
+model SupplementaryExamRecord {
+  id                       String    @id @default(uuid()) @db.Uuid
+  annualDecisionId         String    @map("annual_decision_id") @db.Uuid
+  studentEnrollmentId      String    @map("student_enrollment_id") @db.Uuid
+  studentId                String    @map("student_id") @db.Uuid
+  academicYearId           String    @map("academic_year_id") @db.Uuid
+  gradeId                  String    @map("grade_id") @db.Uuid
+  subjectId                String    @map("subject_id") @db.Uuid
+  attemptNo                Int       @default(1) @map("attempt_no")
+  /// Authorized | Scheduled | Completed | Passed | Failed | Cancelled
+  status                   String    @default("Authorized") @db.VarChar(30)
+  originalAnnualAverage    Decimal   @map("original_annual_average") @db.Decimal(6, 2)
+  supplementaryScore       Decimal?  @map("supplementary_score") @db.Decimal(6, 2)
+  maxMarks                 Decimal   @default(100) @map("max_marks") @db.Decimal(6, 2)
+  passingMarkRequired      Decimal?  @map("passing_mark_required") @db.Decimal(6, 2)
+  policyConfigSnapshotJson Json?     @map("policy_config_snapshot_json")
+  examDate                 DateTime? @map("exam_date") @db.Date
+  remarks                  String?   @db.Text
+  authorizedByUserId       String    @map("authorized_by_user_id") @db.Uuid
+  authorizedAt             DateTime  @default(now()) @map("authorized_at") @db.Timestamptz
+  gradedByUserId           String?   @map("graded_by_user_id") @db.Uuid
+  gradedAt                 DateTime? @map("graded_at") @db.Timestamptz
+  recalculatedAt           DateTime? @map("recalculated_at") @db.Timestamptz
+  createdAt                DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt                DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  annualDecision    AnnualAcademicDecision @relation(fields: [annualDecisionId], references: [id], onDelete: Restrict)
+  studentEnrollment StudentEnrollment      @relation(fields: [studentEnrollmentId], references: [id], onDelete: Restrict)
+  student           Student                @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  academicYear      AcademicYear           @relation(fields: [academicYearId], references: [id], onDelete: Restrict)
+  grade             Grade                  @relation(fields: [gradeId], references: [id], onDelete: Restrict)
+  subject           Subject                @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+
+  @@unique([studentEnrollmentId, subjectId, attemptNo], map: "supp_exam_enrollment_subject_attempt_key")
+  @@index([annualDecisionId, status])
+  @@index([academicYearId, gradeId, status])
+  @@map("supplementary_exam_record")
 }
 
 // ==============================================================================

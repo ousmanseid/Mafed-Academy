@@ -69,7 +69,7 @@ const SECTION_ROUTING_RULES: SectionRoutingRule[] = [
   },
   {
     pattern: /^(3\.|4\.)/i,
-    titlePrefix: 'MAFED 16 Actor Categories & Authorization Policy',
+    titlePrefix: 'MAFED 15 Actor Categories & Authorization Policy',
     collectionName: 'mafed_actor_roles_permissions',
     module: 'iam_rbac',
     sourceOffice: 'Director',
@@ -136,7 +136,6 @@ const SECTION_ROUTING_RULES: SectionRoutingRule[] = [
       ActorCode.ACT_03,
       ActorCode.ACT_14,
       ActorCode.ACT_15,
-      ActorCode.ACT_16,
     ],
   },
   {
@@ -154,7 +153,7 @@ const SECTION_ROUTING_RULES: SectionRoutingRule[] = [
     module: 'keleme_architecture',
     sourceOffice: 'Director',
     audienceScope: 'Staff',
-    roleVisibility: [ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_03, ActorCode.ACT_14, ActorCode.ACT_16],
+    roleVisibility: [ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_03, ActorCode.ACT_14],
   },
   {
     pattern: /^(16\.|17\.|18\.)/i,
@@ -163,7 +162,7 @@ const SECTION_ROUTING_RULES: SectionRoutingRule[] = [
     module: 'security_audit',
     sourceOffice: 'Director',
     audienceScope: 'Staff',
-    roleVisibility: [ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_03, ActorCode.ACT_14, ActorCode.ACT_15, ActorCode.ACT_16],
+    roleVisibility: [ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_03, ActorCode.ACT_14, ActorCode.ACT_15],
   },
   {
     pattern: /^19\./i,
@@ -333,14 +332,14 @@ export const MAFED_BASELINE_KNOWLEDGE_UNITS: PartitionedKnowledgeUnit[] = [
     ].join('\n\n'),
   },
   {
-    title: 'Security, Privacy, 16 Actors & Escalation Rules (v1.0)',
+    title: 'Security, Privacy, 15 Actors & Escalation Rules (v1.0)',
     collectionName: 'mafed_security_privacy',
     module: 'security_audit',
     sourceOffice: 'Director',
     audienceScope: 'All',
     contentText: [
       '## 16. Security, privacy and safety rules for Keleme',
-      'Keleme AI enforces backend RBAC across all 16 actor categories: Super Admin (ACT-01), Admin (ACT-02), School Director (ACT-03), Registrar (ACT-04), Admission Officer (ACT-05), HR Officer (ACT-06), Accountant (ACT-07), Teacher (ACT-08), Department Head (ACT-09 active appointment), Head of Grade (ACT-10 active appointment), Student (ACT-11), Parent/Guardian (ACT-12 verified child link), Public Visitor/Applicant (ACT-13), IT Support Officer (ACT-14), School Board (ACT-15), Auditor (ACT-16).',
+      'Keleme AI enforces backend RBAC across all 15 actor categories: Super Admin (ACT-01), Admin (ACT-02), School Director (ACT-03), Registrar (ACT-04), Admission Officer (ACT-05), HR Officer (ACT-06), Accountant (ACT-07), Teacher (ACT-08), Department Head (ACT-09 active appointment), Head of Grade (ACT-10 active appointment), Student (ACT-11), Parent/Guardian (ACT-12 verified child link), Public Visitor/Applicant (ACT-13), IT Support Officer (ACT-14), School Board (ACT-15).',
       '• Never expose passwords, OTPs, activation tokens, API keys, database credentials, National IDs, or private records of another person. Refuse cross-party lookups without confirming whether records exist.',
       '• Never bypass approvals (cannot approve admissions/tariffs, publish results, verify payments, hire staff, assign teachers outside authority, or alter marks). Only use explicitly permitted confirmation-gated workflows where authorized.',
     ].join('\n\n'),

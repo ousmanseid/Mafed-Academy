@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import {
   QrCode,
   CheckCircle,
@@ -20,7 +21,8 @@ import { Button } from '@/components/ui/button';
 import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
 import { ActorCode } from '@mafed/shared';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
-import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
+import { getCachedSnapshot, invalidateClientCache, showThenRefresh, expireClientCache } from '@/lib/client-cache';
+import { useProgressiveRows } from '@/lib/use-progressive-rows';
 import { QrCodeSvg } from '@/components/registrar/qr-code-svg';
 import {
   AcademicYearDto,
@@ -71,14 +73,17 @@ interface IdCardRegistryItem {
 }
 
 export default function RegistrarIdCardsPage() {
+  const searchParams = useSearchParams();
   const [items, setItems] = useState<IdCardRegistryItem[]>([]);
+  const drawnItems = useProgressiveRows(items);
   const [stats, setStats] = useState({ totalEligible: 0, activeCards: 0, unissuedCards: 0, revokedCards: 0 });
   const [years, setYears] = useState<AcademicYearDto[]>([]);
   const [grades, setGrades] = useState<GradeDto[]>([]);
   const [sections, setSections] = useState<SectionDto[]>([]);
 
-  const [searchQuery, setSearchQuery] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const initialQuery = searchParams?.get('q') || '';
+  const [searchQuery, setSearchQuery] = useState(initialQuery);
+  const [debouncedSearch, setDebouncedSearch] = useState(initialQuery.trim());
   useEffect(() => {
     const t = setTimeout(() => setDebouncedSearch(searchQuery.trim()), 300);
     return () => clearTimeout(t);
@@ -94,8 +99,9 @@ export default function RegistrarIdCardsPage() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null);
 
+  const requestSeq = useRef(0);
   const loadCards = useCallback(async (silent = false, force = false) => {
-    if (!silent) setIsLoading(true);
+    const mine = ++requestSeq.current;
     try {
       const qs = new URLSearchParams();
       if (debouncedSearch) qs.set('q', debouncedSearch);
@@ -106,9 +112,10 @@ export default function RegistrarIdCardsPage() {
       if (cardStatusFilter !== 'ALL') qs.set('cardStatus', cardStatusFilter);
 
       const url = `/api/v1/registrar/id-cards?${qs.toString()}`;
-      if (force) invalidateClientCache('/api/v1/registrar/id-cards');
-      const { ok, data: json } = await cachedJsonFetch<any>(url, { ttlMs: 15_000, force });
-      if (ok && json?.success) {
+      if (force) expireClientCache('/api/v1/registrar/id-cards');
+      if (!silent) setIsLoading(force || !getCachedSnapshot(url));
+      await showThenRefresh<any>(url, (json) => {
+        if (mine !== requestSeq.current || !json?.success) return; // a later search or filter has priority
         const rows: IdCardRegistryItem[] = json.items || [];
         setItems(rows);
         setStats(json.stats || { totalEligible: rows.length, activeCards: 0, unissuedCards: 0, revokedCards: 0 });
@@ -118,9 +125,9 @@ export default function RegistrarIdCardsPage() {
         setSelectedId((prev) =>
           prev && rows.some((r) => r.enrollmentId === prev) ? prev : rows[0]?.enrollmentId || '',
         );
-      }
+      }, { ttlMs: 15_000, force });
     } finally {
-      setIsLoading(false);
+      if (mine === requestSeq.current) setIsLoading(false);
     }
   }, [debouncedSearch, yearFilter, gradeFilter, sectionFilter, statusFilter, cardStatusFilter]);
 
@@ -221,20 +228,28 @@ export default function RegistrarIdCardsPage() {
     }
   };
 
+  const escapeHtml = (value: unknown) =>
+    String(value ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+
   const handleDownloadCardJson = (item: IdCardRegistryItem) => {
     if (!item.card) return;
-    const html = `<!doctype html><html><head><meta charset="utf-8"><title>${item.card.cardSerial}</title></head>
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(item.card.cardSerial)}</title></head>
     <body style="font-family:Arial,sans-serif;padding:32px;background:#f8fafc;">
     <div style="max-width:420px;margin:0 auto;border-radius:16px;padding:24px;background:#0B1843;color:#fff;">
     <div style="font-size:12px;color:#B07D4F;letter-spacing:2px;font-weight:bold;">MAFED ACADEMY · OFFICIAL STUDENT ID</div>
-    <h2 style="margin:8px 0 4px;">${item.fullName}</h2>
-    <div style="font-family:monospace;font-size:14px;color:#B07D4F;">${item.studentCode}</div>
+    <h2 style="margin:8px 0 4px;">${escapeHtml(item.fullName)}</h2>
+    <div style="font-family:monospace;font-size:14px;color:#B07D4F;">${escapeHtml(item.studentCode)}</div>
     <hr style="border-color:rgba(255,255,255,0.2);margin:14px 0;"/>
     <div style="font-size:13px;line-height:1.8;">
-      <div>Grade / Section: <strong>${item.gradeName} (${item.sectionName})</strong></div>
-      <div>Academic Year: <strong>${item.academicYear}</strong></div>
-      <div>Card Serial: <strong>${item.card.cardSerial}</strong></div>
-      <div>Verify URL: <strong>${origin}/verify/id-card/${item.card.cardSerial}</strong></div>
+      <div>Grade / Section: <strong>${escapeHtml(item.gradeName)} (${escapeHtml(item.sectionName)})</strong></div>
+      <div>Academic Year: <strong>${escapeHtml(item.academicYear)}</strong></div>
+      <div>Card Serial: <strong>${escapeHtml(item.card.cardSerial)}</strong></div>
+      <div>Verify URL: <strong>${escapeHtml(`${origin}/verify/id-card/${encodeURIComponent(item.card.cardSerial)}`)}</strong></div>
     </div></div></body></html>`;
     const blob = new Blob([html], { type: 'text/html' });
     const url = URL.createObjectURL(blob);
@@ -251,7 +266,7 @@ export default function RegistrarIdCardsPage() {
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 print:hidden">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 print:hidden" data-print-hide>
         <div>
           <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
             <QrCode className="w-4 h-4" />
@@ -471,11 +486,10 @@ export default function RegistrarIdCardsPage() {
                       <div key={h.id} className="flex justify-between items-center text-slate-600 bg-slate-50 px-2.5 py-1.5 rounded">
                         <span className="font-mono font-semibold">{h.cardSerial}</span>
                         <span
-                          className={`px-1.5 py-0.5 rounded font-bold text-[10px] ${
-                            h.status === 'Active'
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : 'bg-rose-100 text-rose-800'
-                          }`}
+                          className={`px-1.5 py-0.5 rounded font-bold text-[10px] ${h.status === 'Active'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-rose-100 text-rose-800'
+                            }`}
                         >
                           {h.status}
                         </span>
@@ -587,13 +601,12 @@ export default function RegistrarIdCardsPage() {
                       </td>
                     </tr>
                   ) : (
-                    items.map((item) => (
+                    drawnItems.map((item) => (
                       <tr
                         key={item.enrollmentId}
                         onClick={() => setSelectedId(item.enrollmentId)}
-                        className={`cursor-pointer transition-colors ${
-                          selectedItem?.enrollmentId === item.enrollmentId ? 'bg-emerald-50/70' : 'hover:bg-slate-50/70'
-                        }`}
+                        className={`cursor-pointer transition-colors ${selectedItem?.enrollmentId === item.enrollmentId ? 'bg-emerald-50/70' : 'hover:bg-slate-50/70'
+                          }`}
                       >
                         <td className="py-3 px-3">
                           <div className="font-semibold text-slate-900">{item.fullName}</div>
@@ -608,13 +621,12 @@ export default function RegistrarIdCardsPage() {
                         </td>
                         <td className="py-3 px-3">
                           <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                              item.cardStatus === 'Active'
-                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                : item.cardStatus === 'Unissued'
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${item.cardStatus === 'Active'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : item.cardStatus === 'Unissued'
                                 ? 'bg-amber-50 text-amber-700 border-amber-200'
                                 : 'bg-rose-50 text-rose-700 border-rose-200'
-                            }`}
+                              }`}
                           >
                             {item.cardStatus}
                           </span>

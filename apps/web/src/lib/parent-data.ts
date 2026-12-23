@@ -99,7 +99,6 @@ export interface WardSubjectResult {
   teacherName: string;
   credits: number;
   assignmentScore: number;
-  midtermScore: number;
   finalExamScore: number;
   totalScore: number;
   letterGrade: string;

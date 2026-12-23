@@ -28,7 +28,7 @@ describe('ACT-10: Head of Grade Specification & Cohort Pastoral Leadership', () 
     const labels = GRADE_HEAD_NAV_ITEMS.map((item) => item.label);
     expect(labels).toContain('Grade Cohort Overview');
     expect(labels).toContain('Disciplinary & Pastoral Cases');
-    expect(labels).toContain('Cohort Academic Consensus');
+    expect(labels).toContain('Cohort Academic Census');
     expect(labels).toContain('Academic Probation & At-Risk');
     expect(labels).toContain('Cross-Section Attendance');
     expect(labels).toContain('Section Balancing Roster');

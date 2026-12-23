@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isProductionSafeHttpsUrl } from '../common/public-web-url.js';
 
 /**
  * MAFED Academy SMIS — Validated Environment Configuration
@@ -49,14 +50,34 @@ export const envSchema = z.object({
   SMTP_HOST: z.string().default('smtp.gmail.com'),
   SMTP_PORT: z.coerce.number().int().positive().default(587),
   SMTP_SECURE: z
-    .preprocess((val) => val === 'true' || val === '1' || val === true, z.boolean())
-    .optional(),
+    .preprocess(
+      (val) => (val === undefined || val === '' ? undefined : val === 'true' || val === '1' || val === true),
+      z.boolean().optional(),
+    ),
   SMTP_USER: z.string().optional().default(''),
   SMTP_PASS: z.string().optional().default(''),
   SMTP_FROM_EMAIL: z.string().email().default('mafedacademyteam@gmail.com'),
   SMTP_FROM_NAME: z.string().default('Mafed Academy'),
   HR_RECRUITMENT_EMAIL: z.string().email().default('mafedacademyteam@gmail.com'),
   CONTACT_RECEIVER_EMAIL: z.string().email().default('mafedacademyteam@gmail.com'),
+  // Where recipients' replies go; empty = the official school address (SMTP_FROM_EMAIL).
+  SMTP_REPLY_TO: z.union([z.literal(''), z.string().email()]).optional().default(''),
+  // Optional read-only IMAP settings for verifying incoming email and replies (falls back to SMTP_* on Gmail).
+  IMAP_HOST: z.string().optional().default(''),
+  IMAP_PORT: z.coerce.number().int().positive().optional().default(993),
+  IMAP_SECURE: z
+    .preprocess(
+      (val) => (val === undefined || val === '' ? undefined : val === 'true' || val === '1' || val === true),
+      z.boolean().optional(),
+    ),
+  IMAP_USER: z.string().optional().default(''),
+  IMAP_PASS: z.string().optional().default(''),
+  IMAP_AUTO_SYNC: z.enum(['true', 'false']).optional().default('true'),
+  IMAP_SYNC_INTERVAL_MS: z.coerce.number().int().min(30000).optional().default(60000),
+  IMAP_ALLOW_INSECURE_PLAINTEXT: z.enum(['true', 'false']).optional().default('false'),
+  // Background retry of emails that failed temporarily (server busy or unreachable).
+  EMAIL_AUTO_RETRY: z.enum(['true', 'false']).optional().default('true'),
+  EMAIL_RETRY_INTERVAL_MS: z.coerce.number().int().min(30000).optional().default(120000),
   // ZERO-MOCK: simulated providers are not an accepted configuration value.
   SMS_PROVIDER: z.enum(['ethiotelecom', 'twilio']).default('ethiotelecom'),
   SMS_API_KEY: z.string().optional().default(''),
@@ -84,10 +105,19 @@ export const envSchema = z.object({
 
   // Keleme AI (MOD-14, INT-11)
   KELEME_AI_ENABLED: z.preprocess((val) => val === 'true' || val === true, z.boolean()).default(true),
-  KELEME_AI_PROVIDER: z.enum(['local_ollama', 'google_gemini', 'openai_compatible']).default('local_ollama'),
+  // Short names are accepted (gemini, openai, ollama); the adapter reads the canonical value.
+  KELEME_AI_PROVIDER: z.preprocess(
+    (v) => {
+      const clean = typeof v === 'string' ? v.trim().toLowerCase() : v;
+      if (clean === '' || clean === undefined) return undefined;
+      return clean === 'gemini' ? 'google_gemini' : clean === 'openai' ? 'openai_compatible' : clean === 'ollama' ? 'local_ollama' : clean;
+    },
+    z.enum(['local_ollama', 'google_gemini', 'openai_compatible']).default('local_ollama'),
+  ),
   KELEME_AI_MODEL: z.string().default('gemini-1.5-flash'),
   KELEME_AI_API_KEY: z.string().optional().default(''),
-  KELEME_LOCAL_ENDPOINT: z.string().url().default('http://localhost:11434'),
+  // Only used when KELEME_AI_PROVIDER=local_ollama; empty or absent is fine for Gemini / OpenAI-compatible.
+  KELEME_LOCAL_ENDPOINT: z.preprocess((v) => (v === '' ? undefined : v), z.string().url().default('http://localhost:11434')),
   KELEME_AI_BASE_URL: z.string().optional().default(''),
 
   // Rate Limiting (SC-02, SC-33)
@@ -169,8 +199,14 @@ export const envSchema = z.object({
   if (!env.CLAMAV_ENABLED) {
     fail('CLAMAV_ENABLED', 'Malware scanning must be enabled in production.');
   }
-  if (/localhost|127\.0\.0\.1/i.test(env.API_BASE_URL) || /localhost|127\.0\.0\.1/i.test(env.WEB_BASE_URL)) {
-    fail('API_BASE_URL', 'Public HTTPS base URLs are required in production.');
+  if (!isProductionSafeHttpsUrl(env.API_BASE_URL)) {
+    fail('API_BASE_URL', 'A public HTTPS URL (non-localhost) is required for API_BASE_URL in production.');
+  }
+  if (!isProductionSafeHttpsUrl(env.WEB_BASE_URL)) {
+    fail('WEB_BASE_URL', 'A public HTTPS URL (non-localhost) is required for WEB_BASE_URL in production.');
+  }
+  if (env.PUBLIC_WEB_BASE_URL && !isProductionSafeHttpsUrl(env.PUBLIC_WEB_BASE_URL)) {
+    fail('PUBLIC_WEB_BASE_URL', 'A public HTTPS URL (non-localhost) is required for PUBLIC_WEB_BASE_URL in production.');
   }
 });
 

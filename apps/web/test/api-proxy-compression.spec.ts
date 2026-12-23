@@ -98,4 +98,18 @@ describe('proxyApiResponse compression', () => {
     const bareInit = fetchMock.mock.calls.at(-1)![1] as RequestInit;
     expect((bareInit.headers as Headers).get('content-type')).toBe('application/json');
   });
+
+  it('forwards 204 No Content responses cleanly with null body instead of failing with 503', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(null, { status: 204 })),
+    );
+    const req = new Request('http://localhost/api/v1/observability/web-vitals', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'LCP', value: 420, page: '/registrar' }),
+    });
+    const res = await proxyApiResponse('/observability/web-vitals', { method: 'POST' }, req);
+    expect(res.status).toBe(204);
+  });
 });

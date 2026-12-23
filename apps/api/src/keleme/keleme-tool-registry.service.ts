@@ -12,6 +12,7 @@ import type { KelemeCallerContext } from './keleme-rbac.guard.js';
 import type { KelemeRegisteredTool, KelemeToolExecutionResult } from './keleme-tools.types.js';
 import { buildAcademicStudentTools } from './tools/academic-student-tools.js';
 import { buildOperationsFinanceHrTools } from './tools/operations-finance-hr-tools.js';
+import { buildRegistrarTools } from './tools/registrar-tools.js';
 
 @Injectable()
 export class KelemeToolRegistryService {
@@ -44,6 +45,7 @@ export class KelemeToolRegistryService {
         requestService: this.requestService,
         cache: this.cache,
       }),
+      ...buildRegistrarTools({ prisma: this.prisma }),
     ];
 
     for (const tool of allTools) {

@@ -12,7 +12,7 @@ import {
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
-import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
+import { cachedJsonFetch, getCachedSnapshot, expireClientCache } from '@/lib/client-cache';
 import {
   normalizeApplicationRecord,
   NormalizedApplicationRecord,
@@ -33,9 +33,9 @@ export default function AdmissionsApplicantsPage() {
   const [gradeFilter, setGradeFilter] = useState('ALL');
 
   const fetchApplicants = useCallback(async (silent = false, force = false) => {
-    if (!silent) setIsLoading(true);
+    if (!silent && (force || !getCachedSnapshot('/api/v1/admissions/applications'))) setIsLoading(true);
     try {
-      if (force) invalidateClientCache('/api/v1/admissions/applications');
+      if (force) expireClientCache('/api/v1/admissions/applications');
       const { ok, data: json } = await cachedJsonFetch<{ data?: any[] }>(
         '/api/v1/admissions/applications',
         { ttlMs: 15_000, force },

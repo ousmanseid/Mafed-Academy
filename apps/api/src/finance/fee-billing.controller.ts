@@ -24,19 +24,19 @@ export class FeeBillingController {
   ) {}
 
   @Get('reference')
-  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_16)
+  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_01, ActorCode.ACT_02)
   reference() {
     return this.billing.reference();
   }
 
   @Get('tariffs')
-  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_04, ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_16)
+  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_04, ActorCode.ACT_01, ActorCode.ACT_02)
   tariffs(@Query('academicYearId') academicYearId?: string) {
     return this.billing.listTariffs(optUuid(academicYearId));
   }
 
   @Get('tariffs/:id/history')
-  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_16)
+  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_01, ActorCode.ACT_02)
   tariffHistory(@Param('id', ParseUUIDPipe) id: string) {
     return this.billing.tariffHistory(id);
   }
@@ -210,7 +210,7 @@ export class FeeBillingController {
   }
 
   @Get('invoices')
-  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_16)
+  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_01, ActorCode.ACT_02)
   invoices(
     @Query('status') status?: string,
     @Query('academicYearId') academicYearId?: string,
@@ -233,7 +233,7 @@ export class FeeBillingController {
   }
 
   @Get('invoices/:id')
-  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_16)
+  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_01, ActorCode.ACT_02)
   invoice(@Param('id', ParseUUIDPipe) id: string) {
     return this.billing.invoiceDetail(id);
   }
@@ -260,13 +260,13 @@ export class FeeBillingController {
 
   /** Financial report for an academic year (ledger figures; verified revenue only). */
   @Get('report')
-  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_15, ActorCode.ACT_16)
+  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_15)
   report(@Query('academicYearId') academicYearId?: string) {
     return this.billing.report(optUuid(academicYearId));
   }
 
   @Get('summary')
-  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_15, ActorCode.ACT_16)
+  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_15)
   summary(@Query('academicYearId') academicYearId?: string) {
     return this.billing.summary(optUuid(academicYearId));
   }

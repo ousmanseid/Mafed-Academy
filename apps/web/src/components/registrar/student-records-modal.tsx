@@ -43,7 +43,6 @@ export function StudentRecordsModal({
 }) {
   const [history, setHistory] = useState<StudentHistoryResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [notice, setNotice] = useState<string | null>(null);
 
 
   const loadHistory = useCallback(async () => {
@@ -67,6 +66,12 @@ export function StudentRecordsModal({
     void loadHistory();
   }, [loadHistory]);
 
+
+  const resolvedStudentId =
+    history?.student?.id ||
+    (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(studentIdOrCode)
+      ? studentIdOrCode
+      : null);
 
   const inner = (
     <div className="space-y-6">
@@ -94,20 +99,12 @@ export function StudentRecordsModal({
         </div>
       </div>
 
-      {notice && (
-        <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 font-semibold">
-          {notice}
-        </div>
-      )}
-
-      {history?.student?.id && (
+      {resolvedStudentId && (
         <RegistrarHistorySection
-          studentId={history.student.id}
+          studentId={resolvedStudentId}
           grades={grades}
-          onChanged={async (text) => {
-            setNotice(text);
-            await loadHistory();
-            if (onSaved) await onSaved();
+          onChanged={async () => {
+            await Promise.all([loadHistory(), onSaved?.()]);
           }}
         />
       )}
@@ -150,20 +147,26 @@ function RegistrarHistorySection({
     const what = entry.isMinistryExam ? 'the Grade 8 Ministry examination result' : `the ${entry.gradeName} ${entry.academicYear} report card`;
     if (!window.confirm(`Remove ${what}? This is recorded in the audit log.`)) return;
     setActionError(null);
-    for (const id of ids) {
-      const res = await fetch(`/api/v1/registrar/students/${encodeURIComponent(studentId)}/previous-records/${encodeURIComponent(id)}`, {
-        method: 'DELETE',
-        credentials: 'include',
-      });
-      if (!res.ok) {
+    const responses = await Promise.all(
+      ids.map(async (id) => {
+        const res = await fetch(
+          `/api/v1/registrar/students/${encodeURIComponent(studentId)}/previous-records/${encodeURIComponent(id)}`,
+          {
+            method: 'DELETE',
+            credentials: 'include',
+          },
+        );
+        if (res.ok) return null;
         const json = await res.json().catch(() => null);
-        setActionError(extractApiError(json, 'Could not remove the record'));
-        break;
-      }
+        return extractApiError(json, 'Could not remove the record');
+      }),
+    );
+    const firstError = responses.find(Boolean);
+    if (firstError) {
+      setActionError(firstError);
     }
     if (editing?.key === entry.key) setEditing(null);
-    await reload();
-    await onChanged(`Removed ${what}.`);
+    await Promise.all([reload(), onChanged(`Removed ${what}.`)]);
   };
 
   const setAdmissionSemester = async (semester: 1 | 2) => {
@@ -182,8 +185,7 @@ function RegistrarHistorySection({
         setActionError(extractApiError(json, 'Could not save the admission semester'));
         return;
       }
-      await reload();
-      await onChanged(`Admission semester recorded: Semester ${semester}.`);
+      await Promise.all([reload(), onChanged(`Admission semester recorded: Semester ${semester}.`)]);
     } finally {
       setSavingSemester(false);
     }
@@ -211,9 +213,8 @@ function RegistrarHistorySection({
                   disabled={savingSemester}
                   onClick={() => void setAdmissionSemester(n)}
                   aria-pressed={plan.admissionSemester === n}
-                  className={`px-2 py-0.5 rounded-full border font-bold ${
-                    plan.admissionSemester === n ? 'bg-[#0B1843] text-white border-[#0B1843]' : 'bg-white text-slate-600 border-slate-300 hover:border-slate-500'
-                  }`}
+                  className={`px-2 py-0.5 rounded-full border font-bold ${plan.admissionSemester === n ? 'bg-[#0B1843] text-white border-[#0B1843]' : 'bg-white text-slate-600 border-slate-300 hover:border-slate-500'
+                    }`}
                 >
                   Semester {n}
                 </button>
@@ -239,8 +240,7 @@ function RegistrarHistorySection({
         onCancelEdit={() => setEditing(null)}
         onSaved={async (text) => {
           setEditing(null);
-          await reload();
-          await onChanged(text || 'Previous academic history saved.');
+          await Promise.all([reload(), onChanged(text || 'Previous academic history saved.')]);
         }}
       />
     </div>
@@ -369,11 +369,10 @@ export function ReturningAndWithdrawnPanel({
                   <span className="font-mono font-bold text-[#0B1843]">{st.studentCode}</span>
                   <span className="font-bold text-slate-900 text-sm">{st.fullName}</span>
                   <span
-                    className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                      st.currentLifecycleStatus === 'Withdrawn'
-                        ? 'bg-amber-100 text-amber-800'
-                        : 'bg-emerald-100 text-emerald-800'
-                    }`}
+                    className={`px-2 py-0.5 rounded text-[10px] font-bold ${st.currentLifecycleStatus === 'Withdrawn'
+                      ? 'bg-amber-100 text-amber-800'
+                      : 'bg-emerald-100 text-emerald-800'
+                      }`}
                   >
                     {st.currentLifecycleStatus}
                   </span>

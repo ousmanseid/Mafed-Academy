@@ -52,7 +52,7 @@ describe('MarksWorkflowNotifierService — teacher notices', () => {
     const toTeacher = created().filter((n: any) => n.recipientUserId === 'teacher-1');
     expect(toTeacher).toHaveLength(1);
     expect(toTeacher[0].title).toBe(title);
-    expect(realtime.publish).toHaveBeenCalledWith({ domain: 'academics', action: `marks.${step}` });
+    expect(realtime.publish).toHaveBeenCalledWith({ domain: 'academics', action: `marks.${step}`, broad: true });
     // The bell of every recipient (the teacher included) is told after the rows are saved.
     expect(realtime.pushNotifications).toHaveBeenCalledWith(expect.arrayContaining(['teacher-1']));
   });

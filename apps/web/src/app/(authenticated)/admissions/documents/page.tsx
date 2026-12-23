@@ -3,7 +3,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import {
-  CheckCircle2,
   XCircle,
   AlertTriangle,
   FileCheck,
@@ -16,12 +15,13 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { DocumentViewer } from '@/components/documents/document-viewer';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
-import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
+import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache, expireClientCache } from '@/lib/client-cache';
 import {
   normalizeApplicationRecord,
   NormalizedApplicationRecord,
   NormalizedApplicationDocument,
 } from '@/lib/admissions-normalize';
+import { toast } from '@/lib/toast';
 
 export default function AdmissionsDocumentsPage() {
   const [applications, setApplications] = useState<NormalizedApplicationRecord[]>(() => {
@@ -34,12 +34,11 @@ export default function AdmissionsDocumentsPage() {
   const [viewerDoc, setViewerDoc] = useState<NormalizedApplicationDocument | null>(null);
   const [correctionAppNumber, setCorrectionAppNumber] = useState<string | null>(null);
   const [correctionNotes, setCorrectionNotes] = useState('');
-  const [feedback, setFeedback] = useState<string | null>(null);
 
   const loadData = useCallback(async (silent = false, force = false) => {
-    if (!silent) setIsLoading(true);
+    if (!silent && (force || !getCachedSnapshot('/api/v1/admissions/applications'))) setIsLoading(true);
     try {
-      if (force) invalidateClientCache('/api/v1/admissions/applications');
+      if (force) expireClientCache('/api/v1/admissions/applications');
       const { ok, data: json } = await cachedJsonFetch<{ data?: any[] }>(
         '/api/v1/admissions/applications',
         { ttlMs: 15_000, force },
@@ -76,10 +75,10 @@ export default function AdmissionsDocumentsPage() {
     const json = await res.json().catch(() => null);
     if (res.ok && json?.success !== false) {
       invalidateClientCache('/api/v1/admissions/');
-      setFeedback(`Document "${fileName}" for ${appNumber} verified and recorded in PostgreSQL.`);
+      toast.success(`Document "${fileName}" for ${appNumber} verified and recorded in PostgreSQL.`);
       await loadData(true, true);
     } else {
-      setFeedback(`Error: ${json?.error?.message || json?.error || 'Failed to verify document'}`);
+      toast.error(`${json?.error?.message || json?.error || 'Failed to verify document'}`);
     }
   };
 
@@ -97,12 +96,12 @@ export default function AdmissionsDocumentsPage() {
     const json = await res.json().catch(() => null);
     if (res.ok && json?.success !== false) {
       invalidateClientCache('/api/v1/admissions/');
-      setFeedback(`Correction request dispatched to applicant ${appNumber}.`);
+      toast.success(`Correction request dispatched to applicant ${appNumber}.`);
       setCorrectionAppNumber(null);
       setCorrectionNotes('');
       await loadData(true, true);
     } else {
-      setFeedback(`Error: ${json?.error?.message || json?.error || 'Failed to request correction'}`);
+      toast.error(`${json?.error?.message || json?.error || 'Failed to request correction'}`);
     }
   };
 
@@ -120,20 +119,10 @@ export default function AdmissionsDocumentsPage() {
             Inspect Ministry Grade 8 results, academic transcripts, and clearances at full resolution before admission approval.
           </p>
         </div>
-        <Button variant="outline" size="sm" onClick={() => void loadData(false)} className="text-xs self-start">
+        <Button variant="outline" size="sm" onClick={() => void loadData(false, true)} className="text-xs self-start">
           <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${isLoading ? 'animate-spin' : ''}`} /> Refresh
         </Button>
       </div>
-
-      {feedback && (
-        <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl text-xs text-emerald-900 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-            <span>{feedback}</span>
-          </div>
-          <button onClick={() => setFeedback(null)} className="font-bold">✕</button>
-        </div>
-      )}
 
       <Card className="p-5 bg-gradient-to-r from-blue-50 to-[#F2F4FA]/60 border border-blue-200/80 rounded-3xl text-xs text-slate-800 space-y-2">
         <div className="flex items-center gap-2 font-bold text-blue-900">

@@ -46,7 +46,7 @@ describe('User Acceptance Scenario UAT-01: End-to-End Grade 9 Admission Applicat
     application.status = 'UnderReview';
     expect(application.status).toBe('UnderReview');
 
-    // 5. Entrance exam scored below threshold (e.g. 52% < 60% passing mark) -> Rejection requires mandatory reason
+    // 5. Grade 9 seats are exhausted for the campaign -> Rejection requires mandatory reason
     const attemptRejectionWithoutReason = () => {
       attemptDecision('REJECTED'); // No reason
     };
@@ -56,8 +56,8 @@ describe('User Acceptance Scenario UAT-01: End-to-End Grade 9 Admission Applicat
     }).toThrow('MandatoryReasonRequired');
 
     // 6. Record formal rejection with institutional reason
-    attemptDecision('REJECTED', 'Entrance assessment score (52%) did not satisfy Grade 9 minimum passing threshold of 60%.');
+    attemptDecision('REJECTED', 'Grade 9 approved seat capacity for the 2026/27 campaign is fully allocated.');
     expect(application.decision.decisionType).toBe('REJECTED');
-    expect(application.decision.reason).toContain('Entrance assessment score');
+    expect(application.decision.reason).toContain('seat capacity');
   });
 });

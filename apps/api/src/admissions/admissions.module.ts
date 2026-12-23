@@ -11,7 +11,6 @@ import { AdmissionApplicationService } from './admission-application.service.js'
 import { DocumentScreeningService } from './document-screening.service.js';
 import { DocumentVerificationService } from './document-verification.service.js';
 import { TransferVerificationService } from './transfer-verification.service.js';
-import { EntranceAssessmentService } from './entrance-assessment.service.js';
 import { AdmissionDecisionService } from './admission-decision.service.js';
 import { SeatReservationService } from './seat-reservation.service.js';
 import { OfferAcceptanceService } from './offer-acceptance.service.js';
@@ -36,7 +35,6 @@ import { SchoolReferenceService } from './school-reference.service.js';
     DocumentScreeningService,
     DocumentVerificationService,
     TransferVerificationService,
-    EntranceAssessmentService,
     AdmissionDecisionService,
     SeatReservationService,
     OfferAcceptanceService,
@@ -49,7 +47,6 @@ import { SchoolReferenceService } from './school-reference.service.js';
     DocumentScreeningService,
     DocumentVerificationService,
     TransferVerificationService,
-    EntranceAssessmentService,
     AdmissionDecisionService,
     SeatReservationService,
     OfferAcceptanceService,

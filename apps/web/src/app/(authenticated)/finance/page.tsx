@@ -1,12 +1,11 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import {
   DollarSign,
   Receipt,
   CreditCard,
-  CheckCircle,
   Search,
   FileSpreadsheet,
   AlertCircle,
@@ -19,14 +18,17 @@ import {
   RefreshCw,
   Eye,
   FolderOpen,
+  FileCheck2,
+  Download,
 } from 'lucide-react';
+import { toast } from '@/lib/toast';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
 import { DocumentViewer, ViewableDocumentItem } from '@/components/documents/document-viewer';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
-import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
+import { getCachedSnapshot, invalidateClientCache, showThenRefresh, expireClientCache } from '@/lib/client-cache';
 import { BillingSummaryStrip } from '@/components/finance/billing-summary-strip';
 import type { BillingSummary } from '@/components/finance/billing-client';
 import {
@@ -87,7 +89,8 @@ export default function FinanceOfficerConsolePage() {
 
   const [searchFilter, setSearchFilter] = useState('');
   const [channelFilter, setChannelFilter] = useState('ALL');
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const [appStatusTab, setAppStatusTab] = useState<'ALL' | 'AWAITING' | 'VERIFIED'>('ALL');
+  const [appSearchFilter, setAppSearchFilter] = useState('');
 
   // Live Workflow & Payment Data
   const [pendingApplications, setPendingApplications] = useState<NormalizedApplicationRecord[]>([]);
@@ -96,8 +99,9 @@ export default function FinanceOfficerConsolePage() {
   const [returningCases, setReturningCases] = useState<ReturningStudentCaseItem[]>([]);
   const [isLoadingWorkflow, setIsLoadingWorkflow] = useState(false);
 
-  // Verification Modal State
+  // Verification / Review Modal State
   const [selectedAdmissionApp, setSelectedAdmissionApp] = useState<NormalizedApplicationRecord | null>(null);
+  const [reviewingAdmissionApp, setReviewingAdmissionApp] = useState<NormalizedApplicationRecord | null>(null);
   const [selectedReturningCase, setSelectedReturningCase] = useState<ReturningStudentCaseItem | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<'CBE_BIRR' | 'TELEBIRR' | 'BANK_TRANSFER' | 'CASH'>('CBE_BIRR');
   const [paymentRef, setPaymentRef] = useState('');
@@ -112,22 +116,26 @@ export default function FinanceOfficerConsolePage() {
   const fetchWorkflowQueues = useCallback(async (silent = false, force = false) => {
     if (!silent && !getCachedSnapshot('/api/v1/finance/applications')) setIsLoadingWorkflow(true);
     try {
-      const [appFetch, retFetch] = await Promise.all([
-        cachedJsonFetch<any>('/api/v1/finance/applications', { ttlMs: 15_000, force }),
-        cachedJsonFetch<any>('/api/v1/students/returning?status=Awaiting%20Payment', { ttlMs: 15_000, force }),
+      // Each queue appears as soon as its own answer arrives.
+      await Promise.all([
+        showThenRefresh<any>(
+          '/api/v1/finance/applications',
+          (appRes) => {
+            if (appRes?.success && Array.isArray(appRes.data)) {
+              setPendingApplications(appRes.data.map(normalizeApplicationRecord));
+            }
+            if (Array.isArray(appRes?.payments)) setLivePayments(appRes.payments);
+          },
+          { ttlMs: 15_000, force },
+        ),
+        showThenRefresh<any>(
+          '/api/v1/students/returning?status=Awaiting%20Payment',
+          (retRes) => {
+            if (retRes?.success && Array.isArray(retRes.data)) setReturningCases(retRes.data);
+          },
+          { ttlMs: 15_000, force },
+        ),
       ]);
-      const appRes = appFetch.ok ? appFetch.data : null;
-      const retRes = retFetch.ok ? retFetch.data : null;
-
-      if (appRes?.success && Array.isArray(appRes.data)) {
-        setPendingApplications(appRes.data.map(normalizeApplicationRecord));
-      }
-      if (Array.isArray(appRes?.payments)) {
-        setLivePayments(appRes.payments);
-      }
-      if (retRes?.success && Array.isArray(retRes.data)) {
-        setReturningCases(retRes.data);
-      }
     } catch (err) {
       console.error('Error fetching finance workflow queues:', err);
     } finally {
@@ -144,8 +152,8 @@ export default function FinanceOfficerConsolePage() {
   }, []);
 
   useRealtimeSync(['finance', 'admissions', 'registrar'], () => {
-    invalidateClientCache('/api/v1/finance/');
-    invalidateClientCache('/api/v1/students/returning');
+    expireClientCache('/api/v1/finance/');
+    expireClientCache('/api/v1/students/returning');
     void fetchWorkflowQueues(true, true);
   });
 
@@ -154,7 +162,7 @@ export default function FinanceOfficerConsolePage() {
     if (!selectedAdmissionApp) return;
 
     if (!paymentRef.trim()) {
-      setFeedback('Payment transaction reference is required.');
+      toast.error('Payment transaction reference is required.');
       return;
     }
 
@@ -180,23 +188,25 @@ export default function FinanceOfficerConsolePage() {
       const data = await res.json().catch(() => null);
       if (res.ok && data?.success !== false) {
         const rcpt = data?.receipt?.receiptNumber || data?.data?.receiptNumber || 'ISSUED';
-        setFeedback(
+        toast.success(
           `Payment verified (Receipt: ${rcpt}) for ${selectedAdmissionApp.studentFullName}. Forwarded to Registrar!`,
         );
         setSelectedAdmissionApp(null);
         setPaymentRef('');
         setFinanceNotes('');
         invalidateClientCache('/api/v1/finance/');
+        invalidateClientCache('/api/v1/admissions/');
+        invalidateClientCache('/api/v1/registrar/');
         await fetchWorkflowQueues(true, true);
       } else {
         const errMsg =
           typeof data?.error === 'string'
             ? data.error
             : data?.error?.message || data?.message || 'Failed to verify payment';
-        setFeedback(`Error: ${errMsg}`);
+        toast.error(errMsg);
       }
     } catch (err: any) {
-      setFeedback(`Error: ${err?.message || 'Network error'}`);
+      toast.error(err?.message || 'Network error');
     } finally {
       setIsSubmitting(false);
     }
@@ -221,23 +231,25 @@ export default function FinanceOfficerConsolePage() {
 
       const data = await res.json().catch(() => null);
       if (res.ok && data?.success !== false) {
-        setFeedback(
+        toast.success(
           `Payment rejected for ${selectedAdmissionApp.applicationNumber}. Reason logged in PostgreSQL.`,
         );
         setSelectedAdmissionApp(null);
         setIsRejecting(false);
         setRejectionReason('');
         invalidateClientCache('/api/v1/finance/');
+        invalidateClientCache('/api/v1/admissions/');
+        invalidateClientCache('/api/v1/registrar/');
         await fetchWorkflowQueues(true, true);
       } else {
         const errMsg =
           typeof data?.error === 'string'
             ? data.error
             : data?.error?.message || data?.message || 'Failed to reject payment';
-        setFeedback(`Error: ${errMsg}`);
+        toast.error(errMsg);
       }
     } catch (err: any) {
-      setFeedback(`Error: ${err?.message || 'Network error'}`);
+      toast.error(err?.message || 'Network error');
     } finally {
       setIsSubmitting(false);
     }
@@ -248,7 +260,7 @@ export default function FinanceOfficerConsolePage() {
     if (!selectedReturningCase) return;
 
     if (!paymentRef.trim()) {
-      setFeedback('Payment transaction reference is required.');
+      toast.error('Payment transaction reference is required.');
       return;
     }
 
@@ -268,7 +280,7 @@ export default function FinanceOfficerConsolePage() {
 
       const data = await res.json().catch(() => null);
       if (res.ok && data?.success) {
-        setFeedback(
+        toast.success(
           data.data?.financeCleared
             ? `Payment recorded (receipt ${data.payment?.receiptNumber}) for ${selectedReturningCase.studentName}. Finance-cleared and sent to the Registrar.`
             : `Payment recorded (receipt ${data.payment?.receiptNumber}) for ${selectedReturningCase.studentName}. ${Number(data.clearance?.requiredNowEtb ?? 0).toLocaleString()} ETB still needed for clearance.`,
@@ -283,35 +295,71 @@ export default function FinanceOfficerConsolePage() {
           typeof data?.error === 'string'
             ? data.error
             : data?.error?.message || data?.message || 'Failed to verify returning tuition payment';
-        setFeedback(`Error: ${errMsg}`);
+        toast.error(errMsg);
       }
     } catch (err: any) {
-      setFeedback(`Error: ${err?.message || 'Network error'}`);
+      toast.error(err?.message || 'Network error');
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const receiptedPayments = livePayments.filter((p) => p.status === 'Receipted');
-  const totalCollectedEtb = receiptedPayments.reduce((s, p) => s + Number(p.amount || 0), 0);
-  const digitalGatewayTotalEtb = receiptedPayments
-    .filter((p) => /telebirr|cbe/i.test(`${p.provider || ''} ${p.paymentMethod || ''}`))
-    .reduce((s, p) => s + Number(p.amount || 0), 0);
+  const { receiptedPayments, totalCollectedEtb, digitalGatewayTotalEtb } = useMemo(() => {
+    const receipted = livePayments.filter((p) => p.status === 'Receipted');
+    const total = receipted.reduce((s, p) => s + Number(p.amount || 0), 0);
+    const digital = receipted
+      .filter((p) => /telebirr|cbe/i.test(`${p.provider || ''} ${p.paymentMethod || ''}`))
+      .reduce((s, p) => s + Number(p.amount || 0), 0);
+    return { receiptedPayments: receipted, totalCollectedEtb: total, digitalGatewayTotalEtb: digital };
+  }, [livePayments]);
 
-  const filteredPayments = livePayments.filter((p) => {
+  const filteredPayments = useMemo(() => {
     const q = searchFilter.trim().toLowerCase();
-    const matchesSearch =
-      !q ||
-      (p.receiptNumber || '').toLowerCase().includes(q) ||
-      (p.providerReference || '').toLowerCase().includes(q) ||
-      (p.issuedToName || '').toLowerCase().includes(q);
-    if (channelFilter === 'ALL') return matchesSearch;
-    return matchesSearch && (p.provider || '').toUpperCase().includes(channelFilter.toUpperCase());
-  });
+    const channelUpper = channelFilter.toUpperCase();
+    return livePayments.filter((p) => {
+      const matchesSearch =
+        !q ||
+        (p.receiptNumber || '').toLowerCase().includes(q) ||
+        (p.providerReference || '').toLowerCase().includes(q) ||
+        (p.issuedToName || '').toLowerCase().includes(q);
+      if (channelFilter === 'ALL') return matchesSearch;
+      return matchesSearch && (p.provider || '').toUpperCase().includes(channelUpper);
+    });
+  }, [livePayments, searchFilter, channelFilter]);
 
-  const awaitingFinanceApps = pendingApplications.filter(
-    (a) => a.status === 'ApprovedByAdmissions' || a.status === 'FinanceRejected' || !a.paymentVerified,
-  );
+  const { awaitingFinanceApps, verifiedFinanceApps, filteredAdmissionApps } = useMemo(() => {
+    const awaitingIds = new Set<string>();
+    const awaiting: typeof pendingApplications = [];
+    const verified: typeof pendingApplications = [];
+    for (const a of pendingApplications) {
+      const isAwaiting =
+        a.status === 'ApprovedByAdmissions' ||
+        a.status === 'FinancePending' ||
+        a.status === 'FinanceRejected' ||
+        !a.paymentVerified;
+      if (isAwaiting) {
+        awaitingIds.add(a.id);
+        awaiting.push(a);
+      } else {
+        verified.push(a);
+      }
+    }
+    const q = appSearchFilter.trim().toLowerCase();
+    const filtered = pendingApplications.filter((a) => {
+      const isAwaiting = awaitingIds.has(a.id);
+      if (appStatusTab === 'AWAITING' && !isAwaiting) return false;
+      if (appStatusTab === 'VERIFIED' && isAwaiting) return false;
+      if (!q) return true;
+      return (
+        a.applicationNumber.toLowerCase().includes(q) ||
+        a.studentFullName.toLowerCase().includes(q) ||
+        a.email.toLowerCase().includes(q) ||
+        (a.paymentReference || '').toLowerCase().includes(q) ||
+        (a.transferredByName || '').toLowerCase().includes(q)
+      );
+    });
+    return { awaitingFinanceApps: awaiting, verifiedFinanceApps: verified, filteredAdmissionApps: filtered };
+  }, [pendingApplications, appStatusTab, appSearchFilter]);
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto p-4 md:p-6 pb-16">
@@ -324,7 +372,7 @@ export default function FinanceOfficerConsolePage() {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => void fetchWorkflowQueues(false)}
+              onClick={() => void fetchWorkflowQueues(false, true)}
               disabled={isLoadingWorkflow}
               className="text-xs flex items-center gap-1.5"
             >
@@ -342,44 +390,71 @@ export default function FinanceOfficerConsolePage() {
         }
       />
 
-      {feedback && (
-        <div className="p-3.5 bg-emerald-50 border border-emerald-300 rounded-xl flex items-center justify-between text-xs text-emerald-900">
-          <div className="flex items-center gap-2">
-            <CheckCircle className="w-4 h-4 text-emerald-600" />
-            <span className="font-semibold">{feedback}</span>
-          </div>
-          <button onClick={() => setFeedback(null)} className="text-slate-400 hover:text-slate-600 font-bold">
-            ×
-          </button>
-        </div>
-      )}
-
       <BillingSummaryStrip onSummary={handleBillingSummary} />
 
       {/* WORKFLOW QUEUE 1: ADMISSIONS FEE TRIAGE */}
       <Card className="p-6 bg-white border-stitch-border border-l-4 border-l-[#0C1840]">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-100 gap-2">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between pb-3 border-b border-slate-100 gap-3">
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <CreditCard className="w-4 h-4 text-stitch-gold-700" />
               <h2 className="text-base font-bold text-slate-900 font-heading">
-                Step 3 — Admission fee status
+                Step 3 — Transferred Admissions &amp; Fee Clearance
               </h2>
               <Badge variant="neutral" className="bg-sky-50 text-sky-800 border-sky-300 text-xs">
-                {awaitingFinanceApps.length} not paid yet
+                {awaitingFinanceApps.length} awaiting finance
+              </Badge>
+              <Badge variant="neutral" className="bg-emerald-50 text-emerald-800 border-emerald-200 text-xs">
+                {verifiedFinanceApps.length} verified / at Registrar
               </Badge>
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
-              Applicants pay the application fee online with Chapa; the server verifies each payment with Chapa and forwards the
-              application to the Registrar. Use &quot;Record desk payment&quot; only for money received in person at the Finance Office.
+              Applications approved and transferred by the Admission Officer appear here immediately with verified documents and fee status.
             </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-semibold">
+              <button
+                type="button"
+                onClick={() => setAppStatusTab('ALL')}
+                className={`px-2.5 py-1 rounded-md transition-colors ${appStatusTab === 'ALL' ? 'bg-white text-[#0C1840] shadow-2xs' : 'text-slate-600 hover:text-slate-900'}`}
+              >
+                All ({pendingApplications.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setAppStatusTab('AWAITING')}
+                className={`px-2.5 py-1 rounded-md transition-colors ${appStatusTab === 'AWAITING' ? 'bg-white text-[#0C1840] shadow-2xs' : 'text-slate-600 hover:text-slate-900'}`}
+              >
+                Awaiting ({awaitingFinanceApps.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setAppStatusTab('VERIFIED')}
+                className={`px-2.5 py-1 rounded-md transition-colors ${appStatusTab === 'VERIFIED' ? 'bg-white text-[#0C1840] shadow-2xs' : 'text-slate-600 hover:text-slate-900'}`}
+              >
+                Verified ({verifiedFinanceApps.length})
+              </button>
+            </div>
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={appSearchFilter}
+                onChange={(e) => setAppSearchFilter(e.target.value)}
+                placeholder="Search app #, student, officer..."
+                className="pl-7 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-stitch-primary w-52"
+              />
+            </div>
           </div>
         </div>
 
         <div className="mt-4 overflow-x-auto">
-          {pendingApplications.length === 0 ? (
+          {filteredAdmissionApps.length === 0 ? (
             <div className="py-6 text-center text-xs text-slate-400">
-              No admissions applications currently in the finance pipeline.
+              {pendingApplications.length === 0
+                ? 'No admissions applications currently in the finance pipeline.'
+                : 'No transferred applications match the selected filter.'}
             </div>
           ) : (
             <table className="w-full text-left text-xs">
@@ -388,20 +463,24 @@ export default function FinanceOfficerConsolePage() {
                   <th className="py-2.5 px-3">Application No.</th>
                   <th className="py-2.5 px-3">Applicant &amp; Contact</th>
                   <th className="py-2.5 px-3">Pathway &amp; Grade</th>
-                  <th className="py-2.5 px-3">Required Fee</th>
+                  <th className="py-2.5 px-3">Transferred From Admissions</th>
+                  <th className="py-2.5 px-3">Documents &amp; Fee</th>
                   <th className="py-2.5 px-3">Latest payment ref / channel</th>
                   <th className="py-2.5 px-3">Status</th>
                   <th className="py-2.5 px-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {pendingApplications.map((app) => (
+                {filteredAdmissionApps.map((app) => {
+                  const verifiedDocs = app.documents.filter((d) => d.verificationStatus === 'Verified').length;
+                  return (
                   <tr key={app.id} className="hover:bg-slate-50/70 transition-colors">
                     <td className="py-3 px-3 font-mono font-bold text-stitch-primary">
                       {app.applicationNumber}
                     </td>
                     <td className="py-3 px-3">
                       <span className="font-semibold text-slate-900 block">{app.studentFullName}</span>
+                      <span className="text-[10px] text-slate-500 block">{app.email || 'No email'}</span>
                       <span className="text-[10px] text-slate-400">
                         Guardian: {app.guardianFullName || 'N/A'} ({app.guardianPhone || app.phone || 'N/A'})
                       </span>
@@ -410,8 +489,30 @@ export default function FinanceOfficerConsolePage() {
                       <span className="font-semibold text-slate-800 block">{app.targetGrade}</span>
                       <span className="text-[10px] text-slate-500">{app.pathway} Student</span>
                     </td>
-                    <td className="py-3 px-3 font-mono font-bold text-slate-900">
-                      {app.paymentRequiredEtb.toLocaleString()} ETB
+                    <td className="py-3 px-3">
+                      <span className="font-medium text-slate-800 block">
+                        {app.transferredByName || 'Admission Office'}
+                      </span>
+                      <span className="text-[10px] text-slate-400 font-mono">
+                        {app.transferredAt
+                          ? new Date(app.transferredAt).toLocaleString()
+                          : app.updatedAt
+                          ? new Date(app.updatedAt).toLocaleString()
+                          : '—'}
+                      </span>
+                    </td>
+                    <td className="py-3 px-3">
+                      <span className="font-mono font-bold text-slate-900 block">
+                        {app.paymentRequiredEtb.toLocaleString()} ETB
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setReviewingAdmissionApp(app)}
+                        className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-bold hover:bg-emerald-100"
+                      >
+                        <FileCheck2 className="w-3 h-3" />
+                        {verifiedDocs}/{app.documents.length} Docs
+                      </button>
                     </td>
                     <td className="py-3 px-3">
                       <span className="font-mono text-slate-800 block">
@@ -422,18 +523,22 @@ export default function FinanceOfficerConsolePage() {
                     <td className="py-3 px-3">
                       <span
                         className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                          app.paymentVerified
+                          app.status === 'Enrolled'
+                            ? 'bg-emerald-100 text-emerald-900'
+                            : app.paymentVerified
                             ? 'bg-emerald-50 text-emerald-800'
                             : app.status === 'FinanceRejected'
                             ? 'bg-rose-50 text-rose-800'
                             : 'bg-amber-50 text-amber-800'
                         }`}
                       >
-                        {app.paymentVerified
-                          ? 'Verified · At Registrar'
+                        {app.status === 'Enrolled'
+                          ? 'Enrolled · Completed'
+                          : app.paymentVerified
+                          ? 'Payment Verified · At Registrar'
                           : app.status === 'FinanceRejected'
                           ? 'Payment Rejected'
-                          : 'Awaiting online (Chapa) payment'}
+                          : 'Approved by Admissions · Awaiting Payment'}
                       </span>
                     </td>
                     <td className="py-3 px-3 text-right">
@@ -468,7 +573,8 @@ export default function FinanceOfficerConsolePage() {
                       </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           )}
@@ -1060,7 +1166,7 @@ export default function FinanceOfficerConsolePage() {
             <ArrowUpRight className="w-4 h-4 text-slate-400 group-hover:text-stitch-gold transition-colors" />
           </div>
           <p className="text-xs text-slate-500">
-            Manage fee waivers and dual-approval refund requests exceeding ETB 500 (D-55, BR-025).
+            Request refunds for Director approval, mark approved refunds as paid out, and review recorded discounts and exemptions (BR-024, BR-025).
           </p>
         </Link>
 
@@ -1080,6 +1186,153 @@ export default function FinanceOfficerConsolePage() {
           </p>
         </Link>
       </div>
+
+      {reviewingAdmissionApp && (
+        <div className="fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-5 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <span className="text-xs font-mono font-bold text-stitch-primary">
+                  {reviewingAdmissionApp.applicationNumber}
+                </span>
+                <h3 className="text-base font-bold text-slate-900 font-heading">
+                  Transferred Application &amp; Approved Documents
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReviewingAdmissionApp(null)}
+                className="text-slate-400 hover:text-slate-600 font-bold"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 p-4 rounded-xl border border-slate-200 text-xs">
+              <div>
+                <span className="text-slate-500 block">Applicant</span>
+                <strong className="text-slate-900">{reviewingAdmissionApp.studentFullName}</strong>
+                <span className="block text-slate-500">{reviewingAdmissionApp.email}</span>
+              </div>
+              <div>
+                <span className="text-slate-500 block">Program &amp; Pathway</span>
+                <strong className="text-slate-900">
+                  {reviewingAdmissionApp.targetGrade} · {reviewingAdmissionApp.pathway}
+                </strong>
+                {reviewingAdmissionApp.previousSchoolName && (
+                  <span className="block text-slate-500">
+                    Prior School: {reviewingAdmissionApp.previousSchoolName}
+                  </span>
+                )}
+              </div>
+              <div>
+                <span className="text-slate-500 block">Approved &amp; Transferred By</span>
+                <strong className="text-slate-900">
+                  {reviewingAdmissionApp.transferredByName || 'Admission Office'}
+                </strong>
+                {reviewingAdmissionApp.transferredAt && (
+                  <span className="block text-slate-500 font-mono">
+                    {new Date(reviewingAdmissionApp.transferredAt).toLocaleString()}
+                  </span>
+                )}
+              </div>
+              <div>
+                <span className="text-slate-500 block">Registration Fee &amp; Clearance</span>
+                <strong className="font-mono text-emerald-800">
+                  {reviewingAdmissionApp.paymentRequiredEtb.toLocaleString()} ETB
+                </strong>
+                <span className="block text-slate-600">
+                  {reviewingAdmissionApp.paymentVerified
+                    ? `Verified (${reviewingAdmissionApp.paymentReference || 'Online/Settled'})`
+                    : 'Awaiting Finance settlement'}
+                </span>
+              </div>
+            </div>
+
+            {reviewingAdmissionApp.admissionNotes && (
+              <div className="p-3 rounded-xl bg-sky-50 border border-sky-200 text-xs text-sky-900">
+                <strong>Admissions Notes:</strong> {reviewingAdmissionApp.admissionNotes}
+              </div>
+            )}
+
+            <div className="space-y-2 text-xs">
+              <span className="font-bold text-slate-800 block">
+                Approved Applicant Documents ({reviewingAdmissionApp.documents.length})
+              </span>
+              {reviewingAdmissionApp.documents.length === 0 ? (
+                <p className="text-slate-400">No documents attached.</p>
+              ) : (
+                <div className="space-y-2">
+                  {reviewingAdmissionApp.documents.map((doc) => (
+                    <div
+                      key={doc.id}
+                      className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-slate-50 border border-slate-200"
+                    >
+                      <div className="min-w-0">
+                        <span className="font-semibold text-slate-900 block truncate">{doc.fileName}</span>
+                        <span className="text-[10px] text-slate-500">
+                          {doc.docRequirementCode} · {doc.verificationStatus}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setViewerDoc(doc)}
+                          className="px-2.5 py-1 rounded bg-white border border-slate-300 text-xs font-bold text-[#0C1840] inline-flex items-center gap-1"
+                        >
+                          <Eye className="w-3 h-3" /> Preview
+                        </button>
+                        {doc.downloadUrl && (
+                          <a
+                            href={doc.downloadUrl}
+                            download={doc.fileName}
+                            className="px-2.5 py-1 rounded bg-slate-800 text-white text-xs font-bold inline-flex items-center gap-1"
+                          >
+                            <Download className="w-3 h-3" /> Save
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-slate-100">
+              <Link
+                href={`/admissions/applications/${encodeURIComponent(reviewingAdmissionApp.applicationNumber)}`}
+                className="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-semibold inline-flex items-center gap-1"
+              >
+                <FolderOpen className="w-3.5 h-3.5" /> Open Full Dossier
+              </Link>
+              {!reviewingAdmissionApp.paymentVerified && (
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    const target = reviewingAdmissionApp;
+                    setReviewingAdmissionApp(null);
+                    setSelectedAdmissionApp(target);
+                    setIsRejecting(false);
+                    setPaymentRef('');
+                  }}
+                  className="bg-[#0C1840] hover:bg-[#081233] text-white text-xs font-semibold"
+                >
+                  Record desk payment
+                </Button>
+              )}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setReviewingAdmissionApp(null)}
+                className="text-xs"
+              >
+                Close
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {viewerDoc && (
         <DocumentViewer

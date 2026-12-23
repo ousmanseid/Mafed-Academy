@@ -15,6 +15,8 @@ export class SystemConfigService {
   private readonly logger = new Logger(SystemConfigService.name);
   private readonly cache = new Map<string, unknown>();
   private lastFetchedAt = 0;
+  private refreshInFlight: Promise<void> | null = null;
+  private pendingRead: { keys: Set<string>; result: Promise<Map<string, unknown>> } | null = null;
   private readonly ttlMs = 60 * 1000; // 1-minute in-memory cache
 
   constructor(private readonly prisma: PrismaService) {}
@@ -30,19 +32,31 @@ export class SystemConfigService {
     }
 
     try {
-      const config = await this.prisma.systemConfig.findUnique({
-        where: { key },
-      });
-
-      if (!config) {
+      const values = await this.readUncached(key);
+      if (!values.has(key)) {
         return defaultValue;
       }
 
-      this.cache.set(key, config.valueJson);
-      return config.valueJson as T;
+      this.cache.set(key, values.get(key));
+      return values.get(key) as T;
     } catch {
       return defaultValue;
     }
+  }
+
+  /** Reads keys that are not in the cache; keys asked for together share one query. */
+  private readUncached(key: string): Promise<Map<string, unknown>> {
+    if (!this.pendingRead) {
+      const keys = new Set<string>();
+      const result = Promise.resolve().then(async () => {
+        this.pendingRead = null;
+        const rows = await this.prisma.systemConfig.findMany({ where: { key: { in: [...keys] } }, take: keys.size });
+        return new Map<string, unknown>(rows.map((r) => [r.key, r.valueJson]));
+      });
+      this.pendingRead = { keys, result };
+    }
+    this.pendingRead.keys.add(key);
+    return this.pendingRead.result;
   }
 
   async getNumber(key: string, defaultValue = 0): Promise<number> {
@@ -104,16 +118,23 @@ export class SystemConfigService {
 
   private async refreshCacheIfExpired(): Promise<void> {
     const now = Date.now();
-    if (now - this.lastFetchedAt > this.ttlMs) {
+    if (now - this.lastFetchedAt <= this.ttlMs) return;
+    if (this.refreshInFlight) return this.refreshInFlight;
+
+    this.refreshInFlight = (async () => {
       try {
         const configs = await this.prisma.systemConfig.findMany();
         for (const item of configs) {
           this.cache.set(item.key, item.valueJson);
         }
-        this.lastFetchedAt = now;
+        this.lastFetchedAt = Date.now();
       } catch {
         // Fall back to stale cache or database query
+      } finally {
+        this.refreshInFlight = null;
       }
-    }
+    })();
+
+    return this.refreshInFlight;
   }
 }

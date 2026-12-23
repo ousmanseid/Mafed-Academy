@@ -8,7 +8,6 @@ import {
   Building,
   Calendar,
   Users,
-  CheckCircle2,
   Lock,
   AlertTriangle,
   Loader2,
@@ -17,6 +16,7 @@ import {
   Eye,
   X,
 } from 'lucide-react';
+import { toast } from '@/lib/toast';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -38,8 +38,6 @@ export default function HrVacanciesPage() {
   const [showForm, setShowForm] = useState(false);
   const [editingVacancy, setEditingVacancy] = useState<JobVacancyItem | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
 
   const [title, setTitle] = useState('');
   const [departmentId, setDepartmentId] = useState('');
@@ -106,12 +104,11 @@ export default function HrVacanciesPage() {
 
   const handleSave = async (publishNow: boolean) => {
     if (!title.trim() || !qualification.trim()) {
-      setFormError('Vacancy title and academic qualifications are required.');
+      toast.error('Vacancy title and academic qualifications are required.');
       return;
     }
 
     setSubmitting(true);
-    setFormError(null);
     try {
       const payload = {
         title,
@@ -131,9 +128,9 @@ export default function HrVacanciesPage() {
         await updateVacancy(editingVacancy.id, payload);
         if (publishNow && editingVacancy.status === 'Draft') {
           await publishDraftVacancy(editingVacancy.id);
-          setFeedback(`Vacancy ${editingVacancy.vacancyCode} updated and published to Public Announcements.`);
+          toast.success(`Vacancy ${editingVacancy.vacancyCode} updated and published to Public Announcements.`);
         } else {
-          setFeedback(`Vacancy ${editingVacancy.vacancyCode} updated.`);
+          toast.success(`Vacancy ${editingVacancy.vacancyCode} updated.`);
         }
       } else {
         const created = await publishVacancy({
@@ -141,7 +138,7 @@ export default function HrVacanciesPage() {
           status: publishNow ? 'Published' : 'Draft',
           publishNow,
         });
-        setFeedback(
+        toast.success(
           publishNow
             ? `Vacancy ${created.vacancyCode || created.title} published directly to the Public Announcements feed.`
             : `Vacancy ${created.vacancyCode || created.title} saved as Draft.`,
@@ -150,39 +147,33 @@ export default function HrVacanciesPage() {
 
       setShowForm(false);
       resetForm();
-      setTimeout(() => setFeedback(null), 4000);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to save job vacancy.');
+      toast.error(err instanceof Error ? err.message : 'Unable to save job vacancy.');
     } finally {
       setSubmitting(false);
     }
   };
 
   const handlePublishDraft = async (vacId: string) => {
-    setFormError(null);
     try {
       await publishDraftVacancy(vacId);
-      setFeedback('Vacancy published to the Public Announcements noticeboard.');
-      setTimeout(() => setFeedback(null), 3500);
+      toast.success('Vacancy published to the Public Announcements noticeboard.');
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to publish vacancy.');
+      toast.error(err instanceof Error ? err.message : 'Unable to publish vacancy.');
     }
   };
 
   const handleToggleClose = async (vacId: string) => {
-    setFormError(null);
     try {
       await closeVacancy(vacId);
-      setFeedback('Vacancy closed and linked public announcement withdrawn.');
-      setTimeout(() => setFeedback(null), 3500);
+      toast.success('Vacancy closed and linked public announcement withdrawn.');
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to close vacancy.');
+      toast.error(err instanceof Error ? err.message : 'Unable to close vacancy.');
     }
   };
 
   const handleViewApplicants = async (vac: JobVacancyItem) => {
     setLoadingApplicants(true);
-    setFormError(null);
     try {
       const data = await getVacancyApplicants(vac.id);
       setApplicantsModal({
@@ -190,7 +181,7 @@ export default function HrVacanciesPage() {
         applicants: Array.isArray(data?.applications) ? data.applications : [],
       });
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to load applicants.');
+      toast.error(err instanceof Error ? err.message : 'Unable to load applicants.');
     } finally {
       setLoadingApplicants(false);
     }
@@ -228,17 +219,10 @@ export default function HrVacanciesPage() {
         </Button>
       </div>
 
-      {feedback && (
-        <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl text-xs text-emerald-900 flex items-center gap-3">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>{feedback}</span>
-        </div>
-      )}
-
-      {(error || formError) && (
+      {error && (
         <div className="p-4 bg-red-50 border border-red-200 rounded-2xl text-xs text-red-900 flex items-center gap-3">
           <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
-          <span>{formError || error}</span>
+          <span>{error}</span>
         </div>
       )}
 

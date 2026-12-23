@@ -1,5 +1,5 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
-import { PrismaService, runWithConcurrency } from '../database/prisma.service.js';
+import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { RealtimeService } from '../events/realtime.service.js';
 import { Errors } from '@mafed/shared';
@@ -97,14 +97,23 @@ export class DigitalStudentCardService {
     studentEnrollmentId: string,
     issuerUserId: string,
   ): Promise<IssuedDigitalCardResult> {
-    const enrollment = await this.prisma.studentEnrollment.findUnique({
-      where: { id: studentEnrollmentId },
-      include: {
-        student: {
-          include: { person: true },
+    const [enrollment, existingActiveCard] = await Promise.all([
+      this.prisma.studentEnrollment.findUnique({
+        where: { id: studentEnrollmentId },
+        include: {
+          student: {
+            include: { person: true },
+          },
         },
-      },
-    });
+      }),
+      // An active card of this enrollment is returned as it is.
+      this.prisma.digitalIdCard.findFirst({
+        where: {
+          studentEnrollmentId,
+          status: 'Active',
+        },
+      }),
+    ]);
 
     if (!enrollment) {
       throw Errors.notFound(`Student enrollment ${studentEnrollmentId} not found.`);
@@ -135,13 +144,7 @@ export class DigitalStudentCardService {
     const gradeName = grade?.name ?? 'N/A';
     const sectionName = section?.name ?? 'N/A';
 
-    // Check if active card already exists for this enrollment
-    const existingActiveCard = await this.prisma.digitalIdCard.findFirst({
-      where: {
-        studentEnrollmentId,
-        status: 'Active',
-      },
-    });
+
 
     if (existingActiveCard) {
       const qrPayload = JSON.stringify({
@@ -172,13 +175,19 @@ export class DigitalStudentCardService {
     }
 
     return await this.prisma.$transaction(async (tx) => {
-      // Generate monotonic serial: MAFED-ID-YYYY-NNNNNN
+      // Generate monotonic serial: MAFED-ID-YYYY-NNNNNN (with collision guard inside transaction)
       const currentYear = new Date().getFullYear();
       const prefix = `MAFED-ID-${currentYear}-`;
-      const count = await tx.digitalIdCard.count({
+      const latest = await tx.digitalIdCard.findMany({
         where: { cardSerial: { startsWith: prefix } },
+        orderBy: { cardSerial: 'desc' },
+        select: { cardSerial: true },
+        take: 1,
       });
-      const cardSerial = `${prefix}${String(count + 1).padStart(6, '0')}`;
+      const lastSeq = latest[0]?.cardSerial
+        ? Number.parseInt(latest[0].cardSerial.slice(prefix.length), 10)
+        : 0;
+      const cardSerial = `${prefix}${String((Number.isFinite(lastSeq) && lastSeq > 0 ? lastSeq : 0) + 1).padStart(6, '0')}`;
 
       const now = new Date();
       const validUntil = new Date(currentYear + 1, 7, 31);
@@ -297,9 +306,9 @@ export class DigitalStudentCardService {
 
       const now = new Date();
       const revokeNote = reason?.trim() || 'Replaced by Registrar Office reissue';
-      for (const prev of prevCards) {
-        await tx.digitalIdCard.update({
-          where: { id: prev.id },
+      if (prevCards.length > 0) {
+        await tx.digitalIdCard.updateMany({
+          where: { id: { in: prevCards.map((prev) => prev.id) } },
           data: {
             status: 'Revoked',
             revokedAt: now,
@@ -313,11 +322,17 @@ export class DigitalStudentCardService {
       let count = await tx.digitalIdCard.count({
         where: { cardSerial: { startsWith: prefix } },
       });
-      let cardSerial = `${prefix}${String(count + 1).padStart(6, '0')}`;
-      while (await tx.digitalIdCard.findUnique({ where: { cardSerial } })) {
-        count += 1;
-        cardSerial = `${prefix}${String(count + 1).padStart(6, '0')}`;
-      }
+      const serialOf = (n: number) => `${prefix}${String(n).padStart(6, '0')}`;
+      // First free serial after the count; the serials from there on are read once.
+      const later = await tx.digitalIdCard.findMany({
+        where: { cardSerial: { startsWith: prefix, gte: serialOf(count + 1) } },
+        orderBy: { cardSerial: 'asc' },
+        select: { cardSerial: true },
+        take: 5000,
+      });
+      const taken = new Set(later.map((c) => c.cardSerial));
+      while (taken.has(serialOf(count + 1))) count += 1;
+      const cardSerial = serialOf(count + 1);
 
       const validUntil = new Date(currentYear + 1, 7, 31);
       const qrTokenHash = crypto
@@ -399,8 +414,8 @@ export class DigitalStudentCardService {
   }) {
     const cleanQ = String(filters?.q || '').trim().toLowerCase();
 
-    const [enrollments, cards, years, grades, sections, streams] = await runWithConcurrency([
-      () => this.prisma.studentEnrollment.findMany({
+    const [enrollments, cards, years, grades, sections, streams] = await Promise.all([
+      this.prisma.studentEnrollment.findMany({
         orderBy: [{ enrolledAt: 'desc' }],
         take: 400,
         include: {
@@ -409,17 +424,17 @@ export class DigitalStudentCardService {
           },
         },
       }),
-      () => this.prisma.digitalIdCard.findMany({
+      this.prisma.digitalIdCard.findMany({
         orderBy: [{ issuedAt: 'desc' }],
       }),
-      () => this.prisma.academicYear.findMany({ orderBy: [{ isCurrent: 'desc' }, { startDate: 'desc' }] }),
-      () => this.prisma.grade.findMany({ orderBy: { gradeNumber: 'asc' } }),
-      () => this.prisma.section.findMany({
+      this.prisma.academicYear.findMany({ orderBy: [{ isCurrent: 'desc' }, { startDate: 'desc' }] }),
+      this.prisma.grade.findMany({ orderBy: { gradeNumber: 'asc' } }),
+      this.prisma.section.findMany({
         where: { isActive: true },
         orderBy: [{ name: 'asc' }],
       }),
-      () => this.prisma.stream.findMany(),
-    ], 3);
+      this.prisma.stream.findMany(),
+    ]);
 
     const yearMap = new Map(years.map((y) => [y.id, y]));
     const gradeMap = new Map(grades.map((g) => [g.id, g]));
@@ -631,6 +646,13 @@ export class DigitalStudentCardService {
     if (!card) {
       throw Errors.notFound(`Digital ID card ${cardSerial} not found.`);
     }
+    if (card.status === 'Revoked') {
+      throw Errors.conflict(`Digital ID card ${cardSerial} is already revoked.`, 'CARD_ALREADY_REVOKED');
+    }
+    const cleanReason = reason?.trim() || '';
+    if (cleanReason.length < 5) {
+      throw Errors.validation('Provide a revocation reason of at least 5 characters.');
+    }
 
     return await this.prisma.$transaction(async (tx) => {
       const updated = await tx.digitalIdCard.update({
@@ -638,7 +660,7 @@ export class DigitalStudentCardService {
         data: {
           status: 'Revoked',
           revokedAt: new Date(),
-          revokedReason: reason?.trim() || 'Revoked by Registrar',
+          revokedReason: cleanReason,
         },
       });
 

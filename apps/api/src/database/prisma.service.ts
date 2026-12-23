@@ -46,12 +46,17 @@ export async function runWithConcurrency<
   return results as { [K in keyof T]: Awaited<ReturnType<T[K]>> };
 }
 
+const MAX_IDLE_CONNECTION_LIFETIME_SECONDS = '3600';
+
 /**
  * Normalizes PostgreSQL connection URLs for Neon / PgBouncer resilience:
  * - Adds `pgbouncer=true` automatically on `-pooler.` hosts so Prisma disables
  *   stateful prepared statements across transaction-pooled sockets.
  * - Caps `connect_timeout` so unreachable sockets fail quickly without stalling
  *   the entire pool, and guarantees a healthy minimum `connection_limit`.
+ * - Keeps idle connections for an hour instead of Prisma's 5 minutes: opening one costs about 8 network round
+ *   trips, so the first request after a quiet spell was several times slower. Prisma health-checks a connection
+ *   on checkout, so one the server dropped meanwhile is replaced. A value stated in the URL is kept.
  */
 export function buildPooledDatabaseUrl(rawUrl?: string): string | undefined {
   const trimmed = rawUrl?.trim();
@@ -77,6 +82,10 @@ export function buildPooledDatabaseUrl(rawUrl?: string): string | undefined {
     const currentPoolTimeout = Number(parsed.searchParams.get('pool_timeout'));
     if (!Number.isFinite(currentPoolTimeout) || currentPoolTimeout > 25) {
       parsed.searchParams.set('pool_timeout', '20');
+    }
+
+    if (!parsed.searchParams.has('max_idle_connection_lifetime')) {
+      parsed.searchParams.set('max_idle_connection_lifetime', MAX_IDLE_CONNECTION_LIFETIME_SECONDS);
     }
 
     return parsed.toString();

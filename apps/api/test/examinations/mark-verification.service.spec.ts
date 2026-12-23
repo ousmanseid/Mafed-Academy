@@ -47,15 +47,17 @@ describe('MarkVerificationService (MOD-08, WF-07, BR-018, IC-05, SC-06, TC-033, 
       subject: { findUnique: vi.fn().mockResolvedValue({ departmentId: 'dept-science' }) },
       section: { findUnique: vi.fn().mockResolvedValue({ gradeId: 'grade-9' }) },
       appointment: {
-        findFirst: vi.fn(async ({ where }: any) =>
-          // Appointed: dept head over dept-science, grade head over grade-9.
-          (where.appointmentType === 'DepartmentHead' && where.departmentId === 'dept-science' &&
-            where.employee.personId === `person-of-${deptHeadUserId}`) ||
-          (where.appointmentType === 'HeadOfGrade' && where.gradeId === 'grade-9' &&
-            where.employee.personId === `person-of-${gradeHeadUserId}`)
-            ? { id: `appt-${where.appointmentType}` }
-            : null,
-        ),
+        // Appointed: dept head over dept-science, grade head over grade-9 (active appointments of the reviewer).
+        findMany: vi.fn(async ({ where }: any) => {
+          const reviewer = where.employee.person.userAccount.id;
+          if (where.appointmentType === 'DepartmentHead' && reviewer === deptHeadUserId) {
+            return [{ id: 'appt-DepartmentHead', departmentId: 'dept-science', gradeId: null }];
+          }
+          if (where.appointmentType === 'HeadOfGrade' && reviewer === gradeHeadUserId) {
+            return [{ id: 'appt-HeadOfGrade', departmentId: null, gradeId: 'grade-9' }];
+          }
+          return [];
+        }),
       },
       markApproval: {
         create: vi.fn(),

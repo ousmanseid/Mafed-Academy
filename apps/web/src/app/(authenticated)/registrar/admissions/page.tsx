@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
+import { toast } from '@/lib/toast';
 import Link from 'next/link';
 import {
   GraduationCap,
@@ -16,7 +17,7 @@ import { Button } from '@/components/ui/button';
 import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
 import { ActorCode } from '@mafed/shared';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
-import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
+import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache, expireClientCache } from '@/lib/client-cache';
 import {
   AcademicYearDto,
   GradeDto,
@@ -53,7 +54,6 @@ export default function RegistrarAdmissionsPage() {
   const [curricula, setCurricula] = useState<CurriculumItemDto[]>(() => {
     return getCachedSnapshot<any>('/api/v1/registrar/enrollments')?.curricula || [];
   });
-  const [notice, setNotice] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(
     () => !getCachedSnapshot<any>('/api/v1/registrar/enrollments')?.success,
   );
@@ -66,7 +66,7 @@ export default function RegistrarAdmissionsPage() {
   const loadQueue = useCallback(async (silent = false, force = false) => {
     if (!silent) setIsLoading(true);
     try {
-      if (force) invalidateClientCache('/api/v1/registrar/enrollments');
+      if (force) expireClientCache('/api/v1/registrar/enrollments');
       const { ok, data: json } = await cachedJsonFetch<any>('/api/v1/registrar/enrollments', {
         ttlMs: 15_000,
         force,
@@ -136,15 +136,6 @@ export default function RegistrarAdmissionsPage() {
         actorCode={ActorCode.ACT_04}
         customNotice="Registrar Authority: Sole institutional authority to assign class sections, courses, and permanent MAFED Student IDs."
       />
-
-      {notice && (
-        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center justify-between">
-          <span className="flex items-center gap-2">
-            <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" /> {notice}
-          </span>
-          <button onClick={() => setNotice(null)} className="font-bold">Dismiss</button>
-        </div>
-      )}
 
       <Card className="p-6 bg-white border-stitch-border space-y-4 text-xs">
         <h3 className="text-sm font-bold text-slate-900">
@@ -221,9 +212,11 @@ export default function RegistrarAdmissionsPage() {
                 ? ` Guardian activation email sent to ${res.guardianResult.guardian?.email}.`
                 : ` Guardian linked (${res.guardianResult.link?.verificationStatus || 'Pending'}); email status: ${res.guardianResult.emailStatus}.`
               : '';
-            setNotice(
-              `${res.registrationStatus || 'Registration Completed'} for ${res.fullName} (Student ID: ${res.studentId}, Mode: ${res.accountManagementMode || 'Self'}, Username: ${res.username}). ${res.credentialsDeliveryStatus || (res.emailSent ? 'Credentials Sent' : 'Credential Delivery Failed')} (${res.recipientEmail}${res.emailError ? `; ${res.emailError}` : ''}).${guardianNote}`,
-            );
+            const delivered = res.emailSent && (!res.guardianResult || res.guardianResult.emailSent);
+            (delivered ? toast.success : toast.warning)(`Student registered: ${res.fullName}`, {
+              durationMs: delivered ? undefined : 12000,
+              description: `${res.registrationStatus || 'Registration Completed'} for ${res.fullName} (Student ID: ${res.studentId}, Mode: ${res.accountManagementMode || 'Self'}, Username: ${res.username}). ${res.credentialsDeliveryStatus || (res.emailSent ? 'Credentials Sent' : 'Credential Delivery Failed')} (${res.recipientEmail}${res.emailError ? `; ${res.emailError}` : ''}).${guardianNote}`,
+            });
             setModalState(null);
             invalidateClientCache('/api/v1/registrar/');
             void loadQueue(true, true);
@@ -235,7 +228,7 @@ export default function RegistrarAdmissionsPage() {
         <ExcelImportModal
           onClose={() => setExcelModalOpen(false)}
           onImported={async (msg) => {
-            setNotice(msg);
+            toast.success(msg);
             invalidateClientCache('/api/v1/registrar/');
             await loadQueue(true, true);
           }}

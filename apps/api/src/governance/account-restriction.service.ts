@@ -58,18 +58,26 @@ export class AccountRestrictionService {
       throw Errors.validation('Restriction justification reason must be at least 10 characters.');
     }
 
-    const user = await this.prisma.userAccount.findUnique({
-      where: { id: dto.userId },
-    });
+    const [user, decision, activeExisting] = await Promise.all([
+      this.prisma.userAccount.findUnique({
+        where: { id: dto.userId },
+      }),
+      // Verify governance decision exists (TC-058)
+      this.prisma.governanceDecision.findUnique({
+        where: { id: dto.governanceDecisionId },
+      }),
+      // Check for existing active restriction
+      this.prisma.accountRestriction.findFirst({
+        where: {
+          userId: dto.userId,
+          status: { in: ['Active', 'Appealed'] },
+        },
+      }),
+    ]);
 
     if (!user) {
       throw Errors.notFound(`User account ${dto.userId} not found.`);
     }
-
-    // Verify governance decision exists (TC-058)
-    const decision = await this.prisma.governanceDecision.findUnique({
-      where: { id: dto.governanceDecisionId },
-    });
 
     if (!decision) {
       throw Errors.illegalState(
@@ -77,14 +85,6 @@ export class AccountRestrictionService {
         'GOVERNANCE_DECISION_NOT_FOUND',
       );
     }
-
-    // Check for existing active restriction
-    const activeExisting = await this.prisma.accountRestriction.findFirst({
-      where: {
-        userId: dto.userId,
-        status: { in: ['Active', 'Appealed'] },
-      },
-    });
 
     if (activeExisting) {
       throw Errors.conflict(

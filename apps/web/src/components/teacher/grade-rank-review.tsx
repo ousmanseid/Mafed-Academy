@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState, useRef } from 'react';
+import { showThenRefresh } from '@/lib/client-cache';
 import { Loader2 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -43,19 +44,24 @@ export function GradeRankReview({ examinations }: { examinations: Array<{ examin
     if (!examId && examinations[0]) setExamId(examinations[0].examinationId);
   }, [examId, examinations]);
 
+  const seq = useRef(0);
   const load = useCallback(
     async (quiet = false) => {
       if (!examId) return;
+      const mine = ++seq.current;
       if (!quiet) setLoading(true);
       setError(null);
       try {
-        const res = await fetch(`/api/v1/gradehead/rank-preview?examinationId=${encodeURIComponent(examId)}`, {
-          cache: 'no-store',
-          credentials: 'include',
-        });
-        const body = await res.json().catch(() => null);
-        if (!res.ok) throw new Error(body?.error?.message || body?.message || 'Unable to load the ranking.');
-        setData(body as GradeRankPreview);
+        const res = await showThenRefresh<GradeRankPreview>(
+          `/api/v1/gradehead/rank-preview?examinationId=${encodeURIComponent(examId)}`,
+          (body) => {
+            if (mine !== seq.current) return;
+            setData(body);
+            if (!quiet) setLoading(false);
+          },
+          { fresh: true, fallbackError: 'Unable to load the ranking.' },
+        );
+        if (!res.ok && mine === seq.current) throw new Error(res.error);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Unable to load the ranking.');
       } finally {

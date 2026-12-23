@@ -5,6 +5,7 @@ import { useDirectorStore } from '@/lib/use-director-store';
 import { Activity, Download, AlertTriangle, Loader2 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { downloadCsv } from '@/lib/export-csv';
 
 export default function DirectorAnalyticsPage() {
   const { analytics, loading, error } = useDirectorStore();
@@ -12,7 +13,6 @@ export default function DirectorAnalyticsPage() {
   const handleExportCsv = () => {
     if (!analytics) return;
     const rows = [
-      ['MetricCategory', 'Name', 'Value'],
       ...analytics.gradeDistribution.map((g) => ['GradeEnrollment', g.gradeName, String(g.enrolledCount)]),
       ...analytics.departmentMetrics.map((d) => [
         'DepartmentFaculty',
@@ -20,14 +20,8 @@ export default function DirectorAnalyticsPage() {
         `${d.assignedFacultyCount} faculty / ${d.subjectsCount} subjects`,
       ]),
     ];
-    const csv = rows.map((r) => r.map((c) => `"${c.replace(/"/g, '""')}"`).join(',')).join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `mafed-executive-analytics-${new Date().toISOString().split('T')[0]}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
+    // Shared helper: BOM for Excel and a guard against cells being read as formulas.
+    downloadCsv(`mafed-executive-analytics-${new Date().toISOString().split('T')[0]}.csv`, ['MetricCategory', 'Name', 'Value'], rows);
   };
 
   return (
@@ -68,41 +62,83 @@ export default function DirectorAnalyticsPage() {
           <span>Computing institutional telemetry from PostgreSQL...</span>
         </Card>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <Card className="p-6 bg-white border-slate-200 shadow-sm space-y-4">
-            <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <Activity className="w-4 h-4 text-[#0B1843]" />
-              <span>Active Enrollment by Grade</span>
-            </h2>
-            <div className="space-y-2.5">
-              {(analytics?.gradeDistribution || []).map((g) => (
-                <div key={g.gradeId} className="p-3 rounded-xl border border-slate-200 flex items-center justify-between text-xs">
-                  <span className="font-bold text-slate-900">{g.gradeName}</span>
-                  <span className="font-mono font-bold text-[#0B1843]">{g.enrolledCount} Students</span>
-                </div>
-              ))}
+        <div className="space-y-6">
+          {analytics?.overview && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <Card className="p-5 bg-white border-slate-200 shadow-sm">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Active Students</p>
+                <p className="text-2xl font-serif font-black text-[#0B1843] mt-1">
+                  {analytics.overview.students?.activeCount ?? 0}
+                </p>
+                <p className="text-[11px] text-slate-500 mt-1">
+                  {analytics.overview.academicYear?.name || 'Current Academic Year'}
+                </p>
+              </Card>
+              <Card className="p-5 bg-white border-slate-200 shadow-sm">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Active Faculty</p>
+                <p className="text-2xl font-serif font-black text-[#0B1843] mt-1">
+                  {analytics.overview.staffing?.teachersCount ?? 0}
+                </p>
+                <p className="text-[11px] text-slate-500 mt-1">
+                  {analytics.overview.staffing?.totalEmployees ?? 0} total active staff
+                </p>
+              </Card>
+              <Card className="p-5 bg-white border-slate-200 shadow-sm">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">30-Day Attendance</p>
+                <p className="text-2xl font-serif font-black text-emerald-700 mt-1">
+                  {analytics.overview.attendance?.averageAttendanceRatePercent ?? 0}%
+                </p>
+                <p className="text-[11px] text-slate-500 mt-1">
+                  {analytics.overview.attendance?.totalRecordsEvaluated ?? 0} logged sessions
+                </p>
+              </Card>
+              <Card className="p-5 bg-white border-slate-200 shadow-sm">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Year Collection Rate</p>
+                <p className="text-2xl font-serif font-black text-[#B07D4F] mt-1">
+                  {analytics.overview.finance?.collectionRatePercent ?? 0}%
+                </p>
+                <p className="text-[11px] text-slate-500 mt-1">
+                  {(analytics.overview.finance?.totalCollectedEtb ?? 0).toLocaleString()} / {(analytics.overview.finance?.totalInvoicedEtb ?? 0).toLocaleString()} ETB
+                </p>
+              </Card>
             </div>
-          </Card>
-
-          <Card className="p-6 bg-white border-slate-200 shadow-sm space-y-4">
-            <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <Activity className="w-4 h-4 text-[#B07D4F]" />
-              <span>Department Subjects &amp; Faculty Coverage</span>
-            </h2>
-            <div className="space-y-2.5">
-              {(analytics?.departmentMetrics || []).map((d) => (
-                <div key={d.departmentId} className="p-3 rounded-xl border border-slate-200 flex items-center justify-between text-xs">
-                  <div>
-                    <p className="font-bold text-slate-900">{d.name}</p>
-                    <p className="text-slate-500">{d.code}</p>
+          )}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <Card className="p-6 bg-white border-slate-200 shadow-sm space-y-4">
+              <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                <Activity className="w-4 h-4 text-[#0B1843]" />
+                <span>Active Enrollment by Grade</span>
+              </h2>
+              <div className="space-y-2.5">
+                {(analytics?.gradeDistribution || []).map((g) => (
+                  <div key={g.gradeId} className="p-3 rounded-xl border border-slate-200 flex items-center justify-between text-xs">
+                    <span className="font-bold text-slate-900">{g.gradeName}</span>
+                    <span className="font-mono font-bold text-[#0B1843]">{g.enrolledCount} Students</span>
                   </div>
-                  <span className="font-mono font-bold text-slate-700">
-                    {d.assignedFacultyCount} Teacher(s) · {d.subjectsCount} Subject(s)
-                  </span>
-                </div>
-              ))}
-            </div>
-          </Card>
+                ))}
+              </div>
+            </Card>
+
+            <Card className="p-6 bg-white border-slate-200 shadow-sm space-y-4">
+              <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                <Activity className="w-4 h-4 text-[#B07D4F]" />
+                <span>Department Subjects &amp; Faculty Coverage</span>
+              </h2>
+              <div className="space-y-2.5">
+                {(analytics?.departmentMetrics || []).map((d) => (
+                  <div key={d.departmentId} className="p-3 rounded-xl border border-slate-200 flex items-center justify-between text-xs">
+                    <div>
+                      <p className="font-bold text-slate-900">{d.name}</p>
+                      <p className="text-slate-500">{d.code}</p>
+                    </div>
+                    <span className="font-mono font-bold text-slate-700">
+                      {d.assignedFacultyCount} Teacher(s) · {d.subjectsCount} Subject(s)
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </Card>
+          </div>
         </div>
       )}
     </div>

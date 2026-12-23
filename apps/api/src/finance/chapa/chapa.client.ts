@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common';
 import { chapaTestOnlyProblems } from '../../config/env.config.js';
 import * as crypto from 'crypto';
 import { Errors } from '@mafed/shared';
@@ -96,9 +96,36 @@ export function isTestKey(key: string): boolean {
 }
 
 @Injectable()
-export class ChapaClient {
+export class ChapaClient implements OnApplicationBootstrap {
   private readonly logger = new Logger(ChapaClient.name);
   private methodsCache: { at: number; methods: ChapaMethod[] } | null = null;
+  private methodsInFlight: Promise<void> | null = null;
+
+  /** Loads the merchant's payment methods in the background so the first payments page does not wait on Chapa. */
+  onApplicationBootstrap(): void {
+    if (this.status().configured && process.env.NODE_ENV !== 'test') void this.refreshMethods();
+  }
+
+  /** One Chapa lookup at a time; a failure keeps the last good list. */
+  private refreshMethods(): Promise<void> {
+    if (!this.methodsInFlight) {
+      this.methodsInFlight = (async () => {
+        try {
+          const { status, body } = await this.request('/v2/payments/methods', { method: 'GET' });
+          if (status !== 200) {
+            this.logger.warn(`Chapa methods lookup failed http=${status}: ${ChapaClient.message(body)}`);
+            return;
+          }
+          this.methodsCache = { at: Date.now(), methods: this.parseMethods(body) };
+        } catch (err) {
+          this.logger.warn(`Chapa methods lookup failed: ${(err as Error)?.message ?? err}`);
+        } finally {
+          this.methodsInFlight = null;
+        }
+      })();
+    }
+    return this.methodsInFlight;
+  }
 
   status(): ChapaConfigStatus {
     const mode: ChapaMode = 'test';
@@ -222,15 +249,13 @@ export class ChapaClient {
   async enabledMethods(): Promise<ChapaMethod[]> {
     const s = this.status();
     if (!s.configured) return [];
-    if (!this.methodsCache || Date.now() - this.methodsCache.at > METHODS_CACHE_MS) {
-      const { status, body } = await this.request('/v2/payments/methods', { method: 'GET' });
-      if (status !== 200) {
-        this.logger.warn(`Chapa methods lookup failed http=${status}: ${ChapaClient.message(body)}`);
-        return this.methodsCache?.methods.filter((m) => this.accepted(m, s.acceptedMethodSlugs)) ?? [];
-      }
-      this.methodsCache = { at: Date.now(), methods: this.parseMethods(body) };
+    if (!this.methodsCache) {
+      await this.refreshMethods();
+    } else if (Date.now() - this.methodsCache.at > METHODS_CACHE_MS) {
+      // Serve the last list while a fresh one loads: method changes at Chapa are rare.
+      void this.refreshMethods();
     }
-    return this.methodsCache.methods.filter((m) => this.accepted(m, s.acceptedMethodSlugs));
+    return this.methodsCache?.methods.filter((m) => this.accepted(m, s.acceptedMethodSlugs)) ?? [];
   }
 
   private accepted(m: ChapaMethod, accepted: string[]): boolean {

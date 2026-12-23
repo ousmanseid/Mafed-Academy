@@ -65,13 +65,15 @@ const STAGE_ORDER: Record<AdmissionFeeStage, number> = { Application: 0, Registr
  */
 async function admissionYearId(db: Db, academicYearId?: string | null, now: Date = new Date()): Promise<string | null> {
   if (academicYearId) return academicYearId;
-  const campaign = await db.admissionCampaign.findFirst({
-    where: { status: 'Active', opensAt: { lte: now }, closesAt: { gte: now } },
-    orderBy: { opensAt: 'desc' },
-    select: { academicYearId: true },
-  });
-  if (campaign) return campaign.academicYearId;
-  return (await db.academicYear.findFirst({ where: { isCurrent: true }, select: { id: true } }))?.id ?? null;
+  const [campaign, current] = await Promise.all([
+    db.admissionCampaign.findFirst({
+      where: { status: 'Active', opensAt: { lte: now }, closesAt: { gte: now } },
+      orderBy: { opensAt: 'desc' },
+      select: { academicYearId: true },
+    }),
+    db.academicYear.findFirst({ where: { isCurrent: true }, select: { id: true } }),
+  ]);
+  return campaign?.academicYearId ?? current?.id ?? null;
 }
 
 /**
@@ -84,19 +86,30 @@ export async function admissionFeeScheduleFor(
   db: Db,
   input: { academicYearId?: string | null; gradeId?: string | null; gradeNumber?: number | null; asOf?: Date },
 ): Promise<AdmissionFeeSchedule> {
+  return (await admissionFeeScheduleWithTariff(db, input)).schedule;
+}
+
+/** The schedule together with the tariff it was built from, for a caller that also needs the tariff itself. */
+export async function admissionFeeScheduleWithTariff(
+  db: Db,
+  input: { academicYearId?: string | null; gradeId?: string | null; gradeNumber?: number | null; asOf?: Date },
+): Promise<{ schedule: AdmissionFeeSchedule; version: Awaited<ReturnType<typeof loadEffectiveFeeVersion>> }> {
   const asOf = input.asOf ?? new Date();
-  const yearId = await admissionYearId(db, input.academicYearId, asOf);
-  const year = yearId
-    ? await db.academicYear.findUnique({ where: { id: yearId }, select: { id: true, code: true, name: true } })
-    : null;
-  const grade = input.gradeId
-    ? await db.grade.findUnique({ where: { id: input.gradeId }, select: { id: true, name: true, gradeNumber: true } })
+  const gradeRead = input.gradeId
+    ? db.grade.findUnique({ where: { id: input.gradeId }, select: { id: true, name: true, gradeNumber: true } })
     : input.gradeNumber
-      ? await db.grade.findFirst({
+      ? db.grade.findFirst({
           where: { gradeNumber: input.gradeNumber, isActive: true },
           select: { id: true, name: true, gradeNumber: true },
         })
       : null;
+  const [yearId, grade] = await Promise.all([admissionYearId(db, input.academicYearId, asOf), gradeRead]);
+  const [year, version] = yearId
+    ? await Promise.all([
+        db.academicYear.findUnique({ where: { id: yearId }, select: { id: true, code: true, name: true } }),
+        loadEffectiveFeeVersion(db, yearId, asOf),
+      ])
+    : [null, null];
   const empty: AdmissionFeeSchedule = {
     academicYear: year,
     grade,
@@ -104,16 +117,8 @@ export async function admissionFeeScheduleFor(
     fees: [],
     totals: { application: 0, registration: 0, afterEnrollmentPerPeriod: 0 },
   };
-  if (!year) return empty;
-  const version = await loadEffectiveFeeVersion(db, year.id, asOf);
-  if (!version) return empty;
+  if (!year || !version) return { schedule: empty, version: null };
 
-  const gradeNames = new Map<string, string>();
-  const gradeIds = [...new Set(version.feeItems.map((fi) => fi.gradeId).filter((g): g is string => !!g))];
-  if (gradeIds.length) {
-    const rows = await db.grade.findMany({ where: { id: { in: gradeIds } }, select: { id: true, name: true }, take: 50 });
-    rows.forEach((g) => gradeNames.set(g.id, g.name));
-  }
 
   // Lines for this grade, combined as the invoices combine them: the Application fee is the grade's own line when
   // it has one, else the school-wide line (resolveApplicationFee); every other fee bills the school-wide lines plus
@@ -139,14 +144,15 @@ export async function admissionFeeScheduleFor(
         recurring: stage === 'AfterEnrollment' && fi.isRecurringPeriodized,
         periodCount: version.periodCount,
         gradeId: fi.gradeId,
-        appliesTo: fi.gradeId ? (gradeNames.get(fi.gradeId) ?? 'One grade') : 'All grades',
+        // A grade-specific line is only listed for the applicant's own grade.
+        appliesTo: fi.gradeId ? (grade?.name ?? 'One grade') : 'All grades',
         dueDate: fi.dueDate ? fi.dueDate.toISOString().slice(0, 10) : null,
       };
     })
     .sort((a, b) => STAGE_ORDER[a.stage] - STAGE_ORDER[b.stage] || a.name.localeCompare(b.name));
 
   const sum = (xs: AdmissionFeeLine[]) => round2(xs.reduce((s, l) => s + l.amountEtb, 0));
-  return {
+  const schedule: AdmissionFeeSchedule = {
     academicYear: year,
     grade,
     tariff: {
@@ -162,4 +168,5 @@ export async function admissionFeeScheduleFor(
       afterEnrollmentPerPeriod: sum(lines.filter((l) => l.stage === 'AfterEnrollment' && l.recurring)),
     },
   };
+  return { schedule, version };
 }

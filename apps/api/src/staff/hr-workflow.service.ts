@@ -27,6 +27,10 @@ import {
   deriveJobTitleFromVacancy,
   EMPLOYEE_JOB_TITLE_MAX,
   CREDENTIAL_QUALIFICATION_MAX,
+  firstFreeInSeries,
+  nextApplicationCode,
+  nextEmployeeCode,
+  nextFreeUsername,
   normalizeStage,
   parseStringList,
   POST_APPROVAL_STAGES,
@@ -53,7 +57,7 @@ export class HrWorkflowService {
     @Optional() private readonly accountService?: AccountService,
     @Optional() private readonly passwordService?: PasswordService,
     @Optional() private readonly realtime?: RealtimeService,
-  ) {}
+  ) { }
 
   private catalogCache: {
     departments: Array<{ id: string; name: string; code: string }>;
@@ -72,10 +76,10 @@ export class HrWorkflowService {
       this.prisma.department.findMany({ select: { id: true, name: true, code: true }, orderBy: { name: 'asc' } }),
       typeof (this.prisma as any).subject?.findMany === 'function'
         ? this.prisma.subject.findMany({
-            where: { isActive: true },
-            select: { id: true, code: true, name: true, departmentId: true },
-            orderBy: { name: 'asc' },
-          })
+          where: { isActive: true },
+          select: { id: true, code: true, name: true, departmentId: true },
+          orderBy: { name: 'asc' },
+        })
         : Promise.resolve([]),
     ]);
     const entry = { departments, subjects, epoch, expiresAt: Date.now() + 15_000 };
@@ -319,9 +323,9 @@ export class HrWorkflowService {
         : Promise.resolve(0),
       typeof this.prisma.employee?.findMany === 'function'
         ? this.prisma.employee.findMany({
-            where: { registrationSource: 'ExistingTeacher', employmentStatus: { not: 'Exited' } },
-            select: { id: true },
-          })
+          where: { registrationSource: 'ExistingTeacher', employmentStatus: { not: 'Exited' } },
+          select: { id: true },
+        })
         : Promise.resolve([]),
     ]);
 
@@ -516,16 +520,20 @@ export class HrWorkflowService {
       requiredDocs.length > 0 ? requiredDocs : ['CV / Resume', 'Academic Degree Certificate'];
     const shouldPublish = dto.publishNow === true || dto.status === 'Published';
     const year = new Date().getFullYear();
-    let vacSeq = (await this.prisma.vacancy.count()) + 1;
-    let vacancyCode = `VAC-${year}-${String(vacSeq).padStart(3, '0')}`;
-    if (typeof (this.prisma.vacancy as any).findUnique === 'function') {
-      while (await this.prisma.vacancy.findUnique({ where: { vacancyCode } })) {
-        vacSeq++;
-        vacancyCode = `VAC-${year}-${String(vacSeq).padStart(3, '0')}`;
-      }
-    }
-
-    const [dept, subject] = await Promise.all([
+    const [vacancyCode, dept, subject] = await Promise.all([
+      this.prisma.vacancy.count().then((count) =>
+        firstFreeInSeries(
+          count + 1,
+          (n) => `VAC-${year}-${String(n).padStart(3, '0')}`,
+          async (codes) =>
+            (
+              await this.prisma.vacancy.findMany({
+                where: { vacancyCode: { in: codes } },
+                select: { vacancyCode: true },
+              })
+            ).map((v) => v.vacancyCode ?? ''),
+        ),
+      ),
       this.prisma.department.findUnique({ where: { id: departmentId }, select: { name: true } }),
       dto.subjectId
         ? this.prisma.subject.findUnique({ where: { id: dto.subjectId }, select: { id: true, name: true } })
@@ -1096,9 +1104,8 @@ export class HrWorkflowService {
           ${hasStatusIn ? Prisma.sql`AND ra.status = ANY(${filter!.statusIn}::text[])` : Prisma.empty}
           ${hasFrom ? Prisma.sql`AND ra.submitted_at >= ${submittedFromDate!}` : Prisma.empty}
           ${hasTo ? Prisma.sql`AND ra.submitted_at <= ${submittedToDate!}` : Prisma.empty}
-          ${
-            hasSearch
-              ? Prisma.sql`AND (
+          ${hasSearch
+          ? Prisma.sql`AND (
                   COALESCE(ra.application_code, '') ILIKE ${searchPattern}
                   OR COALESCE(ra.teaching_major, '') ILIKE ${searchPattern}
                   OR CONCAT_WS(' ', p.first_name, p.last_name) ILIKE ${searchPattern}
@@ -1106,8 +1113,8 @@ export class HrWorkflowService {
                   OR COALESCE(c.qualification_summary, '') ILIKE ${searchPattern}
                   OR COALESCE(v.title, '') ILIKE ${searchPattern}
                 )`
-              : Prisma.empty
-          }
+          : Prisma.empty
+        }
         ORDER BY ra.submitted_at DESC
         LIMIT ${limitVal}`;
 
@@ -1165,19 +1172,19 @@ export class HrWorkflowService {
             latestInterviewId: latestInterview?.id ?? null,
             latestInterview: latestInterview
               ? {
-                  id: latestInterview.id,
-                  scheduledAt: new Date(latestInterview.scheduledAt).toISOString(),
-                  locationOrLink: latestInterview.locationOrLink,
-                  interviewNotes: latestInterview.interviewNotes,
-                  outcomeSummary: latestInterview.outcomeSummary,
-                  status: latestInterview.status,
-                  evaluations: (latestInterview.evaluations || []).map((e: any) => ({
-                    id: e.id,
-                    score: Number(e.score),
-                    recommendation: e.recommendation,
-                    notes: e.notes,
-                  })),
-                }
+                id: latestInterview.id,
+                scheduledAt: new Date(latestInterview.scheduledAt).toISOString(),
+                locationOrLink: latestInterview.locationOrLink,
+                interviewNotes: latestInterview.interviewNotes,
+                outcomeSummary: latestInterview.outcomeSummary,
+                status: latestInterview.status,
+                evaluations: (latestInterview.evaluations || []).map((e: any) => ({
+                  id: e.id,
+                  score: Number(e.score),
+                  recommendation: e.recommendation,
+                  notes: e.notes,
+                })),
+              }
               : null,
             directorApprovalStatus: latestDecision
               ? String(latestDecision.decision).toUpperCase()
@@ -1186,25 +1193,25 @@ export class HrWorkflowService {
             offer:
               app.offerIssuedAt || app.offerSalaryEtb
                 ? {
-                    salaryEtb: app.offerSalaryEtb ? Number(app.offerSalaryEtb) : null,
-                    contractType: app.offerContractType,
-                    startDate: app.offerStartDate
-                      ? new Date(app.offerStartDate).toISOString().split('T')[0]
-                      : null,
-                    issuedAt: app.offerIssuedAt ? new Date(app.offerIssuedAt).toISOString() : null,
-                    expiresAt: app.offerExpiresAt ? new Date(app.offerExpiresAt).toISOString() : null,
-                    respondedAt: app.offerRespondedAt ? new Date(app.offerRespondedAt).toISOString() : null,
-                    responseNote: app.offerResponseNote,
-                  }
+                  salaryEtb: app.offerSalaryEtb ? Number(app.offerSalaryEtb) : null,
+                  contractType: app.offerContractType,
+                  startDate: app.offerStartDate
+                    ? new Date(app.offerStartDate).toISOString().split('T')[0]
+                    : null,
+                  issuedAt: app.offerIssuedAt ? new Date(app.offerIssuedAt).toISOString() : null,
+                  expiresAt: app.offerExpiresAt ? new Date(app.offerExpiresAt).toISOString() : null,
+                  respondedAt: app.offerRespondedAt ? new Date(app.offerRespondedAt).toISOString() : null,
+                  responseNote: app.offerResponseNote,
+                }
                 : null,
             ...describeHiringStage(app.status, app.offerExpiresAt ? new Date(app.offerExpiresAt) : null),
             contract: readContractTerms(app.offerTermsJson)
               ? {
-                  ...readContractTerms(app.offerTermsJson)!,
-                  versionNo: app.offerVersion ?? readContractTerms(app.offerTermsJson)!.versionNo,
-                  acceptedVersion: app.offerAcceptedVersion ?? null,
-                  respondedAt: app.offerRespondedAt ? new Date(app.offerRespondedAt).toISOString() : null,
-                }
+                ...readContractTerms(app.offerTermsJson)!,
+                versionNo: app.offerVersion ?? readContractTerms(app.offerTermsJson)!.versionNo,
+                acceptedVersion: app.offerAcceptedVersion ?? null,
+                respondedAt: app.offerRespondedAt ? new Date(app.offerRespondedAt).toISOString() : null,
+              }
               : null,
             hiredEmployeeId: app.hiredEmployeeId,
             hiredEmployeeCode: app.hiredEmployeeCode || null,
@@ -1409,19 +1416,19 @@ export class HrWorkflowService {
           latestInterviewId: latestInterview?.id ?? null,
           latestInterview: latestInterview
             ? {
-                id: latestInterview.id,
-                scheduledAt: latestInterview.scheduledAt.toISOString(),
-                locationOrLink: latestInterview.locationOrLink,
-                interviewNotes: latestInterview.interviewNotes,
-                outcomeSummary: latestInterview.outcomeSummary,
-                status: latestInterview.status,
-                evaluations: (latestInterview.evaluations || []).map((e: any) => ({
-                  id: e.id,
-                  score: Number(e.score),
-                  recommendation: e.recommendation,
-                  notes: e.notes,
-                })),
-              }
+              id: latestInterview.id,
+              scheduledAt: latestInterview.scheduledAt.toISOString(),
+              locationOrLink: latestInterview.locationOrLink,
+              interviewNotes: latestInterview.interviewNotes,
+              outcomeSummary: latestInterview.outcomeSummary,
+              status: latestInterview.status,
+              evaluations: (latestInterview.evaluations || []).map((e: any) => ({
+                id: e.id,
+                score: Number(e.score),
+                recommendation: e.recommendation,
+                notes: e.notes,
+              })),
+            }
             : null,
           directorApprovalStatus: latestDecision
             ? latestDecision.decision.toUpperCase()
@@ -1430,25 +1437,25 @@ export class HrWorkflowService {
           offer:
             app.offerIssuedAt || app.offerSalaryEtb
               ? {
-                  salaryEtb: app.offerSalaryEtb ? Number(app.offerSalaryEtb) : null,
-                  contractType: app.offerContractType,
-                  startDate: app.offerStartDate
-                    ? app.offerStartDate.toISOString().split('T')[0]
-                    : null,
-                  issuedAt: app.offerIssuedAt ? app.offerIssuedAt.toISOString() : null,
-                  expiresAt: app.offerExpiresAt ? app.offerExpiresAt.toISOString() : null,
-                  respondedAt: app.offerRespondedAt ? app.offerRespondedAt.toISOString() : null,
-                  responseNote: app.offerResponseNote,
-                }
+                salaryEtb: app.offerSalaryEtb ? Number(app.offerSalaryEtb) : null,
+                contractType: app.offerContractType,
+                startDate: app.offerStartDate
+                  ? app.offerStartDate.toISOString().split('T')[0]
+                  : null,
+                issuedAt: app.offerIssuedAt ? app.offerIssuedAt.toISOString() : null,
+                expiresAt: app.offerExpiresAt ? app.offerExpiresAt.toISOString() : null,
+                respondedAt: app.offerRespondedAt ? app.offerRespondedAt.toISOString() : null,
+                responseNote: app.offerResponseNote,
+              }
               : null,
           ...describeHiringStage(app.status, app.offerExpiresAt),
           contract: readContractTerms(app.offerTermsJson)
             ? {
-                ...readContractTerms(app.offerTermsJson)!,
-                versionNo: app.offerVersion ?? readContractTerms(app.offerTermsJson)!.versionNo,
-                acceptedVersion: app.offerAcceptedVersion ?? null,
-                respondedAt: app.offerRespondedAt ? app.offerRespondedAt.toISOString() : null,
-              }
+              ...readContractTerms(app.offerTermsJson)!,
+              versionNo: app.offerVersion ?? readContractTerms(app.offerTermsJson)!.versionNo,
+              acceptedVersion: app.offerAcceptedVersion ?? null,
+              respondedAt: app.offerRespondedAt ? app.offerRespondedAt.toISOString() : null,
+            }
             : null,
           hiredEmployeeId: app.hiredEmployeeId,
           hiredEmployeeCode: app.hiredEmployeeId ? empCodeMap.get(app.hiredEmployeeId) || null : null,
@@ -1599,15 +1606,7 @@ export class HrWorkflowService {
       : null;
 
     const { rawToken, tokenHash } = this.generateToken(720);
-    const year = new Date().getFullYear();
-    let appSeq = (await this.prisma.recruitmentApplication.count()) + 1;
-    let applicationCode = `REC-${year}-${String(appSeq).padStart(4, '0')}`;
-    if (typeof (this.prisma.recruitmentApplication as any).findUnique === 'function') {
-      while (await this.prisma.recruitmentApplication.findUnique({ where: { applicationCode } })) {
-        appSeq++;
-        applicationCode = `REC-${year}-${String(appSeq).padStart(4, '0')}`;
-      }
-    }
+    const applicationCode = await nextApplicationCode(this.prisma);
 
     const result = await this.prisma.$transaction(async (tx) => {
       const person = await tx.person.create({
@@ -1733,9 +1732,9 @@ export class HrWorkflowService {
           userId,
           actorCode,
           dto.comment?.trim() ||
-            (dto.qualificationsVerified !== undefined
-              ? `Qualifications verification marked: ${dto.qualificationsVerified ? 'Verified' : 'Unverified'}.`
-              : 'HR Officer initiated dossier review.'),
+          (dto.qualificationsVerified !== undefined
+            ? `Qualifications verification marked: ${dto.qualificationsVerified ? 'Verified' : 'Unverified'}.`
+            : 'HR Officer initiated dossier review.'),
         );
       }
 
@@ -2399,13 +2398,22 @@ export class HrWorkflowService {
     actorCode: string,
     comment?: string,
   ) {
-    const app = await this.prisma.recruitmentApplication.findUnique({
-      where: { id: applicationId },
-      include: {
-        candidate: { include: { person: true } },
-        vacancy: true,
-      },
-    });
+    const [app, directors] = await Promise.all([
+      this.prisma.recruitmentApplication.findUnique({
+        where: { id: applicationId },
+        include: {
+          candidate: { include: { person: true } },
+          vacancy: true,
+        },
+      }),
+      this.prisma.userRole.findMany({
+        where: { revokedAt: null, role: { code: ActorCode.ACT_03 }, user: { status: 'Active' } },
+        select: {
+          userId: true,
+          user: { select: { email: true, username: true, person: { select: { firstName: true, lastName: true, primaryEmail: true } } } },
+        },
+      }),
+    ]);
     if (!app) throw Errors.notFound(`Recruitment application ${applicationId} not found.`);
     const current = normalizeStage(app.status);
     if (
@@ -2416,12 +2424,7 @@ export class HrWorkflowService {
       );
     }
 
-    const directors = await this.prisma.userRole.findMany({
-      where: { revokedAt: null, role: { code: ActorCode.ACT_03 }, user: { status: 'Active' } },
-      select: { userId: true },
-    });
-
-    const notified: string[] = [];
+    const notified = await filterRecipientsByPreference(this.prisma, directors.map((d) => d.userId), 'Academic');
     const updated = await this.prisma.$transaction(async (tx) => {
       const nextApp = await tx.recruitmentApplication.update({
         where: { id: applicationId },
@@ -2439,20 +2442,18 @@ export class HrWorkflowService {
       );
 
       const candidateName = `${app.candidate.person.firstName} ${app.candidate.person.lastName}`.trim();
-      const notifiedDirectors = new Set(
-        await filterRecipientsByPreference(this.prisma, directors.map((d) => d.userId), 'Academic'),
-      );
-      for (const dir of directors) {
-        if (!notifiedDirectors.has(dir.userId)) continue;
-        notified.push(dir.userId);
-        await tx.notification.create({
-          data: {
-            recipientUserId: dir.userId,
-            category: 'Academic',
-            title: 'Director Hiring Approval Required (BR-021)',
-            body: `HR Officer submitted ${candidateName} for vacancy "${app.vacancy.title}" for School Director hiring sign-off.`,
-          },
-        });
+      const directorRows = notified.map((recipientUserId) => ({
+        recipientUserId,
+        category: 'Academic',
+        title: 'Director Hiring Approval Required (BR-021)',
+        body: `HR Officer submitted ${candidateName} for vacancy "${app.vacancy.title}" for School Director hiring sign-off.`,
+      }));
+      if (directorRows.length > 0) {
+        if (typeof (tx.notification as any).createMany === 'function') {
+          await tx.notification.createMany({ data: directorRows });
+        } else {
+          await Promise.all(directorRows.map((data) => tx.notification.create({ data })));
+        }
       }
 
       await this.audit.log(
@@ -2472,6 +2473,30 @@ export class HrWorkflowService {
       return nextApp;
     });
     this.realtime?.pushNotifications(notified); // after commit
+
+    if (this.mailer && typeof this.mailer.sendDirectorHiringApprovalRequest === 'function') {
+      const candidateName = `${app.candidate.person.firstName} ${app.candidate.person.lastName}`.trim();
+      const code = app.applicationCode || applicationId;
+      const reviewUrl = `${this.mailer.getSmtpConfig().webBaseUrl.replace(/\/$/, '')}/director/appeals`;
+      for (const dir of directors) {
+        const dirEmail = (dir.user?.email || dir.user?.person?.primaryEmail || '').trim();
+        if (!dirEmail) continue;
+        const dirName =
+          `${dir.user?.person?.firstName ?? ''} ${dir.user?.person?.lastName ?? ''}`.trim() ||
+          dir.user?.username ||
+          'School Director';
+        void this.mailer
+          .sendDirectorHiringApprovalRequest({
+            toEmail: dirEmail,
+            directorName: dirName,
+            candidateName,
+            vacancyTitle: app.vacancy.title,
+            referenceCode: code,
+            reviewUrl,
+          })
+          .catch(() => undefined);
+      }
+    }
 
     const email = app.candidate?.person?.primaryEmail;
     if (this.mailer && email) {
@@ -2525,10 +2550,16 @@ export class HrWorkflowService {
       throw Errors.validation('A documented reason (minimum 5 characters) is required when rejecting a candidate.');
     }
 
-    const app = await this.prisma.recruitmentApplication.findUnique({
-      where: { id: applicationId },
-      include: { candidate: { include: { person: true } }, vacancy: true },
-    });
+    const [app, hrUsers] = await Promise.all([
+      this.prisma.recruitmentApplication.findUnique({
+        where: { id: applicationId },
+        include: { candidate: { include: { person: true } }, vacancy: true },
+      }),
+      this.prisma.userRole.findMany({
+        where: { revokedAt: null, role: { code: ActorCode.ACT_06 }, user: { status: 'Active' } },
+        select: { userId: true },
+      }),
+    ]);
     if (!app) throw Errors.notFound(`Recruitment application ${applicationId} not found.`);
     const current = normalizeStage(app.status);
     if (!['AwaitingDirectorApproval', 'RecommendedForHiring', 'Selected'].includes(current)) {
@@ -2537,13 +2568,8 @@ export class HrWorkflowService {
       );
     }
 
-    const hrUsers = await this.prisma.userRole.findMany({
-      where: { revokedAt: null, role: { code: ActorCode.ACT_06 }, user: { status: 'Active' } },
-      select: { userId: true },
-    });
-
     const nextStatus = dto.decision === 'Approved' ? 'Approved' : 'Rejected';
-    const notified: string[] = [];
+    const notified = await filterRecipientsByPreference(this.prisma, hrUsers.map((h) => h.userId), 'Academic');
     const result = await this.prisma.$transaction(async (tx) => {
       const decisionRecord = await tx.hiringDecision.create({
         data: {
@@ -2575,19 +2601,14 @@ export class HrWorkflowService {
       );
 
       const candidateName = `${app.candidate.person.firstName} ${app.candidate.person.lastName}`.trim();
-      const notifiedHr = new Set(
-        await filterRecipientsByPreference(this.prisma, hrUsers.map((h) => h.userId), 'Academic'),
-      );
-      for (const hr of hrUsers) {
-        if (!notifiedHr.has(hr.userId)) continue;
-        notified.push(hr.userId);
-        await tx.notification.create({
-          data: {
-            recipientUserId: hr.userId,
+      if (notified.length > 0) {
+        await tx.notification.createMany({
+          data: notified.map((recipientUserId) => ({
+            recipientUserId,
             category: 'Academic',
             title: `Director Hiring Decision: ${dto.decision}`,
             body: `School Director ${dto.decision.toLowerCase()} hiring dossier for ${candidateName} (${app.vacancy.title}).`,
-          },
+          })),
         });
       }
 
@@ -2613,32 +2634,34 @@ export class HrWorkflowService {
     });
     this.realtime?.pushNotifications(notified); // after commit
 
-    let emailDelivery = buildEmailDeliverySummary(undefined, this.mailer?.isConfigured() ?? false);
-    const email = app.candidate?.person?.primaryEmail;
-    if (this.mailer && email) {
+    // The candidate email and the HR alert do not depend on each other; both results are in the answer.
+    const emailCandidate = async () => {
+      const email = app.candidate?.person?.primaryEmail;
+      if (!this.mailer || !email) {
+        return buildEmailDeliverySummary(undefined, this.mailer?.isConfigured() ?? false);
+      }
       const code = app.applicationCode || applicationId;
       const candidateName = `${app.candidate.person.firstName} ${app.candidate.person.lastName}`.trim();
       const raw =
         dto.decision === 'Approved'
           ? await this.mailer.sendRecruitmentStageUpdate({
-              toEmail: email,
-              applicantName: candidateName,
-              applicationCode: code,
-              vacancyTitle: app.vacancy.title,
-              statusLabel: 'Approved',
-              comment:
-                'Your candidacy received School Director approval. HR will issue your formal employment offer shortly.',
-              trackingUrl: this.buildTrackerRefUrl(code),
-            })
+            toEmail: email,
+            applicantName: candidateName,
+            applicationCode: code,
+            vacancyTitle: app.vacancy.title,
+            statusLabel: 'Approved',
+            comment:
+              'Your candidacy received School Director approval. HR will issue your formal employment offer shortly.',
+            trackingUrl: this.buildTrackerRefUrl(code),
+          })
           : await this.mailer.sendRecruitmentRejection({
-              toEmail: email,
-              applicantName: candidateName,
-              applicationCode: code,
-              vacancyTitle: app.vacancy.title,
-              reason: dto.reason?.trim() || 'Application not approved for hire.',
-              trackingUrl: this.buildTrackerRefUrl(code),
-            });
-      emailDelivery = buildEmailDeliverySummary(raw, this.mailer.isConfigured());
+            toEmail: email,
+            applicantName: candidateName,
+            applicationCode: code,
+            vacancyTitle: app.vacancy.title,
+            reason: dto.reason?.trim() || 'Application not approved for hire.',
+            trackingUrl: this.buildTrackerRefUrl(code),
+          });
       await this.recordEmailLog({
         recruitmentApplicationId: applicationId,
         recipientEmail: email,
@@ -2648,10 +2671,11 @@ export class HrWorkflowService {
         result: raw,
         triggeredByUserId: directorUserId,
       });
-    }
+      return buildEmailDeliverySummary(raw, this.mailer.isConfigured());
+    };
 
-    let hrEmailDelivery = buildEmailDeliverySummary(undefined, this.mailer?.isConfigured() ?? false);
-    if (this.mailer) {
+    const emailHr = async () => {
+      if (!this.mailer) return buildEmailDeliverySummary(undefined, false);
       const code = app.applicationCode || applicationId;
       const candidateName = `${app.candidate.person.firstName} ${app.candidate.person.lastName}`.trim();
       const hrEmail = this.mailer.getHrRecruitmentEmail();
@@ -2669,7 +2693,6 @@ export class HrWorkflowService {
         templateType: `DIRECTOR_DECISION_HR_ALERT`,
         dedupeKey: `director_decision_${applicationId}_${result.decision.id}`,
       });
-      hrEmailDelivery = buildEmailDeliverySummary(rawHr, this.mailer.isConfigured());
       await this.recordEmailLog({
         recruitmentApplicationId: applicationId,
         recipientEmail: hrEmail,
@@ -2680,8 +2703,10 @@ export class HrWorkflowService {
         result: rawHr,
         triggeredByUserId: directorUserId,
       });
-    }
+      return buildEmailDeliverySummary(rawHr, this.mailer.isConfigured());
+    };
 
+    const [emailDelivery, hrEmailDelivery] = await Promise.all([emailCandidate(), emailHr()]);
     return { ...result, emailDelivery, hrEmailDelivery };
   }
 
@@ -2882,29 +2907,35 @@ export class HrWorkflowService {
         : new Date(now + 7 * 86400000);
     const hours = Math.max(1, Math.ceil((offerExpiresAt.getTime() - now) / 3600000));
     const { rawToken, tokenHash } = this.generateToken(hours);
-    const rotated = await this.prisma.recruitmentApplication.updateMany({
-      where: { id: applicationId, status: app.status, offerTokenUsedAt: null },
-      data: { offerTokenHash: tokenHash, offerExpiresAt },
-    });
-    if (rotated.count !== 1) {
-      throw Errors.conflict('The candidate has already responded to this contract.');
-    }
     const nextTerms = { ...terms, expiresAt: offerExpiresAt.toISOString() };
-    await this.prisma.recruitmentApplication.update({
-      where: { id: applicationId },
-      data: {
-        offerTermsJson: nextTerms as unknown as Prisma.InputJsonValue,
-        offerVersion: nextTerms.versionNo,
-      },
-    });
-    await this.audit.log({
-      entityType: 'RecruitmentApplication',
-      entityId: applicationId,
-      eventCategory: 'HR',
-      action: 'EMPLOYMENT_CONTRACT_LINK_REISSUED',
-      actorUserId: hrUserId,
-      actorCode,
-      afterState: { versionNo: terms.versionNo, expiresAt: offerExpiresAt.toISOString() },
+    await this.prisma.$transaction(async (tx) => {
+      if (typeof (tx as any).$queryRaw === 'function') {
+        await (tx as any).$queryRaw`SELECT id FROM recruitment_application WHERE id = ${applicationId}::uuid FOR UPDATE`;
+      }
+      const rotated = await tx.recruitmentApplication.updateMany({
+        where: { id: applicationId, status: 'OfferIssued', offerTokenUsedAt: null },
+        data: {
+          offerTokenHash: tokenHash,
+          offerExpiresAt,
+          offerTermsJson: nextTerms as unknown as Prisma.InputJsonValue,
+          offerVersion: nextTerms.versionNo,
+        },
+      });
+      if (rotated.count !== 1) {
+        throw Errors.conflict('The candidate has already responded to this contract.');
+      }
+      await this.audit.log(
+        {
+          entityType: 'RecruitmentApplication',
+          entityId: applicationId,
+          eventCategory: 'HR',
+          action: 'EMPLOYMENT_CONTRACT_LINK_REISSUED',
+          actorUserId: hrUserId,
+          actorCode,
+          afterState: { versionNo: terms.versionNo, expiresAt: offerExpiresAt.toISOString() },
+        },
+        tx,
+      );
     });
     const emailDelivery = await this.dispatchContractEmail(app, nextTerms, rawToken, offerExpiresAt, hrUserId, true);
     return { applicationId, status: 'OfferIssued', ...describeHiringStage('OfferIssued', offerExpiresAt), emailDelivery };
@@ -3012,25 +3043,25 @@ export class HrWorkflowService {
       throw Errors.validation('Candidate email is required to provision a teacher account.');
     }
 
-    const existingEmailAccount = await this.prisma.userAccount.findFirst({
-      where: { email },
-      select: { id: true, username: true },
-    });
+    const [existingEmailAccount, teacherRole, dept] = await Promise.all([
+      this.prisma.userAccount.findFirst({
+        where: { email },
+        select: { id: true, username: true },
+      }),
+      this.prisma.role.findUnique({
+        where: { code: ActorCode.ACT_08 },
+      }),
+      this.prisma.department.findUnique({
+        where: { id: app.vacancy.departmentId },
+        select: { id: true, name: true },
+      }),
+    ]);
     if (existingEmailAccount) {
       throw Errors.conflict(`User account already exists with email ${email}.`);
     }
-
-    const teacherRole = await this.prisma.role.findUnique({
-      where: { code: ActorCode.ACT_08 },
-    });
     if (!teacherRole) {
       throw Errors.notFound('System role ACT-08 (Teacher) is not seeded in the database.');
     }
-
-    const dept = await this.prisma.department.findUnique({
-      where: { id: app.vacancy.departmentId },
-      select: { id: true, name: true },
-    });
 
     const qualifiedSubjectIds =
       dto.qualifiedSubjectIds && dto.qualifiedSubjectIds.length > 0
@@ -3081,27 +3112,13 @@ export class HrWorkflowService {
         );
       }
       const year = new Date().getFullYear();
-      let seq = (await tx.employee.count()) + 1;
-      let employeeCode = '';
-      while (true) {
-        const candidateCode = `EMP-${year}-${String(seq).padStart(4, '0')}`;
-        const clash = await tx.employee.findUnique({ where: { employeeCode: candidateCode } });
-        if (!clash) {
-          employeeCode = candidateCode;
-          break;
-        }
-        seq++;
-      }
+      const employeeCode = await nextEmployeeCode(tx);
 
       const usernameSlug = `${person.firstName}.${person.lastName}`
         .toLowerCase()
         .replace(/[^a-z0-9.]/g, '')
         .slice(0, 40) || 'teacher';
-      let username = usernameSlug;
-      let suffix = 1;
-      while (await tx.userAccount.findUnique({ where: { username } })) {
-        username = `${usernameSlug}.${suffix++}`;
-      }
+      const username = await nextFreeUsername(tx, usernameSlug);
 
       const employee = await tx.employee.create({
         data: {
@@ -3147,8 +3164,7 @@ export class HrWorkflowService {
         });
       }
 
-      // Provision UserAccount in Active state requiring first-login password change via the
-      // one-time Argon2id-hashed temporary password (and optional /activate token fallback).
+      // Provision UserAccount in PendingActivation with a single-use expiring setup link (never plaintext password in email).
       const userAccount = await tx.userAccount.create({
         data: {
           personId: person.id,
@@ -3156,8 +3172,8 @@ export class HrWorkflowService {
           email,
           phone: person.primaryPhone || null,
           passwordHash: temporaryPasswordHash,
-          status: 'Active',
-          mustChangePassword: true,
+          status: 'PendingActivation',
+          mustChangePassword: false,
           activatedAt: null,
           department: dept?.name || null,
           createdByUserId: hrUserId,
@@ -3197,7 +3213,7 @@ export class HrWorkflowService {
         'Hired',
         hrUserId,
         actorCode,
-        `HR created teacher account after contract acceptance (v${app.offerAcceptedVersion ?? app.offerVersion ?? 1}): ${employeeCode}, username ${username} (Active, temporary password issued with mandatory first-login password change). No second Director approval required.`,
+        `HR created teacher account after contract acceptance (v${app.offerAcceptedVersion ?? app.offerVersion ?? 1}): ${employeeCode}, username ${username} (PendingActivation, single-use setup link issued). No second Director approval required.`,
       );
 
       // Auto-close vacancy if all openings are now filled
@@ -3231,8 +3247,8 @@ export class HrWorkflowService {
             username,
             applicationId,
             roleCode: ActorCode.ACT_08,
-            accountStatus: 'Active',
-            mustChangePassword: true,
+            accountStatus: 'PendingActivation',
+            mustChangePassword: false,
           },
         },
         tx,
@@ -3252,15 +3268,14 @@ export class HrWorkflowService {
     const recipientName = `${person.firstName} ${person.lastName}`.trim();
     const rawEmail = this.mailer
       ? await this.mailer.sendActivationInvite({
-          toEmail: email,
-          fullName: recipientName,
-          username: onboarded.userAccount.username,
-          roleTitle: 'Teacher',
-          activationToken: rawToken,
-          temporaryPassword,
-          expiresAt,
-          purpose: 'Activation',
-        })
+        toEmail: email,
+        fullName: recipientName,
+        username: onboarded.userAccount.username,
+        roleTitle: 'Teacher',
+        activationToken: rawToken,
+        expiresAt,
+        purpose: 'Activation',
+      })
       : undefined;
 
     const emailDelivery = {
@@ -3272,7 +3287,7 @@ export class HrWorkflowService {
       recipientEmail: email,
       templateType: 'TeacherAccountSetup',
       stageAtDispatch: 'Hired',
-      fallbackSubject: 'Mafed Academy — Your Teacher Account & One-Time Temporary Password',
+      fallbackSubject: 'Mafed Academy — Activate Your Teacher Account',
       result: rawEmail,
       triggeredByUserId: hrUserId,
     });
@@ -3281,8 +3296,8 @@ export class HrWorkflowService {
       data: {
         recipientUserId: onboarded.userAccount.id,
         category: 'Security',
-        title: 'Teacher Account & Temporary Password Issued',
-        body: `Your MAFED Academy employee profile (${onboarded.employee.employeeCode}) and teacher account (${onboarded.userAccount.username}) are ready. Sign in using your one-time temporary password and set your permanent password.`,
+        title: 'Teacher Account Setup Link Issued',
+        body: `Your MAFED Academy employee profile (${onboarded.employee.employeeCode}) and teacher account (${onboarded.userAccount.username}) have been created. Open your expiring activation email link to set your password and activate your account.`,
       },
     });
     if (typeof (this.prisma as any).notificationDelivery?.create === 'function') {
@@ -3302,7 +3317,7 @@ export class HrWorkflowService {
       username: onboarded.userAccount.username,
       email,
       accountStatus: onboarded.userAccount.status,
-      mustChangePassword: true,
+      mustChangePassword: Boolean(onboarded.userAccount.mustChangePassword),
       assignmentStatus: 'AWAITING_ASSIGNMENT',
       application: onboarded.updatedApp,
       emailDelivery,
@@ -3577,15 +3592,15 @@ export class HrWorkflowService {
     const code = app.applicationCode || applicationId;
     const raw = this.mailer
       ? await this.mailer.sendHrDirectApplicantEmail({
-          toEmail: email,
-          applicantName: `${app.candidate.person.firstName} ${app.candidate.person.lastName}`.trim(),
-          applicationCode: code,
-          vacancyTitle: app.vacancy.title,
-          subjectLine,
-          messageBody,
-          senderName,
-          trackingUrl: this.buildTrackerRefUrl(code),
-        })
+        toEmail: email,
+        applicantName: `${app.candidate.person.firstName} ${app.candidate.person.lastName}`.trim(),
+        applicationCode: code,
+        vacancyTitle: app.vacancy.title,
+        subjectLine,
+        messageBody,
+        senderName,
+        trackingUrl: this.buildTrackerRefUrl(code),
+      })
       : undefined;
 
     const emailDelivery = buildEmailDeliverySummary(raw, this.mailer?.isConfigured() ?? false);
@@ -3767,16 +3782,29 @@ export class HrWorkflowService {
       if (substituteId === leave.employeeId) {
         throw Errors.validation('Substitute teacher cannot be the employee requesting leave.');
       }
-      const subEmp = await this.prisma.employee.findUnique({ where: { id: substituteId } });
+    }
+    const recipientUserId = leave.employee.person.userAccount?.id;
+    const [subEmp, notifyEmployee] = await Promise.all([
+      substituteId ? this.prisma.employee.findUnique({ where: { id: substituteId } }) : null,
+      recipientUserId ? allowsNotification(this.prisma, recipientUserId, 'Academic') : false,
+    ]);
+    if (substituteId) {
       if (!subEmp) {
         throw Errors.notFound(`Designated substitute employee ${substituteId} not found.`);
+      }
+      if (subEmp.employmentStatus !== 'Active') {
+        throw Errors.validation(`Designated substitute employee must be Active (current status: ${subEmp.employmentStatus}).`);
       }
     }
 
     const notified: string[] = [];
+    const todayStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Addis_Ababa' }).format(new Date());
     const txResult = await this.prisma.$transaction(async (tx) => {
-      const updated = await tx.leaveRequest.update({
-        where: { id: leaveId },
+      if (typeof (tx as any).$queryRaw === 'function') {
+        await (tx as any).$queryRaw`SELECT id FROM leave_request WHERE id = ${leaveId}::uuid FOR UPDATE`;
+      }
+      const moved = await tx.leaveRequest.updateMany({
+        where: { id: leaveId, status: { in: ['Submitted', 'Pending'] } },
         data: {
           status: dto.decision,
           reviewedByUserId: reviewerUserId,
@@ -3785,9 +3813,23 @@ export class HrWorkflowService {
           decisionReason: dto.reason?.trim() || null,
         },
       });
+      if (moved.count !== 1) {
+        throw Errors.conflict('Leave request was already finalized by another reviewer.');
+      }
+      const updated = await tx.leaveRequest.findUniqueOrThrow({ where: { id: leaveId } });
 
-      const recipientUserId = leave.employee.person.userAccount?.id;
-      if (recipientUserId && (await allowsNotification(this.prisma, recipientUserId, 'Academic'))) {
+      if (dto.decision === 'Approved') {
+        const startStr = leave.startDate.toISOString().split('T')[0]!;
+        const endStr = leave.endDate.toISOString().split('T')[0]!;
+        if (startStr <= todayStr && todayStr <= endStr && leave.employee.employmentStatus === 'Active') {
+          await tx.employee.update({
+            where: { id: leave.employeeId },
+            data: { employmentStatus: 'OnLeave' },
+          });
+        }
+      }
+
+      if (recipientUserId && notifyEmployee) {
         notified.push(recipientUserId);
         await tx.notification.create({
           data: {
@@ -3831,12 +3873,29 @@ export class HrWorkflowService {
       return updated;
     });
     this.realtime?.pushNotifications(notified); // after commit
+    const empEmail = (leave.employee.person.userAccount?.email || leave.employee.person.primaryEmail || '').trim();
+    if (this.mailer && empEmail && typeof this.mailer.sendLeaveDecisionEmail === 'function') {
+      const empName = `${leave.employee.person.firstName ?? ''} ${leave.employee.person.lastName ?? ''}`.trim() || 'Staff Member';
+      void this.mailer
+        .sendLeaveDecisionEmail({
+          toEmail: empEmail,
+          recipientName: empName,
+          leaveType: leave.leaveType,
+          startDate: leave.startDate.toISOString().split('T')[0]!,
+          endDate: leave.endDate.toISOString().split('T')[0]!,
+          decision: dto.decision,
+          reason: dto.reason?.trim() || undefined,
+          dedupeKey: `leave_${leaveId}_${dto.decision}`,
+        })
+        .catch(() => undefined);
+    }
     return txResult;
   }
 
   async listCredentials() {
     const credentials = await this.prisma.employeeCredential.findMany({
       orderBy: { createdAt: 'desc' },
+      take: 200,
       include: {
         employee: { include: { person: true } },
       },
@@ -3859,7 +3918,12 @@ export class HrWorkflowService {
         downloadUrl: signed
           ? `/api/v1/files/${c.documentFileId}/download?token=${signed.token}&expiresAt=${signed.expiresAt}`
           : null,
-        status: c.status === 'Verified' ? 'Verified' : 'Pending Verification',
+        status:
+          c.status === 'Verified'
+            ? 'Verified'
+            : c.status === 'Rejected'
+              ? 'Rejected'
+              : 'Pending Verification',
         rawStatus: c.status,
         verifiedAt: c.verifiedAt ? c.verifiedAt.toISOString().split('T')[0] : null,
       };

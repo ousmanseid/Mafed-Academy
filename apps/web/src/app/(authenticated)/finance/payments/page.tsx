@@ -1,14 +1,15 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
-import { CheckCircle, Search, Shield, ArrowLeft, Receipt, RefreshCw, Eye, AlertTriangle } from 'lucide-react';
+import { Search, Shield, ArrowLeft, Receipt, RefreshCw, Eye } from 'lucide-react';
+import { toast } from '@/lib/toast';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DocumentViewer, ViewableDocumentItem } from '@/components/documents/document-viewer';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
-import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
+import { getCachedSnapshot, invalidateClientCache, showThenRefresh, expireClientCache } from '@/lib/client-cache';
 
 interface PaymentVerificationInfo {
   method: string | null;
@@ -94,24 +95,31 @@ export default function PaymentVerificationDeskPage() {
   const [search, setSearch] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
   const [filterStatus, setFilterStatus] = useState('ALL');
-  const [filterProvider, setFilterProvider] = useState<'ALL' | 'chapa' | 'manual'>('chapa');
+  const [filterProvider, setFilterProvider] = useState<'ALL' | 'chapa' | 'manual'>('ALL');
+  const [busyPaymentId, setBusyPaymentId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(() => !Array.isArray(getCachedSnapshot<PaymentRecord[]>(LIST_URL)));
-  const [feedback, setFeedback] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
   const [viewerDoc, setViewerDoc] = useState<ViewableDocumentItem | null>(null);
 
+  const requestSeq = useRef(0);
   const loadPayments = useCallback(
     async (silent = false, force = false) => {
-      if (!silent) setIsLoading(true);
+      const mine = ++requestSeq.current;
       try {
-        if (force) invalidateClientCache('/api/v1/finance/');
+        if (force) expireClientCache('/api/v1/finance/');
         const qs = new URLSearchParams({ limit: '250' });
         if (appliedSearch) qs.set('q', appliedSearch);
-        const url = appliedSearch ? `${LIST_URL}?${qs}` : LIST_URL;
-        const out = await cachedJsonFetch<PaymentRecord[]>(url, { ttlMs: 15_000, force }).catch(() => null);
-        if (out?.ok && Array.isArray(out.data)) setPayments(out.data);
-        else if (out && !out.ok) setFeedback({ tone: 'error', text: 'Payments could not be loaded. Try again.' });
+        const url = `${LIST_URL}?${qs}`;
+        if (!silent) setIsLoading(force || !getCachedSnapshot(url));
+        const out = await showThenRefresh<PaymentRecord[]>(
+          url,
+          (rows) => {
+            if (mine === requestSeq.current && Array.isArray(rows)) setPayments(rows);
+          },
+          { ttlMs: 15_000, force },
+        );
+        if (!out.ok && mine === requestSeq.current) toast.error('Payments could not be loaded. Try again.', { id: 'finance-payments-load' });
       } finally {
-        setIsLoading(false);
+        if (mine === requestSeq.current) setIsLoading(false);
       }
     },
     [appliedSearch],
@@ -121,41 +129,46 @@ export default function PaymentVerificationDeskPage() {
     void loadPayments();
   }, [loadPayments]);
 
-  useRealtimeSync(['finance', 'admissions', 'registrar'], () => void loadPayments(true, true));
+  useRealtimeSync(['finance'], () => void loadPayments(true, true));
 
   /** Legacy manual application-fee references only (never Chapa). */
   const handleLegacyAction = async (pay: PaymentRecord, action: 'VERIFY' | 'REJECT') => {
     if (!pay.applicationNumber) return;
     const reason = action === 'REJECT' ? window.prompt('Reason for rejecting this payment reference (shown to the applicant):') : undefined;
     if (action === 'REJECT' && (!reason || reason.trim().length < 5)) {
-      setFeedback({ tone: 'error', text: 'A rejection reason of at least 5 characters is required.' });
+      toast.error('A rejection reason of at least 5 characters is required.');
       return;
     }
-    const res = await fetch(LIST_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-      body: JSON.stringify({
-        applicationNumber: pay.applicationNumber,
-        action,
-        provider: pay.provider,
-        providerReference: pay.providerReference,
-        reason,
-        rejectionReason: reason,
-        financeNotes: action === 'VERIFY' ? 'Checked against the bank statement at the Finance desk.' : undefined,
-      }),
-    });
-    const json = await res.json().catch(() => null);
-    if (res.ok && json?.success !== false) {
-      invalidateClientCache('/api/v1/finance/');
-      invalidateClientCache('/api/v1/registrar/');
-      setFeedback({
-        tone: 'ok',
-        text: action === 'VERIFY' ? `Payment ${pay.providerReference} verified at the Finance desk.` : `Payment ${pay.providerReference} rejected.`,
+    if (busyPaymentId) return;
+    setBusyPaymentId(pay.id);
+    try {
+      const res = await fetch(LIST_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          applicationNumber: pay.applicationNumber,
+          action,
+          provider: pay.provider,
+          providerReference: pay.providerReference,
+          reason,
+          rejectionReason: reason,
+          financeNotes: action === 'VERIFY' ? 'Checked against the bank statement at the Finance desk.' : undefined,
+        }),
       });
-      await loadPayments(true, true);
-    } else {
-      setFeedback({ tone: 'error', text: json?.error?.message || json?.error || 'The action failed.' });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.success !== false) {
+        invalidateClientCache('/api/v1/finance/');
+        invalidateClientCache('/api/v1/registrar/');
+        toast.success(
+          action === 'VERIFY' ? `Payment ${pay.providerReference} verified at the Finance desk.` : `Payment ${pay.providerReference} rejected.`,
+        );
+        await loadPayments(true, true);
+      } else {
+        toast.error(json?.error?.message || json?.error || 'The action failed.');
+      }
+    } finally {
+      setBusyPaymentId(null);
     }
   };
 
@@ -217,23 +230,6 @@ export default function PaymentVerificationDeskPage() {
           </Card>
         ))}
       </div>
-
-      {feedback && (
-        <div
-          role={feedback.tone === 'error' ? 'alert' : 'status'}
-          className={`p-3 rounded-lg flex items-center justify-between text-xs border ${
-            feedback.tone === 'error' ? 'bg-rose-50 border-rose-200 text-rose-900' : 'bg-emerald-50 border-emerald-200 text-emerald-900'
-          }`}
-        >
-          <div className="flex items-center gap-2">
-            {feedback.tone === 'error' ? <AlertTriangle className="w-4 h-4" /> : <CheckCircle className="w-4 h-4 text-emerald-600" />}
-            <span>{feedback.text}</span>
-          </div>
-          <button onClick={() => setFeedback(null)} className="text-slate-400 hover:text-slate-600 font-bold" aria-label="Dismiss">
-            ×
-          </button>
-        </div>
-      )}
 
       <Card className="p-5 border-slate-200 bg-white">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-100">
@@ -394,16 +390,18 @@ export default function PaymentVerificationDeskPage() {
                           <div className="flex items-center justify-end gap-1.5">
                             <button
                               type="button"
+                              disabled={busyPaymentId !== null}
                               onClick={() => void handleLegacyAction(t, 'VERIFY')}
-                              className="px-2.5 py-1 rounded bg-[#0B1843] text-white text-[11px] font-bold"
+                              className="px-2.5 py-1 rounded bg-[#0B1843] text-white text-[11px] font-bold disabled:opacity-50"
                               title="Legacy reference: verify only after finding the money on the bank statement"
                             >
                               Verify
                             </button>
                             <button
                               type="button"
+                              disabled={busyPaymentId !== null}
                               onClick={() => void handleLegacyAction(t, 'REJECT')}
-                              className="px-2.5 py-1 rounded border border-rose-200 text-rose-700 text-[11px] font-bold"
+                              className="px-2.5 py-1 rounded border border-rose-200 text-rose-700 text-[11px] font-bold disabled:opacity-50"
                             >
                               Reject
                             </button>

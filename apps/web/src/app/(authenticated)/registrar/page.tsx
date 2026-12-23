@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { toast, toastResult } from '@/lib/toast';
 import Link from 'next/link';
 import {
   Users,
@@ -24,13 +25,14 @@ import {
   CalendarPlus,
   Edit3,
   Eye,
+  GraduationCap,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
-import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
+import { cachedJsonFetch, getCachedSnapshot, expireClientCache } from '@/lib/client-cache';
 import {
   AcademicYearDto,
   GradeDto,
@@ -68,19 +70,24 @@ export default function RegistrarConsolePage() {
   const [sectionFilter, setSectionFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [modeFilter, setModeFilter] = useState('ALL');
-  const [actionNotice, setActionNotice] = useState<string | null>(null);
+  /** Action results (from this page and its panels) appear as toasts, bottom-right. */
+  const notify = useCallback((msg: string) => void toastResult(msg), []);
   const [isLoading, setIsLoading] = useState(false);
 
-  // Live PostgreSQL State
-  const [years, setYears] = useState<AcademicYearDto[]>([]);
-  const [grades, setGrades] = useState<GradeDto[]>([]);
-  const [sections, setSections] = useState<SectionDto[]>([]);
-  const [streams, setStreams] = useState<StreamDto[]>([]);
-  const [departments, setDepartments] = useState<DepartmentDto[]>([]);
-  const [subjects, setSubjects] = useState<SubjectDto[]>([]);
-  const [curricula, setCurricula] = useState<CurriculumItemDto[]>([]);
-  const [readyApplications, setReadyApplications] = useState<ReadyApplicationRow[]>([]);
-  const [students, setStudents] = useState<RegistrarStudentRow[]>([]);
+  // Live PostgreSQL State (hydrated from client snapshot when returning to dashboard)
+  const initialRegSnap = getCachedSnapshot<any>('/api/v1/registrar/enrollments');
+  const initialDeptSnap = getCachedSnapshot<any>('/api/v1/academics/departments');
+  const [years, setYears] = useState<AcademicYearDto[]>(() => (initialRegSnap?.success && Array.isArray(initialRegSnap.academicYears) ? initialRegSnap.academicYears : []));
+  const [grades, setGrades] = useState<GradeDto[]>(() => (initialRegSnap?.success && Array.isArray(initialRegSnap.grades) ? initialRegSnap.grades : []));
+  const [sections, setSections] = useState<SectionDto[]>(() => (initialRegSnap?.success && Array.isArray(initialRegSnap.sections) ? initialRegSnap.sections : []));
+  const [streams, setStreams] = useState<StreamDto[]>(() => (initialRegSnap?.success && Array.isArray(initialRegSnap.streams) ? initialRegSnap.streams : []));
+  const [departments, setDepartments] = useState<DepartmentDto[]>(() => (Array.isArray(initialDeptSnap?.data) ? initialDeptSnap.data : Array.isArray(initialDeptSnap) ? initialDeptSnap : []));
+  const [subjects, setSubjects] = useState<SubjectDto[]>(() => (initialRegSnap?.success && Array.isArray(initialRegSnap.subjects) ? initialRegSnap.subjects : []));
+  const [curricula, setCurricula] = useState<CurriculumItemDto[]>(() => (initialRegSnap?.success && Array.isArray(initialRegSnap.curricula) ? initialRegSnap.curricula : []));
+  const [readyApplications, setReadyApplications] = useState<ReadyApplicationRow[]>(() => (initialRegSnap?.success && Array.isArray(initialRegSnap.readyApplications) ? initialRegSnap.readyApplications : []));
+  const [students, setStudents] = useState<RegistrarStudentRow[]>(() => (initialRegSnap?.success && Array.isArray(initialRegSnap.students) ? initialRegSnap.students : []));
+  const [assigningStudentId, setAssigningStudentId] = useState<string | null>(null);
+  const [withdrawing, setWithdrawing] = useState(false);
 
   // Modals
   const [enrollModalState, setEnrollModalState] = useState<{
@@ -121,7 +128,7 @@ export default function RegistrarConsolePage() {
   const loadRegistrarData = useCallback(async (silent = false, force = silent) => {
     if (!silent && !getCachedSnapshot('/api/v1/registrar/enrollments')) setIsLoading(true);
     try {
-      if (force) invalidateClientCache('/api/v1/registrar/enrollments');
+      if (force) expireClientCache('/api/v1/registrar/enrollments');
       const [regOut, deptOut] = await Promise.all([
         cachedJsonFetch<any>('/api/v1/registrar/enrollments', { ttlMs: 15_000, force }).catch(() => null),
         cachedJsonFetch<any>('/api/v1/academics/departments', { ttlMs: 60_000, force }).catch(() => null),
@@ -150,7 +157,7 @@ export default function RegistrarConsolePage() {
     void loadRegistrarData();
   }, [loadRegistrarData]);
 
-  useRealtimeSync(['registrar', 'academics', 'finance', 'students', 'results'], () => {
+  useRealtimeSync(['registrar', 'admissions', 'finance', 'students'], () => {
     void loadRegistrarData(true);
   });
 
@@ -187,14 +194,14 @@ export default function RegistrarConsolePage() {
               }
             : null,
         );
-        setActionNotice(
+        toastResult(
           d.emailSent
             ? `Portal credentials email dispatched to ${d.toEmail || identifier}.`
             : `Credential delivery failed for ${identifier}: ${d.credentialsDeliveryStatus || d.emailStatus || 'unknown'}${d.emailError ? ` (${d.emailError})` : ''}`,
         );
         await loadRegistrarData(true);
       } else {
-        setActionNotice(`Error: ${extractApiError(json, 'Could not resend credentials')}`);
+        toast.error(`${extractApiError(json, 'Could not resend credentials')}`);
       }
     } finally {
       setIsResending(false);
@@ -202,81 +209,99 @@ export default function RegistrarConsolePage() {
   };
 
   const handleAssignSection = async (studentId: string, sectionId: string) => {
-    if (!sectionId) return;
-    const res = await fetch('/api/v1/registrar/sections/assign', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-      body: JSON.stringify({ studentId, sectionId }),
-    });
-    const json = await res.json().catch(() => null);
-    if (res.ok && json?.success !== false) {
-      setActionNotice('Student section assignment saved to PostgreSQL.');
-      await loadRegistrarData(true);
-    } else {
-      setActionNotice(`Error: ${extractApiError(json, 'Failed to assign section')}`);
+    if (!sectionId || assigningStudentId === studentId) return;
+    setAssigningStudentId(studentId);
+    try {
+      const res = await fetch('/api/v1/registrar/sections/assign', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ studentId, sectionId }),
+      });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.success !== false) {
+        toast.success('Student section assignment saved.');
+        await loadRegistrarData(true);
+      } else {
+        toast.error(`${extractApiError(json, 'Failed to assign section')}`);
+      }
+    } finally {
+      setAssigningStudentId(null);
     }
   };
 
   const handleWithdrawConfirm = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!withdrawStudentTarget || withdrawReason.trim().length < 3) return;
-    const res = await fetch(
-      `/api/v1/registrar/students/${encodeURIComponent(withdrawStudentTarget.id)}/withdraw`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({
-          withdrawalDate: withdrawDate,
-          reason: withdrawReason.trim(),
-        }),
-      },
-    );
-    const json = await res.json().catch(() => null);
-    if (res.ok && json?.success !== false) {
-      setActionNotice(
-        `Student ${withdrawStudentTarget.fullName} (${withdrawStudentTarget.studentCode}) withdrawn while preserving full academic history.`,
+    if (!withdrawStudentTarget || withdrawReason.trim().length < 3 || withdrawing) return;
+    setWithdrawing(true);
+    try {
+      const res = await fetch(
+        `/api/v1/registrar/students/${encodeURIComponent(withdrawStudentTarget.id)}/withdraw`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({
+            withdrawalDate: withdrawDate,
+            reason: withdrawReason.trim(),
+          }),
+        },
       );
-      setWithdrawStudentTarget(null);
-      setWithdrawReason('');
-      await loadRegistrarData(true);
-    } else {
-      setActionNotice(`Error: ${extractApiError(json, 'Failed to withdraw student')}`);
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.success !== false) {
+        toast.success(
+          `Student ${withdrawStudentTarget.fullName} (${withdrawStudentTarget.studentCode}) withdrawn while preserving full academic history.`,
+        );
+        setWithdrawStudentTarget(null);
+        setWithdrawReason('');
+        await loadRegistrarData(true);
+      } else {
+        toast.error(`${extractApiError(json, 'Failed to withdraw student')}`);
+      }
+    } finally {
+      setWithdrawing(false);
     }
   };
 
-  const pendingVerificationQueue = readyApplications.filter((a) => a.status === 'PaymentVerified');
-  const activeStudentsCount = students.filter((s) => s.lifecycleStatus === 'Active').length;
+  const pendingVerificationQueue = useMemo(
+    () => readyApplications.filter((a) => a.status === 'PaymentVerified'),
+    [readyApplications],
+  );
+  const activeStudentsCount = useMemo(
+    () => students.filter((s) => s.lifecycleStatus === 'Active').length,
+    [students],
+  );
 
-  const filteredStudents = students.filter((s) => {
+  const filteredStudents = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const matchesSearch =
-      !q ||
-      s.fullName.toLowerCase().includes(q) ||
-      s.studentCode.toLowerCase().includes(q) ||
-      s.email.toLowerCase().includes(q) ||
-      s.phone.toLowerCase().includes(q) ||
-      s.username.toLowerCase().includes(q) ||
-      (s.latestEnrollment?.sectionName || '').toLowerCase().includes(q);
-    if (!matchesSearch) return false;
-    if (yearFilter !== 'ALL' && !s.enrollments?.some((e) => e.academicYearId === yearFilter)) {
-      return false;
-    }
-    if (gradeFilter !== 'ALL' && !s.enrollments?.some((e) => e.gradeId === gradeFilter || e.gradeName === gradeFilter)) {
-      return false;
-    }
-    if (sectionFilter !== 'ALL' && !s.enrollments?.some((e) => e.sectionId === sectionFilter)) {
-      return false;
-    }
-    if (statusFilter !== 'ALL' && s.lifecycleStatus !== statusFilter) {
-      return false;
-    }
-    if (modeFilter !== 'ALL' && (s.accountManagementMode || 'Self') !== modeFilter) {
-      return false;
-    }
-    return true;
-  });
+    return students.filter((s) => {
+      const matchesSearch =
+        !q ||
+        s.fullName.toLowerCase().includes(q) ||
+        s.studentCode.toLowerCase().includes(q) ||
+        s.email.toLowerCase().includes(q) ||
+        s.phone.toLowerCase().includes(q) ||
+        s.username.toLowerCase().includes(q) ||
+        (s.latestEnrollment?.sectionName || '').toLowerCase().includes(q);
+      if (!matchesSearch) return false;
+      if (yearFilter !== 'ALL' && !s.enrollments?.some((e) => e.academicYearId === yearFilter)) {
+        return false;
+      }
+      if (gradeFilter !== 'ALL' && !s.enrollments?.some((e) => e.gradeId === gradeFilter || e.gradeName === gradeFilter)) {
+        return false;
+      }
+      if (sectionFilter !== 'ALL' && !s.enrollments?.some((e) => e.sectionId === sectionFilter)) {
+        return false;
+      }
+      if (statusFilter !== 'ALL' && s.lifecycleStatus !== statusFilter) {
+        return false;
+      }
+      if (modeFilter !== 'ALL' && (s.accountManagementMode || 'Self') !== modeFilter) {
+        return false;
+      }
+      return true;
+    });
+  }, [students, searchQuery, yearFilter, gradeFilter, sectionFilter, statusFilter, modeFilter]);
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
@@ -320,18 +345,19 @@ export default function RegistrarConsolePage() {
                 <span>Transcripts</span>
               </Button>
             </Link>
+
+            <Link href="/registrar/progression">
+              <Button
+                variant="outline"
+                className="border-stitch-border text-xs font-semibold px-3 py-2 rounded-xl flex items-center gap-1.5"
+              >
+                <GraduationCap className="w-4 h-4 text-[#0B1843]" />
+                <span>Promotion &amp; Re-registration</span>
+              </Button>
+            </Link>
           </div>
         }
       />
-
-      {actionNotice && (
-        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 flex items-center justify-between shadow-xs">
-          <span className="font-semibold">{actionNotice}</span>
-          <button onClick={() => setActionNotice(null)} className="text-emerald-700 font-bold hover:underline">
-            Dismiss
-          </button>
-        </div>
-      )}
 
       {/* Credential Provisioning Confirmation Card (NO plaintext password stored/displayed!) */}
       {enrollmentResult && (
@@ -428,9 +454,10 @@ export default function RegistrarConsolePage() {
           )}
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-emerald-200 text-xs">
-            <span className="text-emerald-900">
-              Login credentials &amp; password-change enforcement dispatched via SMTP to{' '}
-              <strong>{enrollmentResult.recipientEmail}</strong>. Plaintext credentials are never stored in PostgreSQL.
+            <span className={enrollmentResult.emailSent === false ? 'text-amber-900 font-medium' : 'text-emerald-900'}>
+              {enrollmentResult.emailSent === false
+                ? `Student account created, but email delivery failed for ${enrollmentResult.recipientEmail}${enrollmentResult.emailError ? ` (${enrollmentResult.emailError})` : ''}. Use Resend Portal Email after checking SMTP.`
+                : `Login credentials & password-change enforcement accepted by mail server for ${enrollmentResult.recipientEmail}. Plaintext credentials are never stored in PostgreSQL.`}
             </span>
             <Button
               size="sm"
@@ -716,8 +743,9 @@ export default function RegistrarConsolePage() {
                           </span>
                           <select
                             value={st.latestEnrollment?.sectionId || ''}
+                            disabled={assigningStudentId === st.id}
                             onChange={(e) => void handleAssignSection(st.id, e.target.value)}
-                            className="mt-1 text-[11px] p-1 rounded border border-slate-300 bg-white"
+                            className="mt-1 text-[11px] p-1 rounded border border-slate-300 bg-white disabled:opacity-50"
                           >
                             <option value="">Assign Section...</option>
                             {gradeSecs.map((sec) => (
@@ -820,7 +848,7 @@ export default function RegistrarConsolePage() {
           subjects={subjects}
           curricula={curricula}
           onRefresh={() => loadRegistrarData(true)}
-          onNotice={setActionNotice}
+          onNotice={notify}
         />
       )}
 
@@ -831,7 +859,7 @@ export default function RegistrarConsolePage() {
           grades={grades}
           sections={sections}
           streams={streams}
-          onNotice={setActionNotice}
+          onNotice={notify}
           onRefreshRoster={() => loadRegistrarData(true)}
         />
       )}
@@ -860,7 +888,7 @@ export default function RegistrarConsolePage() {
         <ExcelImportModal
           onClose={() => setExcelModalOpen(false)}
           onImported={async (msg) => {
-            setActionNotice(msg);
+            notify(msg);
             await loadRegistrarData(true);
           }}
         />
@@ -904,7 +932,7 @@ export default function RegistrarConsolePage() {
           onClose={() => setEditStudent(null)}
           onSuccess={(msg) => {
             setEditStudent(null);
-            setActionNotice(msg);
+            notify(msg);
             void loadRegistrarData(true);
           }}
         />
@@ -921,7 +949,7 @@ export default function RegistrarConsolePage() {
           onClose={() => setAddYearStudent(null)}
           onSuccess={(msg) => {
             setAddYearStudent(null);
-            setActionNotice(msg);
+            notify(msg);
             void loadRegistrarData(true);
           }}
         />
@@ -962,11 +990,11 @@ export default function RegistrarConsolePage() {
               />
             </div>
             <div className="flex justify-end gap-2">
-              <Button type="button" variant="outline" onClick={() => setWithdrawStudentTarget(null)}>
+              <Button type="button" variant="outline" disabled={withdrawing} onClick={() => setWithdrawStudentTarget(null)}>
                 Cancel
               </Button>
-              <Button type="submit" className="bg-rose-600 text-white font-bold">
-                Confirm Withdrawal
+              <Button type="submit" disabled={withdrawing} className="bg-rose-600 text-white font-bold disabled:opacity-50">
+                {withdrawing ? 'Withdrawing...' : 'Confirm Withdrawal'}
               </Button>
             </div>
           </form>

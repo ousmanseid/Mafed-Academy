@@ -53,26 +53,41 @@ export class LeadershipAppointmentService {
       throw Errors.validation('Appointment start date must precede end date (IC-11).');
     }
 
-    const employee = await this.prisma.employee.findUnique({
-      where: { id: dto.employeeId },
-      include: { person: true },
-    });
+    const checksDepartment = dto.appointmentType === 'DepartmentHead' && Boolean(dto.departmentId);
+    const checksGrade = dto.appointmentType === 'HeadOfGrade' && Boolean(dto.gradeId);
+    const [employee, activeDeptHead, activeGradeHead] = await Promise.all([
+      this.prisma.employee.findUnique({
+        where: { id: dto.employeeId },
+        include: { person: true },
+      }),
+      checksDepartment
+        ? this.prisma.appointment.findFirst({
+            where: {
+              appointmentType: 'DepartmentHead',
+              departmentId: dto.departmentId,
+              status: 'Active',
+              endDate: { gte: new Date() },
+            },
+          })
+        : null,
+      checksGrade
+        ? this.prisma.appointment.findFirst({
+            where: {
+              appointmentType: 'HeadOfGrade',
+              gradeId: dto.gradeId,
+              status: 'Active',
+              endDate: { gte: new Date() },
+            },
+          })
+        : null,
+    ]);
 
     if (!employee) {
       throw Errors.notFound(`Employee ${dto.employeeId} not found.`);
     }
 
     // Verify scope conflicts: only one active appointment of same type per scope
-    if (dto.appointmentType === 'DepartmentHead' && dto.departmentId) {
-      const activeDeptHead = await this.prisma.appointment.findFirst({
-        where: {
-          appointmentType: 'DepartmentHead',
-          departmentId: dto.departmentId,
-          status: 'Active',
-          endDate: { gte: new Date() },
-        },
-      });
-
+    if (checksDepartment) {
       if (activeDeptHead && activeDeptHead.employeeId !== dto.employeeId) {
         throw Errors.conflict(
           'An active Department Head already exists for this department (WF-13).',
@@ -81,16 +96,7 @@ export class LeadershipAppointmentService {
       }
     }
 
-    if (dto.appointmentType === 'HeadOfGrade' && dto.gradeId) {
-      const activeGradeHead = await this.prisma.appointment.findFirst({
-        where: {
-          appointmentType: 'HeadOfGrade',
-          gradeId: dto.gradeId,
-          status: 'Active',
-          endDate: { gte: new Date() },
-        },
-      });
-
+    if (checksGrade) {
       if (activeGradeHead && activeGradeHead.employeeId !== dto.employeeId) {
         throw Errors.conflict(
           'An active Head of Grade already exists for this grade (WF-13).',

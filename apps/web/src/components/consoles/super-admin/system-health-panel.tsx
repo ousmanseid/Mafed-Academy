@@ -1,5 +1,6 @@
 'use client';
 
+import { getActorDisplayName } from '@mafed/shared';
 import React, { useState } from 'react';
 import { Card } from '../../ui/card';
 import { Badge } from '../../ui/badge';
@@ -142,8 +143,8 @@ export const SuperAdminSystemHealthPanel: React.FC<SystemHealthPanelProps> = ({
                   <div className="space-y-1">
                     <div className="flex items-center gap-2">
                       <span className="font-bold text-slate-900">{user.name}</span>
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-200 font-mono font-bold text-slate-700">
-                        {user.actorCode}
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-200 font-medium text-slate-700">
+                        {getActorDisplayName(user.actorCode, 'Staff')}
                       </span>
                     </div>
                     <div className="text-[11px] text-slate-500 flex items-center gap-2">

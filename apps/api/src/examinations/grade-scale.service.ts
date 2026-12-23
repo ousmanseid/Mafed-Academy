@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Errors } from '@mafed/shared';
+import { DEFAULT_PASSING_THRESHOLD, isMathSubject } from './academic-calculation.js';
 
 export interface NumericalScaleThreshold {
   minPercentage: number;
@@ -22,6 +23,8 @@ export interface NumericalEvaluationResult {
 
 export interface SubjectScoreInput {
   subjectId: string;
+  subjectCode?: string;
+  subjectName?: string;
   score: number;
   maxScore?: number;
   passingMark?: number;
@@ -100,7 +103,7 @@ export class GradeScaleService {
    */
   evaluateScore(
     score: number,
-    passingMark = 50,
+    passingMark = DEFAULT_PASSING_THRESHOLD,
     maxScore = 100,
   ): NumericalEvaluationResult {
     if (!Number.isFinite(maxScore) || maxScore <= 0) {
@@ -134,9 +137,14 @@ export class GradeScaleService {
   }
 
   /**
-   * Computes numerical totals, percentage average, pass/fail counts, and promotion eligibility.
+   * Computes numerical totals, percentage average, pass/fail counts, and institutional pass eligibility:
+   * Overall >= passingThreshold, and when Mathematics is present in the input set,
+   * Mathematics >= passingThreshold (no conflicting `failedSubjects <= 1` rule).
    */
-  calculateNumericalSummary(subjectScores: SubjectScoreInput[]): TermNumericalSummaryResult {
+  calculateNumericalSummary(
+    subjectScores: SubjectScoreInput[],
+    defaultPassingThreshold = DEFAULT_PASSING_THRESHOLD,
+  ): TermNumericalSummaryResult {
     if (!subjectScores || subjectScores.length === 0) {
       throw Errors.validation('Cannot calculate term average: no subject scores provided.');
     }
@@ -146,13 +154,14 @@ export class GradeScaleService {
     let percentageSum = 0;
     let passedSubjects = 0;
     let failedSubjects = 0;
+    let mathPass = true;
 
     const details: TermNumericalSummaryResult['details'] = [];
 
     for (const item of subjectScores) {
       const maxScore = item.maxScore && item.maxScore > 0 ? item.maxScore : 100;
       const passingMark =
-        item.passingMark !== undefined ? item.passingMark : (50 / 100) * maxScore;
+        item.passingMark !== undefined ? item.passingMark : (defaultPassingThreshold / 100) * maxScore;
       const evalResult = this.evaluateScore(item.score, passingMark, maxScore);
 
       totalScore += evalResult.score;
@@ -163,6 +172,9 @@ export class GradeScaleService {
         passedSubjects++;
       } else {
         failedSubjects++;
+      }
+      if (isMathSubject({ subjectId: item.subjectId, code: item.subjectCode, name: item.subjectName }) && !evalResult.isPassing) {
+        mathPass = false;
       }
 
       details.push({
@@ -188,7 +200,7 @@ export class GradeScaleService {
       maxTotalScore: roundedMax,
       averageScore: averagePercentage,
       averagePercentage,
-      isPromotedEligible: failedSubjects <= 1 && averagePercentage >= 50,
+      isPromotedEligible: mathPass && averagePercentage >= defaultPassingThreshold,
       details,
     };
   }

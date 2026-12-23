@@ -1,5 +1,6 @@
 'use client';
 
+import { getActorDisplayName } from '@mafed/shared';
 import React, { useState, useEffect } from 'react';
 import { useHrStore } from '@/lib/use-hr-store';
 import type { EmployeeRecord } from '@/lib/hr-data';
@@ -9,16 +10,15 @@ import {
   Building,
   Phone,
   Mail,
-  CheckCircle2,
   Calendar,
   AlertTriangle,
   Loader2,
   GraduationCap,
-  ShieldAlert,
   Eye,
   X,
   Send,
 } from 'lucide-react';
+import { toast } from '@/lib/toast';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -89,9 +89,6 @@ export default function HrEmployeesPage() {
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [drawerMode, setDrawerMode] = useState<'none' | 'employee' | 'existing-teacher'>('none');
   const [submitting, setSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const [policyWarnings, setPolicyWarnings] = useState<Array<{ roleCode: string; message: string }>>([]);
-  const [formError, setFormError] = useState<string | null>(null);
 
   // Generic Employee form
   const [fullName, setFullName] = useState('');
@@ -133,6 +130,7 @@ export default function HrEmployeesPage() {
   const [editMajor, setEditMajor] = useState('');
   const [editStatus, setEditStatus] = useState('Active');
   const [editDeptId, setEditDeptId] = useState('');
+  const [editQualifiedSubjectIds, setEditQualifiedSubjectIds] = useState<string[]>([]);
 
   useEffect(() => {
     if (departments.length > 0) {
@@ -153,13 +151,11 @@ export default function HrEmployeesPage() {
     e.preventDefault();
     if (!fullName.trim() || !email.trim() || !phone.trim() || !roleTitle.trim()) return;
     if (!isValidEthiopianPhone(phone)) {
-      setFormError(ETHIOPIAN_PHONE_FORMAT_MESSAGE);
+      toast.error(ETHIOPIAN_PHONE_FORMAT_MESSAGE);
       return;
     }
 
     setSubmitting(true);
-    setFormError(null);
-    setPolicyWarnings([]);
     try {
       const created = await createEmployee({
         fullName,
@@ -175,7 +171,7 @@ export default function HrEmployeesPage() {
         hireDate,
       });
 
-      setFeedback(`Employee ${created.employeeCode} registered and persisted in PostgreSQL.`);
+      toast.success(`Employee ${created.employeeCode} registered and persisted in PostgreSQL.`);
       setDrawerMode('none');
       setFullName('');
       setEmail('');
@@ -183,7 +179,7 @@ export default function HrEmployeesPage() {
       setNationalId('');
       setRoleTitle('');
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to register employee.');
+      toast.error(err instanceof Error ? err.message : 'Unable to register employee.');
     } finally {
       setSubmitting(false);
     }
@@ -192,12 +188,10 @@ export default function HrEmployeesPage() {
   const handleRegisterExistingTeacher = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isValidEthiopianPhone(tPhone)) {
-      setFormError(ETHIOPIAN_PHONE_FORMAT_MESSAGE);
+      toast.error(ETHIOPIAN_PHONE_FORMAT_MESSAGE);
       return;
     }
     setSubmitting(true);
-    setFormError(null);
-    setPolicyWarnings([]);
     try {
       const requestedResponsibilities: Array<'ACT-08' | 'ACT-09' | 'ACT-10'> = ['ACT-08'];
       if (tReqDeptHead) requestedResponsibilities.push('ACT-09');
@@ -225,13 +219,15 @@ export default function HrEmployeesPage() {
       });
 
       if (Array.isArray(res?.policyConflictFlags) && res.policyConflictFlags.length > 0) {
-        setPolicyWarnings(res.policyConflictFlags);
+        for (const w of res.policyConflictFlags as Array<{ roleCode: string; message: string }>) {
+          toast.warning(`Role-Assignment Governance Policy (${getActorDisplayName(w.roleCode, 'Role')})`, { description: w.message });
+        }
       }
 
       const emailStatus = res?.emailDelivery?.sent
         ? 'Activation email sent.'
         : `Activation invite not sent (${res?.emailDelivery?.status}${res?.emailDelivery?.missingConfig?.length ? `: configure ${res.emailDelivery.missingConfig.join(', ')}` : ''}).`;
-      setFeedback(
+      (res?.emailDelivery?.sent ? toast.success : toast.warning)(
         `Existing teacher ${res?.employee?.employeeCode} registered with Teacher account (${res?.username}, ${res?.accountStatus}). ${emailStatus}`,
       );
       setDrawerMode('none');
@@ -246,14 +242,13 @@ export default function HrEmployeesPage() {
       setTReqDeptHead(false);
       setTReqGradeHead(false);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Existing teacher registration failed.');
+      toast.error(err instanceof Error ? err.message : 'Existing teacher registration failed.');
     } finally {
       setSubmitting(false);
     }
   };
 
   const openDossier = async (empId: string) => {
-    setFormError(null);
     try {
       const data = await getEmployeeDossier(empId);
       setDossier(data);
@@ -262,31 +257,47 @@ export default function HrEmployeesPage() {
       setEditMajor(data.teachingMajor || '');
       setEditStatus(data.employmentStatus || 'Active');
       setEditDeptId(data.departmentId || '');
+      setEditQualifiedSubjectIds(
+        Array.isArray(data.qualifiedSubjectIds) ? data.qualifiedSubjectIds : [],
+      );
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to load employee profile.');
+      toast.error(err instanceof Error ? err.message : 'Unable to load employee profile.');
     }
+  };
+
+  const editDeptSubjects = subjects.filter((s) => !editDeptId || s.departmentId === editDeptId);
+
+  const toggleEditQualifiedSubject = (subjectId: string) => {
+    setEditQualifiedSubjectIds((prev) =>
+      prev.includes(subjectId) ? prev.filter((id) => id !== subjectId) : [...prev, subjectId],
+    );
   };
 
   const handleSaveDossier = async () => {
     if (!dossier) return;
     if (editPhone && !isValidEthiopianPhone(editPhone)) {
-      setFormError(ETHIOPIAN_PHONE_FORMAT_MESSAGE);
+      toast.error(ETHIOPIAN_PHONE_FORMAT_MESSAGE);
       return;
     }
     setSubmitting(true);
-    setFormError(null);
     try {
+      const validQualifiedForDept = editQualifiedSubjectIds.filter((id) => {
+        if (!editDeptId) return true;
+        const subj = subjects.find((s) => s.id === id);
+        return !subj || subj.departmentId === editDeptId;
+      });
       await updateEmployeeDossier(dossier.id, {
         phone: editPhone,
         jobTitle: editJobTitle,
         teachingMajor: editMajor,
         employmentStatus: editStatus,
         departmentId: editDeptId || null,
+        qualifiedSubjectIds: validQualifiedForDept,
       });
       await openDossier(dossier.id);
-      setFeedback(`Employee ${dossier.employeeCode} profile updated.`);
+      toast.success(`Employee ${dossier.employeeCode} profile & subject qualifications updated.`);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to update employee.');
+      toast.error(err instanceof Error ? err.message : 'Unable to update employee.');
     } finally {
       setSubmitting(false);
     }
@@ -294,16 +305,15 @@ export default function HrEmployeesPage() {
 
   const handleResendActivation = async (empId: string) => {
     setSubmitting(true);
-    setFormError(null);
     try {
       const res = await resendEmployeeActivation(empId);
-      setFeedback(
+      (res?.emailDelivery?.sent ? toast.success : toast.error)(
         res?.emailDelivery?.sent
           ? `Activation email sent to ${res.email}.`
           : `Activation email not sent (${res?.emailDelivery?.status}${res?.emailDelivery?.missingConfig?.length ? `: configure ${res.emailDelivery.missingConfig.join(', ')}` : ''}).`,
       );
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to resend activation link.');
+      toast.error(err instanceof Error ? err.message : 'Unable to resend activation link.');
     } finally {
       setSubmitting(false);
     }
@@ -356,29 +366,10 @@ export default function HrEmployeesPage() {
         </div>
       </div>
 
-      {feedback && (
-        <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl text-xs text-emerald-900 flex items-center gap-3">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>{feedback}</span>
-        </div>
-      )}
-
-      {policyWarnings.map((w, idx) => (
-        <div
-          key={idx}
-          className="p-4 bg-amber-50 border border-amber-300 rounded-2xl text-xs text-amber-950 flex items-start gap-3"
-        >
-          <ShieldAlert className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-          <div>
-            <strong>Role-Assignment Governance Policy ({w.roleCode}):</strong> {w.message}
-          </div>
-        </div>
-      ))}
-
-      {(error || formError) && (
+      {error && (
         <div className="p-4 bg-red-50 border border-red-200 rounded-2xl text-xs text-red-900 flex items-center gap-3">
           <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
-          <span>{formError || error}</span>
+          <span>{error}</span>
         </div>
       )}
 
@@ -567,7 +558,6 @@ export default function HrEmployeesPage() {
                 <label className="block text-xs font-bold text-slate-700 mb-1">Campus</label>
                 <select value={campus} onChange={(e) => setCampus(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold">
                   <option value="Bole Bulbula Campus">Bole Bulbula Campus</option>
-                  <option value="Main Campus">Main Campus</option>
                 </select>
               </div>
             </div>
@@ -596,6 +586,10 @@ export default function HrEmployeesPage() {
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Salary (ETB)</label>
                 <Input type="number" min={1} value={salary} onChange={(e) => setSalary(Number(e.target.value))} required className="rounded-xl text-xs" />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Hire Date</label>
+                <Input type="date" value={hireDate} onChange={(e) => setHireDate(e.target.value)} required className="rounded-xl text-xs" />
               </div>
             </div>
 
@@ -652,8 +646,23 @@ export default function HrEmployeesPage() {
             </div>
             <div>
               <label className="block font-bold text-slate-700 mb-1">Department</label>
-              <select value={editDeptId} onChange={(e) => setEditDeptId(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-xs">
-                <option value="">Unassigned</option>
+              <select
+                value={editDeptId}
+                onChange={(e) => {
+                  const nextDept = e.target.value;
+                  setEditDeptId(nextDept);
+                  if (nextDept) {
+                    setEditQualifiedSubjectIds((prev) =>
+                      prev.filter((id) => {
+                        const subj = subjects.find((s) => s.id === id);
+                        return subj?.departmentId === nextDept;
+                      }),
+                    );
+                  }
+                }}
+                className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-xs"
+              >
+                <option value="">Unassigned (Cross-Department Eligible)</option>
                 {departments.map((d) => (
                   <option key={d.id} value={d.id}>{d.name}</option>
                 ))}
@@ -674,6 +683,58 @@ export default function HrEmployeesPage() {
               </Button>
             </div>
           </div>
+
+          {editDeptSubjects.length > 0 && (
+            <div className="bg-slate-50 p-4 rounded-2xl border border-slate-100 space-y-2 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <strong className="text-slate-800 block">
+                    Authorized Qualified Subjects (Department Head Assignment Scope)
+                  </strong>
+                  <span className="text-[11px] text-slate-500">
+                    Select one or more subjects in the assigned department that this teacher is qualified to teach across Grades 9–12.
+                  </span>
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditQualifiedSubjectIds(editDeptSubjects.map((s) => s.id))}
+                    className="text-[11px] font-bold text-[#0B1843] hover:underline"
+                  >
+                    Select All ({editDeptSubjects.length})
+                  </button>
+                  {editQualifiedSubjectIds.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setEditQualifiedSubjectIds([])}
+                      className="text-[11px] font-bold text-slate-500 hover:underline"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {editDeptSubjects.map((subj) => {
+                  const checked = editQualifiedSubjectIds.includes(subj.id);
+                  return (
+                    <button
+                      type="button"
+                      key={subj.id}
+                      onClick={() => toggleEditQualifiedSubject(subj.id)}
+                      className={`px-3 py-1 rounded-full text-[11px] font-bold border transition-colors ${
+                        checked
+                          ? 'bg-[#0B1843] text-white border-[#0B1843]'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {subj.name} ({subj.code})
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
             <div className="p-3.5 rounded-2xl border border-slate-200 space-y-1.5">

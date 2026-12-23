@@ -1,4 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { openEntryWindowsFor } from '../helpers/open-entry-windows.js';
+
+// The Registrar has opened every mark-entry period for these happy-path tests.
+vi.mock('../../src/examinations/assessment-entry-windows.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/examinations/assessment-entry-windows.js')>()),
+  loadEntryWindows: async (_db: unknown, ids: string[]) => openEntryWindowsFor(ids),
+}));
 import { MarkEntryService } from '../../src/examinations/mark-entry.service.js';
 import { PrismaService } from '../../src/database/prisma.service.js';
 import { AuditLogService } from '../../src/audit/audit-log.service.js';
@@ -328,6 +335,20 @@ describe('MarkEntryService (MOD-08, WF-07, IC-06, TC-032, TC-034)', () => {
       });
       // Marks are batch-loaded (no per-student × component lookups).
       expect(mockPrisma.studentMark.findMany).toHaveBeenCalledTimes(1);
+    });
+
+    it('excludes S2-admitted students on Semester 1 rosters while keeping them on Semester 2', async () => {
+      mockPrisma.markSubmission.create.mockResolvedValue({ id: 'sub-s1', status: 'Submitted' });
+      await service.submitMarksForReview({ examinationId: examId, sectionId, subjectId, employeeId }, userId);
+      const s1Where = mockPrisma.studentEnrollment.findMany.mock.calls[0]![0].where;
+      expect(s1Where.OR).toEqual([{ admissionSemester: null }, { admissionSemester: { lt: 2 } }]);
+
+      mockPrisma.term.findUnique.mockResolvedValueOnce({ name: 'Semester 2', sequenceNo: 2, academicYearId: 'ay-1' });
+      mockPrisma.markSubmission.findFirst.mockResolvedValueOnce(null);
+      await service.submitMarksForReview({ examinationId: examId, sectionId, subjectId, employeeId }, userId);
+      const s2Where = mockPrisma.studentEnrollment.findMany.mock.calls[1]![0].where;
+      expect(s2Where.OR).toBeUndefined();
+      expect(s2Where.courseRegistrations.some.semester).toBe('Semester 2');
     });
 
     it('should reject submission if assessment components do not equal 100% weight', async () => {

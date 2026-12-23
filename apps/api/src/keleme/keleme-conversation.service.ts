@@ -354,10 +354,12 @@ export class KelemeConversationService {
     }
 
     let conversationId = params.conversationId;
+    if (conversationId && !UUID_REGEX.test(conversationId)) {
+      throw new NotFoundException('Conversation not found.');
+    }
+    const retention = this.getRetentionDays();
+    retention.catch(() => undefined); // awaited below
     if (conversationId) {
-      if (!UUID_REGEX.test(conversationId)) {
-        throw new NotFoundException('Conversation not found.');
-      }
       const owned = await this.prisma.kelemeConversation.findFirst({
         where: {
           id: conversationId,
@@ -387,7 +389,7 @@ export class KelemeConversationService {
     const userSanitized = this.piiGuard.sanitizeForStorage(params.userPrompt);
     const assistantSanitized = this.piiGuard.sanitizeForStorage(params.assistantText);
     const now = new Date();
-    const retentionDays = await this.getRetentionDays();
+    const retentionDays = await retention;
     const newExpiresAt = new Date(now.getTime() + retentionDays * 24 * 60 * 60 * 1000);
 
     if (params.replaceLastTurn && params.conversationId) {
@@ -412,28 +414,30 @@ export class KelemeConversationService {
       },
     });
 
-    const assistantMsg = await this.prisma.kelemeMessage.create({
-      data: {
-        conversationId,
-        sender: 'keleme',
-        contentSanitized: assistantSanitized.sanitizedText,
-        citedSourcesJson: params.citedSources as any,
-        isEscalated: params.isEscalated,
-        escalationOffice: params.escalationOffice ?? null,
-        providerMode: params.providerMode ?? null,
-        confidenceScore: params.confidenceScore ?? null,
-        classification: params.classification ?? null,
-        piiRedacted: params.piiRedacted || assistantSanitized.piiDetected,
-      },
-    });
-
-    await this.prisma.kelemeConversation.update({
-      where: { id: conversationId },
-      data: {
-        lastMessageAt: now,
-        expiresAt: newExpiresAt,
-      },
-    });
+    // The answer is saved after the question so the two keep their order in the conversation.
+    const [assistantMsg] = await Promise.all([
+      this.prisma.kelemeMessage.create({
+        data: {
+          conversationId,
+          sender: 'keleme',
+          contentSanitized: assistantSanitized.sanitizedText,
+          citedSourcesJson: params.citedSources as any,
+          isEscalated: params.isEscalated,
+          escalationOffice: params.escalationOffice ?? null,
+          providerMode: params.providerMode ?? null,
+          confidenceScore: params.confidenceScore ?? null,
+          classification: params.classification ?? null,
+          piiRedacted: params.piiRedacted || assistantSanitized.piiDetected,
+        },
+      }),
+      this.prisma.kelemeConversation.update({
+        where: { id: conversationId },
+        data: {
+          lastMessageAt: now,
+          expiresAt: newExpiresAt,
+        },
+      }),
+    ]);
 
     return {
       conversationId,

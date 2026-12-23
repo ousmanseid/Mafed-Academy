@@ -27,10 +27,15 @@ import { ClassroomService } from './classroom.service.js';
 import { TimetableService } from './timetable.service.js';
 import { GradeTimetableService } from './grade-timetable.service.js';
 import { RealtimeService } from '../events/realtime.service.js';
+import { EpochCache } from '../common/epoch-cache.js';
+import { bumpSyncEpoch } from '../common/sync-epoch.js';
 
 @Controller('academics')
 @UseGuards(SmisAuthzGuard)
 export class AcademicStructureController {
+  // Reference lists shared by every portal; cleared immediately on any academics write via bumpSyncEpoch.
+  private readonly refCache = new EpochCache<unknown>(['academics'], 30_000, 16);
+
   constructor(
     private readonly academicYearService: AcademicYearService,
     private readonly curriculumService: CurriculumService,
@@ -49,7 +54,7 @@ export class AcademicStructureController {
   @PublicRoute()
   @SkipSessionHydration()
   async listYears() {
-    return await this.academicYearService.listAcademicYears();
+    return await this.refCache.get('years:all', () => this.academicYearService.listAcademicYears());
   }
 
   @Post('years')
@@ -58,7 +63,9 @@ export class AcademicStructureController {
     @Body() body: any,
     @CurrentSession() session: SmisSession,
   ) {
-    return await this.academicYearService.createAcademicYear(body, session.userId);
+    const out = await this.academicYearService.createAcademicYear(body, session.userId);
+    bumpSyncEpoch('academics');
+    return out;
   }
 
   @Patch('years/:id')
@@ -68,14 +75,16 @@ export class AcademicStructureController {
     @Body() body: any,
     @CurrentSession() session: SmisSession,
   ) {
-    return await this.academicYearService.updateAcademicYear(id, body, session.userId);
+    const out = await this.academicYearService.updateAcademicYear(id, body, session.userId);
+    bumpSyncEpoch('academics');
+    return out;
   }
 
   @Get('years/current')
   @PublicRoute()
   @SkipSessionHydration()
   async getCurrentYear() {
-    return await this.academicYearService.getCurrentAcademicYear();
+    return await this.refCache.get('years:current', () => this.academicYearService.getCurrentAcademicYear());
   }
 
   @Post('years/:id/set-current')
@@ -84,7 +93,9 @@ export class AcademicStructureController {
     @Param('id') id: string,
     @CurrentSession() session: SmisSession,
   ) {
-    return await this.academicYearService.setCurrentAcademicYear(id, session.userId);
+    const out = await this.academicYearService.setCurrentAcademicYear(id, session.userId);
+    bumpSyncEpoch('academics');
+    return out;
   }
 
   @Patch('years/:id/set-current')
@@ -93,7 +104,9 @@ export class AcademicStructureController {
     @Param('id') id: string,
     @CurrentSession() session: SmisSession,
   ) {
-    return await this.academicYearService.setCurrentAcademicYear(id, session.userId);
+    const out = await this.academicYearService.setCurrentAcademicYear(id, session.userId);
+    bumpSyncEpoch('academics');
+    return out;
   }
 
   @Post('years/:id/activate')
@@ -103,7 +116,9 @@ export class AcademicStructureController {
     @Body() body: { makeCurrent?: boolean },
     @CurrentSession() session: SmisSession,
   ) {
-    return await this.academicYearService.activateAcademicYear(id, Boolean(body?.makeCurrent), session.userId);
+    const out = await this.academicYearService.activateAcademicYear(id, Boolean(body?.makeCurrent), session.userId);
+    bumpSyncEpoch('academics');
+    return out;
   }
 
   @Post('years/:id/close')
@@ -112,7 +127,9 @@ export class AcademicStructureController {
     @Param('id') id: string,
     @CurrentSession() session: SmisSession,
   ) {
-    return await this.academicYearService.closeAcademicYear(id, session.userId);
+    const out = await this.academicYearService.closeAcademicYear(id, session.userId);
+    bumpSyncEpoch('academics');
+    return out;
   }
 
   @Post('years/:id/semesters')
@@ -121,7 +138,9 @@ export class AcademicStructureController {
     @Param('id') id: string,
     @CurrentSession() session: SmisSession,
   ) {
-    return await this.academicYearService.ensureStandardSemesters(id, session.userId);
+    const out = await this.academicYearService.ensureStandardSemesters(id, session.userId);
+    bumpSyncEpoch('academics');
+    return out;
   }
 
   @Post('terms')
@@ -130,7 +149,9 @@ export class AcademicStructureController {
     @Body() body: any,
     @CurrentSession() session: SmisSession,
   ) {
-    return await this.academicYearService.createTerm(body, session.userId);
+    const out = await this.academicYearService.createTerm(body, session.userId);
+    bumpSyncEpoch('academics');
+    return out;
   }
 
   @Post('years/terms')
@@ -139,7 +160,9 @@ export class AcademicStructureController {
     @Body() body: any,
     @CurrentSession() session: SmisSession,
   ) {
-    return await this.academicYearService.createTerm(body, session.userId);
+    const out = await this.academicYearService.createTerm(body, session.userId);
+    bumpSyncEpoch('academics');
+    return out;
   }
 
   // ==========================================
@@ -150,7 +173,8 @@ export class AcademicStructureController {
   @PublicRoute()
   @SkipSessionHydration()
   async listGrades(@Query('includeInactive') includeInactive?: string) {
-    return await this.curriculumService.listGrades(includeInactive === 'true');
+    const flag = includeInactive === 'true';
+    return await this.refCache.get(`grades:${flag ? 1 : 0}`, () => this.curriculumService.listGrades(flag));
   }
 
   @Post('grades')
@@ -159,7 +183,9 @@ export class AcademicStructureController {
     @Body() body: any,
     @CurrentSession() session: SmisSession,
   ) {
-    return await this.curriculumService.createGrade(body, session.userId);
+    const out = await this.curriculumService.createGrade(body, session.userId);
+    bumpSyncEpoch('academics');
+    return out;
   }
 
   @Patch('grades/:id')
@@ -169,14 +195,16 @@ export class AcademicStructureController {
     @Body() body: any,
     @CurrentSession() session: SmisSession,
   ) {
-    return await this.curriculumService.updateGrade(id, body, session.userId);
+    const out = await this.curriculumService.updateGrade(id, body, session.userId);
+    bumpSyncEpoch('academics');
+    return out;
   }
 
   @Get('streams')
   @PublicRoute()
   @SkipSessionHydration()
   async listStreams() {
-    return await this.curriculumService.listStreams();
+    return await this.refCache.get('streams:all', () => this.curriculumService.listStreams());
   }
 
   @Get('sections')
@@ -482,7 +510,7 @@ export class AcademicStructureController {
   @Get('timetables/section/:id')
   @RequireActor(
     ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_03, ActorCode.ACT_04, ActorCode.ACT_05,
-    ActorCode.ACT_08, ActorCode.ACT_09, ActorCode.ACT_10, ActorCode.ACT_14, ActorCode.ACT_16,
+    ActorCode.ACT_08, ActorCode.ACT_09, ActorCode.ACT_10, ActorCode.ACT_14,
   )
   async getSectionTimetable(@Param('id') sectionId: string) {
     return await this.gradeTimetables.sectionTimetable(sectionId);

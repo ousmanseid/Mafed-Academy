@@ -6,6 +6,7 @@ import { extractApiError } from './api-error';
 
 import { useState, useEffect, useCallback } from 'react';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { cachedJsonFetch } from './client-cache';
 import { createSharedRoleStore } from './shared-role-store';
 
 export interface GuardianPortalProfile {
@@ -72,7 +73,16 @@ export interface GuardianWardItem {
   cumulativeAverage: number | null;
   cohortRank: string;
   cohortRankLabel: string;
-  attendance: Array<{ id: string; attendanceDate: string; periodNo: number; status: string }>;
+  attendance: Array<{
+    id: string;
+    attendanceDate: string;
+    periodNo: number | null;
+    status: string;
+    subjectName?: string | null;
+    subjectCode?: string | null;
+    instructorName?: string | null;
+    recordedByName?: string | null;
+  }>;
   attendancePct: number;
   totalSessions: number;
   presentSessions: number;
@@ -166,6 +176,23 @@ export interface GuardianPendingApplication {
   updatedAt: string;
 }
 
+/** The child a guardian chose, kept for this browser tab so a reload shows the same child. */
+const CHILD_KEY = 'mafed.guardian.selectedChild';
+function readRememberedChild(): string {
+  try {
+    return typeof window === 'undefined' ? '' : window.sessionStorage.getItem(CHILD_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+function rememberChild(studentCode: string) {
+  try {
+    if (typeof window !== 'undefined') window.sessionStorage.setItem(CHILD_KEY, studentCode);
+  } catch {
+    /* storage unavailable: the selection lasts until reload */
+  }
+}
+
 function useParentStoreState(enabled = true) {
   const [isLoading, setIsLoading] = useState(true);
   const [profile, setProfile] = useState<GuardianPortalProfile>(EMPTY_PROFILE);
@@ -180,12 +207,9 @@ function useParentStoreState(enabled = true) {
   const loadPortal = useCallback(async (silent = false) => {
     if (!silent) setIsLoading(true);
     try {
-      const res = await fetch('/api/v1/parents/portal', {
-        credentials: 'include',
-        cache: 'no-store',
-      });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.success) return;
+      const res = await cachedJsonFetch<any>('/api/v1/parents/portal', { force: true });
+      const json = res.ok ? res.data : null;
+      if (!json?.success) return;
 
       const g = json.guardian || {};
       setProfile({
@@ -261,11 +285,13 @@ function useParentStoreState(enabled = true) {
       }));
 
       setWards(mappedWards);
-      setSelectedChildCode((prev) =>
-        prev && mappedWards.some((w) => w.studentCode === prev)
-          ? prev
-          : json.activeWard?.studentCode || mappedWards[0]?.studentCode || '',
-      );
+      setSelectedChildCode((prev) => {
+        // Keep the child chosen earlier in this tab (also across a reload), if still one of the verified wards.
+        const remembered = prev || readRememberedChild();
+        return remembered && mappedWards.some((w) => w.studentCode === remembered)
+          ? remembered
+          : json.activeWard?.studentCode || mappedWards[0]?.studentCode || '';
+      });
 
       setAnnouncements(
         (json.announcements || []).map((a: any) => ({
@@ -298,14 +324,14 @@ function useParentStoreState(enabled = true) {
           updatedAt: req.createdAt || new Date().toISOString(),
           comments: req.details?.message
             ? [
-                {
-                  id: `${req.id}-init`,
-                  authorName: g.fullName || 'Guardian',
-                  authorRole: 'Parent',
-                  body: req.details.message,
-                  createdAt: req.createdAt || new Date().toISOString(),
-                },
-              ]
+              {
+                id: `${req.id}-init`,
+                authorName: g.fullName || 'Guardian',
+                authorRole: 'Parent',
+                body: req.details.message,
+                createdAt: req.createdAt || new Date().toISOString(),
+              },
+            ]
             : [],
         })),
       );
@@ -319,10 +345,11 @@ function useParentStoreState(enabled = true) {
     void loadPortal();
   }, [loadPortal, enabled]);
 
-  useRealtimeSync(['parents', 'students', 'results', 'registrar', 'academics', 'finance', 'notifications'], () => void loadPortal(true), enabled);
+  // Realtime subscription is registered once on sharedParentStore below (avoids double reloads).
 
   const selectChild = useCallback((studentCode: string) => {
     setSelectedChildCode(studentCode);
+    rememberChild(studentCode);
   }, []);
 
   const activeWard: GuardianWardItem =
@@ -337,36 +364,40 @@ function useParentStoreState(enabled = true) {
 
   const activeAttendance = isAcademicAccessAllowed
     ? activeWard.attendance.map((a: any) => ({
-        ...a,
-        dayOfWeek: a.attendanceDate
-          ? new Date(a.attendanceDate).toLocaleDateString('en-US', { weekday: 'short' })
-          : '',
-        sessionType: `Period ${a.periodNo || 1}`,
-        recordedByTeacher: 'Subject Faculty',
-        explanationSubmitted: Boolean(a.explanationSubmitted),
-        explanationStatus: a.explanationStatus as string | undefined,
-        explanationText: a.explanationText as string | undefined,
-      }))
+      ...a,
+      dayOfWeek: a.attendanceDate
+        ? new Date(a.attendanceDate).toLocaleDateString('en-US', { weekday: 'short' })
+        : '',
+      sessionType: a.periodNo ? `Period ${a.periodNo}` : 'Daily register',
+      // Real names from the server: the course of the register and the teacher assigned to it.
+      subjectName: a.subjectName ?? null,
+      subjectCode: a.subjectCode ?? null,
+      instructorName: a.instructorName ?? null,
+      recordedByTeacher: a.recordedByName ?? '',
+      explanationSubmitted: Boolean(a.explanationSubmitted),
+      explanationStatus: a.explanationStatus as string | undefined,
+      explanationText: a.explanationText as string | undefined,
+    }))
     : [];
   const activeResults = isAcademicAccessAllowed ? activeWard.academicHistory : [];
   const activeFeeObligations = isFinancialAccessAllowed
     ? activeWard.finance.invoices.map((o: any) => ({
-        ...o,
-        monthName: o.monthName || o.invoiceNumber || 'Tuition Invoice',
-        dueDate: o.issuedAt ? new Date(o.issuedAt).toLocaleDateString() : '—',
-        amountDueEtb: Number(o.amountDueEtb ?? o.totalAmountEtb ?? 0),
-        amountAllocatedEtb: o.status === 'Paid' ? Number(o.totalAmountEtb ?? 0) : 0,
-      }))
+      ...o,
+      monthName: o.monthName || o.invoiceNumber || 'Tuition Invoice',
+      dueDate: o.issuedAt ? new Date(o.issuedAt).toLocaleDateString() : '—',
+      amountDueEtb: Number(o.amountDueEtb ?? o.totalAmountEtb ?? 0),
+      amountAllocatedEtb: o.status === 'Paid' ? Number(o.totalAmountEtb ?? 0) : 0,
+    }))
     : [];
   const activePayments = isFinancialAccessAllowed
     ? activeWard.finance.payments.map((p: any) => ({
-        ...p,
-        transactionReference: p.providerReference || p.id,
-        periodLabel: p.receiptNumber || 'Tuition Settlement',
-        amountEtb: Number(p.amount ?? p.amountEtb ?? 0),
-        paymentMethod: p.provider || 'Bank / Digital',
-        submittedAt: p.createdAt || new Date().toISOString(),
-      }))
+      ...p,
+      transactionReference: p.providerReference || p.id,
+      periodLabel: p.receiptNumber || 'Tuition Settlement',
+      amountEtb: Number(p.amount ?? p.amountEtb ?? 0),
+      paymentMethod: p.provider || 'Bank / Digital',
+      submittedAt: p.createdAt || new Date().toISOString(),
+    }))
     : [];
 
   const updateProfile = useCallback(

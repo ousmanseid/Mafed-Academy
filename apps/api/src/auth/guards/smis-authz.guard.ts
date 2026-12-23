@@ -8,6 +8,7 @@ import type { Request } from 'express';
 import { ActorCode, Errors } from '@mafed/shared';
 import { SessionService, type SmisSession } from '../session.service.js';
 import { PrismaService } from '../../database/prisma.service.js';
+import { addisTodayDateOnly, isDateOnlyRangeActive } from '../../common/date-only.js';
 import {
   IS_PUBLIC_KEY,
   SKIP_SESSION_HYDRATION_KEY,
@@ -40,7 +41,7 @@ export class SmisAuthzGuard implements CanActivate {
     private readonly reflector: Reflector,
     private readonly sessionService: SessionService,
     private readonly prisma: PrismaService,
-  ) {}
+  ) { }
 
   private withDbRetry<T>(op: () => Promise<T>): Promise<T> {
     return typeof (this.prisma as any).withRetry === 'function'
@@ -100,16 +101,16 @@ export class SmisAuthzGuard implements CanActivate {
     const userAccount =
       session.accountStatus !== undefined
         ? {
-            id: session.userId,
-            status: session.accountStatus,
-            mustChangePassword: Boolean(session.mustChangePassword),
-          }
+          id: session.userId,
+          status: session.accountStatus,
+          mustChangePassword: Boolean(session.mustChangePassword),
+        }
         : await this.withDbRetry(() =>
-            this.prisma.userAccount.findUnique({
-              where: { id: session.userId },
-              select: { id: true, status: true, mustChangePassword: true },
-            }),
-          );
+          this.prisma.userAccount.findUnique({
+            where: { id: session.userId },
+            select: { id: true, status: true, mustChangePassword: true },
+          }),
+        );
 
     if (!userAccount || userAccount.status !== 'Active') {
       throw Errors.forbidden('User account is not in an active state (WF-10).', 'ACCOUNT_INACTIVE');
@@ -223,28 +224,28 @@ export class SmisAuthzGuard implements CanActivate {
 
     if (requiredAppointment) {
       const now = new Date();
+      const today = addisTodayDateOnly(now);
       const sessionAppointments = Array.isArray((session as any).appointments)
         ? ((session as any).appointments as Array<Record<string, any>>)
         : null;
       const activeAppointment = sessionAppointments
         ? sessionAppointments.find(
-            (apt) =>
-              apt.appointmentType === requiredAppointment &&
-              apt.status === 'Active' &&
-              (!apt.startDate || new Date(apt.startDate) <= now) &&
-              (!apt.endDate || new Date(apt.endDate) >= now),
-          ) ?? null
+          (apt) =>
+            apt.appointmentType === requiredAppointment &&
+            apt.status === 'Active' &&
+            isDateOnlyRangeActive(apt.startDate, apt.endDate, now),
+        ) ?? null
         : await this.withDbRetry(() =>
-            this.prisma.appointment.findFirst({
-              where: {
-                employee: { personId: session.personId },
-                appointmentType: requiredAppointment,
-                status: 'Active',
-                startDate: { lte: now },
-                endDate: { gte: now },
-              },
-            }),
-          );
+          this.prisma.appointment.findFirst({
+            where: {
+              employee: { personId: session.personId },
+              appointmentType: requiredAppointment,
+              status: 'Active',
+              startDate: { lte: today },
+              endDate: { gte: today },
+            },
+          }),
+        );
 
       if (!activeAppointment) {
         throw Errors.forbidden(

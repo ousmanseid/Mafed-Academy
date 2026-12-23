@@ -4,6 +4,7 @@ import React from 'react';
 import Link from 'next/link';
 import { GraduationCap, ArrowRight, Lock, Mail } from 'lucide-react';
 import { useAdmissionStatus } from '@/lib/admissions';
+import { SCHOOL_EMAIL, SCHOOL_EMAIL_MAILTO } from '@/lib/school-contact';
 
 export const AdmissionsBanner: React.FC = () => {
   const { isOpen: isAdmissionOpen } = useAdmissionStatus();
@@ -35,7 +36,7 @@ export const AdmissionsBanner: React.FC = () => {
             <p className="text-xs sm:text-sm text-slate-200/95 leading-relaxed font-sans">
               {isAdmissionOpen
                 ? 'Registration is open for eligible scholars across Natural Science and Social Science streams at our Bole Bulbula, Addis Ababa campus.'
-                : 'The admissions registration window is currently closed by the Admissions Office. Official inquiries can be directed to mafedacademyteam@gmail.com.'}
+                : `The admissions registration window is currently closed by the Admissions Office. Official inquiries can be directed to ${SCHOOL_EMAIL}.`}
             </p>
           </div>
 
@@ -56,7 +57,7 @@ export const AdmissionsBanner: React.FC = () => {
                   <span>Admissions Currently Closed</span>
                 </div>
                 <a
-                  href="mailto:mafedacademyteam@gmail.com"
+                  href={SCHOOL_EMAIL_MAILTO}
                   className="inline-flex items-center gap-1.5 text-xs text-white/90 hover:text-[#DFB478] underline font-medium"
                 >
                   <Mail className="w-3.5 h-3.5" />

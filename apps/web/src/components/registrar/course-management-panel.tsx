@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import {
   Archive,
   ArrowDown,
@@ -99,13 +100,14 @@ export function CourseManagementPanel({
   useEffect(() => {
     void loadSubjects();
   }, [loadSubjects]);
+  // Another Registrar (or the Director's curriculum work) changes subjects: refresh only this list.
+  useRealtimeSync(['academics', 'registrar'], () => void loadSubjects());
 
   const [storageNonce, setStorageNonce] = useState(0);
   const changed = async (msg: string) => {
     onNotice(msg);
-    await loadSubjects();
     setStorageNonce((n) => n + 1);
-    await onChanged?.();
+    await Promise.all([loadSubjects(), onChanged?.()]);
   };
 
   return (
@@ -548,6 +550,8 @@ function CourseStorage({
     void load();
   }, [load, reloadNonce]);
   useEffect(() => () => requestRef.current?.abort(), []);
+  // Course registrations, catalog and teacher changes made elsewhere appear here without a manual refresh.
+  useRealtimeSync(['academics', 'registrar', 'students'], () => void load());
 
   // Courses of the edited scope in their saved order (the grade-wide ones when no section is chosen).
   const scopeCourses = useMemo(

@@ -6,9 +6,10 @@ import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
-import { billingGet, billingPost, ETB, type BillingReference, type InvoiceRow, type Tariff, type TariffHistoryEntry } from './billing-client';
+import { billingGet, billingReference, billingPost, ETB, type BillingReference, type InvoiceRow, type Tariff, type TariffHistoryEntry } from './billing-client';
 import { PostFeeCard } from './post-fee-card';
 import { FeeIntegrityCard } from './fee-integrity-card';
+import { toast } from '@/lib/toast';
 
 const STATUS_STYLE: Record<string, string> = {
   Proposed: 'bg-amber-50 text-amber-800 border-amber-200',
@@ -67,7 +68,7 @@ export const CATEGORY_HELP: Record<string, string> = {
 };
 
 const feeLineKey = (i: { category: string; description?: string | null; gradeId?: string | null }) =>
-  `${i.category.toLowerCase()}|${(i.description ?? '').trim().toLowerCase()}|${i.gradeId ?? ''}`;
+  `${i.category.toLowerCase()}|${i.category.toLowerCase() === 'other' ? (i.description ?? '').trim().toLowerCase() : ''}|${i.gradeId ?? ''}`;
 
 /**
  * Fees of the published tariff that a draft or submitted tariff does not carry. Publishing that tariff replaces the
@@ -96,7 +97,6 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
   const [yearId, setYearId] = useState('');
   const [tariffs, setTariffs] = useState<Tariff[]>([]);
   const [loading, setLoading] = useState(true);
-  const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
   const [showPropose, setShowPropose] = useState(false);
@@ -124,7 +124,7 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
     try {
       setTariffInvoices(await billingGet<{ total: number; rows: InvoiceRow[] }>(`invoices?feeVersionId=${id}&take=50`));
     } catch (e: any) {
-      setMessage({ tone: 'error', text: e.message });
+      toast.error(e.message);
     }
   };
   const [history, setHistory] = useState<TariffHistoryEntry[]>([]);
@@ -139,7 +139,7 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
     try {
       setHistory(await billingGet<TariffHistoryEntry[]>(`tariffs/${id}/history`));
     } catch (e: any) {
-      setMessage({ tone: 'error', text: e.message });
+      toast.error(e.message);
     }
   };
 
@@ -148,13 +148,15 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
   // re-ran and every visit fetched the tariffs twice.
   useEffect(() => {
     let cancelled = false;
-    billingGet<BillingReference>('reference')
+    billingReference()
       .then((r) => {
         if (cancelled) return;
         setRef(r);
         setYearId((cur) => cur || r.academicYears.find((a) => a.isCurrent)?.id || r.academicYears[0]?.id || '');
       })
-      .catch((e: any) => !cancelled && setMessage({ tone: 'error', text: e.message }));
+      .catch((e: any) => {
+        if (!cancelled) toast.error(e.message);
+      });
     return () => {
       cancelled = true;
     };
@@ -166,7 +168,7 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
     try {
       setTariffs(await billingGet<Tariff[]>('tariffs', { academicYearId: yearId }));
     } catch (e: any) {
-      setMessage({ tone: 'error', text: e.message });
+      toast.error(e.message);
     } finally {
       setLoading(false);
     }
@@ -185,14 +187,14 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
 
   const run = async (key: string, fn: () => Promise<unknown>, ok: string) => {
     setBusy(key);
-    setMessage(null);
     try {
       await fn();
-      setMessage({ tone: 'ok', text: ok });
-      await load();
+      // Keyed by the action, so a more detailed follow-up message for the same action replaces this one.
+      toast.success(ok, { id: `tariff-${key}` });
+      void load(); // confirmed by the server: close the dialog now, the list reloads behind it
       return true;
     } catch (e: any) {
-      setMessage({ tone: 'error', text: e.message });
+      toast.error(e.message);
       return false;
     } finally {
       setBusy(null);
@@ -276,7 +278,9 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
     if (done) {
       setEditFor(null);
       if (published) {
-        setMessage({ tone: 'ok', text: `Change sent to the School Director as revision v${out.feeVersion?.versionNo ?? '?'}. It applies once approved.` });
+        toast.success(`Change sent to the School Director as revision v${out.feeVersion?.versionNo ?? '?'}. It applies once approved.`, {
+          id: `tariff-edit-${feeItemId}`,
+        });
       }
     }
   };
@@ -306,22 +310,22 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
     const text =
       d?.status === 'done'
         ? `${t.name} published. ${d.invoicesCreated ?? 0} student invoice(s) issued now; ${d.alreadyInvoiced ?? 0} student(s) already had these fees` +
-          `${d.failed ? `; ${d.failed} could not be billed yet and are retried automatically` : ''}. Applicants see the admission fees at once.`
+        `${d.failed ? `; ${d.failed} could not be billed yet and are retried automatically` : ''}. Applicants see the admission fees at once.`
         : d?.status === 'scheduled'
           ? `${t.name} published. It takes effect on ${day(t.effectiveFrom)}; students are billed automatically from that date.`
           : d?.status === 'running'
             ? `${t.name} published. Students are being billed in the background; their invoices appear in their portals within minutes.`
             : `${t.name} published. Billing students did not finish (${d?.reason ?? 'unknown reason'}); it is retried automatically every few minutes.`;
-    setMessage({ tone: d?.status === 'retrying' ? 'error' : 'ok', text });
+    if (d?.status === 'retrying') toast.warning(text, { id: `tariff-approve-${t.id}` });
+    else toast.success(text, { id: `tariff-approve-${t.id}` });
   };
 
   const revise = (t: Tariff) => {
     setProposal({ name: `${t.name} (revised)`.slice(0, 120), effectiveFrom: '', periodCount: t.periodCount, copyFromFeeVersionId: t.id });
     setShowPropose(true);
-    setMessage({
-      tone: 'ok',
-      text: `Revising ${t.name}: a new draft copies its fees. Change what you need and submit it; once published it replaces this tariff for new invoices.`,
-    });
+    toast.info(
+      `Revising ${t.name}: a new draft copies its fees. Change what you need and submit it; once published it replaces this tariff for new invoices.`,
+    );
   };
 
   const byStatus = useMemo(
@@ -382,17 +386,6 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
         One fee per category and grade. Changes to a published tariff go to the School Director as a revision; issued invoices keep their amounts.
       </p>
 
-      {message && (
-        <div
-          role={message.tone === 'error' ? 'alert' : 'status'}
-          className={`p-3 rounded-xl text-xs font-semibold border ${
-            message.tone === 'error' ? 'bg-rose-50 border-rose-200 text-rose-800' : 'bg-emerald-50 border-emerald-200 text-emerald-800'
-          }`}
-        >
-          {message.text}
-        </div>
-      )}
-
       {mode === 'finance' && <FeeIntegrityCard onResolved={load} />}
 
       {mode === 'finance' && (
@@ -408,13 +401,11 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
               : null;
           })()}
           onPosted={async (out, label) => {
-            setMessage({
-              tone: 'ok',
-              text:
-                out.action === 'revised'
-                  ? `${label}: the published fee is revised (not added again). Sent to the School Director as v${out.feeVersion?.versionNo ?? '?'}.`
-                  : `${label} sent to the School Director as v${out.feeVersion?.versionNo ?? '?'}. It applies once approved.`,
-            });
+            toast.success(
+              out.action === 'revised'
+                ? `${label}: the published fee is revised (not added again). Sent to the School Director as v${out.feeVersion?.versionNo ?? '?'}.`
+                : `${label} sent to the School Director as v${out.feeVersion?.versionNo ?? '?'}. It applies once approved.`,
+            );
             await load();
           }}
         />
@@ -738,9 +729,8 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
                   <span className="font-mono text-slate-400">{String(h.at).slice(0, 16).replace('T', ' ')}</span> ·{' '}
                   <strong className="text-slate-800">{HISTORY_LABEL[h.action] ?? h.action}</strong>
                   {h.fee
-                    ? ` (${h.fee.category}${h.fee.description ? `: ${h.fee.description}` : ''}${h.fee.amountEtb != null ? `, ${ETB(Number(h.fee.amountEtb))}` : ''}${
-                        h.fee.dueDate ? `, due ${h.fee.dueDate}` : ''
-                      })`
+                    ? ` (${h.fee.category}${h.fee.description ? `: ${h.fee.description}` : ''}${h.fee.amountEtb != null ? `, ${ETB(Number(h.fee.amountEtb))}` : ''}${h.fee.dueDate ? `, due ${h.fee.dueDate}` : ''
+                    })`
                     : ''}
                   {h.by ? ` · by ${h.by}` : ''}
                   {h.reason ? ` · "${h.reason}"` : ''}
@@ -903,53 +893,53 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
                         </td>
                       </tr>
                     ) : (
-                    <tr key={i.id}>
-                      <td className="py-2 px-3 font-semibold text-slate-800">
-                        {i.category}
-                        {i.description ? `: ${i.description}` : ''}
-                        {i.admissionOnly && (
-                          <span className="ml-2 text-[10px] font-normal text-slate-400">new applicants only</span>
-                        )}
-                        {t.duplicateFeeItemIds?.includes(i.id) && (
-                          <span className="ml-2 text-[10px] font-semibold text-amber-700">Repeated · not billed</span>
-                        )}
-                      </td>
-                      <td className="py-2 px-3">{i.grade ?? 'All grades'}</td>
-                      <td className="py-2 px-3">{i.isRecurringPeriodized ? `Every period (${t.periodCount}×)` : 'Once'}</td>
-                      <td className="py-2 px-3 text-right font-mono">{ETB(i.amountEtb)}</td>
-                      <td className="py-2 px-3 text-right font-mono font-semibold text-slate-900">{ETB(i.annualAmountEtb)}</td>
-                      <td className="py-2 px-3">{i.dueDate ? day(i.dueDate) : <span className="text-slate-400">Not set</span>}</td>
-                      {canChange(t) && (
-                        <td className="py-2 px-3 text-right whitespace-nowrap">
-                          {!(t.duplicateFeeItemIds?.includes(i.id) && !t.editable) && (
-                            <>
-                              <button
-                                type="button"
-                                aria-label={`Change ${i.label}`}
-                                title={t.editable ? 'Change' : 'Change (sent to the School Director)'}
-                                className="text-slate-600 hover:text-slate-900 mr-2"
-                                onClick={() => {
-                                  setEditFor(i.id);
-                                  setEdit({ amountEtb: String(i.amountEtb), description: i.description ?? '', dueDate: day(i.dueDate) });
-                                }}
-                              >
-                                <Pencil className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                aria-label={`Remove ${i.label}`}
-                                title={t.editable ? 'Remove' : 'Remove (sent to the School Director)'}
-                                className="text-rose-600 hover:text-rose-800"
-                                disabled={busy === `del-${i.id}`}
-                                onClick={() => void removeFee(i.id, i.label, !t.editable)}
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </>
+                      <tr key={i.id}>
+                        <td className="py-2 px-3 font-semibold text-slate-800">
+                          {i.category}
+                          {i.description ? `: ${i.description}` : ''}
+                          {i.admissionOnly && (
+                            <span className="ml-2 text-[10px] font-normal text-slate-400">new applicants only</span>
+                          )}
+                          {t.duplicateFeeItemIds?.includes(i.id) && (
+                            <span className="ml-2 text-[10px] font-semibold text-amber-700">Repeated · not billed</span>
                           )}
                         </td>
-                      )}
-                    </tr>
+                        <td className="py-2 px-3">{i.grade ?? 'All grades'}</td>
+                        <td className="py-2 px-3">{i.isRecurringPeriodized ? `Every period (${t.periodCount}×)` : 'Once'}</td>
+                        <td className="py-2 px-3 text-right font-mono">{ETB(i.amountEtb)}</td>
+                        <td className="py-2 px-3 text-right font-mono font-semibold text-slate-900">{ETB(i.annualAmountEtb)}</td>
+                        <td className="py-2 px-3">{i.dueDate ? day(i.dueDate) : <span className="text-slate-400">Not set</span>}</td>
+                        {canChange(t) && (
+                          <td className="py-2 px-3 text-right whitespace-nowrap">
+                            {!(t.duplicateFeeItemIds?.includes(i.id) && !t.editable) && (
+                              <>
+                                <button
+                                  type="button"
+                                  aria-label={`Change ${i.label}`}
+                                  title={t.editable ? 'Change' : 'Change (sent to the School Director)'}
+                                  className="text-slate-600 hover:text-slate-900 mr-2"
+                                  onClick={() => {
+                                    setEditFor(i.id);
+                                    setEdit({ amountEtb: String(i.amountEtb), description: i.description ?? '', dueDate: day(i.dueDate) });
+                                  }}
+                                >
+                                  <Pencil className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label={`Remove ${i.label}`}
+                                  title={t.editable ? 'Remove' : 'Remove (sent to the School Director)'}
+                                  className="text-rose-600 hover:text-rose-800"
+                                  disabled={busy === `del-${i.id}`}
+                                  onClick={() => void removeFee(i.id, i.label, !t.editable)}
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            )}
+                          </td>
+                        )}
+                      </tr>
                     ),
                   )
                 )}

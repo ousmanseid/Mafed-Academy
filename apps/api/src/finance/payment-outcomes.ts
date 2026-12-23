@@ -54,26 +54,25 @@ export async function applyPaymentOutcomesTx(
       amount: true,
       provider: true,
       providerReference: true,
-      invoiceId: true,
       receipt: { select: { receiptNumber: true } },
+      invoice: {
+        select: {
+          id: true,
+          invoiceNumber: true,
+          applicationId: true,
+          returningCaseId: true,
+          invoiceItems: { select: { feeItem: { select: { category: true } } } },
+        },
+      },
     },
   });
-  if (!pay?.invoiceId || !pay.receipt || !SETTLED_PAYMENT_STATUSES.includes(pay.status)) return [];
-  const invoice = await tx.invoice.findUnique({
-    where: { id: pay.invoiceId },
-    select: {
-      id: true,
-      invoiceNumber: true,
-      applicationId: true,
-      returningCaseId: true,
-      invoiceItems: { select: { feeItem: { select: { category: true } } } },
-    },
-  });
-  if (!invoice) return [];
-  const figures = await invoiceOutstandingTx(tx, invoice.id);
+  if (!pay?.invoice || !pay.receipt || !SETTLED_PAYMENT_STATUSES.includes(pay.status)) return [];
+  const invoice = pay.invoice;
   const outcomes: PaymentOutcome[] = [];
 
   if (invoice.applicationId) {
+    // Only an admission stage depends on the balance; ordinary school fees have no workflow to update.
+    const figures = await invoiceOutstandingTx(tx, invoice.id);
     const stage = admissionStageOf(invoice.invoiceItems);
     if (stage === 'Application' && figures && figures.outstanding <= 0.009) {
       const moved = await markApplicationPaymentVerifiedTx(tx, audit, {
@@ -145,11 +144,9 @@ async function markRegistrationFeesPaidTx(
   v: { invoiceNumber: string; receiptNumber: string; paymentId: string; provider: string; providerReference: string; ctx: OutcomeContext },
 ): Promise<string | null> {
   // Row lock: two settlements of the same invoice cannot both record it.
-  await tx.$queryRaw`SELECT id FROM application WHERE id = ${applicationId}::uuid FOR UPDATE`;
-  const app = await tx.application.findUnique({
-    where: { id: applicationId },
-    select: { id: true, applicationNumber: true, status: true, paymentInfoJson: true },
-  });
+  const [app] = await tx.$queryRaw<Array<{ id: string; applicationNumber: string; status: string; paymentInfoJson: Prisma.JsonValue }>>`
+    SELECT id, application_number AS "applicationNumber", status, payment_info_json AS "paymentInfoJson"
+    FROM application WHERE id = ${applicationId}::uuid FOR UPDATE`;
   if (!app) return null;
   const info = (app.paymentInfoJson && typeof app.paymentInfoJson === 'object' ? app.paymentInfoJson : {}) as Record<string, any>;
   if (info.registrationFees?.status === 'Paid') return null;

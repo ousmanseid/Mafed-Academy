@@ -7,7 +7,8 @@ import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
-import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
+import { cachedJsonFetch, getCachedSnapshot, expireClientCache } from '@/lib/client-cache';
+import { QrCodeSvg } from '@/components/registrar/qr-code-svg';
 
 interface ReceiptRow {
   id: string;
@@ -39,7 +40,7 @@ export default function OfficialReceiptsRegisterPage() {
   const loadReceipts = useCallback(async (silent = false, force = false) => {
     if (!silent) setIsLoading(true);
     try {
-      if (force) invalidateClientCache('/api/v1/finance/receipts');
+      if (force) expireClientCache('/api/v1/finance/receipts');
       const { ok, data } = await cachedJsonFetch<ReceiptRow[]>('/api/v1/finance/receipts', {
         ttlMs: 15_000,
         force,
@@ -160,7 +161,7 @@ export default function OfficialReceiptsRegisterPage() {
       </Card>
 
       {selectedReceipt && (
-        <div className="fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4">
+        <div data-print-modal className="fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl border border-slate-200">
             <div className="flex items-center justify-between border-b pb-3">
               <div className="flex items-center gap-2">
@@ -194,8 +195,26 @@ export default function OfficialReceiptsRegisterPage() {
                 <span className="text-slate-500">Issued At:</span>
                 <span>{new Date(selectedReceipt.issuedAt).toLocaleString()}</span>
               </div>
+              <div className="pt-3 mt-2 border-t border-slate-100 flex flex-col items-center gap-2 text-center">
+                <QrCodeSvg
+                  value={
+                    selectedReceipt.qrPayload ||
+                    (typeof window !== 'undefined'
+                      ? `${window.location.origin}/verify/receipt/${encodeURIComponent(selectedReceipt.receiptNumber)}`
+                      : selectedReceipt.receiptNumber)
+                  }
+                  size={108}
+                />
+                <Link
+                  href={`/verify/receipt/${encodeURIComponent(selectedReceipt.receiptNumber)}`}
+                  target="_blank"
+                  className="text-[11px] font-bold text-[#0B1843] hover:underline"
+                >
+                  Open public receipt verification
+                </Link>
+              </div>
             </div>
-            <div className="pt-3 border-t flex justify-end gap-2">
+            <div data-print-hide className="pt-3 border-t flex justify-end gap-2">
               <Button variant="outline" size="sm" onClick={() => typeof window !== 'undefined' && window.print()}>
                 <Printer className="w-3.5 h-3.5 mr-1" /> Print
               </Button>

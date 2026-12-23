@@ -8,7 +8,6 @@ import {
   INITIAL_ADMISSION_CAMPAIGNS,
   INITIAL_APPLICANT_DOSSIERS,
   INITIAL_DOCUMENT_VERIFICATIONS,
-  INITIAL_ENTRANCE_EXAMS,
   INITIAL_TRANSFER_CLEARANCES,
   INITIAL_ADMISSIONS_METRICS,
 } from '../src/lib/admissions-data';
@@ -22,17 +21,17 @@ describe('ACT-05: Admissions Officer Actor Specification & Intake Governance', (
     vi.unstubAllGlobals();
   });
 
-  it('defines the official 10 dedicated admissions navigation items', () => {
+  it('defines the official dedicated admissions navigation items', () => {
     // Profile entries are merged into the shared /profile account item and Keleme is a branded
     // pinned entry (KELEME_NAV_BY_ACTOR), so neither is part of the workspace list anymore.
-    expect(ADMISSIONS_NAV_ITEMS).toHaveLength(8);
+    expect(ADMISSIONS_NAV_ITEMS).toHaveLength(7);
 
     const labels = ADMISSIONS_NAV_ITEMS.map((item) => item.label);
     expect(labels).toContain('Dashboard');
     expect(labels).toContain('Campaign Operations');
     expect(labels).toContain('Applicant Intake Queue');
     expect(labels).toContain('Document Verification');
-    expect(labels).toContain('Entrance Examinations');
+    expect(labels.some((l) => /entrance/i.test(l))).toBe(false);
     expect(labels).toContain('Transfer Clearances');
     expect(labels).toContain('Decisions & Offers');
     expect(labels).toContain('Applicant Inquiries');

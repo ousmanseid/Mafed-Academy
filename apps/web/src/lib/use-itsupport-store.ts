@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { extractApiError } from './api-error';
 import { announceDataLoad, onDataRetry } from './section-loader';
-import { invalidateClientCache } from './client-cache';
+import { expireClientCache } from './client-cache';
 import { cachedSectionJson, useOptionalPathname } from './route-scope';
 import { createSharedRoleStore } from './shared-role-store';
 
@@ -133,6 +133,9 @@ function useItSupportStoreState(enabled = true) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const loadedSlicesRef = useRef<Set<string>>(new Set());
+  /** Slices whose data has been shown before (kept across refreshes; see `blocking` in refresh). */
+  const seenSlicesRef = useRef<Set<string>>(new Set());
+  const blockingLoadsRef = useRef(0);
   const [overview, setOverview] = useState<ItSupportOverviewData | null>(null);
   const [tickets, setTickets] = useState<ItTicketItem[]>([]);
   const [workstations, setWorkstations] = useState<ItWorkstationItem[]>([]);
@@ -181,22 +184,30 @@ function useItSupportStoreState(enabled = true) {
   } | null>(null);
 
   const refresh = useCallback(
-    async (force = false, quiet = false) => {
+    async (force = false, quiet = false, prefetchPath: string | null = null) => {
       if (!enabled) return;
       if (force) {
+        for (const slice of loadedSlicesRef.current) seenSlicesRef.current.add(slice);
         loadedSlicesRef.current.clear();
-        invalidateClientCache('/api/v1/itsupport/');
+        expireClientCache('/api/v1/itsupport/');
       }
-      const needed = getItSupportSlices(pathname).filter(
+      const needed = getItSupportSlices(prefetchPath ?? pathname).filter(
         (slice) => force || !loadedSlicesRef.current.has(slice),
       );
       if (needed.length === 0) {
-        setLoading(false);
+        if (!prefetchPath) setLoading(false);
         return;
       }
 
-      if (!quiet) setLoading(true); // a live refresh keeps the current data on screen
-      setError(null);
+      // The loading state is only for data that has never been on screen. A slice shown before keeps its
+      // rows while it reloads (after a save, on retry, on a live event).
+      const blocking = !quiet && needed.some((slice) => !seenSlicesRef.current.has(slice));
+      if (blocking) {
+        blockingLoadsRef.current += 1;
+        setLoading(true);
+      }
+      const showError = prefetchPath ? () => undefined : setError;
+      showError(null);
       const failedSections: string[] = [];
       try {
         const jobs: Array<Promise<void>> = [];
@@ -207,7 +218,7 @@ function useItSupportStoreState(enabled = true) {
                 ({ ok, data, error: errMsg }) => {
                   if (!ok || !data) {
                     failedSections.push('Overview');
-                    setError(errMsg || 'Unable to load IT Support operations workspace.');
+                    showError(errMsg || 'Unable to load IT Support operations workspace.');
                   } else {
                     setOverview(data);
                     loadedSlicesRef.current.add('overview');
@@ -301,10 +312,11 @@ function useItSupportStoreState(enabled = true) {
         }
         await Promise.all(jobs);
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Unable to synchronize IT Support workspace.');
+        showError(err instanceof Error ? err.message : 'Unable to synchronize IT Support workspace.');
       } finally {
-        announceDataLoad({ source: 'itsupport', failedSections });
-        setLoading(false);
+        if (!prefetchPath) announceDataLoad({ source: 'itsupport', failedSections });
+        if (blocking) blockingLoadsRef.current -= 1;
+        if (blocking && blockingLoadsRef.current === 0) setLoading(false);
       }
     },
     [enabled, pathname],
@@ -328,7 +340,7 @@ function useItSupportStoreState(enabled = true) {
         throw new Error(await extractApiError(res, 'Request failed.'));
       }
       const data = await res.json();
-      await refresh(true);
+      void refresh(true, true); // confirmed by the server: reload in the background
       return data;
     },
     [refresh],
@@ -397,9 +409,9 @@ function useItSupportStoreState(enabled = true) {
 }
 
 // One store per role section (mounted by the role's layout); see shared-role-store.tsx.
-const sharedItSupportStore = createSharedRoleStore(useItSupportStoreState, (store) => void store.refresh(true), {
-  domains: ['notifications'],
+const sharedItSupportStore = createSharedRoleStore(useItSupportStoreState, (store) => void store.refresh(true, true), {
+  domains: ['admin', 'notifications'],
   refresh: (store) => void store.refresh(true, true),
-});
+}, '/it-support');
 export const ItSupportStoreProvider = sharedItSupportStore.Provider;
 export const useItSupportStore = sharedItSupportStore.useStore;

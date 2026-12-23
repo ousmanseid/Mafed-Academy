@@ -1,8 +1,13 @@
+import { randomUUID } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { Errors } from '@mafed/shared';
 import { Prisma } from '@prisma/client';
+import { lockInvoicesTx, saveObligationsTx } from './invoice-builder.js';
+
+/** How often an automatic allocation is planned again when other payments change the balances meanwhile. */
+export const MAX_PLAN_ATTEMPTS = 5;
 
 export interface AllocationItem {
   obligationId: string;
@@ -111,6 +116,8 @@ export class PaymentAllocationService {
 
       // 2. Fetch all referenced monthly obligations in one query when supported, validate IC-09
       const obligationIds = Array.from(new Set(items.map((i) => i.obligationId)));
+      // Other payments, refunds and discounts of the same invoice wait here, so the balances read next are current.
+      await lockInvoicesTx(tx, { obligationIds });
       const prefetchedObligations =
         typeof tx.monthlyObligation.findMany === 'function'
           ? await tx.monthlyObligation.findMany({ where: { id: { in: obligationIds } } })
@@ -163,31 +170,26 @@ export class PaymentAllocationService {
         });
       }
 
-      const [, allocationRecords] = await Promise.all([
-        Promise.all(
-          Array.from(finalUpdates.values()).map((u) =>
-            tx.monthlyObligation.update({
-              where: { id: u.obligation.id },
-              data: {
-                amountAllocated: new Prisma.Decimal(u.newAllocated),
-                status: u.status,
-              },
-            }),
-          ),
-        ),
-        Promise.all(
-          allocationCreates.map((ac) =>
-            tx.paymentAllocation.create({
-              data: {
-                paymentId: payment.id,
-                obligationId: ac.obligation.id,
-                amount: new Prisma.Decimal(ac.amount),
-                allocatedByUserId: actorUserId || null,
-              },
-            }),
-          ),
-        ),
-      ]);
+      await saveObligationsTx(
+        tx,
+        'amountAllocated',
+        Array.from(finalUpdates.values()).map((u) => ({ id: u.obligation.id, amount: u.newAllocated, status: u.status })),
+      );
+      const allocationData = allocationCreates.map((ac) => ({
+        paymentId: payment.id,
+        obligationId: ac.obligation.id as string,
+        amount: new Prisma.Decimal(ac.amount),
+        allocatedByUserId: actorUserId || null,
+      }));
+      let allocationRecords: Array<{ id: string }>;
+      if (allocationData.length === 1) {
+        allocationRecords = [await tx.paymentAllocation.create({ data: allocationData[0]! })];
+      } else {
+        // The ids are chosen here so several periods are written with one statement and still reported.
+        const withIds = allocationData.map((d) => ({ id: randomUUID(), ...d }));
+        await tx.paymentAllocation.createMany({ data: withIds });
+        allocationRecords = withIds;
+      }
 
       for (let i = 0; i < allocationCreates.length; i++) {
         const ac = allocationCreates[i]!;
@@ -260,6 +262,7 @@ export class PaymentAllocationService {
   async autoAllocatePayment(
     paymentId: string,
     actorUserId?: string,
+    attempt = 1,
   ): Promise<PaymentAllocationResult> {
     const payment = await this.prisma.payment.findUnique({
       where: { id: paymentId },
@@ -326,6 +329,12 @@ export class PaymentAllocationService {
       }
     }
 
-    return await this.allocatePayment(paymentId, items, actorUserId);
+    try {
+      return await this.allocatePayment(paymentId, items, actorUserId);
+    } catch (err) {
+      // Another payment covered one of these periods after they were read: plan again from the new balances.
+      if ((err as { subCode?: string })?.subCode !== 'IC_09_EXCEEDS_DUE_AMOUNT' || attempt >= MAX_PLAN_ATTEMPTS) throw err;
+      return await this.autoAllocatePayment(paymentId, actorUserId, attempt + 1);
+    }
   }
 }

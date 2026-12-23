@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import { showThenRefresh } from '@/lib/client-cache';
 import { Bell, X, CheckCheck, Shield, AlertCircle, Info } from 'lucide-react';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { notifyNotificationsChanged } from '@/lib/notification-badge';
@@ -24,16 +25,14 @@ export function NotificationDrawer({
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
 
   const load = useCallback(() => {
-    fetch('/api/v1/notifications', { cache: 'no-store', credentials: 'include' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (Array.isArray(data?.notifications)) {
-          setNotifications(data.notifications);
-        } else if (Array.isArray(data)) {
-          setNotifications(data);
-        }
-      })
-      .catch(() => {});
+    void showThenRefresh<any>(
+      '/api/v1/notifications',
+      (data) => {
+        if (Array.isArray(data?.notifications)) setNotifications(data.notifications);
+        else if (Array.isArray(data)) setNotifications(data);
+      },
+      { fresh: true },
+    );
   }, []);
 
   useEffect(() => {

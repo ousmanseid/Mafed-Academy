@@ -227,8 +227,9 @@ export default function ParentAttendancePage() {
             <thead>
               <tr className="border-b border-slate-100 bg-slate-50/70 text-slate-500 font-semibold uppercase tracking-wider text-[10px]">
                 <th className="py-2.5 px-3">Date &amp; Day</th>
-                <th className="py-2.5 px-3">Session Type</th>
-                <th className="py-2.5 px-3">Recorded By</th>
+                <th className="py-2.5 px-3">Session</th>
+                <th className="py-2.5 px-3">Course</th>
+                <th className="py-2.5 px-3">Instructor</th>
                 <th className="py-2.5 px-3">Status</th>
                 <th className="py-2.5 px-3">Parent Note / Explanation</th>
               </tr>
@@ -241,7 +242,25 @@ export default function ParentAttendancePage() {
                     <span className="text-[11px] text-slate-400 font-normal">({rec.dayOfWeek})</span>
                   </td>
                   <td className="py-3 px-3 text-slate-700 font-medium">{rec.sessionType}</td>
-                  <td className="py-3 px-3 text-slate-600">{rec.recordedByTeacher}</td>
+                  <td className="py-3 px-3 text-slate-800 font-medium">
+                    {rec.subjectName ? (
+                      <>
+                        {rec.subjectName}
+                        {rec.subjectCode && <span className="ml-1 font-mono text-[10px] text-slate-400">{rec.subjectCode}</span>}
+                      </>
+                    ) : (
+                      <span className="text-slate-500">Daily register</span>
+                    )}
+                  </td>
+                  <td className="py-3 px-3 text-slate-600">
+                    {rec.instructorName ? (
+                      rec.instructorName
+                    ) : rec.subjectName ? (
+                      <span className="italic text-slate-400">Instructor not assigned</span>
+                    ) : (
+                      <span className="text-slate-500">{rec.recordedByTeacher ? `Recorded by ${rec.recordedByTeacher}` : '—'}</span>
+                    )}
+                  </td>
                   <td className="py-3 px-3">
                     <span
                       className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${

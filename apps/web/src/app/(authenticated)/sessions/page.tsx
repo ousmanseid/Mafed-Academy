@@ -1,34 +1,39 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { Activity, ShieldAlert, Unlock, PowerOff, Loader2, RefreshCw } from 'lucide-react';
+import { toast } from '@/lib/toast';
 import { getActorDisplayName } from '@mafed/shared';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
+import { getCachedSnapshot, invalidateClientCache, showThenRefresh, expireClientCache } from '@/lib/client-cache';
 
 export default function SessionsAndLockoutsPage() {
   const [sessions, setSessions] = useState<any[]>([]);
   const [lockedAccounts, setLockedAccounts] = useState<any[]>([]);
   const [recentFailures, setRecentFailures] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [message, setMessage] = useState<string | null>(null);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
 
-  const loadData = async (force = false) => {
-    if (force || !getCachedSnapshot('/api/v1/superadmin/sessions')) setLoading(true);
+  const loadData = async (force = false, quiet = false) => {
+    if (!quiet) setLoading(!getCachedSnapshot('/api/v1/superadmin/sessions'));
     try {
-      if (force) invalidateClientCache('/api/v1/superadmin/');
-      const [sessOut, lockOut] = await Promise.all([
-        cachedJsonFetch<any>('/api/v1/superadmin/sessions', { ttlMs: 15_000, force }),
-        cachedJsonFetch<any>('/api/v1/superadmin/lockouts', { ttlMs: 15_000, force }),
+      if (force) expireClientCache('/api/v1/superadmin/');
+      await Promise.all([
+        showThenRefresh<any>('/api/v1/superadmin/sessions', (data) => setSessions(data?.sessions || []), {
+          ttlMs: 15_000,
+          force,
+        }),
+        showThenRefresh<any>(
+          '/api/v1/superadmin/lockouts',
+          (data) => {
+            setLockedAccounts(data?.lockedAccounts || []);
+            setRecentFailures(data?.recentFailures || []);
+          },
+          { ttlMs: 15_000, force },
+        ),
       ]);
-      if (sessOut.ok && sessOut.data) {
-        setSessions(sessOut.data.sessions || []);
-      }
-      if (lockOut.ok && lockOut.data) {
-        setLockedAccounts(lockOut.data.lockedAccounts || []);
-        setRecentFailures(lockOut.data.recentFailures || []);
-      }
     } finally {
       setLoading(false);
     }
@@ -37,26 +42,43 @@ export default function SessionsAndLockoutsPage() {
   useEffect(() => {
     loadData();
   }, []);
+  useRealtimeSync(['admin'], () => void loadData(true, true));
 
   const handleRevokeSession = async (id: string) => {
-    const res = await fetch(`/api/v1/superadmin/sessions/${encodeURIComponent(id)}/revoke`, {
-      method: 'POST',
-    });
-    if (res.ok) {
-      invalidateClientCache('/api/v1/superadmin/');
-      setMessage('Active session revoked immediately.');
-      await loadData(true);
+    if (busyKey) return;
+    setBusyKey(`revoke:${id}`);
+    try {
+      const res = await fetch(`/api/v1/superadmin/sessions/${encodeURIComponent(id)}/revoke`, {
+        method: 'POST',
+      });
+      if (res.ok) {
+        invalidateClientCache('/api/v1/superadmin/');
+        toast.success('Active session revoked immediately.');
+        await loadData(true, true);
+      } else {
+        toast.error('Failed to revoke session.');
+      }
+    } finally {
+      setBusyKey(null);
     }
   };
 
   const handleUnlockAccount = async (userId: string) => {
-    const res = await fetch(`/api/v1/superadmin/lockouts/${encodeURIComponent(userId)}/unlock`, {
-      method: 'POST',
-    });
-    if (res.ok) {
-      invalidateClientCache('/api/v1/superadmin/');
-      setMessage('Account brute-force lock cleared and restored to Active.');
-      await loadData(true);
+    if (busyKey) return;
+    setBusyKey(`unlock:${userId}`);
+    try {
+      const res = await fetch(`/api/v1/superadmin/lockouts/${encodeURIComponent(userId)}/unlock`, {
+        method: 'POST',
+      });
+      if (res.ok) {
+        invalidateClientCache('/api/v1/superadmin/');
+        toast.success('Account brute-force lock cleared and restored to Active.');
+        await loadData(true, true);
+      } else {
+        toast.error('Failed to unlock account.');
+      }
+    } finally {
+      setBusyKey(null);
     }
   };
 
@@ -74,12 +96,6 @@ export default function SessionsAndLockoutsPage() {
           <span>Refresh</span>
         </Button>
       </div>
-
-      {message && (
-        <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">
-          {message}
-        </div>
-      )}
 
       {loading ? (
         <div className="py-12 flex justify-center">
@@ -110,11 +126,12 @@ export default function SessionsAndLockoutsPage() {
                     <Button
                       size="sm"
                       variant="outline"
+                      disabled={busyKey !== null}
                       onClick={() => handleRevokeSession(s.id)}
-                      className="text-rose-700 border-rose-200 hover:bg-rose-50 text-xs flex items-center gap-1"
+                      className="text-rose-700 border-rose-200 hover:bg-rose-50 text-xs flex items-center gap-1 disabled:opacity-50"
                     >
                       <PowerOff className="w-3.5 h-3.5" />
-                      <span>Revoke</span>
+                      <span>{busyKey === `revoke:${s.id}` ? 'Revoking...' : 'Revoke'}</span>
                     </Button>
                   </div>
                 ))}
@@ -143,11 +160,12 @@ export default function SessionsAndLockoutsPage() {
                     </div>
                     <Button
                       size="sm"
+                      disabled={busyKey !== null}
                       onClick={() => handleUnlockAccount(acc.userId)}
-                      className="bg-stitch-primary text-white text-xs flex items-center gap-1"
+                      className="bg-stitch-primary text-white text-xs flex items-center gap-1 disabled:opacity-50"
                     >
                       <Unlock className="w-3.5 h-3.5" />
-                      <span>Unlock Account</span>
+                      <span>{busyKey === `unlock:${acc.userId}` ? 'Unlocking...' : 'Unlock Account'}</span>
                     </Button>
                   </div>
                 ))}

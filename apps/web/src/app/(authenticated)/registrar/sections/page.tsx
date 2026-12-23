@@ -1,13 +1,14 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
+import { toast } from '@/lib/toast';
 import { BookOpen, ArrowRightLeft, CheckCircle, RefreshCw } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
 import { ActorCode } from '@mafed/shared';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
-import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
+import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache, expireClientCache } from '@/lib/client-cache';
 import {
   AcademicYearDto,
   GradeDto,
@@ -37,7 +38,6 @@ export default function RegistrarSectionsPage() {
   const [transferModalOpen, setTransferModalOpen] = useState(false);
   const [selectedStudentId, setSelectedStudentId] = useState('');
   const [targetSectionId, setTargetSectionId] = useState('');
-  const [notice, setNotice] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(
     () => !getCachedSnapshot<any>('/api/v1/registrar/enrollments')?.success,
   );
@@ -45,7 +45,7 @@ export default function RegistrarSectionsPage() {
   const loadData = useCallback(async (silent = false, force = false) => {
     if (!silent) setIsLoading(true);
     try {
-      if (force) invalidateClientCache('/api/v1/registrar/enrollments');
+      if (force) expireClientCache('/api/v1/registrar/enrollments');
       const { ok, data: json } = await cachedJsonFetch<any>('/api/v1/registrar/enrollments', {
         ttlMs: 15_000,
         force,
@@ -83,13 +83,13 @@ export default function RegistrarSectionsPage() {
     const json = await res.json().catch(() => null);
     if (res.ok && json?.success !== false) {
       invalidateClientCache('/api/v1/registrar/');
-      setNotice('Student successfully assigned to target section with live capacity validation.');
+      toast.success('Student assigned to the section', { description: 'Capacity was checked live.' });
       setTransferModalOpen(false);
       setSelectedStudentId('');
       setTargetSectionId('');
       await loadData(true, true);
     } else {
-      setNotice(`Error: ${extractApiError(json, 'Section assignment failed')}`);
+      toast.error(extractApiError(json, 'Section assignment failed'));
     }
   };
 
@@ -126,15 +126,6 @@ export default function RegistrarSectionsPage() {
         actorCode={ActorCode.ACT_04}
         customNotice="Registrar Authority: Live class section balancing across years, grades, and streams."
       />
-
-      {notice && (
-        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center justify-between">
-          <span className="flex items-center gap-2">
-            <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" /> {notice}
-          </span>
-          <button onClick={() => setNotice(null)} className="font-bold">Dismiss</button>
-        </div>
-      )}
 
       <div className="flex items-center gap-2 text-xs">
         <span className="font-bold text-slate-700">Filter Section:</span>
@@ -192,11 +183,13 @@ export default function RegistrarSectionsPage() {
                 className="w-full p-2 rounded border border-slate-300 bg-white"
               >
                 <option value="">-- Select Student --</option>
-                {students.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.studentCode} — {s.fullName} ({s.latestEnrollment?.sectionName || 'No Section'})
-                  </option>
-                ))}
+                {students
+                  .filter((s) => s.lifecycleStatus !== 'Withdrawn')
+                  .map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.studentCode} — {s.fullName} ({s.latestEnrollment?.sectionName || 'No Section'})
+                    </option>
+                  ))}
               </select>
             </div>
             <div>
@@ -208,11 +201,22 @@ export default function RegistrarSectionsPage() {
                 className="w-full p-2 rounded border border-slate-300 bg-white"
               >
                 <option value="">-- Select Target Section --</option>
-                {sections.map((s) => (
-                  <option key={s.id} value={s.id} disabled={s.occupied >= s.capacity}>
-                    {s.name} — {s.grade?.name} ({s.occupied}/{s.capacity})
-                  </option>
-                ))}
+                {sections
+                  .filter((s) => {
+                    const selected = students.find((st) => st.id === selectedStudentId);
+                    if (!selected?.latestEnrollment?.gradeId) return true;
+                    const sameGrade = s.grade?.id ? s.grade.id === selected.latestEnrollment.gradeId : true;
+                    const sameYear =
+                      !selected.latestEnrollment.academicYearId || !s.academicYearId
+                        ? true
+                        : s.academicYearId === selected.latestEnrollment.academicYearId;
+                    return sameGrade && sameYear;
+                  })
+                  .map((s) => (
+                    <option key={s.id} value={s.id} disabled={s.occupied >= s.capacity}>
+                      {s.name} — {s.grade?.name} ({s.occupied}/{s.capacity})
+                    </option>
+                  ))}
               </select>
             </div>
             <div className="flex justify-end gap-2">

@@ -32,6 +32,7 @@ import { ZodValidationPipe } from './common/pipes/zod-validation.pipe.js';
 import { SecurityHeadersMiddleware } from './common/middleware/security-headers.middleware.js';
 import { CsrfMiddleware } from './common/middleware/csrf.middleware.js';
 import { IdempotencyInterceptor } from './common/interceptors/idempotency.interceptor.js';
+import { MutationEventsInterceptor } from './events/mutation-events.interceptor.js';
 import { ObservabilityModule } from './observability/observability.module.js';
 import { RequestMetricsMiddleware } from './observability/request-metrics.middleware.js';
 
@@ -78,6 +79,10 @@ import { RequestMetricsMiddleware } from './observability/request-metrics.middle
     {
       provide: APP_INTERCEPTOR,
       useClass: IdempotencyInterceptor,
+    },
+    {
+      provide: APP_INTERCEPTOR,
+      useClass: MutationEventsInterceptor,
     },
   ],
 })

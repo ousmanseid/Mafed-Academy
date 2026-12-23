@@ -40,6 +40,11 @@ describe('PublicCommunicationsController (Contact & Newsletter)', () => {
         status: 'SENT',
         messageId: 'smtp-news-1',
       }),
+      sendNewsletterDoubleOptInEmail: vi.fn().mockResolvedValue({
+        sent: true,
+        status: 'SENT',
+        messageId: 'smtp-news-doi-1',
+      }),
       sendNewsletterOfficeNotification: vi.fn().mockResolvedValue({
         sent: true,
         status: 'SENT',
@@ -92,24 +97,54 @@ describe('PublicCommunicationsController (Contact & Newsletter)', () => {
     ).rejects.toThrow(HttpException);
   });
 
-  it('saves newsletter subscription, sends confirmation email, and blocks duplicates', async () => {
+  it('uses double opt-in with confirmation, unsubscribe, and uniform response for active subscribers', async () => {
     const res = await controller.subscribeNewsletter(
       { email: 'parent.subscriber@example.com' },
       { ip: '127.0.0.1', headers: {} } as any,
     );
 
     expect(res.success).toBe(true);
+    expect(res.status).toBe('PendingConfirmation');
     expect(res.emailSent).toBe(true);
-    expect(mockMailer.sendNewsletterConfirmationEmail).toHaveBeenCalledWith({
-      toEmail: 'parent.subscriber@example.com',
+    expect(mockMailer.sendNewsletterDoubleOptInEmail).toHaveBeenCalledTimes(1);
+    const callArg = mockMailer.sendNewsletterDoubleOptInEmail.mock.calls[0][0];
+    expect(callArg.toEmail).toBe('parent.subscriber@example.com');
+    const confirmParsed = new URL(callArg.confirmUrl);
+    const unsubParsed = new URL(callArg.unsubscribeUrl);
+    expect(confirmParsed.pathname).toBe('/api/v1/public/newsletter/confirm');
+    expect(unsubParsed.pathname).toBe('/api/v1/public/newsletter/unsubscribe');
+
+    // Invalid confirmation token is rejected
+    await expect(
+      controller.confirmNewsletter('wrong-token-value-123456', confirmParsed.searchParams.get('ref')!),
+    ).rejects.toThrow(SmisDomainError);
+
+    // Valid confirmation activates subscription and notifies school office
+    const confirmed = await controller.confirmNewsletter(
+      confirmParsed.searchParams.get('token')!,
+      confirmParsed.searchParams.get('ref')!,
+    );
+    expect(confirmed.success).toBe(true);
+    expect(confirmed.status).toBe('Active');
+    expect(mockMailer.sendNewsletterOfficeNotification).toHaveBeenCalledWith({
+      subscriberEmail: 'parent.subscriber@example.com',
     });
 
-    // Duplicate email rejected cleanly with conflict
-    await expect(
-      controller.subscribeNewsletter(
-        { email: 'parent.subscriber@example.com' },
-        { ip: '127.0.0.1', headers: {} } as any,
-      ),
-    ).rejects.toThrow(SmisDomainError);
+    // Re-subscribing an active address returns a uniform 200 without re-emailing
+    const dup = await controller.subscribeNewsletter(
+      { email: 'parent.subscriber@example.com' },
+      { ip: '127.0.0.1', headers: {} } as any,
+    );
+    expect(dup.success).toBe(true);
+    expect(dup.emailSent).toBe(false);
+    expect(mockMailer.sendNewsletterDoubleOptInEmail).toHaveBeenCalledTimes(1);
+
+    // Unsubscribe transitions subscription cleanly
+    const unsub = await controller.unsubscribeNewsletter(
+      unsubParsed.searchParams.get('token')!,
+      unsubParsed.searchParams.get('ref')!,
+    );
+    expect(unsub.success).toBe(true);
+    expect(unsub.status).toBe('Unsubscribed');
   });
 });

@@ -16,6 +16,7 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { extractApiError } from '@/lib/api-error';
+import { SCHOOL_EMAIL } from '@/lib/school-contact';
 
 interface ContractTerms {
   versionNo: number;
@@ -150,7 +151,7 @@ function ContractPageInner() {
   };
 
   const terms = view?.contract;
-  const hrEmail = view?.hrContactEmail || 'mafedacademyteam@gmail.com';
+  const hrEmail = view?.hrContactEmail || SCHOOL_EMAIL;
 
   return (
     <div className="max-w-3xl mx-auto px-4 py-12 space-y-6">
@@ -217,7 +218,9 @@ function ContractPageInner() {
               {result.decision === 'Accept'
                 ? 'HR has been notified and will register your teacher account and send your username and one-time temporary password.'
                 : 'HR has been notified. No teacher account will be created.'}
-              {result.emailSent ? ' A confirmation email has been sent to you.' : ''}
+              {result.emailSent
+                ? ' A confirmation email was accepted by the mail server for your address.'
+                : ' Your decision is saved, though the confirmation email could not be sent automatically right now.'}
             </p>
           </div>
         </div>

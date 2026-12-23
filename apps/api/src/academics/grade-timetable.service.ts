@@ -3,8 +3,10 @@ import { Errors } from '@mafed/shared';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { RealtimeService } from '../events/realtime.service.js';
+import { IamMailerService } from '../iam/iam-mailer.service.js';
 import { TimetablePeriodService } from './timetable-period.service.js';
 import { semesterForTerm } from './course-enrollment.js';
+import { eager } from '../academic-ops/eager.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HM = /^([01]\d|2[0-3]):([0-5]\d)$/;
@@ -143,6 +145,7 @@ export class GradeTimetableService {
     private readonly audit: AuditLogService,
     private readonly periods: TimetablePeriodService,
     @Optional() private readonly realtime?: RealtimeService,
+    @Optional() private readonly mailer?: IamMailerService,
   ) {}
 
   // ---------------------------------------------------------------------------------------------------------
@@ -152,27 +155,30 @@ export class GradeTimetableService {
   /** Grades the person heads today (one active HeadOfGrade appointment per grade). */
   async headOfGradeScope(personId: string): Promise<HogScope> {
     const now = new Date();
-    const appointments = await this.prisma.appointment.findMany({
-      where: {
-        employee: { personId },
-        appointmentType: 'HeadOfGrade',
-        status: 'Active',
-        startDate: { lte: now },
-        endDate: { gte: now },
-        gradeId: { not: null },
-      },
-      select: { id: true, gradeId: true, sectionId: true },
-      take: 20,
-    });
+    // The school has only a few grades: they are read together with the appointments and matched below.
+    const [appointments, allGrades] = await Promise.all([
+      this.prisma.appointment.findMany({
+        where: {
+          employee: { personId },
+          appointmentType: 'HeadOfGrade',
+          status: 'Active',
+          startDate: { lte: now },
+          endDate: { gte: now },
+          gradeId: { not: null },
+        },
+        select: { id: true, gradeId: true, sectionId: true },
+        take: 20,
+      }),
+      this.prisma.grade.findMany({
+        select: { id: true, name: true, gradeNumber: true },
+        orderBy: { gradeNumber: 'asc' },
+        take: 200,
+      }),
+    ]);
     if (appointments.length === 0) {
       throw Errors.forbidden("Action requires an active temporal appointment as 'HeadOfGrade' (IC-11).", 'APPOINTMENT_EXPIRED_OR_INACTIVE');
     }
-    const grades = await this.prisma.grade.findMany({
-      where: { id: { in: [...new Set(appointments.map((a) => a.gradeId!))] } },
-      select: { id: true, name: true, gradeNumber: true },
-      orderBy: { gradeNumber: 'asc' },
-      take: 20,
-    });
+    const grades = allGrades.filter((g) => appointments.some((a) => a.gradeId === g.id));
     return {
       grades: grades.map((g) => {
         const a = appointments.find((x) => x.gradeId === g.id)!;
@@ -182,7 +188,10 @@ export class GradeTimetableService {
   }
 
   private async assertGrade(personId: string, gradeId: string) {
-    const scope = await this.headOfGradeScope(personId);
+    return this.gradeInScope(await this.headOfGradeScope(personId), gradeId);
+  }
+
+  private gradeInScope(scope: HogScope, gradeId: string) {
     const grade = scope.grades.find((g) => g.id === gradeId);
     if (!grade) throw Errors.forbidden('You are not the Head of Grade of that grade.', 'GRADE_SCOPE_MISMATCH');
     return { scope, grade };
@@ -190,9 +199,10 @@ export class GradeTimetableService {
 
   private async loadOwnTimetable(personId: string, timetableId: string) {
     if (!UUID.test(timetableId || '')) throw Errors.validation('Choose a timetable.');
+    const scope$ = eager(() => this.headOfGradeScope(personId));
     const timetable = await this.prisma.timetable.findUnique({ where: { id: timetableId } });
     if (!timetable || !timetable.gradeId) throw Errors.notFound('Timetable not found.');
-    await this.assertGrade(personId, timetable.gradeId);
+    this.gradeInScope(await scope$, timetable.gradeId);
     return timetable;
   }
 
@@ -217,14 +227,17 @@ export class GradeTimetableService {
   // ---------------------------------------------------------------------------------------------------------
 
   async overview(personId: string, query: { gradeId?: string; academicYearId?: string }) {
+    const years$ = eager(() =>
+      this.prisma.academicYear.findMany({
+        select: { id: true, name: true, code: true, isCurrent: true, status: true },
+        orderBy: { startDate: 'desc' },
+        take: 20,
+      }),
+    );
     const scope = await this.headOfGradeScope(personId);
     const grade = query.gradeId ? scope.grades.find((g) => g.id === query.gradeId) : scope.grades[0];
     if (!grade) throw Errors.forbidden('You are not the Head of Grade of that grade.', 'GRADE_SCOPE_MISMATCH');
-    const years = await this.prisma.academicYear.findMany({
-      select: { id: true, name: true, code: true, isCurrent: true, status: true },
-      orderBy: { startDate: 'desc' },
-      take: 20,
-    });
+    const years = await years$;
     const year =
       (query.academicYearId && years.find((y) => y.id === query.academicYearId)) || years.find((y) => y.isCurrent) || years[0] || null;
     if (!year) return { grades: scope.grades, gradeId: grade.id, academicYears: [], academicYearId: null, terms: [], timetables: [], periods: this.periods.getStandardPeriods() };
@@ -272,8 +285,9 @@ export class GradeTimetableService {
     if (!UUID.test(dto?.gradeId ?? '') || !UUID.test(dto?.academicYearId ?? '') || !UUID.test(dto?.termId ?? '')) {
       throw Errors.validation('Choose the grade, academic year and semester.');
     }
+    const term$ = eager(() => this.prisma.term.findUnique({ where: { id: dto.termId! }, select: { id: true, academicYearId: true } }));
     await this.assertGrade(personId, dto.gradeId!);
-    const term = await this.prisma.term.findUnique({ where: { id: dto.termId! }, select: { id: true, academicYearId: true } });
+    const term = await term$;
     if (!term || term.academicYearId !== dto.academicYearId) throw Errors.validation('That semester does not belong to the academic year.');
 
     return this.prisma.$transaction(async (tx) => {
@@ -337,7 +351,7 @@ export class GradeTimetableService {
 
   private async buildDetail(timetable: { id: string; academicYearId: string; termId: string; gradeId: string | null; versionNo: number; status: string; publishedAt: Date | null; updatedAt: Date }) {
     const gradeId = timetable.gradeId!;
-    const [grade, term, year, sections, slots, classrooms] = await Promise.all([
+    const [grade, term, year, sections, slots, classrooms, yearCurriculum] = await Promise.all([
       this.prisma.grade.findUnique({ where: { id: gradeId }, select: { id: true, name: true } }),
       this.prisma.term.findUnique({ where: { id: timetable.termId }, select: { id: true, name: true, sequenceNo: true } }),
       this.prisma.academicYear.findUnique({ where: { id: timetable.academicYearId }, select: { id: true, name: true, code: true } }),
@@ -353,20 +367,19 @@ export class GradeTimetableService {
         take: 2000,
       }),
       this.prisma.classroom.findMany({ select: { id: true, roomCode: true, building: true, roomType: true, capacity: true }, orderBy: { roomCode: 'asc' }, take: 500 }),
+      this.prisma.curriculum.findMany({
+        where: { academicYearId: timetable.academicYearId, gradeId, isActive: true },
+        select: { semester: true, subjectId: true, streamId: true, sectionId: true, weeklyPeriods: true, subject: { select: { id: true, code: true, name: true } } },
+        take: 1000,
+      }),
     ]);
     const semester = semesterForTerm(term);
+    const curriculum = semester ? yearCurriculum.filter((c) => c.semester === semester || c.semester === 'Both') : yearCurriculum;
     const sectionIds = sections.map((s) => s.id);
-    const [curriculum, assignments] = await Promise.all([
-      this.prisma.curriculum.findMany({
-        where: {
-          academicYearId: timetable.academicYearId,
-          gradeId,
-          isActive: true,
-          ...(semester ? { semester: { in: [semester, 'Both'] } } : {}),
-        },
-        select: { subjectId: true, streamId: true, sectionId: true, weeklyPeriods: true, subject: { select: { id: true, code: true, name: true } } },
-        take: 500,
-      }),
+    const subjectById = new Map(curriculum.map((c) => [c.subjectId, c.subject]));
+    const extraSubjectIds = [...new Set(slots.map((s) => s.subjectId))].filter((id) => !subjectById.has(id));
+    const slotTeacherIds = [...new Set(slots.map((s) => s.teacherEmployeeId))];
+    const [assignments, slotTeachers, extraSubjects, conflicts] = await Promise.all([
       sectionIds.length
         ? this.prisma.teacherAssignment.findMany({
             where: { academicYearId: timetable.academicYearId, sectionId: { in: sectionIds }, isActive: true },
@@ -374,27 +387,25 @@ export class GradeTimetableService {
             take: 2000,
           })
         : Promise.resolve([]),
+      slotTeacherIds.length
+        ? this.prisma.employee.findMany({
+            where: { id: { in: slotTeacherIds } },
+            select: { id: true, person: { select: { firstName: true, middleName: true, lastName: true } } },
+            take: slotTeacherIds.length,
+          })
+        : Promise.resolve([]),
+      extraSubjectIds.length
+        ? this.prisma.subject.findMany({
+            where: { id: { in: extraSubjectIds } },
+            select: { id: true, code: true, name: true },
+            take: extraSubjectIds.length,
+          })
+        : Promise.resolve([]),
+      this.findExternalConflicts(timetable, slots),
     ]);
-    const teacherIds = [...new Set([...slots.map((s) => s.teacherEmployeeId), ...assignments.map((a) => a.employeeId)])];
-    const teachers = teacherIds.length
-      ? await this.prisma.employee.findMany({
-          where: { id: { in: teacherIds } },
-          select: { id: true, person: { select: { firstName: true, middleName: true, lastName: true } } },
-          take: teacherIds.length,
-        })
-      : [];
-    const teacherName = new Map(teachers.map((t) => [t.id, personName(t.person)]));
-    const subjectById = new Map(curriculum.map((c) => [c.subjectId, c.subject]));
-    const extraSubjectIds = [...new Set(slots.map((s) => s.subjectId))].filter((id) => !subjectById.has(id));
-    if (extraSubjectIds.length) {
-      const extra = await this.prisma.subject.findMany({
-        where: { id: { in: extraSubjectIds } },
-        select: { id: true, code: true, name: true },
-        take: extraSubjectIds.length,
-      });
-      for (const subj of extra) {
-        subjectById.set(subj.id, subj);
-      }
+    const teacherName = new Map(slotTeachers.map((t) => [t.id, personName(t.person)]));
+    for (const subj of extraSubjects) {
+      subjectById.set(subj.id, subj);
     }
     const classroomById = new Map(classrooms.map((c) => [c.id, c]));
     const sectionById = new Map(sections.map((s) => [s.id, s]));
@@ -420,8 +431,6 @@ export class GradeTimetableService {
       const home = sec.classroomId ? classroomById.get(sec.classroomId) : undefined;
       return { id: sec.id, name: sec.name, classroomId: sec.classroomId, classroomCode: home?.roomCode ?? null, subjects };
     });
-
-    const conflicts = await this.findExternalConflicts(timetable, slots);
 
     return {
       timetable: {
@@ -477,10 +486,11 @@ export class GradeTimetableService {
   }
 
   async updateSlot(personId: string, userId: string, timetableId: string, slotId: string, input: SlotInput) {
+    const current$ = eager(() => this.prisma.timetableSlot.findFirst({ where: { id: slotId, timetableId } }));
     const timetable = await this.loadOwnTimetable(personId, timetableId);
     this.assertEditable(timetable.status);
     if (!UUID.test(slotId || '')) throw Errors.validation('Choose a period to change.');
-    const current = await this.prisma.timetableSlot.findFirst({ where: { id: slotId, timetableId: timetable.id } });
+    const current = await current$;
     if (!current) throw Errors.notFound('That period is not on this timetable.');
     const merged: SlotInput = {
       sectionId: input.sectionId ?? current.sectionId,
@@ -522,10 +532,11 @@ export class GradeTimetableService {
    * sees the new version at once.
    */
   async publish(personId: string, userId: string, timetableId: string) {
+    const slots$ = eager(() => this.prisma.timetableSlot.findMany({ where: { timetableId }, take: 2000 }));
     const timetable = await this.loadOwnTimetable(personId, timetableId);
     if (timetable.status === 'Published') throw Errors.conflict('This timetable is already published.', 'ALREADY_PUBLISHED');
     this.assertEditable(timetable.status);
-    const slots = await this.prisma.timetableSlot.findMany({ where: { timetableId: timetable.id }, take: 2000 });
+    const slots = await slots$;
     if (slots.length === 0) throw Errors.illegalState('Add at least one period before publishing.', 'EMPTY_TIMETABLE');
 
     const inputs: SlotInput[] = slots.map((s) => ({
@@ -587,7 +598,77 @@ export class GradeTimetableService {
     this.logger.log(`Published grade timetable v${published.versionNo} (${published.id}) with ${slots.length} periods`);
     // Students, guardians, teachers and staff dashboards all listen on 'academics' and reload the timetable.
     this.realtime?.publish({ domain: 'academics', action: 'TIMETABLE_PUBLISHED' });
+    if (this.mailer && typeof this.mailer.sendTimetablePublishedEmail === 'function') {
+      const sectionIds = [...new Set(slots.map((s) => s.sectionId).filter(Boolean))];
+      const teacherIds = [...new Set(slots.map((s) => s.teacherEmployeeId).filter(Boolean))];
+      void this.emailGradeTimetableRecipients(published.id, published.versionNo, published.academicYearId, sectionIds, teacherIds).catch(() => undefined);
+    }
     return this.buildDetail(published);
+  }
+
+  private async emailGradeTimetableRecipients(
+    timetableId: string,
+    versionNo: number,
+    academicYearId: string,
+    sectionIds: string[],
+    teacherEmpIds: string[],
+  ) {
+    if (!this.mailer) return;
+    const recipients = new Map<string, string>();
+    const add = (email?: string | null, name?: string | null) => {
+      const e = email?.trim();
+      if (e && !recipients.has(e.toLowerCase())) recipients.set(e.toLowerCase(), name?.trim() || 'Member');
+    };
+    const [teachers, enrollments] = await Promise.all([
+      teacherEmpIds.length
+        ? this.prisma.employee.findMany({
+            where: { id: { in: teacherEmpIds } },
+            select: { person: { select: { firstName: true, lastName: true, primaryEmail: true, userAccount: { select: { email: true } } } } },
+            take: teacherEmpIds.length,
+          })
+        : Promise.resolve([]),
+      sectionIds.length
+        ? this.prisma.studentEnrollment.findMany({
+            where: { academicYearId, sectionId: { in: sectionIds }, status: { in: ['Active', 'Repeating'] } },
+            select: {
+              student: {
+                select: {
+                  person: { select: { firstName: true, lastName: true, primaryEmail: true, userAccount: { select: { email: true } } } },
+                  parentStudentLinks: {
+                    where: { verificationStatus: 'Verified', notificationAccess: true, isActive: true },
+                    select: {
+                      guardian: {
+                        select: { person: { select: { firstName: true, lastName: true, primaryEmail: true, userAccount: { select: { email: true } } } } },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            take: 500,
+          })
+        : Promise.resolve([]),
+    ]);
+    for (const t of teachers as any[]) add(t.person?.userAccount?.email || t.person?.primaryEmail, personName(t.person));
+    for (const e of enrollments as any[]) {
+      add(e.student?.person?.userAccount?.email || e.student?.person?.primaryEmail, personName(e.student?.person));
+      for (const l of e.student?.parentStudentLinks || []) {
+        const gp = l.guardian?.person;
+        add(gp?.userAccount?.email || gp?.primaryEmail, personName(gp));
+      }
+    }
+    const jobs = [...recipients.entries()].map(([toEmail, recipientName]) => () =>
+      this.mailer!.sendTimetablePublishedEmail({
+        toEmail,
+        recipientName,
+        scopeLabel: 'Grade Timetable',
+        versionNo,
+        dedupeKey: `gtt_pub_${timetableId}_${toEmail}`,
+      }),
+    );
+    for (let i = 0; i < jobs.length; i += 4) {
+      await Promise.allSettled(jobs.slice(i, i + 4).map((fn) => fn()));
+    }
   }
 
   // ---------------------------------------------------------------------------------------------------------

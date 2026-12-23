@@ -1,10 +1,11 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, CalendarClock, CheckCircle2, Loader2, Pencil, Plus, Send, Trash2, X } from 'lucide-react';
+import { CalendarClock, Loader2, Pencil, Plus, Send, Trash2, X } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { toast } from '@/lib/toast';
 
 interface Period {
   periodNo: number;
@@ -105,8 +106,6 @@ export default function GradeTimetablePage() {
   const [form, setForm] = useState<FormState | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<string | null>(null);
 
   // The grade/year the last overview was loaded for: adopting the server's defaults after the first load
   // must not fetch the same overview a second time.
@@ -124,9 +123,8 @@ export default function GradeTimetablePage() {
         setOverview(data);
         if (!gradeId) setGradeId(data.gradeId);
         if (!yearId && data.academicYearId) setYearId(data.academicYearId);
-        setError(null);
       } catch (err) {
-        setError((err as Error).message);
+        toast.error((err as Error).message);
       } finally {
         if (!quiet) setLoading(false);
       }
@@ -153,10 +151,9 @@ export default function GradeTimetablePage() {
       const d = await call<Detail>(`/api/v1/gradehead/timetables/${id}`);
       setDetail(d);
       setSectionId((prev) => (d.sections.some((s) => s.id === prev) ? prev : d.sections[0]?.id ?? ''));
-      setError(null);
     } catch (err) {
       requestedDetail.current = null; // allow a later retry of the same timetable
-      setError((err as Error).message);
+      toast.error((err as Error).message);
     } finally {
       if (!quiet) setBusy(false);
     }
@@ -182,13 +179,11 @@ export default function GradeTimetablePage() {
 
   const run = async (fn: () => Promise<void>, done: string) => {
     setBusy(true);
-    setError(null);
-    setFeedback(null);
     try {
       await fn();
-      setFeedback(done);
+      toast.success(done);
     } catch (err) {
-      setError((err as Error).message);
+      toast.error((err as Error).message);
     } finally {
       setBusy(false);
     }
@@ -350,17 +345,6 @@ export default function GradeTimetablePage() {
           )}
         </div>
       </Card>
-
-      {feedback && (
-        <div role="status" className="bg-emerald-50 border border-emerald-200 rounded-lg p-3 text-xs font-bold text-emerald-800 flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4" /> {feedback}
-        </div>
-      )}
-      {error && (
-        <div role="alert" className="bg-red-50 border border-red-200 rounded-lg p-3 text-xs font-bold text-red-700 flex items-center gap-2">
-          <AlertTriangle className="w-4 h-4 shrink-0" /> {error}
-        </div>
-      )}
 
       {!draft && termId && (
         <Card className="p-4 bg-white border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">

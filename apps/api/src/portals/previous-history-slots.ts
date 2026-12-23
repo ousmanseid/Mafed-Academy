@@ -55,6 +55,23 @@ type Db = {
 const MINISTRY_TERM = 'Ministry Examination';
 const EXTERNAL = new Set(['TransferHistorical', 'Transfer', 'DirectEntry', 'MinistryExam', 'ExcelImport']);
 
+/** "2024/2025", "2024 - 2025", "2024-25" → "2024-2025"; other labels (e.g. "2017 E.C.") are kept, trimmed. */
+export function canonicalYearLabel(label: string | null | undefined): string {
+  const raw = String(label ?? '').trim().replace(/\s+/g, ' ');
+  const full = raw.match(/^(\d{4})\s*[-/–]\s*(\d{4})$/);
+  if (full) return `${full[1]}-${full[2]}`;
+  const short = raw.match(/^(\d{4})\s*[-/–]\s*(\d{2})$/);
+  if (short) return `${short[1]}-${short[1]!.slice(0, 2)}${short[2]}`;
+  return raw;
+}
+
+/** "grade 9", "G9", "9" → "Grade 9". */
+export function canonicalGradeLabel(label: string | null | undefined): string {
+  const raw = String(label ?? '').trim();
+  const n = raw.match(/(\d{1,2})/);
+  return n ? `Grade ${Number(n[1])}` : raw;
+}
+
 const gradeNumberOf = (label: string | null | undefined) => {
   const m = String(label ?? '').match(/(\d{1,2})/);
   return m ? Number(m[1]) : null;
@@ -103,13 +120,34 @@ export function assertPreviousAcademicYear(label: string, entryYearLabel: string
   }
 }
 
-export async function computePreviousHistoryPlan(db: Db, studentId: string): Promise<PreviousHistoryPlan> {
-  const enrollments = await db.studentEnrollment.findMany({
+type PlanEnrollment = {
+  id: string;
+  academicYearId: string;
+  gradeId: string;
+  status: string;
+  enrolledAt: Date;
+  admissionSemester?: number | null;
+};
+
+/** `loadedEnrollments`: every enrollment of the student, newest first, when the caller has already read them. */
+export async function computePreviousHistoryPlan(
+  db: Db,
+  studentId: string,
+  loadedEnrollments?: PlanEnrollment[],
+): Promise<PreviousHistoryPlan> {
+  const recordsRead = db.studentAcademicRecord.findMany({
     where: { studentId },
-    orderBy: { enrolledAt: 'asc' },
-    select: { id: true, academicYearId: true, gradeId: true, status: true, enrolledAt: true, admissionSemester: true },
-    take: 20,
+    select: { id: true, sourceType: true, grade: true, semester: true, academicYear: true },
   });
+  recordsRead.catch(() => undefined); // awaited below; never an unhandled rejection if an earlier read fails
+  const enrollments: PlanEnrollment[] = loadedEnrollments
+    ? [...loadedEnrollments].reverse().slice(0, 20)
+    : await db.studentEnrollment.findMany({
+        where: { studentId },
+        orderBy: { enrolledAt: 'asc' },
+        select: { id: true, academicYearId: true, gradeId: true, status: true, enrolledAt: true, admissionSemester: true },
+        take: 20,
+      });
   const empty: PreviousHistoryPlan = {
     currentGrade: null,
     entryGrade: null,
@@ -119,20 +157,28 @@ export async function computePreviousHistoryPlan(db: Db, studentId: string): Pro
     slots: [],
     addable: [],
   };
-  const records = await db.studentAcademicRecord.findMany({
-    where: { studentId },
-    select: { id: true, sourceType: true, grade: true, semester: true, academicYear: true },
-  });
-  if (enrollments.length === 0) return empty;
+  if (enrollments.length === 0) {
+    await recordsRead;
+    return empty;
+  }
 
   const gradeIds = [...new Set(enrollments.map((e) => e.gradeId))];
   const yearIds = [...new Set(enrollments.map((e) => e.academicYearId))];
-  const [grades, years] = await Promise.all([
+  const entry = enrollments[0]!;
+  const recorded = entry.admissionSemester === 1 || entry.admissionSemester === 2;
+  const [records, grades, years, terms] = await Promise.all([
+    recordsRead,
     db.grade.findMany({ where: { id: { in: gradeIds } }, select: { id: true, gradeNumber: true } }),
     db.academicYear.findMany({ where: { id: { in: yearIds } }, select: { id: true, code: true, name: true, startDate: true } }),
+    recorded
+      ? Promise.resolve([] as any[])
+      : db.term.findMany({
+          where: { academicYearId: entry.academicYearId },
+          select: { name: true, sequenceNo: true, startDate: true },
+          take: 6,
+        }),
   ]);
   const gradeNo = new Map(grades.map((g) => [g.id, Number(g.gradeNumber)]));
-  const entry = enrollments[0]!;
   const active = [...enrollments].reverse().find((e) => ['Active', 'Repeating', 'Pending'].includes(e.status)) ?? enrollments[enrollments.length - 1]!;
   const entryGrade = gradeNo.get(entry.gradeId) ?? null;
   const currentGrade = gradeNo.get(active.gradeId) ?? entryGrade;
@@ -147,11 +193,7 @@ export async function computePreviousHistoryPlan(db: Db, studentId: string): Pro
     admissionSemester = entry.admissionSemester;
     source = 'Recorded';
   } else {
-    const terms = await db.term.findMany({
-      where: { academicYearId: entry.academicYearId },
-      select: { name: true, sequenceNo: true, startDate: true },
-      take: 6,
-    });
+
     const s2 = terms.find((t) => /semester\s*2|second/i.test(String(t.name))) ?? terms.find((t) => t.sequenceNo === 2);
     if (s2?.startDate && new Date(entry.enrolledAt).getTime() >= new Date(s2.startDate).getTime()) admissionSemester = 2;
   }

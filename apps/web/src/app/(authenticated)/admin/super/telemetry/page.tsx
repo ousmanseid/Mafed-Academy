@@ -9,17 +9,17 @@ import {
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { useSuperAdminStore } from '@/lib/use-superadmin-store';
+import { toast } from '@/lib/toast';
 
 export default function SystemTelemetryPage() {
   const { telemetry, refresh } = useSuperAdminStore();
-  const [notice, setNotice] = useState<string | null>(null);
   const [probing, setProbing] = useState(false);
 
   const handlePing = async () => {
     setProbing(true);
     try {
-      await refresh();
-      setNotice('Live system telemetry refreshed from PostgreSQL and runtime providers.');
+      await refresh(true);
+      toast.success('Live system telemetry refreshed from PostgreSQL and runtime providers.');
     } finally {
       setProbing(false);
     }
@@ -93,15 +93,6 @@ export default function SystemTelemetryPage() {
         </button>
       </div>
 
-      {notice && (
-        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center justify-between">
-          <span>{notice}</span>
-          <button onClick={() => setNotice(null)} className="text-emerald-700 font-bold hover:underline">
-            Dismiss
-          </button>
-        </div>
-      )}
-
       <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
         <Card className="p-4 bg-white border-stitch-border">
           <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Database Status</span>
@@ -139,9 +130,8 @@ export default function SystemTelemetryPage() {
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <span className="text-xs font-mono font-bold text-slate-400">{srv.tier}</span>
               <span
-                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                  srv.healthy ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'
-                }`}
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${srv.healthy ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'
+                  }`}
               >
                 {srv.healthy ? <CheckCircle className="w-3 h-3" /> : <AlertTriangle className="w-3 h-3" />}
                 {srv.healthy ? 'OPERATIONAL' : 'UNCONFIGURED'}

@@ -26,7 +26,7 @@ import { useAdmissionStatus } from '@/lib/admissions';
 import { useAdmissionsStore } from '@/lib/use-admissions-store';
 import { DocumentViewer } from '@/components/documents/document-viewer';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
-import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
+import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache, expireClientCache } from '@/lib/client-cache';
 import {
   normalizeApplicationRecord,
   NormalizedApplicationRecord,
@@ -68,7 +68,7 @@ export default function AdmissionOfficerConsolePage() {
   const fetchApplications = useCallback(async (silent = false, force = false) => {
     if (!silent) setIsLoading(true);
     try {
-      if (force) invalidateClientCache('/api/v1/admissions/applications');
+      if (force) expireClientCache('/api/v1/admissions/applications');
       const { ok, data } = await cachedJsonFetch<{ success?: boolean; data?: any[] }>(
         '/api/v1/admissions/applications',
         { ttlMs: 15_000, force },
@@ -103,9 +103,9 @@ export default function AdmissionOfficerConsolePage() {
       if (res.success) {
         setActionFeedback(
           res.message ||
-            (!isAdmissionOpen
-              ? 'Admissions campaign turned ON and accepting public applications.'
-              : 'Admissions campaign turned OFF (Closed).'),
+          (!isAdmissionOpen
+            ? 'Admissions campaign turned ON and accepting public applications.'
+            : 'Admissions campaign turned OFF (Closed).'),
         );
       } else {
         setActionFeedback(
@@ -135,6 +135,8 @@ export default function AdmissionOfficerConsolePage() {
       const data = await res.json().catch(() => null);
       if (res.ok && data?.success !== false) {
         invalidateClientCache('/api/v1/admissions/');
+        invalidateClientCache('/api/v1/finance/');
+        invalidateClientCache('/api/v1/registrar/');
         setActionFeedback(successMessage);
         if (closeModal) closeModal();
         setModalReason('');
@@ -262,7 +264,7 @@ export default function AdmissionOfficerConsolePage() {
     (a) => a.status === 'Submitted' || a.status === 'UnderReview',
   ).length;
   const countAwaitingFinance = applications.filter(
-    (a) => a.status === 'ApprovedByAdmissions',
+    (a) => a.status === 'ApprovedByAdmissions' || a.status === 'FinancePending',
   ).length;
   const countWaitlist = applications.filter((a) => a.status === 'WaitingList').length;
   const countCorrections = applications.filter((a) => a.status === 'NeedsCorrection').length;
@@ -281,11 +283,10 @@ export default function AdmissionOfficerConsolePage() {
               disabled={isTogglingCampaign}
               onClick={() => void handleToggleGlobalCampaign()}
               title={isAdmissionOpen ? 'Close the admissions campaign' : 'Open the admissions campaign'}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all shadow-2xs cursor-pointer disabled:opacity-60 ${
-                isAdmissionOpen
-                  ? 'bg-emerald-600 text-white hover:bg-emerald-700'
-                  : 'bg-rose-600 text-white hover:bg-rose-700'
-              }`}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all shadow-2xs cursor-pointer disabled:opacity-60 ${isAdmissionOpen
+                ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                : 'bg-rose-600 text-white hover:bg-rose-700'
+                }`}
             >
               {isTogglingCampaign
                 ? 'Updating...'
@@ -419,7 +420,7 @@ export default function AdmissionOfficerConsolePage() {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => void fetchApplications(false)}
+            onClick={() => void fetchApplications(false, true)}
             className="text-xs ml-1"
           >
             <RefreshCw className={`w-3.5 h-3.5 mr-1 ${isLoading ? 'animate-spin' : ''}`} />
@@ -497,13 +498,12 @@ export default function AdmissionOfficerConsolePage() {
                       </td>
                       <td className="py-3 px-3">
                         <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                            allVerified
-                              ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                              : totalDocCount === 0
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${allVerified
+                            ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                            : totalDocCount === 0
                               ? 'bg-slate-100 text-slate-500'
                               : 'bg-amber-50 text-amber-800 border border-amber-200'
-                          }`}
+                            }`}
                         >
                           {totalDocCount === 0
                             ? '0 Docs'
@@ -533,17 +533,30 @@ export default function AdmissionOfficerConsolePage() {
                           </button>
                           {(app.status === 'Submitted' ||
                             app.status === 'UnderReview' ||
-                            app.status === 'WaitingList') && (
-                            <button
-                              type="button"
-                              onClick={() => void handleApproveSendToFinance(app)}
-                              disabled={isSubmittingAction}
-                              className="px-2.5 py-1 rounded-lg border border-[#0B1843] text-[#0B1843] hover:bg-[#0B1843]/5 text-[11px] font-bold transition-colors flex items-center gap-1 cursor-pointer"
-                            >
-                              <Send className="w-3 h-3" />
-                              <span>Approve</span>
-                            </button>
-                          )}
+                            app.status === 'WaitingList') && (() => {
+                              const allReady =
+                                app.documents.length > 0 &&
+                                app.documents.every((d) => d.verificationStatus === 'Verified') &&
+                                (app.pathway !== 'Transfer' ||
+                                  !app.transferRecord ||
+                                  app.transferRecord.verificationStatus === 'Verified');
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleApproveSendToFinance(app)}
+                                  disabled={isSubmittingAction || !allReady}
+                                  title={
+                                    allReady
+                                      ? 'Approve and forward to Finance'
+                                      : 'Verify all supporting documents and transfer clearance first'
+                                  }
+                                  className="px-2.5 py-1 rounded-lg border border-[#0B1843] text-[#0B1843] hover:bg-[#0B1843]/5 disabled:opacity-40 disabled:cursor-not-allowed text-[11px] font-bold transition-colors flex items-center gap-1 cursor-pointer"
+                                >
+                                  <Send className="w-3 h-3" />
+                                  <span>{allReady ? 'Approve' : 'Verify First'}</span>
+                                </button>
+                              );
+                            })()}
                         </div>
                       </td>
                     </tr>
@@ -783,8 +796,22 @@ export default function AdmissionOfficerConsolePage() {
                 variant="primary"
                 size="sm"
                 onClick={() => void handleApproveSendToFinance(selectedApp)}
-                disabled={isSubmittingAction}
-                className="text-xs bg-[#0B1843] hover:bg-[#07102E] text-white flex items-center gap-1.5 shadow-sm font-semibold"
+                disabled={
+                  isSubmittingAction ||
+                  !['Submitted', 'UnderReview', 'WaitingList'].includes(selectedApp.status) ||
+                  selectedApp.documents.length === 0 ||
+                  !selectedApp.documents.every((d) => d.verificationStatus === 'Verified') ||
+                  (selectedApp.pathway === 'Transfer' &&
+                    !!selectedApp.transferRecord &&
+                    selectedApp.transferRecord.verificationStatus !== 'Verified')
+                }
+                title={
+                  selectedApp.documents.length > 0 &&
+                    selectedApp.documents.every((d) => d.verificationStatus === 'Verified')
+                    ? 'Approve and forward to Finance'
+                    : 'Click Verify All Documents before sending to Finance'
+                }
+                className="text-xs bg-[#0B1843] hover:bg-[#07102E] text-white flex items-center gap-1.5 shadow-sm font-semibold disabled:opacity-45"
               >
                 <Send className="w-3.5 h-3.5" />
                 <span>Approve &amp; Send to Finance</span>

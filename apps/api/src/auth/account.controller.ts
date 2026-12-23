@@ -16,6 +16,7 @@ import {
   type ResetPasswordDto,
   ActorCode,
   Errors,
+  getActorDisplayName,
 } from '@mafed/shared';
 
 @Controller('accounts')
@@ -28,7 +29,7 @@ export class AccountController {
     private readonly audit: AuditLogService,
     @Optional() private readonly rateLimiter?: RateLimiterService,
     @Optional() private readonly mailer?: IamMailerService,
-  ) {}
+  ) { }
 
   /**
    * Inspect an activation/recovery token before setting password (does NOT consume token)
@@ -81,7 +82,11 @@ export class AccountController {
         canRequestNew:
           Boolean(tokenRecord) &&
           tokenRecord!.purpose === 'Activation' &&
-          (account?.status === 'PendingActivation' || account?.status === 'Invited'),
+          (account?.status === 'PendingActivation' ||
+            account?.status === 'Invited' ||
+            (account?.status === 'Active' &&
+              Boolean((account as any)?.mustChangePassword) &&
+              !(account as any)?.activatedAt)),
         reason:
           code === 'ACCOUNT_ALREADY_ACTIVE'
             ? 'This account is already activated. Sign in with your username and password.'
@@ -187,39 +192,37 @@ export class AccountController {
       });
     });
 
-    if (typeof (this.prisma as any).activationToken?.updateMany === 'function') {
-      await this.prisma.activationToken.updateMany({
-        where: { userId: user.id, consumedAt: null },
-        data: { consumedAt: now },
-      });
-    }
-
-    if (typeof (this.sessionService as any)?.revokeAllUserSessions === 'function') {
-      await this.sessionService.revokeAllUserSessions(user.id, 'AccountActivated');
-    }
-
-    await this.audit.log({
-      entityType: 'UserAccount',
-      entityId: user.id,
-      eventCategory: 'Auth',
-      action: 'ACCOUNT_ACTIVATED',
-      actorCode: user.actorCode as ActorCode,
-      actorUserId: user.id,
-      afterState: { status: 'Active' },
-    });
-
     const activatedUser = tokenRecord?.user as any;
-    const confirmPerson = activatedUser?.personId
-      ? await this.prisma.person.findUnique({ where: { id: activatedUser.personId }, select: { firstName: true, lastName: true } })
-      : null;
+    const [confirmPerson] = await Promise.all([
+      activatedUser?.personId
+        ? this.prisma.person.findUnique({ where: { id: activatedUser.personId }, select: { firstName: true, lastName: true, primaryEmail: true } })
+        : null,
+      typeof (this.prisma as any).activationToken?.updateMany === 'function'
+        ? this.prisma.activationToken.updateMany({
+          where: { userId: user.id, consumedAt: null },
+          data: { consumedAt: now },
+        })
+        : null,
+      typeof (this.sessionService as any)?.revokeAllUserSessions === 'function'
+        ? this.sessionService.revokeAllUserSessions(user.id, 'AccountActivated')
+        : null,
+      this.audit.log({
+        entityType: 'UserAccount',
+        entityId: user.id,
+        eventCategory: 'Auth',
+        action: 'ACCOUNT_ACTIVATED',
+        actorCode: user.actorCode as ActorCode,
+        actorUserId: user.id,
+        afterState: { status: 'Active' },
+      }),
+    ]);
     const confirmName = [confirmPerson?.firstName, confirmPerson?.lastName].filter(Boolean).join(' ');
-    // Teachers and parents / guardians: confirm activation to the registered address (never includes a password).
-    const confirmRole =
-      user.actorCode === ActorCode.ACT_08 ? 'Teacher' : user.actorCode === ActorCode.ACT_12 ? 'Parent / Guardian' : null;
-    if (this.mailer && confirmRole && activatedUser?.email) {
+    const confirmEmail = (activatedUser?.email || confirmPerson?.primaryEmail || '').trim();
+    const confirmRole = user.actorCode ? getActorDisplayName(user.actorCode as ActorCode) : 'Mafed Academy User';
+    if (this.mailer && confirmEmail && confirmEmail.includes('@')) {
       void this.mailer
         .sendAccountActivatedConfirmation({
-          toEmail: activatedUser.email,
+          toEmail: confirmEmail,
           fullName: confirmName || activatedUser.username,
           username: activatedUser.username,
           roleTitle: confirmRole,
@@ -258,7 +261,11 @@ export class AccountController {
       },
     });
     const user = record?.user;
-    if (!record || record.purpose !== 'Activation' || !user || (user.status !== 'PendingActivation' && user.status !== 'Invited')) {
+    const canRenew =
+      user?.status === 'PendingActivation' ||
+      user?.status === 'Invited' ||
+      (user?.status === 'Active' && Boolean((user as any)?.mustChangePassword) && !(user as any)?.activatedAt);
+    if (!record || record.purpose !== 'Activation' || !user || !canRenew) {
       throw Errors.validation('A new link cannot be sent for this account. Contact the school office.', undefined, 'RENEW_NOT_ALLOWED');
     }
     const toEmail = (user.email || user.person?.primaryEmail || '').trim();
@@ -269,10 +276,6 @@ export class AccountController {
     });
     if (recent) throw Errors.conflict('A new link was sent less than 2 minutes ago. Check your inbox (and spam folder).', 'INVITATION_RECENTLY_SENT');
 
-    await this.prisma.activationToken.updateMany({
-      where: { userId: user.id, purpose: 'Activation', consumedAt: null },
-      data: { consumedAt: new Date() },
-    });
     const { rawToken, tokenHash, expiresAt } = this.accountService.generateSecureToken(72);
     const created = await this.prisma.activationToken.create({
       data: { userId: user.id, tokenHash, purpose: 'Activation', channel: 'Email', expiresAt },
@@ -280,16 +283,23 @@ export class AccountController {
     });
     const mail = this.mailer
       ? await this.mailer.sendActivationInvite({
-          toEmail,
-          fullName: [user.person?.firstName, user.person?.lastName].filter(Boolean).join(' ') || user.username,
-          username: user.username,
-          roleTitle: user.userRoles?.[0]?.role?.name || 'Mafed Academy user',
-          activationToken: rawToken,
-          expiresAt,
-          purpose: 'Activation',
-        })
+        toEmail,
+        fullName: [user.person?.firstName, user.person?.lastName].filter(Boolean).join(' ') || user.username,
+        username: user.username,
+        roleTitle: user.userRoles?.[0]?.role?.name || 'Mafed Academy user',
+        activationToken: rawToken,
+        expiresAt,
+        purpose: 'Activation',
+      })
       : { sent: false, status: 'SMTP_NOT_CONFIGURED' as const };
-    if (!mail.sent) {
+    // Only invalidate prior live activation tokens AFTER the replacement email was accepted by SMTP.
+    // If SMTP fails, consume only the newly minted failed token so the user isn't locked out.
+    if (mail.sent) {
+      await this.prisma.activationToken.updateMany({
+        where: { userId: user.id, purpose: 'Activation', consumedAt: null, id: { not: created.id } },
+        data: { consumedAt: new Date() },
+      });
+    } else {
       await this.prisma.activationToken.update({ where: { id: created.id }, data: { consumedAt: new Date() } });
     }
     await this.audit.log({
@@ -372,8 +382,9 @@ export class AccountController {
       user.status === 'PendingActivation' || user.status === 'Invited' ? 'Activation' : 'Recovery';
 
     await this.prisma.$transaction(async (tx) => {
+      // Only retire prior tokens of the same purpose so a forgot-password request never kills a pending activation link.
       await tx.activationToken.updateMany({
-        where: { userId: user.id, consumedAt: null },
+        where: { userId: user.id, purpose, consumedAt: null },
         data: { consumedAt: new Date() },
       });
       await tx.activationToken.create({
@@ -402,15 +413,19 @@ export class AccountController {
       const fullName =
         `${user.person?.firstName ?? ''} ${user.person?.lastName ?? ''}`.trim() || user.username;
       const roleTitle = user.userRoles?.[0]?.role?.name || 'Institutional Staff';
-      await this.mailer.sendActivationInvite({
-        toEmail,
-        fullName,
-        username: user.username,
-        roleTitle,
-        activationToken: rawToken,
-        expiresAt,
-        purpose,
-      });
+      // The answer never says whether an email went out, so it does not wait for the mail server either; the
+      // mailer records every delivery and failure.
+      void this.mailer
+        .sendActivationInvite({
+          toEmail,
+          fullName,
+          username: user.username,
+          roleTitle,
+          activationToken: rawToken,
+          expiresAt,
+          purpose,
+        })
+        .catch(() => undefined);
     }
 
     return uniformResponse;
@@ -480,23 +495,42 @@ export class AccountController {
       }),
     ]);
 
-    if (typeof (this.prisma as any).activationToken?.updateMany === 'function') {
-      await this.prisma.activationToken.updateMany({
-        where: { userId: user.id, consumedAt: null },
-        data: { consumedAt: now },
-      });
+    const sendsNotice = this.mailer && typeof this.mailer.sendPasswordChangedNotice === 'function';
+    const [resetUser] = await Promise.all([
+      sendsNotice
+        ? this.prisma.userAccount
+          .findUnique({
+            where: { id: user.id },
+            select: { email: true, username: true, person: { select: { firstName: true, lastName: true, primaryEmail: true } } },
+          })
+          .catch(() => null)
+        : null,
+      typeof (this.prisma as any).activationToken?.updateMany === 'function'
+        ? this.prisma.activationToken.updateMany({
+          where: { userId: user.id, consumedAt: null },
+          data: { consumedAt: now },
+        })
+        : null,
+      this.sessionService.revokeAllUserSessions(user.id, 'PasswordReset'),
+      this.audit.log({
+        entityType: 'UserAccount',
+        entityId: user.id,
+        eventCategory: 'Auth',
+        action: 'PASSWORD_RESET_COMPLETED',
+        actorCode: user.actorCode as ActorCode,
+        actorUserId: user.id,
+      }),
+    ]);
+
+    if (this.mailer && sendsNotice) {
+      const notifyEmail = (resetUser?.email || resetUser?.person?.primaryEmail || '').trim();
+      if (notifyEmail) {
+        const fullName = `${resetUser?.person?.firstName ?? ''} ${resetUser?.person?.lastName ?? ''}`.trim() || resetUser?.username || 'User';
+        void this.mailer
+          .sendPasswordChangedNotice({ toEmail: notifyEmail, fullName, username: resetUser?.username || '', source: 'password_reset' })
+          .catch(() => undefined);
+      }
     }
-
-    await this.sessionService.revokeAllUserSessions(user.id, 'PasswordReset');
-
-    await this.audit.log({
-      entityType: 'UserAccount',
-      entityId: user.id,
-      eventCategory: 'Auth',
-      action: 'PASSWORD_RESET_COMPLETED',
-      actorCode: user.actorCode as ActorCode,
-      actorUserId: user.id,
-    });
 
     return {
       success: true,

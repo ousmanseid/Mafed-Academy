@@ -8,13 +8,14 @@ import { PaymentAllocationService } from '../../src/finance/payment-allocation.s
 import { ReceiptService } from '../../src/finance/receipt.service.js';
 import { RefundAdjustmentService } from '../../src/finance/refund-adjustment.service.js';
 import { Prisma } from '@prisma/client';
+import { executeRawMock } from './saved-periods.js';
 import { OutboxEventType } from '@mafed/shared';
 import * as crypto from 'crypto';
 
 
 // Invoice generation runs under an advisory lock and numbers invoices from the database.
 function addInvoicingMocks(mockPrisma: any, created: any[]) {
-  mockPrisma.$executeRaw = vi.fn().mockResolvedValue(1);
+  mockPrisma.$executeRaw = executeRawMock();
   mockPrisma.$queryRaw = vi.fn().mockResolvedValue([{ n: 0 }]);
   mockPrisma.studentEnrollment = {
     findFirst: vi.fn().mockResolvedValue({ id: 'enr-99' }),
@@ -55,6 +56,7 @@ describe('MOD-10 Finance & Student Billing Integration Suite (WF-14, IC-07..IC-1
       $transaction: vi.fn(async (cb) => cb(mockPrisma)),
       // Row locks (SELECT ... FOR UPDATE) taken while a tariff is proposed or changed.
       $queryRaw: vi.fn().mockResolvedValue([{ id: 'locked' }]),
+      $executeRaw: vi.fn().mockResolvedValue(1),
       academicYear: {
         findUnique: vi.fn().mockResolvedValue({ id: 'ay-2026', code: '2026/27', name: '2026/27 Academic Year' }),
       },
@@ -99,6 +101,7 @@ describe('MOD-10 Finance & Student Billing Integration Suite (WF-14, IC-07..IC-1
       paymentAllocation: {
         findMany: vi.fn(),
         create: vi.fn(),
+        createMany: vi.fn(),
       },
       receipt: {
         findUnique: vi.fn(),
@@ -109,6 +112,7 @@ describe('MOD-10 Finance & Student Billing Integration Suite (WF-14, IC-07..IC-1
         findUnique: vi.fn(),
         create: vi.fn(),
         update: vi.fn(),
+        aggregate: vi.fn().mockResolvedValue({ _sum: { amountEtb: null } }),
       },
       adjustment: {
         create: vi.fn(),
@@ -255,10 +259,10 @@ describe('MOD-10 Finance & Student Billing Integration Suite (WF-14, IC-07..IC-1
     mockPrisma.feeItem.findMany.mockResolvedValue([
       { id: 'fi-1500', category: 'Tuition', description: null, gradeId: null, amountEtb: new Prisma.Decimal(1500), isRecurringPeriodized: true },
     ]);
-    mockPrisma.invoice.create.mockImplementation(async ({ data }: any) => ({ id: 'inv-100', ...data }));
+    mockPrisma.invoice.create.mockImplementation(async ({ data }: any) => ({ id: '00000000-0000-4000-8000-0000000001c0', ...data }));
     mockPrisma.monthlyObligation.findMany.mockImplementationOnce(async () => createdObligations);
     mockPrisma.invoice.findUnique.mockImplementationOnce(async () => ({
-      id: 'inv-100',
+      id: '00000000-0000-4000-8000-0000000001c0',
       invoiceNumber: 'INV-2026-000001',
       studentEnrollmentId: 'enr-99',
       totalAmountEtb: new Prisma.Decimal(15000),
@@ -287,7 +291,7 @@ describe('MOD-10 Finance & Student Billing Integration Suite (WF-14, IC-07..IC-1
     // Stage 4: Initiate Payment (P-6, BR-007, TC-043)
     // -------------------------------------------------------------
     mockPrisma.payment.create.mockResolvedValue({
-      id: 'pay-500',
+      id: '00000000-0000-4000-8000-0000000005a0',
       studentId: 'student-99',
       provider: 'telebirr',
       amount: new Prisma.Decimal(2500), // Covers 1st month (1500) and partial 2nd month (1000)
@@ -305,7 +309,7 @@ describe('MOD-10 Finance & Student Billing Integration Suite (WF-14, IC-07..IC-1
       'parent-1',
     );
 
-    expect(initResult.paymentId).toBe('pay-500');
+    expect(initResult.paymentId).toBe('00000000-0000-4000-8000-0000000005a0');
     expect(initResult.status).toBe('Initiated'); // P-6: zero balance impact
 
     // -------------------------------------------------------------
@@ -314,7 +318,7 @@ describe('MOD-10 Finance & Student Billing Integration Suite (WF-14, IC-07..IC-1
     const timestamp = new Date().toISOString();
     const appSecret = 'telebirr-enterprise-secret-key-prod-2026';
     const callbackPayload = {
-      outTradeNo: 'pay-500',
+      outTradeNo: '00000000-0000-4000-8000-0000000005a0',
       totalAmount: '2500',
       tradeDate: timestamp,
       tradeNo: 'TLB-777123',
@@ -323,7 +327,7 @@ describe('MOD-10 Finance & Student Billing Integration Suite (WF-14, IC-07..IC-1
     const signature = telebirrAdapter.generateSignature(callbackPayload, appSecret);
 
     mockPrisma.payment.findUnique.mockResolvedValue({
-      id: 'pay-500',
+      id: '00000000-0000-4000-8000-0000000005a0',
       studentId: 'student-99',
       provider: 'telebirr',
       amount: new Prisma.Decimal(2500),
@@ -332,7 +336,7 @@ describe('MOD-10 Finance & Student Billing Integration Suite (WF-14, IC-07..IC-1
 
     mockPrisma.payment.findFirst.mockResolvedValue(null); // No replay attack
     mockPrisma.payment.update.mockResolvedValue({
-      id: 'pay-500',
+      id: '00000000-0000-4000-8000-0000000005a0',
       status: 'Verified',
       providerReference: 'TLB-777123',
     });
@@ -353,7 +357,7 @@ describe('MOD-10 Finance & Student Billing Integration Suite (WF-14, IC-07..IC-1
     // Stage 6: Allocate Payment Across Obligations (IC-08, IC-09, P-7, TC-045)
     // -------------------------------------------------------------
     mockPrisma.payment.findUnique.mockResolvedValue({
-      id: 'pay-500',
+      id: '00000000-0000-4000-8000-0000000005a0',
       status: 'Verified',
       amount: new Prisma.Decimal(2500),
       paymentAllocations: [],
@@ -361,29 +365,25 @@ describe('MOD-10 Finance & Student Billing Integration Suite (WF-14, IC-07..IC-1
 
     mockPrisma.monthlyObligation.findUnique
       .mockResolvedValueOnce({
-        id: 'ob-1',
+        id: '00000000-0000-4000-8000-0000000000d1',
         periodNo: 1,
         periodLabel: 'Meskerem (Month 1)',
         amountDue: new Prisma.Decimal(1500),
         amountAllocated: new Prisma.Decimal(0),
       })
       .mockResolvedValueOnce({
-        id: 'ob-2',
+        id: '00000000-0000-4000-8000-0000000000d2',
         periodNo: 2,
         periodLabel: 'Tikimt (Month 2)',
         amountDue: new Prisma.Decimal(1500),
         amountAllocated: new Prisma.Decimal(0),
       });
 
-    mockPrisma.paymentAllocation.create
-      .mockResolvedValueOnce({ id: 'alloc-1' })
-      .mockResolvedValueOnce({ id: 'alloc-2' });
-
     const allocResult = await paymentAllocationService.allocatePayment(
-      'pay-500',
+      '00000000-0000-4000-8000-0000000005a0',
       [
-        { obligationId: 'ob-1', amountEtb: 1500 }, // Full allocation -> Paid
-        { obligationId: 'ob-2', amountEtb: 1000 }, // Partial allocation -> PartiallyPaid
+        { obligationId: '00000000-0000-4000-8000-0000000000d1', amountEtb: 1500 }, // Full allocation -> Paid
+        { obligationId: '00000000-0000-4000-8000-0000000000d2', amountEtb: 1000 }, // Partial allocation -> PartiallyPaid
       ],
       'accountant-1',
     );
@@ -398,19 +398,19 @@ describe('MOD-10 Finance & Student Billing Integration Suite (WF-14, IC-07..IC-1
     // Stage 7: Official ETB Receipt Issuance (IC-13, EV-08, TC-045)
     // -------------------------------------------------------------
     mockPrisma.payment.findUnique.mockResolvedValue({
-      id: 'pay-500',
+      id: '00000000-0000-4000-8000-0000000005a0',
       studentId: 'student-99',
       status: 'Allocated',
       amount: new Prisma.Decimal(2500),
       receipt: null,
       paymentAllocations: [
         {
-          obligationId: 'ob-1',
+          obligationId: '00000000-0000-4000-8000-0000000000d1',
           amount: new Prisma.Decimal(1500),
           obligation: { periodNo: 1, periodLabel: 'Meskerem' },
         },
         {
-          obligationId: 'ob-2',
+          obligationId: '00000000-0000-4000-8000-0000000000d2',
           amount: new Prisma.Decimal(1000),
           obligation: { periodNo: 2, periodLabel: 'Tikimt' },
         },
@@ -428,7 +428,7 @@ describe('MOD-10 Finance & Student Billing Integration Suite (WF-14, IC-07..IC-1
       ...data,
     }));
 
-    const receipt = await receiptService.issueReceipt({ paymentId: 'pay-500' }, 'accountant-1');
+    const receipt = await receiptService.issueReceipt({ paymentId: '00000000-0000-4000-8000-0000000005a0' }, 'accountant-1');
 
     expect(receipt.receiptNumber).toMatch(/^RCT-\d{4}-000011$/);
     expect(receipt.amountEtb).toBe(2500);
@@ -445,21 +445,21 @@ describe('MOD-10 Finance & Student Billing Integration Suite (WF-14, IC-07..IC-1
     // Stage 8: Dual-Control Refund Review (BR-024, SC-06, SC-29, TC-046)
     // -------------------------------------------------------------
     mockPrisma.payment.findUnique.mockResolvedValue({
-      id: 'pay-500',
+      id: '00000000-0000-4000-8000-0000000005a0',
       status: 'Receipted',
       amount: new Prisma.Decimal(2500),
       refunds: [],
     });
 
     mockPrisma.refund.create.mockImplementation(async ({ data }: any) => ({
-      id: 'ref-1',
+      id: '00000000-0000-4000-8000-0000000000b1',
       ...data,
       createdAt: new Date(),
     }));
 
     const refundReq = await refundAdjustmentService.requestRefund(
       {
-        paymentId: 'pay-500',
+        paymentId: '00000000-0000-4000-8000-0000000005a0',
         amountEtb: 1000,
         reason: 'Overpayment adjustment requested for Tikimt fee',
       },
@@ -470,16 +470,16 @@ describe('MOD-10 Finance & Student Billing Integration Suite (WF-14, IC-07..IC-1
 
     // Separation of duties: requester cannot approve
     mockPrisma.refund.findUnique.mockResolvedValue({
-      id: 'ref-1',
+      id: '00000000-0000-4000-8000-0000000000b1',
       status: 'Pending',
       requestedByUserId: 'accountant-1',
       amountEtb: new Prisma.Decimal(1000),
-      payment: { id: 'pay-500', amount: new Prisma.Decimal(2500) },
+      payment: { id: '00000000-0000-4000-8000-0000000005a0', amount: new Prisma.Decimal(2500) },
     });
 
     await expect(
       refundAdjustmentService.reviewRefund(
-        { refundId: 'ref-1', decision: 'Approve' },
+        { refundId: '00000000-0000-4000-8000-0000000000b1', decision: 'Approve' },
         'accountant-1', // Attempted self-approval
       ),
     ).rejects.toThrow(/Requester cannot approve their own refund/);
@@ -487,8 +487,8 @@ describe('MOD-10 Finance & Student Billing Integration Suite (WF-14, IC-07..IC-1
     // Approved by Director (this payment has no allocations left to reverse in the mock ledger)
     mockPrisma.paymentAllocation.findMany.mockResolvedValue([]);
     mockPrisma.refund.update.mockResolvedValue({
-      id: 'ref-1',
-      paymentId: 'pay-500',
+      id: '00000000-0000-4000-8000-0000000000b1',
+      paymentId: '00000000-0000-4000-8000-0000000005a0',
       status: 'Approved',
       amountEtb: new Prisma.Decimal(1000),
       reason: 'Overpayment adjustment requested',
@@ -498,7 +498,7 @@ describe('MOD-10 Finance & Student Billing Integration Suite (WF-14, IC-07..IC-1
     });
 
     const refundApproved = await refundAdjustmentService.reviewRefund(
-      { refundId: 'ref-1', decision: 'Approve' },
+      { refundId: '00000000-0000-4000-8000-0000000000b1', decision: 'Approve' },
       'director-1',
     );
     expect(refundApproved.status).toBe('Approved');
@@ -510,12 +510,12 @@ describe('MOD-10 Finance & Student Billing Integration Suite (WF-14, IC-07..IC-1
     mockPrisma.$queryRaw = vi.fn().mockResolvedValue([]);
     mockPrisma.invoice.update = vi.fn().mockResolvedValue({});
     mockPrisma.invoice.findUnique.mockResolvedValue({
-      id: 'inv-100',
+      id: '00000000-0000-4000-8000-0000000001c0',
       status: 'PartiallyPaid',
       totalAmountEtb: new Prisma.Decimal(15000),
       adjustments: [],
       monthlyObligations: [
-        { id: 'ob-2', periodNo: 2, amountDue: new Prisma.Decimal(1500), amountAllocated: new Prisma.Decimal(1000), status: 'PartiallyPaid' },
+        { id: '00000000-0000-4000-8000-0000000000d2', periodNo: 2, amountDue: new Prisma.Decimal(1500), amountAllocated: new Prisma.Decimal(1000), status: 'PartiallyPaid' },
       ],
     });
 
@@ -527,8 +527,8 @@ describe('MOD-10 Finance & Student Billing Integration Suite (WF-14, IC-07..IC-1
 
     const adjustment = await refundAdjustmentService.createAdjustment(
       {
-        invoiceId: 'inv-100',
-        obligationId: 'ob-2',
+        invoiceId: '00000000-0000-4000-8000-0000000001c0',
+        obligationId: '00000000-0000-4000-8000-0000000000d2',
         adjustmentType: 'Waiver',
         amountEtb: 500,
         reason: 'Board scholarship fee waiver granted for outstanding balance',
@@ -540,7 +540,7 @@ describe('MOD-10 Finance & Student Billing Integration Suite (WF-14, IC-07..IC-1
     expect(adjustment.amountEtb).toBe(500);
     // The waiver removes the unpaid 500 ETB; the 1,000 ETB already received stays, so the period is settled.
     expect(mockPrisma.monthlyObligation.update).toHaveBeenCalledWith({
-      where: { id: 'ob-2' },
+      where: { id: '00000000-0000-4000-8000-0000000000d2' },
       data: { amountDue: new Prisma.Decimal('1000.00'), status: 'Paid' },
     });
   });

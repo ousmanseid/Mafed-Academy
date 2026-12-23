@@ -1,6 +1,8 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react';
+import { showThenRefresh } from '@/lib/client-cache';
+import { toast } from '@/lib/toast';
 import { BookOpen, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
@@ -53,24 +55,25 @@ export function StudentCoursesPanel({ studentId, onChanged }: { studentId: strin
   const [semester, setSemester] = useState<'Both' | 'Semester 1' | 'Semester 2'>('Both');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
+  const seq = useRef(0);
   const load = useCallback(async () => {
+    const mine = ++seq.current;
     const q = yearId ? `?academicYearId=${encodeURIComponent(yearId)}` : '';
     try {
-      const res = await fetch(`/api/v1/registrar/students/${encodeURIComponent(studentId)}/courses${q}`, {
-        credentials: 'include',
-        cache: 'no-store',
-      });
-      const json = await res.json().catch(() => null);
-      if (res.ok && json?.data) {
-        setData(json.data);
-        if (!yearId) setYearId(json.data.enrollment.academicYearId);
-      } else {
-        setMessage({ ok: false, text: extractApiError(json, 'Courses could not be loaded.') });
-      }
+      const res = await showThenRefresh<any>(
+        `/api/v1/registrar/students/${encodeURIComponent(studentId)}/courses${q}`,
+        (json) => {
+          if (mine !== seq.current || !json?.data) return;
+          setData(json.data);
+          if (!yearId) setYearId(json.data.enrollment.academicYearId);
+          setLoading(false);
+        },
+        { fresh: true, fallbackError: 'Courses could not be loaded.' },
+      );
+      if (mine === seq.current && !res.ok) toast.error(res.error);
     } finally {
-      setLoading(false);
+      if (mine === seq.current) setLoading(false);
     }
   }, [studentId, yearId]);
 
@@ -93,7 +96,6 @@ export function StudentCoursesPanel({ studentId, onChanged }: { studentId: strin
   const add = async () => {
     if (!data || !chosen) return;
     setBusy(true);
-    setMessage(null);
     try {
       const res = await fetch(`/api/v1/registrar/students/${encodeURIComponent(studentId)}/courses`, {
         method: 'POST',
@@ -107,11 +109,11 @@ export function StudentCoursesPanel({ studentId, onChanged }: { studentId: strin
       });
       const json = await res.json().catch(() => null);
       if (!res.ok || json?.success === false) {
-        setMessage({ ok: false, text: extractApiError(json, 'The course could not be added.') });
+        toast.error(extractApiError(json, 'The course could not be added.'));
         return;
       }
       const text = `Added ${chosen.name} (${(json.data.added as string[]).join(', ')}).`;
-      setMessage({ ok: true, text });
+      toast.success(text);
       setSubjectId('');
       onChanged?.(text);
       await load();
@@ -123,7 +125,6 @@ export function StudentCoursesPanel({ studentId, onChanged }: { studentId: strin
   const drop = async (r: CoursesData['registered'][number]) => {
     if (!window.confirm(`Remove ${r.name} (${r.semester}) from this student's courses?`)) return;
     setBusy(true);
-    setMessage(null);
     try {
       const res = await fetch(
         `/api/v1/registrar/students/${encodeURIComponent(studentId)}/courses/${encodeURIComponent(r.registrationId)}`,
@@ -131,11 +132,11 @@ export function StudentCoursesPanel({ studentId, onChanged }: { studentId: strin
       );
       const json = await res.json().catch(() => null);
       if (!res.ok || json?.success === false) {
-        setMessage({ ok: false, text: extractApiError(json, 'The course could not be removed.') });
+        toast.error(extractApiError(json, 'The course could not be removed.'));
         return;
       }
       const text = `Removed ${r.name} (${r.semester}).`;
-      setMessage({ ok: true, text });
+      toast.success(text);
       onChanged?.(text);
       await load();
     } finally {
@@ -154,11 +155,6 @@ export function StudentCoursesPanel({ studentId, onChanged }: { studentId: strin
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
         </button>
       </div>
-      {message && (
-        <div className={`p-2 rounded-lg border font-semibold ${message.ok ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-rose-50 border-rose-200 text-rose-900'}`}>
-          {message.text}
-        </div>
-      )}
       {loading && !data && <p className="text-slate-500">Loading courses…</p>}
       {data && (
         <>

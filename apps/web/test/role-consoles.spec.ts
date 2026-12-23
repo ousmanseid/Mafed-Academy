@@ -25,7 +25,6 @@ import StudentPortalPage from '../src/app/(authenticated)/student/page';
 import ParentPortalPage from '../src/app/(authenticated)/parent/page';
 import ItSupportConsolePage from '../src/app/(authenticated)/it-support/page';
 import SchoolBoardConsolePage from '../src/app/(authenticated)/board/page';
-import AuditorInspectorConsolePage from '../src/app/(authenticated)/auditor/page';
 import DashboardPortalHubPage from '../src/app/(authenticated)/dashboard/page';
 import ApplicantDashboardPage from '../src/app/(authenticated)/applicant/page';
 import LoginPage from '../src/app/(public)/login/page';
@@ -47,7 +46,8 @@ describe('C266 - Institutional Role Consoles & Interactive Modals Suite (ACT-01.
       expect(html).toContain('Welcome back');
       // Visible text never shows raw actor codes (attribute values such as <option value> may).
       expect(html.replace(/<[^>]+>/g, ' ')).not.toMatch(/ACT-\d{2}/);
-      expect(html).toContain('Create User');
+      expect(html).not.toContain('Create User');
+      expect(html).not.toContain('Create Admin');
       expect(html).not.toContain('Create New Actor');
     });
 
@@ -157,11 +157,6 @@ describe('C266 - Institutional Role Consoles & Interactive Modals Suite (ACT-01.
       // ZERO-MOCK: the board page renders quarterly figures only when the
       // authoritative API supplies them; SSR without live data is intentionally empty.
       expect(SchoolBoardConsolePage).toBeTypeOf('function');
-    });
-
-    it('renders Auditor & Inspector Console with statutory compliance checklist', () => {
-      const html = renderToStaticMarkup(React.createElement(AuditorInspectorConsolePage));
-      expect(html).toContain('Querying PostgreSQL immutable audit log and financial controls');
     });
 
     it('renders Public Applicant Portal with application tracker and uploads', () => {

@@ -10,28 +10,34 @@ import {
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { useSuperAdminStore } from '@/lib/use-superadmin-store';
+import { toast } from '@/lib/toast';
 
 export default function AccountLockoutsPage() {
   const { lockouts, recentFailures, sessions, releaseLockout, revokeSession } = useSuperAdminStore();
-  const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  const [pending, setPending] = useState<string | null>(null);
+  const errorText = (res: any, fallback: string) => res?.error?.message || res?.message || (typeof res?.error === 'string' ? res.error : fallback);
 
   const handleUnlock = async (userId: string, username: string) => {
-    setNotice(null);
-    const res = await releaseLockout(userId);
-    if (res?.success) {
-      setNotice({ type: 'success', text: `Unlocked account ${username} and cleared failed login counter.` });
-    } else {
-      setNotice({ type: 'error', text: res?.message || res?.error || `Failed to unlock ${username}.` });
+    setPending(userId);
+    try {
+      const res = await releaseLockout(userId);
+      if (res?.success) toast.success(`Unlocked ${username} and cleared the failed sign-in counter.`);
+      else toast.error(errorText(res, `Could not unlock ${username}.`));
+    } finally {
+      setPending(null);
     }
   };
 
-  const handleRevokeSession = async (sessionId: string) => {
-    setNotice(null);
-    const res = await revokeSession(sessionId);
-    if (res?.success) {
-      setNotice({ type: 'success', text: `Session ${sessionId.slice(0, 8)} revoked immediately.` });
-    } else {
-      setNotice({ type: 'error', text: res?.message || res?.error || 'Failed to revoke session.' });
+  const handleRevokeSession = async (sessionId: string, who: string) => {
+    if (!window.confirm(`Sign ${who} out of this session now?`)) return;
+    setPending(sessionId);
+    try {
+      const res = await revokeSession(sessionId);
+      if (res?.success) toast.success(`${who} was signed out of that session.`);
+      else toast.error(errorText(res, 'The session was not revoked.'));
+    } finally {
+      setPending(null);
     }
   };
 
@@ -49,21 +55,6 @@ export default function AccountLockoutsPage() {
           Automated lockouts triggered after 5 consecutive failed Argon2id attempts and live PostgreSQL session registry
         </p>
       </div>
-
-      {notice && (
-        <div
-          className={`p-3.5 rounded-xl border text-xs flex items-center justify-between ${
-            notice.type === 'success'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-              : 'bg-rose-50 border-rose-200 text-rose-800'
-          }`}
-        >
-          <span>{notice.text}</span>
-          <button onClick={() => setNotice(null)} className="font-bold hover:underline">
-            Dismiss
-          </button>
-        </div>
-      )}
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <Card className="p-4 bg-white border-stitch-border">
@@ -132,7 +123,7 @@ export default function AccountLockoutsPage() {
                     <td className="p-3.5 text-slate-700">{l.fullName}</td>
                     <td className="p-3.5">
                       <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-800">
-                        {l.roleCode || '—'}
+                        {l.roleCode ? getActorDisplayName(l.roleCode, l.roleCode) : '—'}
                       </span>
                     </td>
                     <td className="p-3.5 font-mono font-bold text-red-600">{l.failedLoginCount} / 5</td>
@@ -144,11 +135,12 @@ export default function AccountLockoutsPage() {
                       {l.status === 'Locked' || l.failedLoginCount > 0 ? (
                         <button
                           type="button"
+                          disabled={pending === l.userId}
                           onClick={() => handleUnlock(l.userId, l.username)}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-stitch-primary text-white font-bold hover:bg-stitch-primary-600 text-xs shadow-2xs"
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-stitch-primary text-white font-bold hover:bg-stitch-primary-600 text-xs shadow-2xs disabled:opacity-50"
                         >
                           <Unlock className="w-3.5 h-3.5" />
-                          <span>Unlock Account</span>
+                          <span>{pending === l.userId ? 'Unlocking…' : 'Unlock Account'}</span>
                         </button>
                       ) : (
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-bold">
@@ -190,8 +182,11 @@ export default function AccountLockoutsPage() {
               ) : (
                 sessions.map((s) => (
                   <tr key={s.id} className="hover:bg-slate-50/80">
-                    <td className="p-3.5 font-mono font-bold text-slate-800">{s.user?.username || s.userId}</td>
-                    <td className="p-3.5">{getActorDisplayName(s.actorCode, s.actorCode)}</td>
+                    <td className="p-3.5">
+                      <div className="font-bold text-slate-800">{s.fullName || s.username || s.user?.username || s.userId}</div>
+                      {(s.username || s.user?.username) && <div className="text-[10px] font-mono text-slate-500">@{s.username || s.user?.username}</div>}
+                    </td>
+                    <td className="p-3.5">{getActorDisplayName(s.actorCode, 'User')}</td>
                     <td className="p-3.5 font-mono text-slate-500">{s.ipAddress || '—'}</td>
                     <td className="p-3.5 font-mono text-slate-500">
                       {new Date(s.lastActivityAt).toLocaleString()}
@@ -199,10 +194,11 @@ export default function AccountLockoutsPage() {
                     <td className="p-3.5 text-right">
                       <button
                         type="button"
-                        onClick={() => handleRevokeSession(s.id)}
-                        className="px-2.5 py-1 rounded bg-rose-50 text-rose-700 hover:bg-rose-100 font-bold text-[11px]"
+                        disabled={pending === s.id}
+                        onClick={() => handleRevokeSession(s.id, s.fullName || s.username || s.user?.username || 'This user')}
+                        className="px-2.5 py-1 rounded bg-rose-50 text-rose-700 hover:bg-rose-100 font-bold text-[11px] disabled:opacity-50"
                       >
-                        Revoke Session
+                        {pending === s.id ? 'Revoking…' : 'Revoke Session'}
                       </button>
                     </td>
                   </tr>

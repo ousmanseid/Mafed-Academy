@@ -100,21 +100,23 @@ export class InstitutionalPolicyService {
       throw Errors.validation('Decision summary must be at least 10 characters.');
     }
 
-    const existing = await this.prisma.governanceDecision.findUnique({
-      where: { decisionNumber: dto.decisionNumber },
-    });
+    const [existing, meeting] = await Promise.all([
+      this.prisma.governanceDecision.findUnique({
+        where: { decisionNumber: dto.decisionNumber },
+      }),
+      dto.governanceMeetingId
+        ? this.prisma.governanceMeeting.findUnique({
+            where: { id: dto.governanceMeetingId },
+          })
+        : null,
+    ]);
 
     if (existing) {
       throw Errors.conflict(`Decision with number '${dto.decisionNumber}' already exists.`);
     }
 
-    if (dto.governanceMeetingId) {
-      const meeting = await this.prisma.governanceMeeting.findUnique({
-        where: { id: dto.governanceMeetingId },
-      });
-      if (!meeting) {
-        throw Errors.notFound(`Governance meeting ${dto.governanceMeetingId} not found.`);
-      }
+    if (dto.governanceMeetingId && !meeting) {
+      throw Errors.notFound(`Governance meeting ${dto.governanceMeetingId} not found.`);
     }
 
     return await this.prisma.$transaction(async (tx) => {

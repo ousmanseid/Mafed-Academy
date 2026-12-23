@@ -194,7 +194,7 @@ describe('Notification preferences (Part 4)', () => {
         create: vi.fn(async ({ data }: any) => ({ id: 'notif-1', ...data })),
       };
       prisma.notificationDelivery = {
-        create: vi.fn(async ({ data }: any) => ({ id: `del-${data.channel}`, ...data })),
+        createMany: vi.fn(async ({ data }: any) => ({ count: data.length })),
       };
       dispatcher = new NotificationDispatcherService(prisma, audit);
     });

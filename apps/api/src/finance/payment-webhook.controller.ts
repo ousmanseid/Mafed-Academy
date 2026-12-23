@@ -2,22 +2,25 @@ import {
   Body,
   Controller,
   Get,
-  Headers,
   HttpCode,
   HttpStatus,
   Logger,
+  Optional,
   Post,
-  Req,
   UseGuards,
 } from '@nestjs/common';
 import { SmisAuthzGuard } from '../auth/guards/smis-authz.guard.js';
 import { PublicRoute, RequireActor } from '../auth/decorators/auth.decorators.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
+import { RealtimeService } from '../events/realtime.service.js';
 import { TelebirrAdapter, type TelebirrCallbackPayload } from './telebirr.adapter.js';
 import { CbeBirrAdapter, type CbeBirrCallbackPayload } from './cbe-birr.adapter.js';
 import { ActorCode, Errors } from '@mafed/shared';
 import { Prisma } from '@prisma/client';
+
+const SETTLED_PAYMENT_STATUSES = new Set(['Verified', 'Allocated', 'Receipted', 'Refunded']);
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Enterprise Payment Gateway Webhook Controller
@@ -40,6 +43,7 @@ export class PaymentWebhookController {
     private readonly audit: AuditLogService,
     private readonly telebirrAdapter: TelebirrAdapter,
     private readonly cbeBirrAdapter: CbeBirrAdapter,
+    @Optional() private readonly realtime?: RealtimeService,
   ) { }
 
   /**
@@ -66,24 +70,63 @@ export class PaymentWebhookController {
       },
     });
 
+    const safePaymentId =
+      typeof payload?.outTradeNo === 'string' && UUID_RE.test(payload.outTradeNo)
+        ? payload.outTradeNo
+        : null;
+
     if (!verification.isValid) {
       // Quarantine suspicious callback (SC-18, TC-084)
       await this.prisma.reconciliationRecord.create({
         data: {
-          paymentId: payload.outTradeNo || null,
+          paymentId: safePaymentId,
           discrepancyType: verification.failureReason?.includes('REPLAY')
             ? 'Replay'
             : 'UnmatchedReference',
           status: 'Quarantined',
-          notes: `Telebirr callback quarantined: ${verification.failureReason}`,
+          notes: `Telebirr callback quarantined (${String(payload?.outTradeNo || '').slice(0, 80)}): ${verification.failureReason}`,
         },
       });
 
       throw Errors.validation(`Webhook verification failed: ${verification.failureReason}`);
     }
 
+    // Deduplicate replayed signed events inside the freshness window (TC-044, TC-084)
+    if (
+      payload?.tradeNo &&
+      typeof (this.prisma.providerCallback as any).findFirst === 'function'
+    ) {
+      const priorEvent = await this.prisma.providerCallback.findFirst({
+        where: {
+          provider: 'telebirr',
+          providerEventId: payload.tradeNo,
+          processingOutcome: 'Verified',
+        },
+        select: { id: true },
+      });
+      // Allow current row just inserted above — only treat as replay when another earlier row exists
+      if (priorEvent && priorEvent.id) {
+        const priorCount =
+          typeof (this.prisma.providerCallback as any).count === 'function'
+            ? await (this.prisma.providerCallback as any).count({
+                where: {
+                  provider: 'telebirr',
+                  providerEventId: payload.tradeNo,
+                  processingOutcome: 'Verified',
+                },
+              })
+            : 0;
+        if (priorCount > 1) {
+          return { code: 0, message: 'duplicate_ignored', paymentId: verification.paymentId };
+        }
+      }
+    }
+
     // Process valid verification
-    return await this.prisma.$transaction(async (tx) => {
+    const telebirrResult = await this.prisma.$transaction(async (tx) => {
+      if (typeof (tx as any).$queryRaw === 'function' && UUID_RE.test(verification.paymentId)) {
+        await (tx as any).$queryRaw`SELECT id FROM payment WHERE id = ${verification.paymentId}::uuid FOR UPDATE`;
+      }
       const payment = await tx.payment.findUnique({
         where: { id: verification.paymentId },
       });
@@ -98,6 +141,39 @@ export class PaymentWebhookController {
           },
         });
         throw Errors.notFound(`Payment ${verification.paymentId} not found.`);
+      }
+
+      if (payment.provider && payment.provider !== 'telebirr') {
+        await tx.reconciliationRecord.create({
+          data: {
+            paymentId: payment.id,
+            discrepancyType: 'UnmatchedReference',
+            status: 'Quarantined',
+            notes: `Telebirr callback received for non-Telebirr payment provider ${payment.provider}.`,
+          },
+        });
+        throw Errors.conflict('Payment provider mismatch on webhook callback.');
+      }
+
+      if (payment.currency && payment.currency !== 'ETB') {
+        await tx.reconciliationRecord.create({
+          data: {
+            paymentId: payment.id,
+            discrepancyType: 'AmountMismatch',
+            status: 'Quarantined',
+            notes: `Unexpected currency ${payment.currency} on Telebirr payment.`,
+          },
+        });
+        throw Errors.conflict('Payment currency mismatch on webhook callback.');
+      }
+
+      // Idempotency & downgrade defense: never regress an already settled payment
+      if (SETTLED_PAYMENT_STATUSES.has(payment.status)) {
+        return {
+          code: 0,
+          message: 'already_settled',
+          paymentId: payment.id,
+        };
       }
 
       // Check amount matching
@@ -215,8 +291,27 @@ export class PaymentWebhookController {
         tx,
       );
 
-      return { code: 0, message: 'success', paymentId: updatedPayment.id };
+      return {
+        code: 0,
+        message: 'success',
+        paymentId: updatedPayment.id,
+        _studentId: payment.studentId ?? null,
+        _applicationId: payment.applicationId ?? null,
+      };
     });
+    if ('_studentId' in telebirrResult || '_applicationId' in telebirrResult) {
+      const target = telebirrResult as { code: number; message: string; paymentId: string; _studentId?: string | null; _applicationId?: string | null };
+      const scope = {
+        ...(target._studentId ? { targetStudentId: target._studentId } : {}),
+        ...(target._applicationId ? { targetApplicationId: target._applicationId } : {}),
+        ...(!target._studentId && !target._applicationId ? { broad: true } : {}),
+      };
+      this.realtime?.publish({ domain: 'finance', action: 'PAYMENT_VERIFIED', ...scope });
+      if (target._studentId) this.realtime?.publish({ domain: 'students', action: 'PAYMENT_VERIFIED', targetStudentId: target._studentId });
+      if (target._applicationId) this.realtime?.publish({ domain: 'registrar', action: 'PAYMENT_VERIFIED', targetApplicationId: target._applicationId });
+      return { code: target.code, message: target.message, paymentId: target.paymentId };
+    }
+    return telebirrResult;
   }
 
   /**
@@ -242,22 +337,46 @@ export class PaymentWebhookController {
       },
     });
 
+    const safeCbePaymentId =
+      typeof payload?.merchantTransactionId === 'string' && UUID_RE.test(payload.merchantTransactionId)
+        ? payload.merchantTransactionId
+        : null;
+
     if (!verification.isValid) {
       await this.prisma.reconciliationRecord.create({
         data: {
-          paymentId: payload.merchantTransactionId || null,
+          paymentId: safeCbePaymentId,
           discrepancyType: verification.failureReason?.includes('REPLAY')
             ? 'Replay'
             : 'UnmatchedReference',
           status: 'Quarantined',
-          notes: `CBE Birr callback quarantined: ${verification.failureReason}`,
+          notes: `CBE Birr callback quarantined (${String(payload?.merchantTransactionId || '').slice(0, 80)}): ${verification.failureReason}`,
         },
       });
 
       throw Errors.validation(`Webhook verification failed: ${verification.failureReason}`);
     }
 
-    return await this.prisma.$transaction(async (tx) => {
+    if (
+      payload?.cbeTransactionId &&
+      typeof (this.prisma.providerCallback as any).count === 'function'
+    ) {
+      const priorCount = await (this.prisma.providerCallback as any).count({
+        where: {
+          provider: 'cbe_birr',
+          providerEventId: payload.cbeTransactionId,
+          processingOutcome: 'Verified',
+        },
+      });
+      if (priorCount > 1) {
+        return { status: 'DUPLICATE_IGNORED', paymentId: verification.paymentId };
+      }
+    }
+
+    const cbeResult = await this.prisma.$transaction(async (tx) => {
+      if (typeof (tx as any).$queryRaw === 'function' && UUID_RE.test(verification.paymentId)) {
+        await (tx as any).$queryRaw`SELECT id FROM payment WHERE id = ${verification.paymentId}::uuid FOR UPDATE`;
+      }
       const payment = await tx.payment.findUnique({
         where: { id: verification.paymentId },
       });
@@ -272,6 +391,34 @@ export class PaymentWebhookController {
           },
         });
         throw Errors.notFound(`Payment ${verification.paymentId} not found.`);
+      }
+
+      if (payment.provider && payment.provider !== 'cbe_birr') {
+        await tx.reconciliationRecord.create({
+          data: {
+            paymentId: payment.id,
+            discrepancyType: 'UnmatchedReference',
+            status: 'Quarantined',
+            notes: `CBE Birr callback received for non-CBE payment provider ${payment.provider}.`,
+          },
+        });
+        throw Errors.conflict('Payment provider mismatch on webhook callback.');
+      }
+
+      if (payment.currency && payment.currency !== 'ETB') {
+        await tx.reconciliationRecord.create({
+          data: {
+            paymentId: payment.id,
+            discrepancyType: 'AmountMismatch',
+            status: 'Quarantined',
+            notes: `Unexpected currency ${payment.currency} on CBE Birr payment.`,
+          },
+        });
+        throw Errors.conflict('Payment currency mismatch on webhook callback.');
+      }
+
+      if (SETTLED_PAYMENT_STATUSES.has(payment.status)) {
+        return { status: 'ALREADY_SETTLED', paymentId: payment.id };
       }
 
       const expectedAmount = Number(payment.amount);
@@ -343,19 +490,38 @@ export class PaymentWebhookController {
         tx,
       );
 
-      return { status: 'SUCCESS', paymentId: updatedPayment.id };
+      return {
+        status: 'SUCCESS',
+        paymentId: updatedPayment.id,
+        _studentId: payment.studentId ?? null,
+        _applicationId: payment.applicationId ?? null,
+      };
     });
+    if ('_studentId' in cbeResult || '_applicationId' in cbeResult) {
+      const target = cbeResult as { status: string; paymentId: string; _studentId?: string | null; _applicationId?: string | null };
+      const scope = {
+        ...(target._studentId ? { targetStudentId: target._studentId } : {}),
+        ...(target._applicationId ? { targetApplicationId: target._applicationId } : {}),
+        ...(!target._studentId && !target._applicationId ? { broad: true } : {}),
+      };
+      this.realtime?.publish({ domain: 'finance', action: 'PAYMENT_VERIFIED', ...scope });
+      if (target._studentId) this.realtime?.publish({ domain: 'students', action: 'PAYMENT_VERIFIED', targetStudentId: target._studentId });
+      if (target._applicationId) this.realtime?.publish({ domain: 'registrar', action: 'PAYMENT_VERIFIED', targetApplicationId: target._applicationId });
+      return { status: target.status, paymentId: target.paymentId };
+    }
+    return cbeResult;
   }
 
   /**
    * Retrieve quarantined callbacks for reconciliation (SC-18)
    */
   @Get('quarantined')
-  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_01, ActorCode.ACT_16)
+  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_01)
   async getQuarantinedRecords() {
     return await this.prisma.reconciliationRecord.findMany({
       where: { status: 'Quarantined' },
       orderBy: { createdAt: 'desc' },
+      take: 200,
     });
   }
 }

@@ -1,13 +1,23 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { showThenRefresh } from '@/lib/client-cache';
 import { CheckCircle2, ClipboardList, Eye, Plus, RefreshCw, Send, Trash2, Undo2 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
 import { ActorCode } from '@mafed/shared';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { toast } from '@/lib/toast';
 import { ConsolidatedResultsView } from '@/components/academics/consolidated-results-view';
+import { ClassYearResults } from '@/components/academics/year-results-table';
+import {
+  AssessmentSetEditor,
+  assessmentShares,
+  describeAssessments,
+  type AssessmentCategory,
+} from '@/components/registrar/exam-assessments';
+import { MarkEntryPeriodsPanel, type EntryWindowView } from '@/components/registrar/mark-entry-periods';
 
 interface SetupData {
   academicYearId: string | null;
@@ -23,6 +33,8 @@ interface SetupData {
     semester: string | null;
     examWindowStart: string;
     examWindowEnd: string;
+    assessments?: AssessmentCategory[];
+    entryWindows?: EntryWindowView[];
     components: Array<{ id: string; subjectId: string; name: string; maxScore: number | string; weightPercent: number | string }>;
   }>;
 }
@@ -92,28 +104,43 @@ export default function RegistrarResultsPage() {
   const [setup, setSetup] = useState<SetupData | null>(null);
   const [packages, setPackages] = useState<PackagesData | null>(null);
   const [selectedExamId, setSelectedExamId] = useState('');
+  const [activeTab, setActiveTab] = useState<'unified' | 'setup' | 'packages'>('unified');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [lines, setLines] = useState<{ id: string; data: any } | null>(null);
 
   const [form, setForm] = useState({ termId: '', gradeId: '', name: '', examWindowStart: '', examWindowEnd: '' });
+  const [newAssessments, setNewAssessments] = useState<AssessmentCategory[]>(['test', 'assignment', 'final']);
   const [comp, setComp] = useState({ subjectId: '', name: '', maxScore: '' });
   const [presetTest, setPresetTest] = useState('20');
 
   const load = useCallback(async () => {
     try {
+      // Each half appears when its own answer arrives; neither waits for the other.
       const [s, p] = await Promise.all([
-        fetch('/api/v1/registrar/examinations', { credentials: 'include', cache: 'no-store' }).then((r) => r.json()),
-        fetch('/api/v1/registrar/results/packages', { credentials: 'include', cache: 'no-store' }).then((r) => r.json()),
+        showThenRefresh<any>(
+          '/api/v1/registrar/examinations',
+          (body) => {
+            const setupData: SetupData | null = body?.data ?? body ?? null;
+            if (!setupData?.examinations) return;
+            setSetup(setupData);
+            setSelectedExamId((prev) => prev || setupData.examinations[0]?.id || '');
+            setLoading(false);
+          },
+          { fresh: true },
+        ),
+        showThenRefresh<any>(
+          '/api/v1/registrar/results/packages',
+          (body) => {
+            const pkgData: PackagesData | null = body?.data ?? body ?? null;
+            if (pkgData?.examinations) setPackages(pkgData);
+          },
+          { fresh: true },
+        ),
       ]);
-      const setupData: SetupData | null = s?.data ?? s ?? null;
-      const pkgData: PackagesData | null = p?.data ?? p ?? null;
-      if (setupData?.examinations) setSetup(setupData);
-      if (pkgData?.examinations) setPackages(pkgData);
-      setSelectedExamId((prev) => prev || setupData?.examinations?.[0]?.id || '');
+      if (!s.ok || !p.ok) throw new Error('read failed');
     } catch {
-      setNotice({ ok: false, text: 'Could not load examinations. Retry.' });
+      toast.error('Could not load examinations', { description: 'Check the connection and press Refresh.' });
     } finally {
       setLoading(false);
     }
@@ -126,13 +153,12 @@ export default function RegistrarResultsPage() {
 
   const run = async (fn: () => Promise<unknown>, success: string) => {
     setBusy(true);
-    setNotice(null);
     try {
       await fn();
-      setNotice({ ok: true, text: success });
+      toast.success(success);
       await load();
     } catch (err: any) {
-      setNotice({ ok: false, text: err?.message || 'Action failed.' });
+      toast.error(err?.message || 'Action failed.');
     } finally {
       setBusy(false);
     }
@@ -142,6 +168,11 @@ export default function RegistrarResultsPage() {
   const examPackages = packages?.examinations.find((e) => e.examinationId === selectedExamId) ?? null;
   const gradeName = (id: string) => setup?.grades.find((g) => g.id === id)?.name ?? '';
   const subjects = exam ? setup?.subjectsByGrade?.[exam.gradeId] ?? [] : [];
+  const active: AssessmentCategory[] = useMemo(() => exam?.assessments ?? ['test', 'assignment', 'final'], [exam]);
+  const shares = assessmentShares(active);
+  const splitTestAssignment = active.includes('test') && active.includes('assignment');
+  // The preset split starts even for each examination (Test 20 / Assignment 20 beside a Final of 60).
+  useEffect(() => setPresetTest(String(shares.sharedMax / 2)), [exam?.id, shares.sharedMax]);
   const weightBySubject = useMemo(() => {
     const m = new Map<string, number>();
     for (const c of exam?.components ?? []) m.set(c.subjectId, (m.get(c.subjectId) ?? 0) + Number(c.maxScore));
@@ -155,9 +186,9 @@ export default function RegistrarResultsPage() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
-            <ClipboardList className="w-4 h-4" /> Examinations &amp; Final Approval
+            <ClipboardList className="w-4 h-4" /> Mark Submission
           </div>
-          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Examinations, Assessment Setup &amp; Results Publication</h1>
+          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Mark Submission: Entry Periods, Assessment Setup &amp; Results Approval</h1>
           <p className="text-xs text-slate-500 mt-1">
             Teacher → Department Head → Head of Grade → Registrar. Results reach students only when the Registrar publishes Head-of-Grade-approved packages.
           </p>
@@ -169,22 +200,39 @@ export default function RegistrarResultsPage() {
 
       <PrivilegeBanner
         actorCode={ActorCode.ACT_04}
-        customNotice="Registrar Authority (BR-019): configure examinations and give final approval by publishing, or return a package to the Department Head with a reason."
+        customNotice="Registrar Authority (BR-019): review complete Head-of-Grade-approved class results in one unified table before publishing to students, manage examination assessments & mark-entry periods, or return an incorrect package to the Department Head."
       />
 
-      {notice && (
-        <div className={`p-3 rounded-xl border text-xs font-semibold ${notice.ok ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-rose-50 border-rose-200 text-rose-900'}`}>
-          {notice.text}
-        </div>
-      )}
+      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
+        {[
+          { key: 'unified', label: 'Unified Class Results & Publication' },
+          { key: 'setup', label: 'Examinations & Mark-Entry Periods' },
+          { key: 'packages', label: 'Exam Component Matrix & Packages' },
+        ].map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            onClick={() => setActiveTab(t.key as typeof activeTab)}
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-colors ${
+              activeTab === t.key
+                ? 'bg-[#0B1843] text-white border-[#0B1843]'
+                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
 
-      {setup && setup.grades.length > 0 && <ConsolidatedResultsView mode="registrar" grades={setup.grades} />}
+      {activeTab === 'unified' && setup && setup.grades.length > 0 && <ClassYearResults mode="registrar" grades={setup.grades} />}
 
-      {!loading && !setup?.academicYearId && (
+      {activeTab === 'packages' && setup && setup.grades.length > 0 && <ConsolidatedResultsView mode="registrar" grades={setup.grades} />}
+
+      {activeTab !== 'unified' && !loading && !setup?.academicYearId && (
         <Card className="p-6 text-xs text-slate-600">No active academic year. Activate an academic year before configuring examinations.</Card>
       )}
 
-      {setup?.academicYearId && (
+      {(activeTab === 'setup' || activeTab === 'packages') && setup?.academicYearId && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <Card className="lg:col-span-5 p-4 space-y-4 text-xs">
             <h2 className="font-bold text-slate-900 text-sm">Examinations</h2>
@@ -213,7 +261,7 @@ export default function RegistrarResultsPage() {
               onSubmit={(ev) => {
                 ev.preventDefault();
                 void run(
-                  () => send('/api/v1/registrar/examinations', 'POST', { ...form, academicYearId: setup.academicYearId }),
+                  () => send('/api/v1/registrar/examinations', 'POST', { ...form, assessments: newAssessments, academicYearId: setup.academicYearId }),
                   `Examination "${form.name}" created as Draft.`,
                 ).then(() => setForm({ termId: '', gradeId: '', name: '', examWindowStart: '', examWindowEnd: '' }));
               }}
@@ -259,12 +307,32 @@ export default function RegistrarResultsPage() {
                   <input required type="date" value={form.examWindowEnd} onChange={(e) => setForm({ ...form, examWindowEnd: e.target.value })} className={`${input} w-full`} />
                 </label>
               </div>
-              <Button type="submit" disabled={busy} className="w-full bg-[#0B1843] text-white text-xs font-bold">Create examination</Button>
+              <div className="space-y-1">
+                <span className="text-[10px] text-slate-500">Assessments</span>
+                <div className="flex flex-wrap gap-3">
+                  {(['test', 'assignment', 'final'] as AssessmentCategory[]).map((c) => (
+                    <label key={c} className="inline-flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={newAssessments.includes(c)}
+                        onChange={(e) =>
+                          setNewAssessments((prev) =>
+                            (['test', 'assignment', 'final'] as AssessmentCategory[]).filter((o) => (o === c ? e.target.checked : prev.includes(o))),
+                          )
+                        }
+                      />
+                      {c === 'test' ? 'Test' : c === 'assignment' ? 'Assignment' : 'Final Examination'}
+                    </label>
+                  ))}
+                </div>
+                <p className="text-[10px] text-slate-500">{newAssessments.length ? describeAssessments(newAssessments) : 'Choose at least one assessment.'}</p>
+              </div>
+              <Button type="submit" disabled={busy || newAssessments.length === 0} className="w-full bg-[#0B1843] text-white text-xs font-bold">Create examination</Button>
             </form>
           </Card>
 
           <div className="lg:col-span-7 space-y-6">
-            {exam && (
+            {activeTab === 'setup' && exam && (
               <Card className="p-4 space-y-3 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="font-bold text-slate-900 text-sm">{exam.name} — assessment components</h2>
@@ -285,53 +353,77 @@ export default function RegistrarResultsPage() {
                     </Button>
                   )}
                 </div>
-                <p className="text-[11px] text-slate-500">Each subject has three components: Test, Assignment and Final Examination (60). Test and Assignment share the other 40 marks; the school decides the split.</p>
+                <AssessmentSetEditor examId={exam.id} status={exam.status} assessments={active} onChanged={() => void load()} />
                 {exam.status === 'Draft' && (
                   <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-950">
-                    This examination is <strong>Draft</strong> — teachers cannot enter or submit marks until you apply assessments below and click <strong>Open for mark entry</strong>.
+                    This examination is <strong>Draft</strong> — teachers cannot enter or submit marks until you click <strong>Open for mark entry</strong> and set the mark-entry periods below.
                   </div>
                 )}
                 {['Draft', 'Active'].includes(exam.status) && subjects.length > 0 && (
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
-                    <div className="text-[11px] text-slate-700">
-                      <span className="font-bold text-slate-900">Standard Mafed Setup:</span>{' '}
-                      Configure unconfigured curriculum subjects with Test + Assignment (= 40) + Final Examination (60).
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <label className="text-[10px] font-bold text-slate-600">Test</label>
-                      <input
-                        type="number"
-                        min={1}
-                        max={39}
-                        value={presetTest}
-                        onChange={(e) => setPresetTest(e.target.value)}
-                        className="w-14 px-2 py-1 rounded border border-slate-300 bg-white text-xs font-mono"
-                      />
-                      <span className="text-[10px] text-slate-500 font-mono">
-                        / Assign {40 - (Number(presetTest) || 20)} / Final 60
-                      </span>
-                      <Button
-                        type="button"
-                        size="sm"
-                        disabled={busy || !(Number(presetTest) > 0 && Number(presetTest) < 40)}
-                        onClick={() => {
-                          const testMax = Number(presetTest) || 20;
-                          const assignmentMax = 40 - testMax;
-                          void run(
-                            () =>
-                              send('/api/v1/registrar/examinations/components/preset', 'POST', {
-                                examinationId: exam.id,
-                                testMax,
-                                assignmentMax,
-                              }),
-                            `Applied standard Test (${testMax}) + Assignment (${assignmentMax}) + Final Examination (60) preset.`,
-                          );
-                        }}
-                        className="bg-[#0B1843] text-white text-[11px] font-bold"
-                      >
-                        Apply Preset to All
-                      </Button>
-                    </div>
+                    {splitTestAssignment ? (
+                      <>
+                        <div className="text-[11px] text-slate-700">
+                          <span className="font-bold text-slate-900">Set up every subject:</span>{' '}
+                          Test + Assignment (= {shares.sharedMax}){active.includes('final') ? ` + Final Examination (${shares.finalMax})` : ''} for subjects not yet configured.
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <label className="text-[10px] font-bold text-slate-600">Test</label>
+                          <input
+                            type="number"
+                            min={1}
+                            max={shares.sharedMax - 1}
+                            value={presetTest}
+                            onChange={(e) => setPresetTest(e.target.value)}
+                            className="w-14 px-2 py-1 rounded border border-slate-300 bg-white text-xs font-mono"
+                          />
+                          <span className="text-[10px] text-slate-500 font-mono">
+                            / Assign {shares.sharedMax - (Number(presetTest) || shares.sharedMax / 2)}{active.includes('final') ? ` / Final ${shares.finalMax}` : ''}
+                          </span>
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={busy || !(Number(presetTest) > 0 && Number(presetTest) < shares.sharedMax)}
+                            onClick={() => {
+                              const testMax = Number(presetTest) || shares.sharedMax / 2;
+                              const assignmentMax = shares.sharedMax - testMax;
+                              void run(
+                                () =>
+                                  send('/api/v1/registrar/examinations/components/preset', 'POST', {
+                                    examinationId: exam.id,
+                                    testMax,
+                                    assignmentMax,
+                                  }),
+                                `Set up Test (${testMax}) + Assignment (${assignmentMax})${active.includes('final') ? ` + Final Examination (${shares.finalMax})` : ''} for every unconfigured subject.`,
+                              );
+                            }}
+                            className="bg-[#0B1843] text-white text-[11px] font-bold"
+                          >
+                            Apply Preset to All
+                          </Button>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="text-[11px] text-slate-700">
+                          <span className="font-bold text-slate-900">Set up every subject:</span> {describeAssessments(active)}
+                        </div>
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={busy}
+                          onClick={() =>
+                            void run(
+                              () => send('/api/v1/registrar/examinations/components/preset', 'POST', { examinationId: exam.id }),
+                              `Set up ${describeAssessments(active)} for every unconfigured subject.`,
+                            )
+                          }
+                          className="bg-[#0B1843] text-white text-[11px] font-bold"
+                        >
+                          Apply Preset to All
+                        </Button>
+                      </>
+                    )}
                   </div>
                 )}
                 <table className="w-full">
@@ -385,7 +477,7 @@ export default function RegistrarResultsPage() {
                             examinationId: exam.id,
                             subjectId: comp.subjectId,
                             name: comp.name,
-                            maxScore: comp.name === 'Final Examination' ? 60 : Number(comp.maxScore),
+                            maxScore: comp.name === 'Final Examination' ? shares.finalMax : Number(comp.maxScore),
                           }),
                         `Added ${comp.name}.`,
                       ).then(() => setComp({ ...comp, name: '', maxScore: '' }));
@@ -404,25 +496,36 @@ export default function RegistrarResultsPage() {
                         const other = exam.components.find(
                           (c) => c.subjectId === comp.subjectId && ['Test', 'Assignment'].includes(c.name) && c.name !== name,
                         );
-                        const maxScore = name === 'Final Examination' ? '60' : other ? String(40 - Number(other.maxScore)) : '';
+                        const lone = active.filter((c) => c !== 'final').length === 1;
+                        const maxScore =
+                          name === 'Final Examination'
+                            ? String(shares.finalMax)
+                            : other
+                              ? String(shares.sharedMax - Number(other.maxScore))
+                              : lone
+                                ? String(shares.sharedMax)
+                                : '';
                         setComp({ ...comp, name, maxScore });
                       }}
                       className={input}
                     >
                       <option value="">Component…</option>
-                      {['Test', 'Assignment', 'Final Examination'].map((n) => {
-                        const taken = exam.components.some((c) => c.subjectId === comp.subjectId && c.name === n);
-                        return <option key={n} value={n} disabled={taken}>{n}{n === 'Final Examination' ? ' (60)' : ''}</option>;
-                      })}
+                      {(['Test', 'Assignment', 'Final Examination'] as const)
+                        .filter((n) => active.includes(n === 'Test' ? 'test' : n === 'Assignment' ? 'assignment' : 'final'))
+                        .map((n) => {
+                          const taken = exam.components.some((c) => c.subjectId === comp.subjectId && c.name === n);
+                          return <option key={n} value={n} disabled={taken}>{n}{n === 'Final Examination' ? ` (${shares.finalMax})` : ''}</option>;
+                        })}
                     </select>
                     <input
                       required
                       type="number"
                       min="1"
-                      max={comp.name === 'Final Examination' ? 60 : 40}
+                      max={comp.name === 'Final Examination' ? shares.finalMax : shares.sharedMax}
                       value={comp.maxScore}
                       disabled={
                         comp.name === 'Final Examination' ||
+                        active.filter((c) => c !== 'final').length === 1 ||
                         exam.components.some(
                           (c) => c.subjectId === comp.subjectId && ['Test', 'Assignment'].includes(c.name) && c.name !== comp.name,
                         )
@@ -437,9 +540,21 @@ export default function RegistrarResultsPage() {
               </Card>
             )}
 
-            {exam && (
+            {activeTab === 'setup' && exam && (
+              <Card className="p-4 text-xs">
+                <MarkEntryPeriodsPanel
+                  examId={exam.id}
+                  examName={exam.name}
+                  status={exam.status}
+                  windows={exam.entryWindows ?? []}
+                  onSaved={() => void load()}
+                />
+              </Card>
+            )}
+
+            {activeTab === 'packages' && exam && (
               <Card className="p-4 space-y-3 text-xs">
-                <h2 className="font-bold text-slate-900 text-sm">Final approval &amp; publication — {exam.name}</h2>
+                <h2 className="font-bold text-slate-900 text-sm">Mark Submission Approval &amp; Publication — {exam.name}</h2>
                 {!examPackages || examPackages.sections.length === 0 ? (
                   <p className="text-slate-500">No sections have registered courses for this examination&apos;s semester yet.</p>
                 ) : (
@@ -545,8 +660,8 @@ export default function RegistrarResultsPage() {
                                                 <td className="py-1 text-slate-600">
                                                   {l.componentBreakdown
                                                     ? Object.values(l.componentBreakdown as Record<string, { name?: string; rawScore?: number; maxScore?: number }>)
-                                                        .map((b) => `${b.name || 'Comp'}: ${b.rawScore ?? 0}/${b.maxScore ?? 100}`)
-                                                        .join(' · ')
+                                                      .map((b) => `${b.name || 'Comp'}: ${b.rawScore ?? 0}/${b.maxScore ?? 100}`)
+                                                      .join(' · ')
                                                     : '—'}
                                                 </td>
                                                 <td className="px-2 py-1 text-right font-mono font-bold">{l.score}</td>

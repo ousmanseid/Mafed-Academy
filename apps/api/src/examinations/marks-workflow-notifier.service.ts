@@ -2,7 +2,9 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ActorCode } from '@mafed/shared';
 import { PrismaService } from '../database/prisma.service.js';
 import { RealtimeService } from '../events/realtime.service.js';
+import { IamMailerService } from '../iam/iam-mailer.service.js';
 import { filterRecipientsByPreference } from '../notification-preferences/notification-preference.policy.js';
+import { addisTodayDateOnly } from '../common/date-only.js';
 
 /**
  * Routes each step of the marks approval chain (WF-06/WF-07) to the next responsible actor:
@@ -33,14 +35,44 @@ export class MarksWorkflowNotifierService {
   constructor(
     private readonly prisma: PrismaService,
     @Optional() private readonly realtime?: RealtimeService,
+    @Optional() private readonly mailer?: IamMailerService,
   ) {}
+
+  private async emailUsers(userIds: string[], title: string, message: string, dedupePrefix: string) {
+    if (!this.mailer || typeof this.mailer.sendMarksWorkflowEmail !== 'function' || userIds.length === 0) return;
+    if (typeof (this.prisma as any).userAccount?.findMany !== 'function') return;
+    const uniqueIds = [...new Set(userIds.filter(Boolean))];
+    const users = await this.prisma.userAccount
+      .findMany({
+        where: { id: { in: uniqueIds }, status: 'Active' },
+        select: { id: true, email: true, username: true, person: { select: { firstName: true, lastName: true, primaryEmail: true } } },
+        take: uniqueIds.length,
+      })
+      .catch(() => []);
+    for (let i = 0; i < users.length; i += 3) {
+      await Promise.allSettled(
+        users.slice(i, i + 3).map((u) => {
+          const toEmail = (u.email || u.person?.primaryEmail || '').trim();
+          if (!toEmail) return Promise.resolve();
+          const recipientName = `${u.person?.firstName ?? ''} ${u.person?.lastName ?? ''}`.trim() || u.username || 'Staff Member';
+          return this.mailer!.sendMarksWorkflowEmail({
+            toEmail,
+            recipientName,
+            title,
+            message,
+            dedupeKey: `${dedupePrefix}_${u.id}`,
+          });
+        }),
+      );
+    }
+  }
 
   private async activeAppointeeUserIds(where: {
     appointmentType: 'DepartmentHead' | 'HeadOfGrade';
     departmentId?: string | null;
     gradeId?: string | null;
   }): Promise<string[]> {
-    const today = new Date();
+    const today = addisTodayDateOnly();
     const appointments = await this.prisma.appointment.findMany({
       where: {
         appointmentType: where.appointmentType,
@@ -66,19 +98,18 @@ export class MarksWorkflowNotifierService {
     return rows.map((r) => r.userId);
   }
 
-  private async createMany(recipients: string[], title: string, body: string) {
-    const unique = await filterRecipientsByPreference(this.prisma, recipients, 'Academic');
-    if (unique.length === 0) return 0;
-    await this.prisma.notification.createMany({
-      data: unique.map((recipientUserId) => ({
-        recipientUserId,
-        category: 'Academic',
-        title: title.slice(0, 160),
-        body,
-      })),
-    });
-    this.realtime?.pushNotifications(unique);
-    return unique.length;
+  /** Different notices for different people in one preference lookup and one insert. */
+  private async createNotices(notices: Array<{ recipients: string[]; title: string; body: string }>) {
+    const allowed = new Set(await filterRecipientsByPreference(this.prisma, notices.flatMap((n) => n.recipients), 'Academic'));
+    const rows = notices.flatMap((n) =>
+      [...new Set(n.recipients)]
+        .filter((id) => allowed.has(id))
+        .map((recipientUserId) => ({ recipientUserId, category: 'Academic', title: n.title.slice(0, 160), body: n.body })),
+    );
+    if (rows.length === 0) return 0;
+    await this.prisma.notification.createMany({ data: rows });
+    this.realtime?.pushNotifications([...new Set(rows.map((r) => r.recipientUserId))]);
+    return rows.length;
   }
 
   async notifyStep(markSubmissionId: string, step: MarksWorkflowStep, comments?: string | null) {
@@ -146,7 +177,7 @@ export class MarksWorkflowNotifierService {
           body = `${label} was returned to the department for review.${note}`;
           break;
       }
-      await this.createMany(recipients, title, body);
+      void this.emailUsers(recipients, title, body, `marks_${markSubmissionId}_${step}`);
 
       // Keep the submitting teacher informed of where their mark sheet is (DeptReturned already went to them).
       const teacherNotice: Partial<Record<MarksWorkflowStep, { title: string; body: string }>> = {
@@ -162,11 +193,16 @@ export class MarksWorkflowNotifierService {
         },
       };
       const notice = teacherNotice[step];
-      if (notice && submission.submittedByUserId && !recipients.includes(submission.submittedByUserId)) {
-        await this.createMany([submission.submittedByUserId], notice.title, notice.body);
+      const toTeacher = Boolean(notice && submission.submittedByUserId && !recipients.includes(submission.submittedByUserId));
+      await this.createNotices([
+        { recipients, title, body },
+        ...(notice && toTeacher ? [{ recipients: [submission.submittedByUserId], ...notice }] : []),
+      ]);
+      if (notice && toTeacher) {
+        void this.emailUsers([submission.submittedByUserId], notice.title, notice.body, `marks_t_${markSubmissionId}_${step}`);
       }
-      this.realtime?.publish({ domain: 'academics', action: `marks.${step}` });
-      this.realtime?.publish({ domain: 'results', action: `marks.${step}` });
+      this.realtime?.publish({ domain: 'academics', action: `marks.${step}`, broad: true });
+      this.realtime?.publish({ domain: 'results', action: `marks.${step}`, broad: true });
     } catch (err) {
       this.logger.warn(`Marks workflow notification failed (${step}): ${(err as Error).message}`);
     }
@@ -193,11 +229,16 @@ export class MarksWorkflowNotifierService {
         list.push(`${subjectName.get(s.subjectId) ?? 'Subject'} · ${sectionName.get(s.sectionId) ?? 'Section'}`);
         byTeacher.set(s.submittedByUserId, list);
       }
-      for (const [userId, classes] of byTeacher) {
-        await this.createMany([userId], 'Your marks were published', `${examName}: ${classes.join(', ')} published to students.`);
-      }
+      await this.createNotices(
+        [...byTeacher].map(([userId, classes]) => ({
+          recipients: [userId],
+          title: 'Your marks were published',
+          body: `${examName}: ${classes.join(', ')} published to students.`,
+        })),
+      );
       this.realtime?.publish({ domain: 'academics', action: 'marks.Published' });
       this.realtime?.publish({ domain: 'results', action: 'marks.Published' });
+      this.realtime?.publish({ domain: 'registrar', action: 'marks.Published' });
     } catch (err) {
       this.logger.warn(`Teacher publish notification failed: ${(err as Error).message}`);
     }

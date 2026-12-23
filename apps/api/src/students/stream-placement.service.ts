@@ -40,17 +40,19 @@ export class StreamPlacementService {
       throw Errors.validation('First choice and second choice streams must be distinct (BR-011).');
     }
 
-    const student = await this.prisma.student.findUnique({
-      where: { id: dto.studentId },
-    });
+    const [student, streams] = await Promise.all([
+      this.prisma.student.findUnique({
+        where: { id: dto.studentId },
+      }),
+      this.prisma.stream.findMany({
+        where: { id: { in: [dto.firstChoiceStreamId, dto.secondChoiceStreamId] } },
+      }),
+    ]);
     if (!student) {
       throw Errors.notFound(`Student ${dto.studentId} not found.`);
     }
 
     // Verify both streams exist
-    const streams = await this.prisma.stream.findMany({
-      where: { id: { in: [dto.firstChoiceStreamId, dto.secondChoiceStreamId] } },
-    });
     if (streams.length !== 2) {
       throw Errors.validation('One or more selected stream IDs are invalid.');
     }
@@ -88,9 +90,22 @@ export class StreamPlacementService {
     }
 
     // Verify Grade requires stream (G11, G12 per BR-011)
-    const grade = await this.prisma.grade.findUnique({
-      where: { id: enrollment.gradeId },
-    });
+    const [grade, streamGrade] = await Promise.all([
+      this.prisma.grade.findUnique({
+        where: { id: enrollment.gradeId },
+      }),
+      this.prisma.streamGrade.findUnique({
+        where: {
+          streamId_gradeId: {
+            streamId,
+            gradeId: enrollment.gradeId,
+          },
+        },
+        include: {
+          stream: true,
+        },
+      }),
+    ]);
 
     if (!grade) {
       throw Errors.notFound(`Grade ${enrollment.gradeId} not found.`);
@@ -104,18 +119,6 @@ export class StreamPlacementService {
     }
 
     // Verify stream is valid for this grade
-    const streamGrade = await this.prisma.streamGrade.findUnique({
-      where: {
-        streamId_gradeId: {
-          streamId,
-          gradeId: enrollment.gradeId,
-        },
-      },
-      include: {
-        stream: true,
-      },
-    });
-
     if (!streamGrade) {
       throw Errors.validation(
         `Stream ${streamId} is not approved for Grade '${grade.name}'.`,
