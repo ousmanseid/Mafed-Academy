@@ -93,7 +93,7 @@ export default function MasterTimetablesPage() {
         <div>
           <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
             <Clock className="w-4 h-4" />
-            <span>MOD-04 · Master Timetable</span>
+            <span>Master Timetable</span>
           </div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Section Weekly Timetable</h1>
           <p className="text-xs text-slate-500 mt-1">

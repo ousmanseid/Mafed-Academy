@@ -252,7 +252,7 @@ export const SuperAdminActivityCharts: React.FC<ActivityChartsProps> = ({
         <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
           <span className="flex items-center gap-1">
             <Shield className="w-3.5 h-3.5 text-emerald-600" />
-            SC-02 Lockout Protection Active
+            Sign-in lockout protection
           </span>
           <span className="font-semibold text-slate-700">5 Attempts Max</span>
         </div>

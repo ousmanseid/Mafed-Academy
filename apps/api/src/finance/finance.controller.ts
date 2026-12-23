@@ -12,6 +12,7 @@ import {
   ParseUUIDPipe,
 } from '@nestjs/common';
 import { assertPaymentOwnership, isSelfServicePayer } from './payment-ownership.js';
+import { schoolDayRange } from '../common/day-range.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { RealtimeService } from '../events/realtime.service.js';
 import { SmisAuthzGuard } from '../auth/guards/smis-authz.guard.js';
@@ -39,7 +40,7 @@ import {
   PaymentAllocationService,
   type AllocationItem,
 } from './payment-allocation.service.js';
-import { ReceiptService, type IssueReceiptDto } from './receipt.service.js';
+import { ReceiptService, receiptVerifyPath, type IssueReceiptDto } from './receipt.service.js';
 import { applicationFeeOf, loadEffectiveFeeVersion, resolveApplicationFee, type ApplicationFee } from './invoice-builder.js';
 import {
   RefundAdjustmentService,
@@ -50,6 +51,23 @@ import {
   type RefundListQuery,
   type AdjustmentListQuery,
 } from './refund-adjustment.service.js';
+
+/** What Finance calls a payment's state, as the stored statuses it covers. */
+const PAYMENT_STATES: Record<string, string[]> = {
+  verified: ['Verified', 'Allocated', 'Receipted'],
+  open: ['Initiated', 'Pending'],
+  failed: ['Failed'],
+  timeout: ['Timeout'],
+  refunded: ['Refunded'],
+};
+
+/** Optional list filter: paid online with Chapa, or recorded by the Finance office. */
+function paymentChannel(channel?: string): Prisma.StringFilter | undefined {
+  if (!channel) return undefined;
+  if (channel === 'chapa') return { equals: 'chapa' };
+  if (channel === 'office') return { not: 'chapa' };
+  throw Errors.validation(`Unknown payment channel '${channel}'. Allowed: chapa, office.`);
+}
 
 /**
  * Enterprise Finance REST Controller (MOD-10, UC-29..UC-34)
@@ -165,16 +183,41 @@ export class FinanceController {
 
   @Get('receipts')
   @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_04, ActorCode.ACT_01, ActorCode.ACT_02)
-  async listReceipts(@Query('limit') limit?: string, @Query('skip') skipRaw?: string) {
+  async listReceipts(
+    @Query('limit') limit?: string,
+    @Query('skip') skipRaw?: string,
+    @Query('q') q?: string,
+    @Query('channel') channel?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ) {
     if (!this.prisma) return [];
-    const take = Math.min(Math.max(Number(limit || 50), 1), 200);
-    const skip = Math.max(Number(skipRaw || 0), 0);
-    return await this.prisma.receipt.findMany({
+    const take = Math.min(Math.max(Number(limit || 50) || 50, 1), 200);
+    const skip = Math.max(Number(skipRaw || 0) || 0, 0);
+    const term = (typeof q === 'string' ? q : '').trim().slice(0, 80);
+    const issuedAt = schoolDayRange(from, to);
+    const provider = paymentChannel(channel);
+    const where: Prisma.ReceiptWhereInput = {
+      ...(issuedAt ? { issuedAt } : {}),
+      ...(provider ? { payment: { is: { provider } } } : {}),
+      ...(term
+        ? {
+          OR: [
+            { receiptNumber: { contains: term, mode: 'insensitive' } },
+            { issuedToName: { contains: term, mode: 'insensitive' } },
+            { payment: { is: { providerReference: { contains: term, mode: 'insensitive' } } } },
+          ],
+        }
+        : {}),
+    };
+    const receipts = await this.prisma.receipt.findMany({
+      where,
       include: { payment: true },
-      orderBy: { issuedAt: 'desc' },
+      orderBy: [{ issuedAt: 'desc' }, { id: 'desc' }],
       take,
       skip,
     });
+    return receipts.map((r) => ({ ...r, verifyUrl: receiptVerifyPath(r) }));
   }
 
   // ==========================================
@@ -360,12 +403,27 @@ export class FinanceController {
     @Query('limit') limit?: string,
     @Query('provider') provider?: string,
     @Query('q') q?: string,
+    @Query('state') state?: string,
+    @Query('channel') channel?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('skip') skipRaw?: string,
   ) {
     if (!this.prisma) return [];
-    const take = Math.min(Math.max(Number(limit || 100), 1), 250);
+    const take = Math.min(Math.max(Number(limit || 100) || 100, 1), 250);
+    const skip = Math.max(Number(skipRaw || 0) || 0, 0);
     const where: Prisma.PaymentWhereInput = {};
+    if (state) {
+      const statuses = PAYMENT_STATES[state];
+      if (!statuses) throw Errors.validation(`Unknown payment state '${state}'. Allowed: ${Object.keys(PAYMENT_STATES).join(', ')}.`);
+      where.status = { in: statuses };
+    }
     if (status) where.status = status;
+    const byChannel = paymentChannel(channel);
+    if (byChannel) where.provider = byChannel;
     if (provider) where.provider = provider;
+    const createdAt = schoolDayRange(from, to);
+    if (createdAt) where.createdAt = createdAt;
     const term = (q ?? '').trim().slice(0, 80);
     if (term) {
       // Also by payer: applicant name / application number, student name / student ID.

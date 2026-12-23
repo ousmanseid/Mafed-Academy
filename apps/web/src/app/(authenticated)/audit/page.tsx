@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { getActorDisplayName } from '@mafed/shared';
 import { FileSearch, Search, Loader2, Lock, RefreshCw } from 'lucide-react';
+import { ipText } from '@/lib/ip-display';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { getCachedSnapshot, showThenRefresh } from '@/lib/client-cache';
@@ -46,7 +47,7 @@ export default function SystemAuditTrailPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-stitch-border pb-4">
         <div>
           <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-stitch-primary bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200 mb-2">
-            <Lock className="w-3.5 h-3.5" /> IC-14 Append-Only PostgreSQL Audit Log
+            <Lock className="w-3.5 h-3.5" /> Audit Log
           </span>
           <h1 className="text-2xl font-bold text-slate-900 font-heading">System Audit Trail</h1>
         </div>
@@ -83,7 +84,7 @@ export default function SystemAuditTrailPage() {
         ) : logs.length === 0 ? (
           <div className="py-12 text-center text-xs text-slate-500">
             <FileSearch className="w-8 h-8 mx-auto text-slate-300 mb-2" />
-            No audit log records found in PostgreSQL matching your filter.
+            No audit records match your filter.
           </div>
         ) : (
           <div className="divide-y divide-slate-100">
@@ -104,7 +105,7 @@ export default function SystemAuditTrailPage() {
                   </div>
                   <div className="text-[11px] text-slate-500">
                     {entry.actorUsername ? `@${entry.actorUsername} (${entry.actorName || 'User'})` : 'System'}
-                    {entry.ipAddress ? ` · IP ${entry.ipAddress}` : ''}
+                    {entry.ipAddress ? ` · IP ${ipText(entry.ipAddress)}` : ''}
                     {entry.summary || entry.reason ? ` · ${entry.summary || entry.reason}` : ''}
                   </div>
                 </div>

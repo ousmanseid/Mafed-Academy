@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState } from 'react';
+import { readable } from '@/lib/display-text';
 import Link from 'next/link';
 import {
   XCircle,
@@ -14,51 +15,21 @@ import {
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { DocumentViewer } from '@/components/documents/document-viewer';
-import { useRealtimeSync } from '@/hooks/use-realtime-sync';
-import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache, expireClientCache } from '@/lib/client-cache';
-import {
-  normalizeApplicationRecord,
-  NormalizedApplicationRecord,
-  NormalizedApplicationDocument,
-} from '@/lib/admissions-normalize';
+import { ApplicationFilterBar, useApplicationList } from '@/components/admission/application-filters';
+import { invalidateClientCache } from '@/lib/client-cache';
+import type { NormalizedApplicationDocument } from '@/lib/admissions-normalize';
 import { toast } from '@/lib/toast';
 
 export default function AdmissionsDocumentsPage() {
-  const [applications, setApplications] = useState<NormalizedApplicationRecord[]>(() => {
-    const cached = getCachedSnapshot<{ data?: any[] }>('/api/v1/admissions/applications');
-    return Array.isArray(cached?.data) ? cached.data.map(normalizeApplicationRecord) : [];
-  });
-  const [isLoading, setIsLoading] = useState(
-    () => !getCachedSnapshot<{ data?: any[] }>('/api/v1/admissions/applications')?.data,
-  );
+  const list = useApplicationList();
+  const { rows: applications, isLoading, reload: loadData } = list;
+  const documentCheck = list.filters.applied.documents;
   const [viewerDoc, setViewerDoc] = useState<NormalizedApplicationDocument | null>(null);
   const [correctionAppNumber, setCorrectionAppNumber] = useState<string | null>(null);
   const [correctionNotes, setCorrectionNotes] = useState('');
 
-  const loadData = useCallback(async (silent = false, force = false) => {
-    if (!silent && (force || !getCachedSnapshot('/api/v1/admissions/applications'))) setIsLoading(true);
-    try {
-      if (force) expireClientCache('/api/v1/admissions/applications');
-      const { ok, data: json } = await cachedJsonFetch<{ data?: any[] }>(
-        '/api/v1/admissions/applications',
-        { ttlMs: 15_000, force },
-      );
-      if (ok && json?.data) {
-        setApplications((json.data as any[]).map(normalizeApplicationRecord));
-      }
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadData();
-  }, [loadData]);
-
-  useRealtimeSync(['admissions'], () => void loadData(true, true));
-
   const docRows = applications.flatMap((app) =>
-    app.documents.map((doc) => ({ app, doc })),
+    app.documents.filter((doc) => !documentCheck || doc.verificationStatus === documentCheck).map((doc) => ({ app, doc })),
   );
 
   const handleVerifyDocument = async (appNumber: string, docId: string, fileName: string) => {
@@ -75,7 +46,7 @@ export default function AdmissionsDocumentsPage() {
     const json = await res.json().catch(() => null);
     if (res.ok && json?.success !== false) {
       invalidateClientCache('/api/v1/admissions/');
-      toast.success(`Document "${fileName}" for ${appNumber} verified and recorded in PostgreSQL.`);
+      toast.success(`Document "${fileName}" for ${appNumber} verified.`);
       await loadData(true, true);
     } else {
       toast.error(`${json?.error?.message || json?.error || 'Failed to verify document'}`);
@@ -164,10 +135,12 @@ export default function AdmissionsDocumentsPage() {
         </Card>
       )}
 
+      <ApplicationFilterBar list={list} show={['documents', 'status', 'grade', 'from', 'to']} resultCount={docRows.length} />
+
       <div className="space-y-4">
         {docRows.length === 0 ? (
           <Card className="p-8 text-center text-xs text-slate-500">
-            {isLoading ? 'Loading uploaded documents...' : 'No submitted application documents found.'}
+            {isLoading ? 'Loading uploaded documents...' : list.filters.active ? 'No documents match these filters.' : 'No submitted application documents found.'}
           </Card>
         ) : (
           docRows.map(({ app, doc }) => (
@@ -183,7 +156,7 @@ export default function AdmissionsDocumentsPage() {
                     </Link>
                     <span className="text-xs font-bold text-slate-900">{app.studentFullName}</span>
                     <span className="text-[10px] font-bold text-slate-600 bg-slate-100 px-2 py-0.5 rounded">
-                      {doc.docRequirementCode}
+                      {readable(doc.docRequirementCode)}
                     </span>
                     <span
                       className={`text-[10px] font-bold px-2 py-0.5 rounded ${doc.verificationStatus === 'Verified'
@@ -191,7 +164,7 @@ export default function AdmissionsDocumentsPage() {
                         : 'bg-amber-50 text-amber-800 border border-amber-200'
                         }`}
                     >
-                      {doc.verificationStatus.toUpperCase()}
+                      {readable(doc.verificationStatus)}
                     </span>
                   </div>
                   <div className="text-xs text-slate-500 flex items-center gap-3">
@@ -250,7 +223,7 @@ export default function AdmissionsDocumentsPage() {
       {viewerDoc && (
         <DocumentViewer
           document={viewerDoc}
-          title={viewerDoc.docRequirementCode}
+          title={readable(viewerDoc.docRequirementCode)}
           onClose={() => setViewerDoc(null)}
         />
       )}

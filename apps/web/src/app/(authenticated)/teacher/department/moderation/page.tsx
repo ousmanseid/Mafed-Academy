@@ -15,6 +15,7 @@ import {
   ChevronDown,
   ChevronUp,
 } from 'lucide-react';
+import { FilterBar, matchesSearch, optionsFrom, useFilters } from '@/components/ui/filter-bar';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -60,8 +61,19 @@ export default function TeacherDepartmentModerationPage() {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [comments, setComments] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const filters = useFilters({ search: '', subject: '', section: '', status: '' });
+  const visible = useMemo(() => {
+    const { search, subject, section, status } = filters.applied;
+    return moderationBatches.filter(
+      (b) =>
+        matchesSearch(search, b.examinationName, b.submittedByName) &&
+        (!subject || b.subjectName === subject) &&
+        (!section || b.sectionName === section) &&
+        (!status || b.status === status),
+    );
+  }, [moderationBatches, filters.applied]);
   const preparedBatches = useMemo(() => {
-    const all = moderationBatches.map((batch) => {
+    const all = visible.map((batch) => {
       const comps = sortedComponents(batch);
       const lines = [...(batch.lines ?? [])].sort((a, b) => a.studentName.localeCompare(b.studentName));
       const incomplete = lines.filter((l) => comps.some((c) => cellFor(l, c.id, c.name) === null)).length;
@@ -71,7 +83,7 @@ export default function TeacherDepartmentModerationPage() {
       pending: all.filter((item) => ['Submitted', 'ReturnedToDeptHead'].includes(item.batch.status)),
       reviewed: all.filter((item) => !['Submitted', 'ReturnedToDeptHead'].includes(item.batch.status)),
     };
-  }, [moderationBatches]);
+  }, [visible]);
   const { pending, reviewed } = preparedBatches;
 
   const handleApprove = async (id: string) => {
@@ -144,6 +156,19 @@ export default function TeacherDepartmentModerationPage() {
             </div>
           </form>
         </Card>
+      )}
+
+      {moderationBatches.length > 0 && (
+        <FilterBar
+          filters={filters}
+          resultCount={visible.length}
+          fields={[
+            { id: 'search', type: 'search', label: 'Search', placeholder: 'Examination or teacher' },
+            { id: 'subject', type: 'select', label: 'Subject', allLabel: 'All subjects', options: optionsFrom(moderationBatches, (r) => r.subjectName) },
+            { id: 'section', type: 'select', label: 'Section', allLabel: 'All sections', options: optionsFrom(moderationBatches, (r) => r.sectionName) },
+            { id: 'status', type: 'select', label: 'Status', allLabel: 'All statuses', options: optionsFrom(moderationBatches, (r) => r.status, (s) => STATUS_TEXT[s] ?? s) },
+          ]}
+        />
       )}
 
       {loading && moderationBatches.length === 0 ? (

@@ -258,7 +258,7 @@ describe('Registrar Progression & Student Annual Decision UI', () => {
     expect(repeatBtn).toBeTruthy();
     await act(async () => repeatBtn!.click());
     const confirmRepeat = Array.from(container.querySelectorAll('button[type="submit"]')).find((b) =>
-      b.textContent?.includes('Confirm Repeating Registration'),
+      b.textContent?.includes('Repeat this grade'),
     );
     await act(async () => confirmRepeat!.click());
     await flush();

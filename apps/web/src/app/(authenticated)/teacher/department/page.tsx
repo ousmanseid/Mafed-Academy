@@ -93,11 +93,11 @@ export default function TeacherDepartmentOverviewPage() {
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {[
-              { title: 'Mark Moderation Docket', href: '/teacher/department/moderation', icon: ClipboardCheck, desc: 'Approve or return Tier 1 subject marks (IC-05).' },
+              { title: 'Mark Moderation Docket', href: '/teacher/department/moderation', icon: ClipboardCheck, desc: 'Approve or return subject marks.' },
               { title: 'Lesson Plan Reviews', href: '/teacher/department/lesson-reviews', icon: FileSearch, desc: 'Evaluate department lesson plans and pacing.' },
               { title: 'Curriculum & Syllabi', href: '/teacher/department/curriculum', icon: BookOpen, desc: 'Configure department subjects and weekly periods.' },
               { title: 'Department Faculty', href: '/teacher/department/faculty', icon: Users, desc: 'Active teachers and section loads in department.' },
-              { title: 'Assessment Analytics', href: '/teacher/department/analytics', icon: Activity, desc: 'Subject averages and pass rates from DB.' },
+              { title: 'Assessment Analytics', href: '/teacher/department/analytics', icon: Activity, desc: 'Subject averages and pass rates.' },
               { title: 'Academic Discrepancies', href: '/teacher/department/discrepancies', icon: Shield, desc: 'Track returned batches and score corrections.' },
             ].map((item) => {
               const Icon = item.icon;

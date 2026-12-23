@@ -87,7 +87,7 @@ export default function ReceiptVerificationPage({
   return (
     <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-8">
       <div className="text-center space-y-2">
-        <Badge variant="gold" size="sm">MOD-10 • Finance & ETB Billing Verification (IC-13)</Badge>
+        <Badge variant="gold" size="sm">Receipt check</Badge>
         <Heading level="h2">Official ETB Electronic Receipt</Heading>
         <Text variant="muted">
           Real-time institutional verification against the verified payment ledger.
@@ -153,7 +153,7 @@ export default function ReceiptVerificationPage({
               </div>
 
               <div className="text-left sm:text-right">
-                <span className="text-xs text-stitch-slate-muted block">Receipt Number (IC-13):</span>
+                <span className="text-xs text-stitch-slate-muted block">Receipt Number:</span>
                 <span className="font-mono text-lg font-black text-stitch-primary block">
                   {receipt.receiptNumber}
                 </span>

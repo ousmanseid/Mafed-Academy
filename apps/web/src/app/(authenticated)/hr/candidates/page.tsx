@@ -1,6 +1,7 @@
 'use client';
 
 import { getActorDisplayName } from '@mafed/shared';
+import { readable } from '@/lib/display-text';
 import React, { Suspense, useState, useEffect } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useHrStore, HrCandidateRecord } from '@/lib/use-hr-store';
@@ -23,6 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import { toast } from '@/lib/toast';
+import { FilterBar, matchesSearch, optionsFrom, useFilters } from '@/components/ui/filter-bar';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -101,11 +103,7 @@ function HrCandidatesContent() {
     resendApplicationNotification,
   } = useHrStore();
 
-  const [search, setSearch] = useState('');
-  const [vacancyFilter, setVacancyFilter] = useState('ALL');
-  const [statusFilter, setStatusFilter] = useState('ALL');
-  const [submittedFrom, setSubmittedFrom] = useState('');
-  const [submittedTo, setSubmittedTo] = useState('');
+  const filters = useFilters({ search: '', vacancy: '', status: '', from: '', to: '' });
   const [showRegister, setShowRegister] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
@@ -237,19 +235,16 @@ function HrCandidatesContent() {
     }
   };
 
+  const { search, vacancy, status, from, to } = filters.applied;
   const filteredCandidates = candidates.filter((c) => {
-    const matchesSearch =
-      c.candidateName.toLowerCase().includes(search.toLowerCase()) ||
-      c.applicationCode.toLowerCase().includes(search.toLowerCase()) ||
-      c.email.toLowerCase().includes(search.toLowerCase()) ||
-      c.vacancyTitle.toLowerCase().includes(search.toLowerCase()) ||
-      (c.teachingMajor || '').toLowerCase().includes(search.toLowerCase());
-    const matchesVacancy = vacancyFilter === 'ALL' || c.vacancyId === vacancyFilter;
-    const matchesStatus = statusFilter === 'ALL' || c.status === statusFilter;
     const submittedDay = (c.submittedAt || '').slice(0, 10);
-    const matchesFrom = !submittedFrom || (submittedDay && submittedDay >= submittedFrom);
-    const matchesTo = !submittedTo || (submittedDay && submittedDay <= submittedTo);
-    return matchesSearch && matchesVacancy && matchesStatus && matchesFrom && matchesTo;
+    return (
+      matchesSearch(search, c.candidateName, c.applicationCode, c.email, c.vacancyTitle, c.teachingMajor) &&
+      (!vacancy || c.vacancyId === vacancy) &&
+      (!status || c.status === status) &&
+      (!from || (submittedDay && submittedDay >= from)) &&
+      (!to || (submittedDay && submittedDay <= to))
+    );
   });
 
   return (
@@ -257,13 +252,13 @@ function HrCandidatesContent() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
           <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-            Recruitment Pipeline · WF-05 / UC-17
+            Recruitment Pipeline
           </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
             Candidate Screening, Review &amp; Onboarding
           </h1>
           <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Review real vacancy applications, download verified documents, schedule interviews, submit hiring recommendations for Director sign-off (BR-021), issue offers, and onboard teachers.
+            Review real vacancy applications, download verified documents, schedule interviews, submit hiring recommendations for Director sign-off, issue offers, and onboard teachers.
           </p>
         </div>
 
@@ -357,7 +352,7 @@ function HrCandidatesContent() {
                   {activeApp.applicationCode}
                 </span>
                 <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-slate-900 text-white">
-                  {activeApp.status}
+                  {readable(activeApp.status)}
                 </span>
               </div>
               <h2 className="text-lg font-serif font-black text-slate-900 mt-2">
@@ -692,7 +687,7 @@ function HrCandidatesContent() {
                       className="bg-[#0B1843] text-white text-xs font-bold rounded-xl flex items-center gap-1.5"
                     >
                       <Send className="w-3.5 h-3.5 text-[#B07D4F]" />
-                      <span>Submit for Director Approval (BR-021)</span>
+                      <span>Submit for Director Approval</span>
                     </Button>
                   )}
                 </div>
@@ -855,7 +850,7 @@ function HrCandidatesContent() {
             <div className="pt-3 border-t border-slate-100 space-y-2">
               <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
                 <Clock className="w-3.5 h-3.5" />
-                <span>Immutable Status Transition &amp; HR Attribution History</span>
+                <span>Status History</span>
               </h4>
               <div className="max-h-44 overflow-y-auto divide-y divide-slate-100 bg-slate-50 rounded-xl px-3 border border-slate-100 text-[11px]">
                 {activeApp.statusHistory.map((h) => (
@@ -899,7 +894,7 @@ function HrCandidatesContent() {
                                 : 'bg-red-100 text-red-800'
                           }`}
                         >
-                          {log.deliveryStatus}
+                          {readable(log.deliveryStatus)}
                         </span>
                         <span className="font-bold text-slate-800">{log.subject}</span>
                         <span className="text-slate-500">
@@ -923,67 +918,25 @@ function HrCandidatesContent() {
         </Card>
       )}
 
-      {/* Search & Filters (Position, Submission Date Range, Status) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-        <div className="relative">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search candidate, ref code, email..."
-            className="pl-10 rounded-xl bg-white border-slate-200 text-xs"
-          />
-        </div>
-        <select
-          value={vacancyFilter}
-          onChange={(e) => setVacancyFilter(e.target.value)}
-          className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700"
-        >
-          <option value="ALL">All Positions / Vacancies</option>
-          {vacancies.map((v) => (
-            <option key={v.id} value={v.id}>
-              {v.vacancyCode} · {v.title}
-            </option>
-          ))}
-        </select>
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700"
-        >
-          {LIFECYCLE_STATUSES.map((st) => (
-            <option key={st} value={st}>
-              {st === 'ALL' ? 'All Statuses' : st}
-            </option>
-          ))}
-        </select>
-        <div className="flex items-center gap-1.5">
-          <span className="text-[10px] font-bold text-slate-500 uppercase shrink-0">From</span>
-          <Input
-            type="date"
-            value={submittedFrom}
-            onChange={(e) => setSubmittedFrom(e.target.value)}
-            className="rounded-xl bg-white border-slate-200 text-xs"
-            aria-label="Submitted from date"
-          />
-        </div>
-        <div className="flex items-center gap-1.5">
-          <span className="text-[10px] font-bold text-slate-500 uppercase shrink-0">To</span>
-          <Input
-            type="date"
-            value={submittedTo}
-            onChange={(e) => setSubmittedTo(e.target.value)}
-            className="rounded-xl bg-white border-slate-200 text-xs"
-            aria-label="Submitted to date"
-          />
-        </div>
-      </div>
+      {candidates.length > 0 && (
+        <FilterBar
+          filters={filters}
+          resultCount={filteredCandidates.length}
+          fields={[
+            { id: 'search', type: 'search', label: 'Search', placeholder: 'Name, application code, e-mail or major' },
+            { id: 'vacancy', type: 'select', label: 'Position', allLabel: 'All positions', options: vacancies.map((v) => ({ value: v.id, label: `${v.vacancyCode} · ${v.title}` })) },
+            { id: 'status', type: 'select', label: 'Status', allLabel: 'All statuses', options: optionsFrom(candidates, (c) => c.status, readable) },
+            { id: 'from', type: 'date', label: 'Submitted from' },
+            { id: 'to', type: 'date', label: 'Submitted to' },
+          ]}
+        />
+      )}
 
-      {/* Statutory Hiring Boundary Banner (BR-021) */}
+      {/* Statutory Hiring Boundary Banner */}
       <Card className="p-4 bg-gradient-to-r from-[#F2F4FA] to-amber-50/60 border border-emerald-200/80 rounded-2xl text-xs text-slate-800 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 font-bold text-[#0B1843]">
           <Award className="w-4 h-4 text-emerald-700 shrink-0" />
-          <span>BR-021 Enforced: School Director approves final hiring recommendations before HR issues formal offers.</span>
+          <span>The School Director approves final hiring recommendations before HR issues formal offers.</span>
         </div>
       </Card>
 
@@ -1009,7 +962,7 @@ function HrCandidatesContent() {
                       {candidate.applicationCode}
                     </span>
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-800">
-                      {candidate.status}
+                      {readable(candidate.status)}
                     </span>
                     {candidate.qualificationsVerified && (
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">

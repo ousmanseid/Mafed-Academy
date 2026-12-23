@@ -1,5 +1,6 @@
 'use client';
 
+import { sectionLabel } from '@/lib/display-text';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   MessageSquare,
@@ -322,7 +323,7 @@ export default function RegistrarRequestsPage() {
         <div>
           <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
             <MessageSquare className="w-4 h-4" />
-            <span>Document &amp; Certificate Service Requests · MOD-14</span>
+            <span>Document requests</span>
           </div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Academic Requests</h1>
           <p className="text-xs text-slate-500 mt-1">
@@ -514,7 +515,7 @@ export default function RegistrarRequestsPage() {
                     {detail.studentName} <span className="font-mono text-slate-500">({detail.studentCode})</span>
                   </dd>
                   <dt className="text-slate-500">Grade</dt>
-                  <dd className="col-span-2">{detail.gradeName ?? '—'}{detail.sectionName ? ` · Section ${detail.sectionName}` : ''}</dd>
+                  <dd className="col-span-2">{detail.gradeName ?? '—'}{detail.sectionName ? ` · ${sectionLabel(detail.sectionName)}` : ''}</dd>
                   <dt className="text-slate-500">Document</dt>
                   <dd className="col-span-2">{detail.isAcademicDocument ? detail.docTypeLabel : `Guardian inquiry: ${detail.docTypeLabel}`}</dd>
                   <dt className="text-slate-500">Requested by</dt>

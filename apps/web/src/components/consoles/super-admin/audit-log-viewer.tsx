@@ -73,7 +73,7 @@ export const SuperAdminAuditLogViewer: React.FC<AuditLogViewerProps> = ({
     }
 
     setExportNotice(
-      `Audit export generated & logged under SC-33 compliance (Reason: "${exportReason}"). File downloaded.`
+      `Audit export generated & logged (Reason: "${exportReason}"). File downloaded.`
     );
     setShowExportModal(false);
     setExportReason('');
@@ -85,7 +85,7 @@ export const SuperAdminAuditLogViewer: React.FC<AuditLogViewerProps> = ({
         <div>
           <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 text-stitch-gold-700" />
-            Immutable Forensic Audit Trail (SC-21, SC-29)
+            Immutable Forensic Audit Trail
           </h3>
           <p className="text-xs text-slate-500 mt-0.5">
             Cryptographically sealed event logs with non-repudiation SHA-256 hash linkage
@@ -207,7 +207,7 @@ export const SuperAdminAuditLogViewer: React.FC<AuditLogViewerProps> = ({
               <span>Mandatory Export Authorization (REP-SEC-01)</span>
             </div>
             <p className="text-xs text-slate-600 mb-4 leading-relaxed">
-              Exporting forensic audit records is subject to security rule SC-33. An immutable audit log entry will be created attributing this download to your identity.
+              Exporting forensic audit records is recorded. An immutable audit log entry will be created attributing this download to your identity.
             </p>
 
             <form onSubmit={handleExport} className="space-y-4">

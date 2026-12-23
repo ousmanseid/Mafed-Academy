@@ -137,7 +137,7 @@ export function computeTrackerStages({
       step: 1,
       id: 'submitted',
       name: 'Application Submitted',
-      description: 'Application docket & supporting documents recorded in PostgreSQL.',
+      description: 'Your application and supporting documents were received.',
       status: 'Completed',
       notes: submittedAt
         ? `Submitted on ${new Date(submittedAt).toLocaleDateString()}`

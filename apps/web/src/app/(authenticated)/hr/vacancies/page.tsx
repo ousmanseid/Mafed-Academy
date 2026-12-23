@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { readable } from '@/lib/display-text';
 import { useHrStore } from '@/lib/use-hr-store';
 import { JobVacancyItem } from '@/lib/hr-data';
 import {
@@ -17,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { toast } from '@/lib/toast';
+import { FilterBar, matchesSearch, optionsFrom, useFilters } from '@/components/ui/filter-bar';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -187,12 +189,21 @@ export default function HrVacanciesPage() {
     }
   };
 
+  const filters = useFilters({ search: '', status: '', department: '' });
+  const { search, status, department } = filters.applied;
+  const visible = vacancies.filter(
+    (v) =>
+      matchesSearch(search, v.title, v.vacancyCode, v.subjectName, v.requiredMajor) &&
+      (!status || v.status === status) &&
+      (!department || v.department === department),
+  );
+
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
           <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-            Recruitment Operations · MOD-07 / WF-05
+            Recruitment Operations
           </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
             Academic &amp; Administrative Job Vacancies
@@ -463,13 +474,25 @@ export default function HrVacanciesPage() {
                     </span>
                   </div>
                   <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-800">
-                    {app.status}
+                    {readable(app.status)}
                   </span>
                 </div>
               ))}
             </div>
           )}
         </Card>
+      )}
+
+      {vacancies.length > 0 && (
+        <FilterBar
+          filters={filters}
+          resultCount={visible.length}
+          fields={[
+            { id: 'search', type: 'search', label: 'Search', placeholder: 'Title, code, subject or major' },
+            { id: 'status', type: 'select', label: 'Status', allLabel: 'All statuses', options: optionsFrom(vacancies, (v) => v.status, readable) },
+            { id: 'department', type: 'select', label: 'Department', allLabel: 'All departments', options: optionsFrom(vacancies, (v) => v.department) },
+          ]}
+        />
       )}
 
       {loading ? (
@@ -482,7 +505,7 @@ export default function HrVacanciesPage() {
         </Card>
       ) : (
         <div className="space-y-4">
-          {vacancies.map((vac) => (
+          {visible.map((vac) => (
             <Card
               key={vac.id}
               className="p-6 bg-white border border-slate-200/80 rounded-3xl shadow-xs space-y-4"
@@ -502,7 +525,7 @@ export default function HrVacanciesPage() {
                             : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
                       }`}
                     >
-                      {vac.status}
+                      {readable(vac.status)}
                     </span>
                     {vac.publishedAnnouncementId && vac.status !== 'Closed' && (
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-sky-50 text-sky-800 border border-sky-200">

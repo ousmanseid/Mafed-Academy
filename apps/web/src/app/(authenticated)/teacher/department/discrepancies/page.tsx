@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { readable } from '@/lib/display-text';
 import Link from 'next/link';
 import { useDeptHeadStore } from '@/lib/use-depthead-store';
 import { Shield, ArrowLeft, AlertTriangle, Loader2 } from 'lucide-react';
@@ -16,7 +17,7 @@ export default function TeacherDepartmentDiscrepanciesPage() {
           <ArrowLeft className="w-3.5 h-3.5" /> Department Head Overview
         </Link>
         <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900">
-          Academic Discrepancies &amp; Corrections (WF-16)
+          Academic Discrepancies &amp; Corrections
         </h1>
         <p className="text-xs sm:text-sm text-slate-600 mt-1">
           Returned grade batches and post-publication score correction petitions in your department.
@@ -51,7 +52,7 @@ export default function TeacherDepartmentDiscrepanciesPage() {
                     <p className="font-bold text-slate-900">
                       {item.subjectName} — {item.examinationName}
                     </p>
-                    <p className="text-red-700 font-medium mt-0.5">{item.status}</p>
+                    <p className="text-red-700 font-medium mt-0.5">{readable(item.status)}</p>
                     {item.latestComment && <p className="text-slate-600 mt-1">{item.latestComment}</p>}
                   </div>
                 ))}
@@ -72,7 +73,7 @@ export default function TeacherDepartmentDiscrepanciesPage() {
                   <div key={c.id} className="p-3.5 rounded-xl border border-slate-200 text-xs">
                     <div className="flex justify-between font-bold text-slate-900">
                       <span>{c.studentName} ({c.studentCode})</span>
-                      <span className="text-[#0B1843]">{c.status}</span>
+                      <span className="text-[#0B1843]">{readable(c.status)}</span>
                     </div>
                     <p className="text-slate-600 mt-1">
                       {c.subjectName} · Proposed Score: <strong>{c.proposedScore}</strong>

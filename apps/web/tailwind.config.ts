@@ -88,10 +88,10 @@ const config: Config = {
         },
       },
       fontFamily: {
-        sans: ['Inter', 'Plus Jakarta Sans', 'system-ui', 'sans-serif'],
-        heading: ['Plus Jakarta Sans', 'Inter', 'sans-serif'],
-        serif: ['Merriweather', 'Georgia', '"Times New Roman"', 'serif'],
-        ethiopic: ['Noto Sans Ethiopic', 'Abyssinica SIL', 'sans-serif'],
+        sans: ['var(--font-inter)', 'var(--font-jakarta)', 'system-ui', 'sans-serif'],
+        heading: ['var(--font-jakarta)', 'var(--font-inter)', 'sans-serif'],
+        serif: ['var(--font-merriweather)', 'Georgia', '"Times New Roman"', 'serif'],
+        ethiopic: ['var(--font-ethiopic)', 'Abyssinica SIL', 'sans-serif'],
       },
       boxShadow: {
         'stitch-card': '0 2px 8px -2px rgba(11, 24, 67, 0.06), 0 1px 4px -1px rgba(0, 0, 0, 0.04)',

@@ -14,13 +14,13 @@ export default function ItSupportTelemetryPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
           <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-            Live Health Probes · MOD-16 / SC-32
+            System Health
           </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
             System Telemetry &amp; Readiness Diagnostics
           </h1>
           <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Real-time database connectivity, Node.js runtime memory, outbox queue backlog, and SMTP channel configuration.
+            Whether the system, its background work and its e-mail channel are running normally.
           </p>
         </div>
 
@@ -85,13 +85,13 @@ export default function ItSupportTelemetryPage() {
           </div>
 
           <Card className="p-6 bg-white border-slate-200 shadow-sm space-y-2 text-xs">
-            <h2 className="text-base font-bold text-slate-900">Runtime &amp; Audit Ledger Summary</h2>
+            <h2 className="text-base font-bold text-slate-900">System Summary</h2>
             <p className="text-slate-600">
               Runtime: <strong>{telemetry.runtime.nodeVersion}</strong> · Process Uptime:{' '}
               <strong>{telemetry.runtime.uptimeSeconds}s</strong>
             </p>
             <p className="text-slate-600">
-              Immutable Audit Log Rows: <strong>{telemetry.database.totalAuditLogsCount}</strong> · Last Probe:{' '}
+              Audit records: <strong>{telemetry.database.totalAuditLogsCount}</strong> · Last Probe:{' '}
               {new Date(telemetry.collectedAt).toLocaleString()}
             </p>
           </Card>

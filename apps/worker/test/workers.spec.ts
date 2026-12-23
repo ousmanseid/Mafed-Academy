@@ -4,8 +4,6 @@ import { OutboxPollerWorker } from '../src/workers/outbox-poller.worker.js';
 import { NotificationDispatcherWorker } from '../src/workers/notification-dispatcher.worker.js';
 import { OfferExpirySweeperWorker } from '../src/workers/offer-expiry-sweeper.worker.js';
 import { AppointmentExpirySweeperWorker } from '../src/workers/appointment-expiry-sweeper.worker.js';
-import { BackupGeneratorWorker } from '../src/workers/backup-generator.worker.js';
-import { RestoreRehearsalWorker } from '../src/workers/restore-rehearsal.worker.js';
 import { OutboxEventType, ActorCode } from '@mafed/shared';
 
 describe('MAFED SMIS BullMQ Background Workers Suite', () => {
@@ -170,51 +168,6 @@ describe('MAFED SMIS BullMQ Background Workers Suite', () => {
       const appt = sweeper.getAppointment('appt-dept-head');
       expect(appt?.status).toBe('EXPIRED');
       expect(appt?.currentAssignedRole).toBe(ActorCode.ACT_08);
-    });
-  });
-
-  describe('BackupGeneratorWorker & RestoreRehearsalWorker (SC-32, UC-46)', () => {
-    it('generates AES-256-GCM encrypted backup with SHA-256 and successfully rehearses restore', async () => {
-      const backupGen = new BackupGeneratorWorker(queueService);
-      const restoreRunner = new RestoreRehearsalWorker(queueService);
-
-      const rawSqlDump = Buffer.from(
-        '-- MAFED ACADEMY POSTGRESQL 16 DUMP\nCREATE TABLE students (id TEXT PRIMARY KEY, full_name TEXT);\nINSERT INTO students VALUES ("std-1", "Liya Kebede");'
-      );
-
-      const { record, encryptedBuffer } = await backupGen.generateEncryptedBackup(rawSqlDump);
-
-      expect(record.status).toBe('COMPLETED');
-      expect(record.cipherAlgorithm).toBe('aes-256-gcm');
-      expect(record.byteSize).toBe(encryptedBuffer.length);
-      expect(record.encryptedSha256).toBeDefined();
-
-      // Run Restore Rehearsal
-      const report = await restoreRunner.runRestoreRehearsal(record, encryptedBuffer);
-
-      expect(report.integrityVerified).toBe(true);
-      expect(report.decryptionVerified).toBe(true);
-      expect(report.unencryptedChecksumMatch).toBe(true);
-      expect(report.tableIntegrityCheck.userAccountsVerified).toBe(true);
-      expect(report.overallVerdict).toBe('SUCCESS');
-      expect(report.certifiedByActor).toBe('ACT-14');
-    });
-
-    it('detects tampering and aborts restore rehearsal when buffer is corrupted', async () => {
-      const backupGen = new BackupGeneratorWorker(queueService);
-      const restoreRunner = new RestoreRehearsalWorker(queueService);
-
-      const rawDump = Buffer.from('MAFED DUMP SAMPLE');
-      const { record, encryptedBuffer } = await backupGen.generateEncryptedBackup(rawDump);
-
-      // Corrupt buffer
-      const corruptedBuffer = Buffer.from(encryptedBuffer);
-      corruptedBuffer[0] = corruptedBuffer[0] ^ 0xff;
-
-      const report = await restoreRunner.runRestoreRehearsal(record, corruptedBuffer);
-
-      expect(report.integrityVerified).toBe(false);
-      expect(report.overallVerdict).toBe('INTEGRITY_TAMPER_DETECTED');
     });
   });
 });

@@ -1,7 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { YearResultsService } from '../../src/examinations/year-results.service.js';
 import { ConsolidatedResultsService } from '../../src/examinations/consolidated-results.service.js';
-import { PreliminaryResultsService } from '../../src/examinations/preliminary-results.service.js';
 import { AcademicRecordsService } from '../../src/portals/academic-records.service.js';
 import { StudentAcademicResultsService } from '../../src/portals/student-academic-results.service.js';
 import { planCurriculumCourses } from '../../src/academics/course-enrollment.js';
@@ -537,56 +536,5 @@ describe('Unified Student Results Workflow & Transfer Integration', () => {
     const txRow = matrix.students.find((r) => r.studentEnrollmentId === ENR_TX)!;
     expect(txRow.coursesRegistered).toBe(0);
     expect(txRow.status).toBe('NoCourses');
-  });
-
-  it('suppresses S1 preliminary MAFED slots for S2-admitted transfer students in PreliminaryResultsService', async () => {
-    const prelimPrisma: any = {
-      student: { findFirst: vi.fn().mockResolvedValue({ id: STU_TX, studentCode: 'MAF-003' }) },
-      studentEnrollment: {
-        findFirst: vi.fn().mockResolvedValue({
-          id: ENR_TX,
-          studentId: STU_TX,
-          academicYearId: AY_ID,
-          gradeId: GRADE_ID,
-          sectionId: SEC_A,
-          admissionSemester: 2,
-        }),
-      },
-      examination: {
-        findMany: vi.fn().mockResolvedValue([
-          { id: EX_S1, name: 'S1 Final', status: 'Active', termId: 't1', examWindowStart: new Date() },
-          { id: EX_S2, name: 'S2 Final', status: 'Active', termId: 't2', examWindowStart: new Date() },
-        ]),
-      },
-      studentCourseRegistration: {
-        findMany: vi.fn().mockResolvedValue([
-          { subjectId: SUB_MATH, semester: 'Semester 1' },
-          { subjectId: SUB_MATH, semester: 'Semester 2' },
-        ]),
-      },
-      academicYear: { findUnique: vi.fn().mockResolvedValue({ name: '2026/2027', code: '2026-2027' }) },
-      grade: { findUnique: vi.fn().mockResolvedValue({ name: 'Grade 9' }) },
-      studentAcademicRecord: { findMany: vi.fn().mockResolvedValue([]) },
-      term: {
-        findMany: vi.fn().mockResolvedValue([
-          { id: 't1', name: 'Semester 1', sequenceNo: 1 },
-          { id: 't2', name: 'Semester 2', sequenceNo: 2 },
-        ]),
-      },
-      assessmentComponent: {
-        findMany: vi.fn().mockResolvedValue([
-          { id: 'c1', examinationId: EX_S1, subjectId: SUB_MATH, name: 'Test', maxScore: 20, weightPercent: 20 },
-          { id: 'c2', examinationId: EX_S2, subjectId: SUB_MATH, name: 'Test', maxScore: 20, weightPercent: 20 },
-        ]),
-      },
-      subject: { findMany: vi.fn().mockResolvedValue([{ id: SUB_MATH, name: 'Mathematics', code: 'MATH9' }]) },
-      markSubmission: { findMany: vi.fn().mockResolvedValue([{ examinationId: EX_S2, subjectId: SUB_MATH, status: 'Draft', createdAt: new Date() }]) },
-      publishedResult: { findMany: vi.fn().mockResolvedValue([]) },
-      resultComplaint: { findMany: vi.fn().mockResolvedValue([]) },
-      studentMark: { findMany: vi.fn().mockResolvedValue([{ assessmentComponentId: 'c2', rawScore: 17, updatedAt: new Date() }]) },
-    };
-    const prelimSvc = new PreliminaryResultsService(prelimPrisma, {} as any, {} as any);
-    const out = await prelimSvc.getPreliminaryResults({ userId: 'u-tx', actorCode: ActorCode.ACT_11, personId: 'p-tx' } as any);
-    expect(out.examinations.map((e) => e.semester)).toEqual(['Semester 2']);
   });
 });

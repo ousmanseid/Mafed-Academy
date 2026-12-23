@@ -1,9 +1,11 @@
 'use client';
 
 import React, { useState } from 'react';
+import { readable } from '@/lib/display-text';
 import { useDirectorStore } from '@/lib/use-director-store';
 import { FileSearch, AlertTriangle, Loader2 } from 'lucide-react';
 import { toast } from '@/lib/toast';
+import { FilterBar, matchesSearch, optionsFrom, useFilters } from '@/components/ui/filter-bar';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -25,11 +27,21 @@ export default function DirectorRequestsPage() {
     }
   };
 
+  const filters = useFilters({ search: '', status: '', priority: '', category: '' });
+  const { search, status, priority, category } = filters.applied;
+  const visible = (requests as any[]).filter(
+    (r) =>
+      matchesSearch(search, r.ticketNumber, r.comments?.[0]?.bodySanitized) &&
+      (!status || r.status === status) &&
+      (!priority || r.priority === priority) &&
+      (!category || r.category === category),
+  );
+
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="border-b border-slate-200 pb-5">
         <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-          Institutional Inquiries · MOD-13 / UC-36
+          Institutional Inquiries
         </span>
         <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
           Strategic Inquiries &amp; Escalated Requests
@@ -46,6 +58,19 @@ export default function DirectorRequestsPage() {
         </div>
       )}
 
+      {requests.length > 0 && (
+        <FilterBar
+          filters={filters}
+          resultCount={visible.length}
+          fields={[
+            { id: 'search', type: 'search', label: 'Search', placeholder: 'Request number or text' },
+            { id: 'status', type: 'select', label: 'Status', allLabel: 'All statuses', options: optionsFrom(requests, (r: any) => r.status, readable) },
+            { id: 'priority', type: 'select', label: 'Priority', allLabel: 'All priorities', options: optionsFrom(requests, (r: any) => r.priority, readable) },
+            { id: 'category', type: 'select', label: 'Category', allLabel: 'All categories', options: optionsFrom(requests, (r: any) => r.category, readable) },
+          ]}
+        />
+      )}
+
       {loading && requests.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
           <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
@@ -57,7 +82,7 @@ export default function DirectorRequestsPage() {
         </Card>
       ) : (
         <div className="space-y-4">
-          {requests.map((r: any) => (
+          {visible.map((r: any) => (
             <Card key={r.id} className="p-5 bg-white border-slate-200 shadow-sm space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
@@ -65,10 +90,10 @@ export default function DirectorRequestsPage() {
                     <FileSearch className="w-4 h-4 text-[#0B1843]" />
                     <span className="font-mono text-xs font-bold text-[#0B1843]">{r.ticketNumber}</span>
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
-                      {r.priority} · {r.category}
+                      {readable(r.priority)} · {readable(r.category)}
                     </span>
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
-                      {r.status}
+                      {readable(r.status)}
                     </span>
                   </div>
                   {r.comments?.[0]?.bodySanitized && (

@@ -1,5 +1,6 @@
 'use client';
 
+import { confirmDialog } from '@/components/ui/confirm-dialog';
 import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { showThenRefresh } from '@/lib/client-cache';
 import { toast } from '@/lib/toast';
@@ -123,7 +124,7 @@ export function StudentCoursesPanel({ studentId, onChanged }: { studentId: strin
   };
 
   const drop = async (r: CoursesData['registered'][number]) => {
-    if (!window.confirm(`Remove ${r.name} (${r.semester}) from this student's courses?`)) return;
+    if (!(await confirmDialog({ title: `Remove ${r.name}?`, message: `The student stops taking it in ${r.semester}.`, confirmLabel: 'Remove course', tone: 'danger' }))) return;
     setBusy(true);
     try {
       const res = await fetch(

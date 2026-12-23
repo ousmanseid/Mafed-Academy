@@ -69,7 +69,7 @@ export interface GuardianWardItem {
   enrollments: GuardianWardEnrollmentItem[];
   enrolledSubjects: any[];
   academicHistory: any[];
-  digitalIdCard: { id: string; cardSerial: string; status: string; issuedAt: string } | null;
+  digitalIdCard: { id: string; cardSerial: string; verifyUrl?: string | null; status: string; issuedAt: string } | null;
   cumulativeAverage: number | null;
   cohortRank: string;
   cohortRankLabel: string;

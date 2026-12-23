@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { readable } from '@/lib/display-text';
 import { useHrStore } from '@/lib/use-hr-store';
 import {
   CalendarX2,
@@ -12,6 +13,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import { toast } from '@/lib/toast';
+import { FilterBar, matchesSearch, optionsFrom, useFilters } from '@/components/ui/filter-bar';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -61,7 +63,7 @@ export default function HrLeavesPage() {
         endDate,
         reason: reason.trim(),
       });
-      toast.success('Leave request submitted and persisted to PostgreSQL.');
+      toast.success('Leave request submitted.');
       setIsCreating(false);
       setReason('');
     } catch (err) {
@@ -76,7 +78,7 @@ export default function HrLeavesPage() {
     setSubmitting(true);
     try {
       await approveLeaveRequest(leaveId, substitutes[leaveId] || undefined);
-      toast.success('Leave request approved in PostgreSQL and notification dispatched.');
+      toast.success('Leave request approved and the employee notified.');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to approve leave request.');
     } finally {
@@ -101,13 +103,26 @@ export default function HrLeavesPage() {
     }
   };
 
+  const filters = useFilters({ search: '', status: '', type: '', department: '', from: '', to: '' });
+  const { search, status, type, department, from, to } = filters.applied;
+  // A leave is shown when any of its days falls in the chosen period.
+  const visible = leaves.filter(
+    (l) =>
+      matchesSearch(search, l.employeeName, l.employeeCode, l.leaveRef) &&
+      (!status || l.status === status) &&
+      (!type || l.leaveType === type) &&
+      (!department || l.department === department) &&
+      (!from || String(l.endDate).slice(0, 10) >= from) &&
+      (!to || String(l.startDate).slice(0, 10) <= to),
+  );
+
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
           <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-            Leave &amp; Absence Governance · MOD-11 / UC-39
+            Leave &amp; Absence Governance
           </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
             Faculty Leave &amp; Absence Management
@@ -231,24 +246,38 @@ export default function HrLeavesPage() {
         </Card>
       )}
 
+      {leaves.length > 0 && (
+        <FilterBar
+          filters={filters}
+          resultCount={visible.length}
+          fields={[
+            { id: 'search', type: 'search', label: 'Search', placeholder: 'Employee name or code' },
+            { id: 'status', type: 'select', label: 'Status', allLabel: 'All statuses', options: optionsFrom(leaves, (l) => l.status, readable) },
+            { id: 'type', type: 'select', label: 'Leave type', allLabel: 'All types', options: optionsFrom(leaves, (l) => l.leaveType, readable) },
+            { id: 'department', type: 'select', label: 'Department', allLabel: 'All departments', options: optionsFrom(leaves, (l) => l.department) },
+            { id: 'from', type: 'date', label: 'On leave from' },
+            { id: 'to', type: 'date', label: 'On leave to' },
+          ]}
+        />
+      )}
+
       {/* Leaves Queue */}
       <div className="space-y-4">
         {loading && leaves.length === 0 ? (
           <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
             <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
-            <span>Loading leave requests from database...</span>
+            <span>Loading leave requests...</span>
           </Card>
         ) : leaves.length === 0 ? (
           <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500">
             No leave requests have been logged yet.
           </Card>
         ) : (
-          leaves.map((lv) => (
+          visible.map((lv) => (
             <Card key={lv.id} className="p-5 bg-white border-slate-200 shadow-sm">
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-mono text-xs font-bold text-slate-500">{lv.id.slice(0, 8)}</span>
                     <h3 className="text-base font-bold text-slate-900">{lv.employeeName}</h3>
                     <span
                       className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${lv.status === 'APPROVED'
@@ -258,11 +287,11 @@ export default function HrLeavesPage() {
                           : 'bg-amber-50 text-amber-800 border-amber-200'
                         }`}
                     >
-                      {lv.status}
+                      {readable(lv.status)}
                     </span>
                   </div>
                   <p className="text-xs font-medium text-slate-700 mt-1">
-                    <strong>{lv.leaveType}</strong> · {lv.department}
+                    <strong>{readable(lv.leaveType)}</strong> · {lv.department}
                   </p>
                   <p className="text-xs text-slate-600 mt-2 italic">"{lv.reason}"</p>
                   <p className="text-[11px] font-mono text-slate-500 mt-2 flex items-center gap-1.5">

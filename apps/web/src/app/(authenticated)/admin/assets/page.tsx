@@ -16,7 +16,7 @@ export default function AssetIssuancePage() {
       <div>
         <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
           <CheckCircle className="w-4 h-4" />
-          <span>MOD-12 · Institutional Asset Custody & Equipment Issuance</span>
+          <span>Institutional Asset Custody & Equipment Issuance</span>
         </div>
         <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Faculty Asset & Instructional Equipment Register</h1>
         <p className="text-xs text-slate-500 mt-1">Equipment issued to staff and its custody status</p>

@@ -16,7 +16,7 @@ export default function TeacherGradeAttendancePage() {
           <ArrowLeft className="w-3.5 h-3.5" /> Grade Cohort Overview
         </Link>
         <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900">
-          Cross-Section Attendance &amp; Absence Thresholds (BR-008)
+          Cross-Section Attendance &amp; Absence Thresholds
         </h1>
         <p className="text-xs sm:text-sm text-slate-600 mt-1">
           Section-level roll call compliance and automated 15% / 20% absence warning tracking across your grade.

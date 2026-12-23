@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { readable } from '@/lib/display-text';
 import Link from 'next/link';
 import {
   Award,
@@ -44,7 +45,7 @@ export default function BoardAcademicsPage() {
         <div className="flex items-center gap-2">
           <span className="text-xs font-bold px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1.5">
             <GraduationCap className="w-4 h-4 text-emerald-600" />
-            <span>Awaiting live ranking data</span>
+            <span>No ranking data yet</span>
           </span>
         </div>
       </div>
@@ -55,7 +56,7 @@ export default function BoardAcademicsPage() {
           <Card key={bm.metricId} className="p-6 bg-white border-stitch-border flex flex-col justify-between hover:shadow-md transition-shadow">
             <div>
               <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                <span className="font-mono text-[10px] text-slate-400 font-bold">{bm.metricId}</span>
+                <span className="text-[11px] text-slate-500 font-semibold">{readable(bm.category)}</span>
                 {bm.status && (
                   <span
                     className={
@@ -64,7 +65,7 @@ export default function BoardAcademicsPage() {
                         : 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200'
                     }
                   >
-                    {bm.status}
+                    {readable(bm.status)}
                   </span>
                 )}
               </div>
@@ -89,7 +90,6 @@ export default function BoardAcademicsPage() {
             </div>
 
             <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
-              <span>Category: {bm.category}</span>
               <span className="text-emerald-700 font-bold flex items-center gap-1">
                 <CheckCircle className="w-3.5 h-3.5" />
                 <span>Awaiting verification</span>

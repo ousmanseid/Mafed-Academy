@@ -1,9 +1,5 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
-import { createCipheriv, createHash, randomBytes } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
+import { randomBytes } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { ActorCode, CreateStaffActorSchema, Errors } from '@mafed/shared';
 import { PrismaService } from '../database/prisma.service.js';
@@ -12,10 +8,9 @@ import { SessionService } from '../auth/session.service.js';
 import { AccountService, AccountStatus } from '../auth/account.service.js';
 import { RateLimiterService } from '../common/guards/rate-limiter.service.js';
 import { IamMailerService } from './iam-mailer.service.js';
+import { normalizeIp } from '../config/client-ip.js';
 import { normalizePhoneOnWrite } from '../common/phone-input.js';
 import { LlmAdapterService } from '../keleme/llm-adapter.service.js';
-
-const execFileAsync = promisify(execFile);
 
 const STAFF_EMPLOYEE_ROLES = new Set<string>([
   ActorCode.ACT_02,
@@ -1224,7 +1219,7 @@ export class IamService {
           failedLoginCount: u.failedLoginCount,
           lockedUntil: u.lockedUntil,
         })),
-        recentFailures,
+        recentFailures: recentFailures.map((f) => ({ ...f, ipAddress: normalizeIp(f.ipAddress) })),
       };
     }
 
@@ -1269,7 +1264,7 @@ export class IamService {
         failedLoginCount: u.failedLoginCount,
         lockedUntil: u.lockedUntil,
       })),
-      recentFailures,
+      recentFailures: recentFailures.map((f) => ({ ...f, ipAddress: normalizeIp(f.ipAddress) })),
     };
   }
 
@@ -1316,100 +1311,6 @@ export class IamService {
     });
 
     return { success: true };
-  }
-
-  async listBackups() {
-    const records = await this.prisma.backupRecord.findMany({
-      orderBy: { createdAt: 'desc' },
-      take: 50,
-    });
-    return {
-      backups: records.map((b) => ({
-        ...b,
-        byteSize: Number(b.byteSize),
-      })),
-    };
-  }
-
-  async createBackup(caller: { userId: string; actorCode: string; ipAddress?: string }) {
-    const rawKey = process.env.BACKUP_ENCRYPTION_KEY?.trim();
-    if (!rawKey || rawKey.length < 32) {
-      throw Errors.validation(
-        'BACKUP_ENCRYPTION_KEY must contain at least 32 characters. No backup was created.',
-      );
-    }
-    const databaseUrl =
-      process.env.MIGRATION_DATABASE_URL?.trim() ||
-      process.env.DIRECT_URL?.trim() ||
-      process.env.DATABASE_URL?.trim();
-    if (!databaseUrl) {
-      throw Errors.validation('No PostgreSQL database URL is configured for backup.');
-    }
-
-    let pgDumpOutput: Buffer;
-    try {
-      const result = await execFileAsync(
-        'pg_dump',
-        ['--dbname', databaseUrl, '--format=custom', '--no-owner', '--no-privileges'],
-        {
-          encoding: 'buffer',
-          maxBuffer: 512 * 1024 * 1024,
-          env: { ...process.env, PGPASSWORD: undefined },
-        },
-      );
-      pgDumpOutput = result.stdout as unknown as Buffer;
-    } catch (error: any) {
-      this.logger.error(`PostgreSQL dump failed: ${error?.message || 'unknown error'}`);
-      throw Errors.illegalState(
-        'PostgreSQL backup could not be created. Verify pg_dump is installed and database credentials are available.',
-        'BACKUP_DUMP_FAILED',
-      );
-    }
-
-    const snapshotPayload = pgDumpOutput;
-    const key = createHash('sha256').update(rawKey).digest();
-    const iv = randomBytes(12);
-    const cipher = createCipheriv('aes-256-gcm', key, iv);
-    const encrypted = Buffer.concat([cipher.update(snapshotPayload, 'utf8'), cipher.final()]);
-    const authTag = cipher.getAuthTag();
-    const archiveBytes = Buffer.concat([iv, authTag, encrypted]);
-    const sha256Checksum = createHash('sha256').update(archiveBytes).digest('hex');
-
-    const backupDir = resolve(process.env.BACKUP_STORAGE_PATH || './storage/backups');
-    await mkdir(backupDir, { recursive: true });
-    const filename = `smis_snapshot_${Date.now()}.enc`;
-    const archivePath = join(backupDir, filename);
-    await writeFile(archivePath, archiveBytes);
-
-    const record = await this.prisma.backupRecord.create({
-      data: {
-        backupType: 'OnDemand',
-        encryptedArchivePath: archivePath,
-        sha256Checksum,
-        byteSize: BigInt(archiveBytes.byteLength),
-        status: 'Completed',
-        triggeredByUserId: caller.userId,
-      },
-    });
-
-    await this.audit.log({
-      entityType: 'BackupRecord',
-      entityId: record.id,
-      eventCategory: 'Ops',
-      action: 'BACKUP_CREATED',
-      actorUserId: caller.userId,
-      actorCode: caller.actorCode,
-      ipAddress: caller.ipAddress,
-      afterState: { filename, sha256Checksum, byteSize: archiveBytes.byteLength },
-    });
-
-    return {
-      success: true,
-      backup: {
-        ...record,
-        byteSize: Number(record.byteSize),
-      },
-    };
   }
 
   private getCachedOrRefreshKelemeHealth() {
@@ -1466,6 +1367,7 @@ export class IamService {
         WITH latest_backup AS (
           SELECT id, status, byte_size, created_at, restore_verified_at
             FROM backup_record
+           WHERE status IN ('Completed', 'Verified')
            ORDER BY created_at DESC
            LIMIT 1
         )
@@ -1515,7 +1417,7 @@ export class IamService {
         this.prisma.payment.count(),
         this.prisma.auditLog.count(),
         this.prisma.outboxEvent.count({ where: { status: 'Pending' } }),
-        this.prisma.backupRecord.findFirst({ orderBy: { createdAt: 'desc' } }),
+        this.prisma.backupRecord.findFirst({ where: { status: { in: ['Completed', 'Verified'] } }, orderBy: { createdAt: 'desc' } }),
         Promise.resolve([] as Array<{ tgname: string }>),
       ]);
       usersCount = u;

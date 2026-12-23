@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { readable } from '@/lib/display-text';
 import Link from 'next/link';
 import { useGradeHeadStore } from '@/lib/use-gradehead-store';
 import { Award, Plus, ArrowLeft, AlertTriangle, Loader2 } from 'lucide-react';
@@ -32,7 +33,7 @@ export default function TeacherGradeHousesPage() {
         prefectTitle: prefectTitle.trim() || undefined,
         reason: reason.trim(),
       });
-      toast.success('House recognition & points persisted to PostgreSQL.');
+      toast.success('House recognition & points saved.');
       setIsAdding(false);
       setReason('');
       setPrefectTitle('');
@@ -148,7 +149,7 @@ export default function TeacherGradeHousesPage() {
                     <div>
                       <span className="font-bold text-slate-900">{r.houseName}</span>
                       <span className="mx-2 text-slate-300">·</span>
-                      <span className="text-[#0B1843] font-bold">{r.category}</span>
+                      <span className="text-[#0B1843] font-bold">{readable(r.category)}</span>
                       {r.prefectTitle && <span className="ml-2 text-amber-700 font-bold">({r.prefectTitle})</span>}
                       <p className="text-slate-600 mt-0.5">{r.reason}</p>
                     </div>

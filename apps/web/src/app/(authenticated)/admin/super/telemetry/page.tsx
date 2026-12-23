@@ -36,7 +36,7 @@ export default function SystemTelemetryPage() {
     {
       serviceId: 'audit-trigger',
       tier: 'COMPLIANCE',
-      serviceName: 'Immutable Audit Trail Trigger (IC-14)',
+      serviceName: 'Immutable Audit Trail Trigger',
       healthy: Boolean(telemetry?.immutableAuditTriggerActive),
       detail: `${telemetry?.counts.auditLogs ?? 0} audit log entries`,
     },

@@ -87,7 +87,6 @@ beforeEach(async () => {
   store.submitted = [];
   store.saveError = null;
   window.localStorage.clear();
-  window.confirm = () => true;
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);

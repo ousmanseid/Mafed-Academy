@@ -1,4 +1,5 @@
 import { forwardRef, Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { cardVerifyPath } from '../student-services/digital-student-card.service.js';
 import * as crypto from 'node:crypto';
 import * as argon2 from 'argon2';
 import { Prisma } from '@prisma/client';
@@ -1818,7 +1819,11 @@ export class EnrollmentWorkflowService {
     if (rawRows) {
       return {
         success: true,
-        data: rawRows.map((r) => this.mapApplicationRow(r, r.paymentRows || [])),
+        // Half of the list's size was each application's full history, which only the application's own page shows.
+        data: rawRows.map((r) => {
+          const row = this.mapApplicationRow(r, r.paymentRows || []);
+          return session?.actorCode === ActorCode.ACT_13 ? row : { ...row, statusHistory: [] };
+        }),
       };
     }
 
@@ -3438,7 +3443,13 @@ export class EnrollmentWorkflowService {
     registrationStatus?: string;
     pathway?: string;
     accountManagementMode?: string;
+    /** One page of the roster (with result status), or only the lookup lists. Without it: the whole queue. */
+    view?: 'roster' | 'catalog' | 'desk';
+    outcome?: string;
+    page?: number;
+    pageSize?: number;
   }) {
+    const view = filters?.view;
     const hasRaw = typeof (this.prisma as any).$queryRaw === 'function';
     if (hasRaw) {
       const cleanQ = String(filters?.q || '').trim().toLowerCase();
@@ -3460,20 +3471,28 @@ export class EnrollmentWorkflowService {
           )`,
         );
       }
-      if (filters?.academicYearId && filters.academicYearId !== 'ALL') {
-        studentClauses.push(
-          Prisma.sql`EXISTS (SELECT 1 FROM student_enrollment sey WHERE sey.student_id = s.id AND sey.academic_year_id = ${filters.academicYearId}::uuid)`,
-        );
-      }
-      if (filters?.gradeId && filters.gradeId !== 'ALL') {
-        studentClauses.push(
-          Prisma.sql`EXISTS (SELECT 1 FROM student_enrollment seg WHERE seg.student_id = s.id AND seg.grade_id = ${filters.gradeId}::uuid)`,
-        );
-      }
-      if (filters?.sectionId && filters.sectionId !== 'ALL') {
-        studentClauses.push(
-          Prisma.sql`EXISTS (SELECT 1 FROM student_enrollment ses WHERE ses.student_id = s.id AND ses.section_id = ${filters.sectionId}::uuid)`,
-        );
+      // The roster shows one enrollment per student, so year, grade and section must hold for that same enrollment.
+      const enrollmentClauses: Prisma.Sql[] = [];
+      const chosen = (v?: string) => (v && v !== 'ALL' ? v : null);
+      if (chosen(filters?.academicYearId)) enrollmentClauses.push(Prisma.sql`AND re.academic_year_id = ${filters!.academicYearId}::uuid`);
+      if (chosen(filters?.gradeId)) enrollmentClauses.push(Prisma.sql`AND re.grade_id = ${filters!.gradeId}::uuid`);
+      if (chosen(filters?.sectionId)) enrollmentClauses.push(Prisma.sql`AND re.section_id = ${filters!.sectionId}::uuid`);
+      if (!view) {
+        if (filters?.academicYearId && filters.academicYearId !== 'ALL') {
+          studentClauses.push(
+            Prisma.sql`EXISTS (SELECT 1 FROM student_enrollment sey WHERE sey.student_id = s.id AND sey.academic_year_id = ${filters.academicYearId}::uuid)`,
+          );
+        }
+        if (filters?.gradeId && filters.gradeId !== 'ALL') {
+          studentClauses.push(
+            Prisma.sql`EXISTS (SELECT 1 FROM student_enrollment seg WHERE seg.student_id = s.id AND seg.grade_id = ${filters.gradeId}::uuid)`,
+          );
+        }
+        if (filters?.sectionId && filters.sectionId !== 'ALL') {
+          studentClauses.push(
+            Prisma.sql`EXISTS (SELECT 1 FROM student_enrollment ses WHERE ses.student_id = s.id AND ses.section_id = ${filters.sectionId}::uuid)`,
+          );
+        }
       }
       if (filters?.semester && filters.semester !== 'ALL') {
         studentClauses.push(
@@ -3502,12 +3521,41 @@ export class EnrollmentWorkflowService {
       const studentWhereSql =
         studentClauses.length > 0 ? Prisma.sql`WHERE ${Prisma.join(studentClauses, ' AND ')}` : Prisma.empty;
 
-      const [readyAppsRaw, enrolledStudentsRaw, catalog] = await Promise.all([
-        this.fetchHydratedApplicationsSql({
-          statusIn: ['PaymentVerified', 'Enrolled'],
-          orderByUpdated: true,
-          limit: 250,
-        }),
+      // One roster page: the student, the enrollment shown for them and its pass/fail decision.
+      const pageSize = Math.min(Math.max(filters?.pageSize ?? 25, 5), 300);
+      const page = Math.max(filters?.page ?? 1, 1);
+      const outcome = chosen(filters?.outcome);
+      const rosterFrom = Prisma.sql`
+        FROM student s
+        JOIN person p ON p.id = s.person_id
+        LEFT JOIN user_account ua ON ua.person_id = p.id
+        ${enrollmentClauses.length > 0 ? Prisma.sql`JOIN` : Prisma.sql`LEFT JOIN`} LATERAL (
+          SELECT re.id FROM student_enrollment re
+          WHERE re.student_id = s.id ${enrollmentClauses.length > 0 ? Prisma.join(enrollmentClauses, ' ') : Prisma.empty}
+          ORDER BY re.enrolled_at DESC LIMIT 1
+        ) shown ON TRUE
+        LEFT JOIN annual_academic_decision ad ON ad.student_enrollment_id = shown.id
+        ${studentWhereSql}
+        ${outcome ? (studentClauses.length > 0 ? Prisma.sql`AND` : Prisma.sql`WHERE`) : Prisma.empty}
+        ${outcome ? Prisma.sql`COALESCE(ad.decision_outcome, 'Pending') = ${outcome}` : Prisma.empty}`;
+      const rosterOrder = Prisma.sql`ORDER BY p.first_name, p.middle_name, p.last_name, s.id LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`;
+      const listWhereSql = view === 'roster' ? Prisma.sql`WHERE s.id IN (SELECT s.id ${rosterFrom} ${rosterOrder})` : studentWhereSql;
+
+      const [readyAppsRaw, rosterRows, rosterCount, enrolledStudentsRaw, catalog, deskCounts] = await Promise.all([
+        view && view !== 'desk'
+          ? []
+          : this.fetchHydratedApplicationsSql({
+              statusIn: ['PaymentVerified', 'Enrolled'],
+              orderByUpdated: true,
+              limit: 250,
+            }),
+        view === 'roster'
+          ? this.prisma.$queryRaw<Array<{ id: string; enrollment_id: string | null; outcome: string; progression: string | null; average: string | null }>>`
+              SELECT s.id::text, shown.id::text AS enrollment_id, COALESCE(ad.decision_outcome, 'Pending') AS outcome,
+                     ad.progression_status AS progression, ad.overall_annual_average::text AS average ${rosterFrom} ${rosterOrder}`
+          : [],
+        view === 'roster' ? this.prisma.$queryRaw<Array<{ total: number }>>`SELECT COUNT(*)::int AS total ${rosterFrom}` : [],
+        view === 'catalog' || view === 'desk' ? [] :
         this.prisma.$queryRaw<Array<Record<string, any>>>`
           SELECT
             s.id,
@@ -3642,10 +3690,14 @@ export class EnrollmentWorkflowService {
           FROM student s
           JOIN person p ON p.id = s.person_id
           LEFT JOIN user_account ua ON ua.person_id = p.id
-          ${studentWhereSql}
+          ${listWhereSql}
           ORDER BY s.created_at DESC
           LIMIT 300`,
         this.loadRegistrarCatalogBundleRaw(),
+        view === 'desk'
+          ? this.prisma.$queryRaw<Array<{ total: number; active: number }>>`
+              SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE current_lifecycle_status = 'Active')::int AS active FROM student`
+          : [],
       ]);
 
       const { years, terms, grades, sections: sectionsRaw, streams, departments, subjects: subjectsRaw, curricula: curriculaRaw, sectionCounts } = catalog;
@@ -3804,6 +3856,7 @@ export class EnrollmentWorkflowService {
           };
         })
         .filter((st) => {
+          if (view) return true; // the page was chosen by the database
           if (cleanQ) {
             const matchesText =
               st.fullName.toLowerCase().includes(cleanQ) ||
@@ -3854,7 +3907,31 @@ export class EnrollmentWorkflowService {
           return true;
         });
 
-      const regFees = await this.registrationFeesFor((readyAppsRaw || []).map((a: any) => a.id));
+      if (view === 'roster') {
+        const byId = new Map(mappedStudents.map((st) => [st.id, st]));
+        const students = rosterRows.flatMap((r) => {
+          const st = byId.get(r.id);
+          if (!st) return [];
+          return [{
+            ...st,
+            rosterEnrollment: st.enrollments.find((e: any) => e.id === r.enrollment_id) ?? null,
+            resultOutcome: r.outcome,
+            progressionStatus: r.progression,
+            annualAverage: r.average === null ? null : Number(r.average),
+          }];
+        });
+        return {
+          success: true,
+          students,
+          total: rosterCount[0]?.total ?? 0,
+          page,
+          pageSize,
+          academicYears: years,
+          grades,
+          sections: hydratedSections.map((sec) => ({ id: sec.id, name: sec.name, academicYearId: sec.academicYearId, gradeId: sec.gradeId, grade: sec.grade })),
+        };
+      }
+      const regFees = view && view !== 'desk' ? new Map() : await this.registrationFeesFor((readyAppsRaw || []).map((a: any) => a.id));
       return {
         success: true,
         currentAcademicYear: hydratedYear,
@@ -3869,6 +3946,7 @@ export class EnrollmentWorkflowService {
         curricula: hydratedCurricula,
         readyApplications: (readyAppsRaw || []).map((a) => ({ ...this.mapApplicationRow(a), registrationFees: regFees.get(a.id) ?? null })),
         students: mappedStudents,
+        ...(view === 'desk' ? { studentCounts: deskCounts[0] ?? { total: 0, active: 0 } } : {}),
       };
     }
 
@@ -6476,6 +6554,7 @@ export class EnrollmentWorkflowService {
       studentIdNumber: student.studentCode,
       cardSerial: activeCard?.cardSerial || '',
       qrTokenHash: activeCard?.qrTokenHash || '',
+      cardVerifyUrl: activeCard?.qrTokenHash ? cardVerifyPath(activeCard) : '',
       fullName: this.formatPersonName(student.person),
       firstName: student.person.firstName,
       lastName: student.person.lastName,

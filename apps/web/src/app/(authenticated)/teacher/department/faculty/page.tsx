@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { confirmDialog } from '@/components/ui/confirm-dialog';
 import Link from 'next/link';
 import {
   useDeptHeadStore,
@@ -458,12 +459,13 @@ export default function TeacherDepartmentFacultyPage() {
   };
 
   const handleDeactivate = async (row: DeptAssignmentRow) => {
-    if (
-      typeof window !== 'undefined' &&
-      !window.confirm(`Remove/deactivate ${row.teacherName} from ${row.subjectName} (${row.sectionLabel})?`)
-    ) {
-      return;
-    }
+    const go = await confirmDialog({
+      title: 'Remove this assignment?',
+      message: `${row.teacherName} no longer teaches ${row.subjectName} (${row.sectionLabel}).`,
+      confirmLabel: 'Remove assignment',
+      tone: 'danger',
+    });
+    if (!go) return;
     setBusyActionId(row.id);
     try {
       await deactivateAssignment(row.id);
@@ -507,7 +509,7 @@ export default function TeacherDepartmentFacultyPage() {
             Teacher, Subject, Grade &amp; Section Assignments
           </h1>
           <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Assign active school faculty across Grades 9–12, academic streams (11–12 only), sections, and curriculum subjects from live Mafed Academy records.
+            Assign active school faculty across Grades 9–12, academic streams (11–12 only), sections, and curriculum subjects from the school’s records.
             {assignmentOptions?.departmentName && (
               <span className="ml-2 inline-flex items-center px-2 py-0.5 rounded bg-slate-100 text-[#0B1843] font-semibold text-[11px]">
                 Appointed Dept: {assignmentOptions.departmentName}
@@ -529,7 +531,7 @@ export default function TeacherDepartmentFacultyPage() {
             className="text-xs font-bold cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
-            Refresh Live DB
+            Refresh
           </Button>
         </div>
       </div>

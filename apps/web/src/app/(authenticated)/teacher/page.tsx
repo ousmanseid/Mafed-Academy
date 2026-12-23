@@ -159,7 +159,7 @@ export default function TeacherOverviewPage() {
             {loading && !overview ? '...' : metrics?.attendanceNotRecorded ?? 0}
           </p>
           <span className="text-[11px] text-slate-500 mt-1 inline-block">
-            {metrics?.totalStudentsCount ?? 0} enrolled student(s) (BR-017)
+            {metrics?.totalStudentsCount ?? 0} enrolled student(s)
           </span>
         </Card>
         <Card className="p-5 bg-white border-slate-200 shadow-sm">
@@ -277,7 +277,7 @@ export default function TeacherOverviewPage() {
           <div className="flex items-center justify-between">
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
               <BookOpen className="w-4 h-4 text-[#0B1843]" />
-              <span>Active Class Assignments (BR-017)</span>
+              <span>Active Class Assignments</span>
             </h2>
             <Link href="/teacher/students" className="text-xs font-bold text-[#0B1843] hover:underline">
               Student Roster →

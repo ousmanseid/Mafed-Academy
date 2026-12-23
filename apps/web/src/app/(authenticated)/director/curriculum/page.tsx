@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { useDirectorStore } from '@/lib/use-director-store';
 import { BookOpen, AlertTriangle, Loader2 } from 'lucide-react';
+import { FilterBar, matchesSearch, optionsFrom, useFilters } from '@/components/ui/filter-bar';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -62,11 +63,23 @@ export default function DirectorCurriculumPage() {
     }
   };
 
+  const filters = useFilters({ search: '', grade: '', stream: '', department: '', year: '' });
+  const { search, grade, stream, department, year } = filters.applied;
+  const { curricula } = curriculum;
+  const visible = curricula.filter(
+    (c) =>
+      matchesSearch(search, c.subjectCode, c.subjectName) &&
+      (!grade || c.gradeName === grade) &&
+      (!stream || c.streamName === stream) &&
+      (!department || c.departmentName === department) &&
+      (!year || c.academicYearName === year),
+  );
+
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="border-b border-slate-200 pb-5">
         <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-          Academic Standards &amp; Thresholds · BR-034 / D-41
+          Academic Standards &amp; Thresholds
         </span>
         <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
           Academic Policies &amp; Curriculum Standards
@@ -166,6 +179,20 @@ export default function DirectorCurriculumPage() {
         </form>
       </Card>
 
+      {curricula.length > 0 && (
+        <FilterBar
+          filters={filters}
+          resultCount={visible.length}
+          fields={[
+            { id: 'search', type: 'search', label: 'Search', placeholder: 'Subject name or code' },
+            { id: 'grade', type: 'select', label: 'Grade', allLabel: 'All grades', options: optionsFrom(curricula, (c) => c.gradeName) },
+            { id: 'stream', type: 'select', label: 'Stream', allLabel: 'All streams', options: optionsFrom(curricula, (c) => c.streamName) },
+            { id: 'department', type: 'select', label: 'Department', allLabel: 'All departments', options: optionsFrom(curricula, (c) => c.departmentName) },
+            { id: 'year', type: 'select', label: 'Academic year', allLabel: 'All years', options: optionsFrom(curricula, (c) => c.academicYearName) },
+          ]}
+        />
+      )}
+
       <Card className="bg-white border-slate-200 shadow-sm overflow-x-auto">
         {loading && curriculum.curricula.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
@@ -186,7 +213,7 @@ export default function DirectorCurriculumPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
-              {curriculum.curricula.map((c) => (
+              {visible.map((c) => (
                 <tr key={c.id} className="hover:bg-slate-50/70">
                   <td className="py-3 px-5 font-bold text-slate-900 flex items-center gap-2">
                     <BookOpen className="w-4 h-4 text-[#0B1843]" />

@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState } from 'react';
+import { readable } from '@/lib/display-text';
 import Link from 'next/link';
 import {
   Building,
@@ -10,53 +11,18 @@ import {
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { useRealtimeSync } from '@/hooks/use-realtime-sync';
-import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache, expireClientCache } from '@/lib/client-cache';
+import { ApplicationFilterBar, useApplicationList } from '@/components/admission/application-filters';
+import { invalidateClientCache } from '@/lib/client-cache';
 import {
-  normalizeApplicationRecord,
-  NormalizedApplicationRecord,
   getReadableAdmissionStatus,
   getAdmissionStatusBadgeClass,
 } from '@/lib/admissions-normalize';
 import { toast } from '@/lib/toast';
 
 export default function AdmissionsTransfersPage() {
-  const [transfers, setTransfers] = useState<NormalizedApplicationRecord[]>(() => {
-    const cached = getCachedSnapshot<{ data?: any[] }>('/api/v1/admissions/applications?pathway=Transfer');
-    return Array.isArray(cached?.data)
-      ? cached.data.map(normalizeApplicationRecord).filter((a) => a.pathway.toLowerCase() === 'transfer')
-      : [];
-  });
-  const [isLoading, setIsLoading] = useState(
-    () => !getCachedSnapshot<{ data?: any[] }>('/api/v1/admissions/applications?pathway=Transfer')?.data,
-  );
+  const list = useApplicationList({ pathway: 'Transfer' });
+  const { rows: transfers, isLoading, reload: loadTransfers } = list;
   const [busyApp, setBusyApp] = useState<string | null>(null);
-
-  const loadTransfers = useCallback(async (silent = false, force = false) => {
-    if (!silent) setIsLoading(true);
-    try {
-      const url = '/api/v1/admissions/applications?pathway=Transfer';
-      if (force) expireClientCache(url);
-      const { ok, data: json } = await cachedJsonFetch<{ data?: any[] }>(url, {
-        ttlMs: 15_000,
-        force,
-      });
-      if (ok && json?.data) {
-        const list = (json.data as any[])
-          .map(normalizeApplicationRecord)
-          .filter((a) => a.pathway.toLowerCase() === 'transfer');
-        setTransfers(list);
-      }
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadTransfers();
-  }, [loadTransfers]);
-
-  useRealtimeSync(['admissions'], () => void loadTransfers(true, true));
 
   const runAction = async (appNumber: string, payload: Record<string, any>, msg: string) => {
     if (busyApp) return;
@@ -110,10 +76,12 @@ export default function AdmissionsTransfersPage() {
         </p>
       </Card>
 
+      <ApplicationFilterBar list={list} show={['status', 'grade', 'from', 'to']} />
+
       <div className="space-y-4">
         {transfers.length === 0 ? (
           <Card className="p-8 text-center text-xs text-slate-500">
-            {isLoading ? 'Loading transfer applications...' : 'No transfer applications submitted yet.'}
+            {isLoading ? 'Loading transfer applications...' : list.filters.active ? 'No transfer applications match these filters.' : 'No transfer applications submitted yet.'}
           </Card>
         ) : (
           transfers.map((tr) => (
@@ -138,7 +106,7 @@ export default function AdmissionsTransfersPage() {
                             : 'bg-amber-50 text-amber-800 border-amber-200'
                         }`}
                       >
-                        Clearance: {tr.transferRecord.verificationStatus}
+                        Clearance: {readable(tr.transferRecord.verificationStatus)}
                       </span>
                     )}
                   </div>

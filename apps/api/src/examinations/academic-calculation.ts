@@ -268,10 +268,8 @@ export interface AnnualProgressionEvaluation {
  *
  * A student PASSES only when ALL conditions hold:
  *  - Mathematics annual average >= passingThreshold (default 50%)
+ *  - English annual average >= passingThreshold (default 50%), whenever English is a registered subject
  *  - Overall annual average across applicable registered subjects >= passingThreshold (default 50%)
- *
- * English is treated like any other registered subject (counted in the overall average when present,
- * not a separate required-pass blocker).
  */
 export function evaluateAnnualProgressionRule(params: {
   subjects: AnnualSubjectEvaluationInput[];
@@ -409,7 +407,7 @@ export function evaluateAnnualProgressionRule(params: {
 
   return {
     complete: true,
-    decisionOutcome: mathPassed && overallPassed ? 'Pass' : 'Fail',
+    decisionOutcome: mathPassed && englishPassed !== false && overallPassed ? 'Pass' : 'Fail',
     passingThreshold: passMark,
     mathSubjectId: mathRows[0]?.subjectId ?? null,
     mathAnnualAverage: mathAvg,

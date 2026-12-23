@@ -649,34 +649,53 @@ export class AcademicProgressionService {
     const targetYearIds = targetYears.map((y) => y.id);
     const targetGradeIds = [...new Set([sourceGrade.id, ...(nextGrade ? [nextGrade.id] : [])])];
 
-    const loadDecisions = () =>
-      this.prisma.annualAcademicDecision.findMany({
-        where: {
-          academicYearId: sourceYear.id,
-          gradeId: sourceGrade.id,
-          ...(filter.sectionId ? { sectionId: filter.sectionId } : {}),
-        },
-        include: {
-          student: {
-            select: {
-              id: true,
-              studentCode: true,
-              currentLifecycleStatus: true,
-              person: { select: { firstName: true, middleName: true, lastName: true, primaryEmail: true } },
-            },
-          },
-          studentEnrollment: {
-            select: { id: true, status: true, pathway: true, streamId: true, admissionSemester: true },
-          },
-          supplementaryExams: {
-            where: { status: { not: 'Cancelled' } },
-            include: { subject: { select: { id: true, code: true, name: true } } },
-            orderBy: [{ attemptNo: 'asc' }, { createdAt: 'asc' }],
-          },
-        },
-        orderBy: [{ updatedAt: 'desc' }],
-        take: 2500,
+    const inScope = {
+      academicYearId: sourceYear.id,
+      gradeId: sourceGrade.id,
+      ...(filter.sectionId ? { sectionId: filter.sectionId } : {}),
+    };
+    // Decisions, the students they are about and their supplementary exams are read side by side: as nested
+    // relations they were five lookups one after the other.
+    const loadDecisions = async () => {
+      const [rows, people, exams] = await Promise.all([
+        this.prisma.annualAcademicDecision.findMany({
+          where: inScope,
+          // The breakdown of every subject is large and read per student when opened (getDecisionDetail).
+          omit: { calculationDetailsJson: true, publicationVersionsJson: true, blockingReasonsJson: true },
+          orderBy: [{ updatedAt: 'desc' }],
+          take: 2500,
+        }),
+        this.prisma.$queryRaw<
+          Array<{
+            decisionId: string; studentCode: string; lifecycleStatus: string; name: string;
+            enrollmentStatus: string; streamId: string | null; admissionSemester: number | null; reasons: unknown;
+          }>
+        >`
+          SELECT d.id::text AS "decisionId", s.student_code AS "studentCode", s.current_lifecycle_status AS "lifecycleStatus",
+                 CONCAT_WS(' ', NULLIF(p.first_name, ''), NULLIF(p.middle_name, ''), NULLIF(p.last_name, '')) AS name,
+                 se.status AS "enrollmentStatus", se.stream_id::text AS "streamId", se.admission_semester AS "admissionSemester",
+                 -- The list shows the first three reasons; opening the student loads the full breakdown.
+                 jsonb_path_query_array(d.blocking_reasons_json, '$[0 to 2]') AS reasons
+          FROM annual_academic_decision d
+          JOIN student s ON s.id = d.student_id
+          JOIN person p ON p.id = s.person_id
+          JOIN student_enrollment se ON se.id = d.student_enrollment_id
+          WHERE d.academic_year_id = ${sourceYear.id}::uuid AND d.grade_id = ${sourceGrade.id}::uuid
+            ${filter.sectionId ? Prisma.sql`AND d.section_id = ${filter.sectionId}::uuid` : Prisma.empty}`,
+        this.prisma.supplementaryExamRecord.findMany({
+          where: { annualDecision: inScope, status: { not: 'Cancelled' } },
+          include: { subject: { select: { id: true, code: true, name: true } } },
+          orderBy: [{ attemptNo: 'asc' }, { createdAt: 'asc' }],
+          take: 5000,
+        }),
+      ]);
+      const personOf = new Map(people.map((x) => [x.decisionId, x]));
+      // A decision written between the reads appears on the next refresh.
+      return rows.flatMap((d) => {
+        const person = personOf.get(d.id);
+        return person ? [{ ...d, person, supplementaryExams: exams.filter((x) => x.annualDecisionId === d.id) }] : [];
       });
+    };
     const loadTargetSections = async () => {
       if (targetYearIds.length === 0) return { targetSections: [], occupiedCounts: [] };
       const targetSections = await this.prisma.section.findMany({
@@ -737,9 +756,6 @@ export class AcademicProgressionService {
     const queryText = String(filter.q ?? '').trim().toLowerCase();
     const mapped = decisions
       .map((d) => {
-        const name = [d.student.person.firstName, d.student.person.middleName, d.student.person.lastName]
-          .filter(Boolean)
-          .join(' ');
         const targetYear = d.targetAcademicYearId ? yearById.get(d.targetAcademicYearId) : null;
         const targetGrade = d.targetGradeId ? gradeById.get(d.targetGradeId) : null;
         const targetSectionName = d.targetSectionId ? secNameById.get(d.targetSectionId) ?? null : null;
@@ -748,12 +764,12 @@ export class AcademicProgressionService {
           id: d.id,
           studentEnrollmentId: d.studentEnrollmentId,
           studentId: d.studentId,
-          studentCode: d.student.studentCode,
-          studentName: name || d.student.studentCode,
-          lifecycleStatus: d.student.currentLifecycleStatus,
-          enrollmentStatus: d.studentEnrollment.status,
-          admissionSemester: d.studentEnrollment.admissionSemester,
-          streamId: d.studentEnrollment.streamId,
+          studentCode: d.person.studentCode,
+          studentName: d.person.name || d.person.studentCode,
+          lifecycleStatus: d.person.lifecycleStatus,
+          enrollmentStatus: d.person.enrollmentStatus,
+          admissionSemester: d.person.admissionSemester,
+          streamId: d.person.streamId,
           academicYearId: d.academicYearId,
           academicYearName: sourceYear.name || sourceYear.code,
           gradeId: d.gradeId,
@@ -773,9 +789,7 @@ export class AcademicProgressionService {
           passingThresholdUsed: Number(d.passingThresholdUsed),
           supplementaryApplied: d.supplementaryApplied,
           failedSubjects: Array.isArray(d.failedSubjectIdsJson) ? d.failedSubjectIdsJson : [],
-          calculationDetails: Array.isArray(d.calculationDetailsJson) ? d.calculationDetailsJson : [],
-          publicationVersions: Array.isArray(d.publicationVersionsJson) ? d.publicationVersionsJson : [],
-          blockingReasons: Array.isArray(d.blockingReasonsJson) ? d.blockingReasonsJson : [],
+          blockingReasons: Array.isArray(d.person.reasons) ? (d.person.reasons as string[]) : [],
           evaluatedAt: d.evaluatedAt?.toISOString() ?? null,
           progressionEnrollmentId: d.progressionEnrollmentId,
           targetAcademicYearName: targetYear?.name || targetYear?.code || null,
@@ -1243,7 +1257,7 @@ export class AcademicProgressionService {
     }
     if (decision.decisionOutcome !== 'Pass' || decision.status !== 'Passed') {
       throw Errors.forbidden(
-        'Cannot promote this student: all annual pass conditions (Mathematics >= 50% and Overall >= 50%) must be satisfied first.',
+        'Cannot promote this student: all annual pass conditions (Mathematics, English and overall average of at least 50%) must be satisfied first.',
         'PROMOTION_REQUIREMENTS_NOT_MET',
       );
     }

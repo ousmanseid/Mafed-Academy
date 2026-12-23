@@ -276,8 +276,11 @@ export class RegistrarWorkflowController {
     @Query('registrationStatus') registrationStatus?: string,
     @Query('pathway') pathway?: string,
     @Query('accountManagementMode') accountManagementMode?: string,
+    /** 'desk': applications waiting for registration, lookup lists and student counts, without the students. */
+    @Query('view') view?: string,
   ) {
     return await this.workflow.listRegistrarQueue({
+      ...(view === 'desk' ? { view } : {}),
       q,
       academicYearId,
       gradeId,
@@ -330,8 +333,15 @@ export class RegistrarWorkflowController {
     @Query('registrationStatus') registrationStatus?: string,
     @Query('pathway') pathway?: string,
     @Query('accountManagementMode') accountManagementMode?: string,
+    /** 'roster': one page of students with their result status; 'catalog': years, grades, sections and curricula only. */
+    @Query('view') view?: string,
+    @Query('outcome') outcome?: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
   ) {
+    if (outcome && !['ALL', 'Pass', 'Fail', 'Pending'].includes(outcome)) throw Errors.validation('outcome must be Pass, Fail or Pending.');
     return await this.workflow.listRegistrarQueue({
+      ...(view === 'roster' || view === 'catalog' ? { view, outcome, page: Number(page) || 1, pageSize: Number(pageSize) || 25 } : {}),
       q,
       academicYearId,
       gradeId,
@@ -631,6 +641,13 @@ export class StudentWorkflowController {
   ) {
     const student = await this.results.resolveStudentEnrollments(session, studentId);
     return { success: true, data: await this.results.getRegisteredCourses(student.id, student) };
+  }
+
+  /** Official transcript data: published results only (printed by the Registrar's office). */
+  @Get(':id/transcript')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_02, ActorCode.ACT_01)
+  async getTranscript(@Param('id') id: string) {
+    return { success: true, data: await this.results.getTranscript(id) };
   }
 
   /**

@@ -77,7 +77,7 @@ export default function TeacherDepartmentCurriculumPage() {
         weeklyPeriods: Number(weeklyPeriods),
         passingMark: Number(passingMark),
       });
-      toast.success('Department curriculum allocation saved in PostgreSQL.');
+      toast.success('Department curriculum allocation saved.');
       setIsAdding(false);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to save curriculum allocation.');

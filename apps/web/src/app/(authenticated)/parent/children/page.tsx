@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { readable } from '@/lib/display-text';
 import Link from 'next/link';
 import {
   Users,
@@ -98,13 +99,13 @@ export default function ParentChildrenPage() {
         <div>
           <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
             <Users className="w-4 h-4 text-stitch-gold" />
-            <span>Parent-Student Relationship Registry · IC-03, IC-04</span>
+            <span>Parent-Student Relationship Registry</span>
           </div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
             Linked Wards &amp; Verification Status
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Real PostgreSQL guardianship links and Registrar verification decisions
+            Your linked children and the Registrar’s verification decisions
           </p>
         </div>
 
@@ -119,7 +120,7 @@ export default function ParentChildrenPage() {
 
       <PrivilegeBanner
         actorCode={ActorCode.ACT_12}
-        customNotice="Under rule IC-04, student academic and financial records remain locked until the Registrar approves your submitted legal guardianship proof."
+        customNotice="Student academic and financial records remain locked until the Registrar approves your submitted legal guardianship proof."
       />
 
       <div className="space-y-4">
@@ -149,7 +150,7 @@ export default function ParentChildrenPage() {
                             : 'bg-amber-50 text-amber-800 border-amber-200'
                         }`}
                       >
-                        {ward.verificationStatus}
+                        {readable(ward.verificationStatus)}
                       </span>
                       {ward.isPrimary && (
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900">
@@ -158,7 +159,7 @@ export default function ParentChildrenPage() {
                       )}
                     </div>
                     <p className="text-xs text-slate-500 mt-1">
-                      Relationship: <strong>{ward.relationshipType}</strong> · {ward.grade} ({ward.section})
+                      Relationship: <strong>{readable(ward.relationshipType)}</strong> · {ward.grade} ({ward.section})
                     </p>
                   </div>
 
@@ -178,7 +179,7 @@ export default function ParentChildrenPage() {
                   <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-2">
                     <Lock className="w-4 h-4 shrink-0 mt-0.5" />
                     <div>
-                      <strong>Access Locked (IC-04):</strong> Registrar approval is required before viewing academic or financial data.
+                      <strong>Access locked:</strong> Registrar approval is required before viewing academic or financial data.
                       {(ward.rejectionReason || ward.remarks) && (
                         <div className="mt-1 font-semibold">
                           Remarks: {ward.rejectionReason || ward.remarks}
@@ -227,7 +228,7 @@ export default function ParentChildrenPage() {
               <div className="py-6 text-center space-y-2">
                 <CheckCircle className="w-12 h-12 text-emerald-600 mx-auto" />
                 <h4 className="text-sm font-bold text-slate-900">Link Request Submitted!</h4>
-                <p className="text-slate-500">Queued in PostgreSQL for Registrar legal verification.</p>
+                <p className="text-slate-500">Sent to the Registrar for verification.</p>
               </div>
             ) : (
               <form onSubmit={handleLinkSubmit} className="space-y-4 mt-4">

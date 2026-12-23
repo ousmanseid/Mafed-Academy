@@ -14,6 +14,8 @@ const PRIVILEGED_RECOVERY_BLOCKED_ACTORS = new Set<string>([
   ActorCode.ACT_03,
 ]);
 
+const ACCOUNT_STATUSES = ['PendingActivation', 'Active', 'Locked', 'Suspended', 'Restricted', 'Archived'];
+
 @Injectable()
 export class ItSupportService {
   constructor(
@@ -619,11 +621,16 @@ export class ItSupportService {
   }
 
   /** One page of recoverable accounts, searched across all accounts, with the exact total. */
-  async listRecoverableAccountsPage(opts: { search?: string; limit?: number | string } = {}) {
+  async listRecoverableAccountsPage(opts: { search?: string; limit?: number | string; status?: string } = {}) {
+    if (opts.status && !ACCOUNT_STATUSES.includes(opts.status)) {
+      throw Errors.validation(`Unknown account status '${opts.status}'. Allowed: ${ACCOUNT_STATUSES.join(', ')}.`);
+    }
     const requested = Number(opts.limit);
     const take = Number.isFinite(requested) && requested > 0 ? Math.min(Math.floor(requested), 1000) : 200;
     const q = String(opts.search ?? '').trim();
-    const where: Prisma.UserAccountWhereInput = q
+    const where: Prisma.UserAccountWhereInput = {
+      ...(opts.status ? { status: opts.status } : {}),
+      ...(q
       ? {
           OR: [
             { username: { contains: q, mode: 'insensitive' } },
@@ -634,7 +641,8 @@ export class ItSupportService {
             { userRoles: { some: { revokedAt: null, role: { name: { contains: q, mode: 'insensitive' } } } } },
           ],
         }
-      : {};
+      : {}),
+    };
     const [items, total] = await Promise.all([
       this.listRecoverableAccounts({ where, take }),
       this.prisma.userAccount.count({ where }),

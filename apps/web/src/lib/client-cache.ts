@@ -1,5 +1,7 @@
 'use client';
 
+import { plainMessage } from './display-text';
+
 export type CachedJsonResult<T> =
   | { ok: true; data: T }
   | { ok: false; data: null; error: string; status?: number };
@@ -106,8 +108,8 @@ function responseError(payload: unknown): string | null {
     message?: unknown;
     error?: unknown;
   };
-  if (typeof body.message === 'string' && body.message.trim()) return body.message;
-  if (typeof body.error === 'string' && body.error.trim()) return body.error;
+  if (typeof body.message === 'string' && body.message.trim()) return plainMessage(body.message);
+  if (typeof body.error === 'string' && body.error.trim()) return plainMessage(body.error);
   if (
     body.error &&
     typeof body.error === 'object' &&
@@ -115,7 +117,7 @@ function responseError(payload: unknown): string | null {
     typeof body.error.message === 'string' &&
     body.error.message.trim()
   ) {
-    return body.error.message;
+    return plainMessage(body.error.message);
   }
   return null;
 }

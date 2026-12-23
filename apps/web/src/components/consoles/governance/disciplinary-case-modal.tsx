@@ -58,7 +58,7 @@ export const DisciplinaryCaseModal: React.FC<DisciplinaryCaseModalProps> = ({
           <div className="flex items-center gap-2">
             <ShieldAlert className="w-5 h-5 text-red-600" />
             <h3 className="text-sm font-bold text-slate-900 font-heading">
-              Disciplinary Hearing & Investigation (WF-17)
+              Disciplinary Hearing & Investigation
             </h3>
           </div>
           <button
@@ -119,7 +119,7 @@ export const DisciplinaryCaseModal: React.FC<DisciplinaryCaseModalProps> = ({
               onChange={(e) => setParentNotified(e.target.checked)}
               className="rounded border-slate-300 text-stitch-primary focus:ring-stitch-primary"
             />
-            <span className="font-semibold">Dispatch formal notice to verified guardian portal (MOD-05)</span>
+            <span className="font-semibold">Dispatch formal notice to verified guardian portal</span>
           </label>
 
           <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100">

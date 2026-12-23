@@ -122,9 +122,10 @@ export class ItSupportController {
     @Query('search') search: string | undefined,
     @Query('limit') limit: string | undefined,
     @Res({ passthrough: true }) res: Response,
+    @Query('status') status?: string,
   ) {
     // Bounded, server-searched list; the body stays an array and the exact total is a header.
-    const { items, total } = await this.itSupport.listRecoverableAccountsPage({ search, limit });
+    const { items, total } = await this.itSupport.listRecoverableAccountsPage({ search, limit, status });
     res.setHeader('x-total-count', String(total));
     return items;
   }

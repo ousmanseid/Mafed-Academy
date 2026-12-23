@@ -31,6 +31,9 @@ const sizeStyles: Record<string, string> = {
   lg: 'px-6 py-3.5 text-base rounded-lg font-semibold gap-2.5',
 };
 
+/** Icons passed among the children sit beside the text, spaced like `leftIcon`, instead of on a line above it. */
+const contentStyle = 'inline-flex items-center gap-[inherit] [&>svg]:!m-0 [&>svg]:shrink-0';
+
 export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   (
     {
@@ -83,7 +86,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         ) : (
           <>
             {leftIcon && <span className="shrink-0">{leftIcon}</span>}
-            <span>{children}</span>
+            <span className={contentStyle}>{children}</span>
             {rightIcon && <span className="shrink-0">{rightIcon}</span>}
           </>
         )}

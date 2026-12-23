@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { normalizeIp } from '../config/client-ip.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { CookieOptions } from 'express';
 import { ActorCode, Errors } from '@mafed/shared';
@@ -202,7 +203,7 @@ export class SessionService {
         data: {
           userId: params.userId,
           tokenHash,
-          ipAddress: params.ipAddress ? params.ipAddress.slice(0, 45) : null,
+          ipAddress: normalizeIp(params.ipAddress),
           userAgent: params.userAgent ?? null,
           expiresAt,
           lastActivityAt: now,
@@ -445,6 +446,29 @@ export class SessionService {
         this.inFlight.delete(tokenHash);
       }
     }
+  }
+
+  private deferredConfirmation = false;
+
+  /** Called once by SessionConfirmationInterceptor, which holds answers back until the session is confirmed. */
+  allowDeferredConfirmation(): void {
+    this.deferredConfirmation = true;
+  }
+
+  /**
+   * For reads: the session resolved moments ago plus the database confirmation already under way (the same live
+   * check as getSession). Null when there is nothing recent to start with; the caller then uses getSession.
+   */
+  beginSession(sessionToken: string): { used: SmisSession; confirmed: Promise<SmisSession> } | null {
+    if (!this.deferredConfirmation || !sessionToken) return null;
+    const cached = this.resolvedCache.get(this.hashToken(sessionToken));
+    if (!cached || cached.session.accountStatus !== 'Active') return null;
+    const nowMs = Date.now();
+    if (nowMs - cached.cachedAt > this.resolvedCacheTtlMs || nowMs >= (cached.session.expiresAt?.getTime() ?? 0)) return null;
+    const used = { ...cached.session };
+    const confirmed = this.getSession(sessionToken);
+    confirmed.catch(() => undefined); // reported when the interceptor awaits it
+    return { used, confirmed };
   }
 
   private pruneResolvedCache(nowMs: number): void {
@@ -1137,7 +1161,7 @@ export class SessionService {
     this.invalidateResolvedSessions((hash) => hash === tokenHash);
     if (typeof (this.prisma as any).$queryRaw === 'function') {
       const auditId = randomUUID();
-      const safeIp = ipAddress ? ipAddress.slice(0, 45) : null;
+      const safeIp = normalizeIp(ipAddress);
       await this.withDbRetry(() =>
         this.prisma.$queryRaw`
           WITH rev AS (
@@ -1203,7 +1227,7 @@ export class SessionService {
       FROM session s JOIN user_account u ON u.id = s.user_id WHERE s.id = ${sessionId}::uuid`;
     const r = rows[0];
     return r
-      ? { id: r.id, userId: r.user_id, username: r.username, ipAddress: r.ip_address, userAgent: r.user_agent, createdAt: r.created_at, revokedAt: r.revoked_at }
+      ? { id: r.id, userId: r.user_id, username: r.username, ipAddress: normalizeIp(r.ip_address), userAgent: r.user_agent, createdAt: r.created_at, revokedAt: r.revoked_at }
       : null;
   }
 
@@ -1268,7 +1292,7 @@ export class SessionService {
         email: row.email,
         actorCode: row.actor_code,
         roleName: row.role_name,
-        ipAddress: row.ip_address,
+        ipAddress: normalizeIp(row.ip_address),
         userAgent: row.user_agent,
         createdAt: row.created_at,
         lastActivityAt: row.last_activity_at,
@@ -1311,7 +1335,7 @@ export class SessionService {
       email: row.user.email,
       actorCode: row.user.userRoles[0]?.role?.code ?? null,
       roleName: row.user.userRoles[0]?.role?.name ?? null,
-      ipAddress: row.ipAddress,
+      ipAddress: normalizeIp(row.ipAddress),
       userAgent: row.userAgent,
       createdAt: row.createdAt,
       lastActivityAt: row.lastActivityAt,

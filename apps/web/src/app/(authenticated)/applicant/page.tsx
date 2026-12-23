@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { readable } from '@/lib/display-text';
 import Link from 'next/link';
 import {
   FileText,
@@ -242,7 +243,7 @@ export default function ApplicantDashboardPage() {
       <div className="max-w-xl mx-auto my-12 p-8 bg-white rounded-2xl border border-slate-200 text-center space-y-4 shadow-md">
         <AlertCircle className="w-12 h-12 text-amber-600 mx-auto" />
         <h2 className="text-xl font-bold font-serif text-slate-900">
-          No Application Docket Found
+          No Application Found
         </h2>
         <p className="text-xs text-slate-600 leading-relaxed">
           {errorMessage ||
@@ -317,7 +318,7 @@ export default function ApplicantDashboardPage() {
                     : 'text-slate-800'
                 }`}
               >
-                {application.status}
+                {readable(application.status)}
               </span>
             </p>
           </div>
@@ -435,7 +436,7 @@ export default function ApplicantDashboardPage() {
               : 'border-transparent text-slate-500 hover:text-slate-800'
           }`}
         >
-          Applicant Details &amp; Fee Docket
+          Applicant Details &amp; Fees
         </button>
         <button
           onClick={() => setSelectedTab('documents')}
@@ -509,7 +510,7 @@ export default function ApplicantDashboardPage() {
           <Card className="p-6 bg-white border-slate-200/80 rounded-2xl shadow-xs space-y-5">
             <h3 className="text-base font-bold text-slate-900 flex items-center gap-2 font-serif">
               <CreditCard className="w-4 h-4 text-[#B07D4F]" />
-              Fee Clearance Docket
+              Fee Payment
             </h3>
             <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
               <span className="text-slate-500 text-xs block">Required Admission Fee:</span>

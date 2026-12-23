@@ -140,7 +140,7 @@ export default function AdmissionsCampaignsPage() {
       if (res.ok && json?.success !== false) {
         toast.success(
           isCurrentlyActive
-            ? `Admission campaign "${camp.name}" turned OFF (Closed) in PostgreSQL.`
+            ? `Admission campaign "${camp.name}" turned OFF (Closed).`
             : `Admission campaign "${camp.name}" turned ON and opened for public intake.`,
         );
         invalidateClientCache('/api/v1/admissions/');
@@ -372,7 +372,7 @@ export default function AdmissionsCampaignsPage() {
           <Card className="p-8 text-center text-xs text-slate-500 space-y-3">
             <p>
               {isLoading
-                ? 'Loading campaigns from database...'
+                ? 'Loading campaigns...'
                 : 'No admission campaigns exist yet. Click "Turn Admissions ON" or "New Campaign" above to open intake.'}
             </p>
           </Card>
@@ -395,9 +395,6 @@ export default function AdmissionsCampaignsPage() {
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 border-b border-slate-100 pb-4">
                   <div>
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-mono text-xs font-bold text-[#0B1843] bg-[#F2F4FA] border border-[#D4DCF0] px-2.5 py-0.5 rounded">
-                        {camp.id.slice(0, 8)}
-                      </span>
                       {camp.academicYear && (
                         <span className="text-[11px] font-semibold text-slate-600 bg-slate-100 px-2 py-0.5 rounded">
                           {camp.academicYear}

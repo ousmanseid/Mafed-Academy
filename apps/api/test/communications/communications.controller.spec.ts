@@ -134,4 +134,15 @@ describe('CommunicationsController (MOD-13, UC-35..UC-38)', () => {
     );
     expect(markRes.id).toBe('notif-1');
   });
+
+  it('gives a visitor who is not signed in public announcements only, whatever the query says', async () => {
+    await controller.getAnnouncementsFeed('false', 'grade-1', undefined);
+    expect(mockAnnouncementService.getAnnouncementsForFeed).toHaveBeenLastCalledWith(
+      expect.objectContaining({ isPublicOnly: true }),
+    );
+    await controller.getAnnouncementsFeed(undefined, undefined, mockSession);
+    expect(mockAnnouncementService.getAnnouncementsForFeed).toHaveBeenLastCalledWith(
+      expect.objectContaining({ isPublicOnly: false }),
+    );
+  });
 });

@@ -1,5 +1,7 @@
 'use client';
 
+import { sectionLabel } from '@/lib/display-text';
+import { confirmDialog, promptDialog } from '@/components/ui/confirm-dialog';
 import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { showThenRefresh } from '@/lib/client-cache';
 import { useProgressiveRows } from '@/lib/use-progressive-rows';
@@ -262,7 +264,7 @@ export function ConsolidatedResultsView({
   const drawnRows = useProgressiveRows(rows);
   const columnsInView = (data?.columns ?? []).filter((c) => !subjectFilter || c.subjectId === subjectFilter);
   const returnSheet = async (markSubmissionId: string, subjectName: string) => {
-    const reason = window.prompt(`Return ${subjectName} to the Department Head. Reason (required):`);
+    const reason = await promptDialog({ title: `Return ${subjectName}?`, message: 'The marks go back to the Department Head.', label: 'Reason', required: true, confirmLabel: 'Return marks' });
     if (!reason || !reason.trim()) return;
     setBusy(true);
     try {
@@ -299,7 +301,7 @@ export function ConsolidatedResultsView({
 
   const publish = async () => {
     if (!data || !sectionId) return;
-    if (!window.confirm('Publish these results? Students and guardians will see them immediately.')) return;
+    if (!(await confirmDialog({ title: 'Publish these results?', message: 'Students and their verified guardians will see them immediately.', confirmLabel: 'Publish results' }))) return;
     setBusy(true);
     try {
       await postJson('/api/v1/registrar/transcripts/publish', {
@@ -619,7 +621,7 @@ export function ConsolidatedResultsView({
           ) : readiness ? (
             <div className="border-t border-slate-100 pt-3 space-y-2 text-xs">
               <p className="text-slate-700">
-                Section {readiness.sectionName}: {readiness.completeStudents} of {readiness.students} students complete ·{' '}
+                {sectionLabel(readiness.sectionName)}: {readiness.completeStudents} of {readiness.students} students complete ·{' '}
                 {readiness.sheetsNotReady} course sheet(s) not yet approved by the Department Head · {readiness.sheetsAwaitingHeadOfGrade} waiting for the
                 Head of Grade · {readiness.sheetsWithRegistrar} with the Registrar · {readiness.sheetsPublished} published
               </p>

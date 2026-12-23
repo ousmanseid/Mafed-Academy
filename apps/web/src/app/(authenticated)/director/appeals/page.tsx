@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { readable } from '@/lib/display-text';
 import { useDirectorStore } from '@/lib/use-director-store';
 import {
   Shield,
@@ -64,7 +65,7 @@ export default function DirectorAppealsPage() {
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="border-b border-slate-200 pb-5">
         <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-          Exclusive Executive Authority · BR-021 / WF-16 / TC-058
+          Exclusive Executive Authority
         </span>
         <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
           Executive Approvals, Hiring &amp; Appeals Docket
@@ -126,7 +127,7 @@ export default function DirectorAppealsPage() {
                       <span className="font-mono text-xs font-bold text-[#0B1843]">{item.applicationCode}</span>
                       <h3 className="text-base font-bold text-slate-900">{item.candidateName}</h3>
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
-                        {item.status}
+                        {readable(item.status)}
                       </span>
                     </div>
                     <p className="text-xs text-slate-600 mt-1">
@@ -158,7 +159,7 @@ export default function DirectorAppealsPage() {
                         }
                         className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
                       >
-                        <CheckCircle2 className="w-4 h-4 mr-1" /> Approve Hiring (BR-021)
+                        <CheckCircle2 className="w-4 h-4 mr-1" /> Approve Hiring
                       </Button>
                       <Button
                         size="sm"
@@ -225,7 +226,7 @@ export default function DirectorAppealsPage() {
                         {c.studentName} ({c.studentCode}) — {c.subjectName}
                       </h3>
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
-                        {c.status}
+                        {readable(c.status)}
                       </span>
                     </div>
                     <p className="text-xs text-slate-600 mt-1">
@@ -286,7 +287,7 @@ export default function DirectorAppealsPage() {
                           void runAction(
                             `corr:${c.id}`,
                             () => publishCorrection(c.id),
-                            'Revision N+1 published (IC-06 append-only preserved).',
+                            'Corrected mark published. The earlier mark is kept in the history.',
                           )
                         }
                         className="bg-[#0B1843] text-white text-xs font-bold cursor-pointer"
@@ -398,7 +399,7 @@ export default function DirectorAppealsPage() {
                         {d.severity}
                       </span>
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#F2F4FA] text-[#0B1843] border border-[#D4DCF0]">
-                        {d.status}
+                        {readable(d.status)}
                       </span>
                     </div>
                     <p className="text-xs text-slate-600 mt-1">{d.summary}</p>

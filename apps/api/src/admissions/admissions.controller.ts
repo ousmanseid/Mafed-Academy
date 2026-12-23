@@ -78,6 +78,9 @@ export class AdmissionsController {
     @Query('q') q?: string,
     @Query('take') takeRaw?: string,
     @Query('skip') skipRaw?: string,
+    /** answered = at least one reply was sent; waiting = none was. */
+    @Query('reply') reply?: string,
+    @Query('delivery') delivery?: string,
   ) {
     if (!this.prisma) {
       throw Errors.illegalState('Inquiry records are unavailable.', 'INQUIRIES_UNAVAILABLE');
@@ -85,9 +88,26 @@ export class AdmissionsController {
     const pageSize = Math.min(Math.max(Number(takeRaw) || 25, 1), 100);
     const skip = Math.max(Number(skipRaw) || 0, 0);
     const term = typeof q === 'string' ? q.trim().slice(0, 80) : '';
+    if (reply && !['answered', 'waiting'].includes(reply)) throw Errors.validation("'reply' must be answered or waiting.");
+    if (delivery && !['Delivered', 'PendingEmail', 'EmailDeliveryFailed'].includes(delivery)) {
+      throw Errors.validation("'delivery' must be Delivered, PendingEmail or EmailDeliveryFailed.");
+    }
+    // Inquiries without a sent reply may have no reply list at all, so they are found as "not answered".
+    const answered = reply
+      ? (
+          await this.prisma.systemConfig.findMany({
+            where: { category: 'ContactInquiries', valueJson: { path: ['replies'], array_contains: [{ sent: true }] } },
+            select: { key: true },
+          })
+        ).map((r) => r.key)
+      : [];
     const where = {
       category: 'ContactInquiries',
-      key: { startsWith: 'contact.inquiry.' },
+      key: {
+        startsWith: 'contact.inquiry.',
+        ...(reply === 'answered' ? { in: answered } : reply === 'waiting' ? { notIn: answered } : {}),
+      },
+      ...(delivery ? { valueJson: { path: ['status'], equals: delivery } } : {}),
       ...(term
         ? {
             OR: [

@@ -8,6 +8,7 @@ import { MessagingModule } from '../messaging/messaging.module.js';
 import { AnnouncementService } from './announcement.service.js';
 import { InstitutionalRequestService } from './institutional-request.service.js';
 import { NotificationDispatcherService } from './notification-dispatcher.service.js';
+import { NewsletterService } from './newsletter.service.js';
 
 // Controller
 import { CommunicationsController } from './communications.controller.js';
@@ -24,6 +25,7 @@ import { PublicCommunicationsController } from './public-communications.controll
     AnnouncementService,
     InstitutionalRequestService,
     NotificationDispatcherService,
+    NewsletterService,
   ],
   exports: [
     AnnouncementService,

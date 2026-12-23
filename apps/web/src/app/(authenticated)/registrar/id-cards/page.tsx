@@ -1,5 +1,6 @@
 'use client';
 
+import { promptDialog } from '@/components/ui/confirm-dialog';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -167,10 +168,13 @@ export default function RegistrarIdCardsPage() {
   };
 
   const handleReissue = async (item: IdCardRegistryItem) => {
-    const reason = window.prompt(
-      `Enter reissue reason for ${item.fullName} (${item.studentCode}):`,
-      'Replacement card reissued by Registrar Office',
-    );
+    const reason = await promptDialog({
+      title: `Issue a new card for ${item.fullName}?`,
+      message: 'The present card stops working.',
+      label: 'Reason',
+      defaultValue: 'Replacement card',
+      confirmLabel: 'Issue new card',
+    });
     if (reason === null) return;
     setBusyId(item.enrollmentId);
     setFeedbackNotice(null);
@@ -202,7 +206,15 @@ export default function RegistrarIdCardsPage() {
 
   const handleRevoke = async (item: IdCardRegistryItem) => {
     if (!item.card?.cardSerial) return;
-    const reason = window.prompt(`Mandatory revocation reason for card ${item.card.cardSerial}:`);
+    const reason = await promptDialog({
+      title: `Revoke the card of ${item.fullName}?`,
+      message: 'The card stops working at once.',
+      label: 'Reason',
+      required: true,
+      minLength: 3,
+      confirmLabel: 'Revoke card',
+      tone: 'danger',
+    });
     if (!reason || reason.trim().length < 3) return;
     setBusyId(item.enrollmentId);
     try {
@@ -220,7 +232,7 @@ export default function RegistrarIdCardsPage() {
         setFeedbackNotice(`Error: ${extractApiError(json, 'Could not revoke card.')}`);
         return;
       }
-      setFeedbackNotice(`Card ${item.card.cardSerial} has been revoked in PostgreSQL.`);
+      setFeedbackNotice(`Card ${item.card.cardSerial} has been revoked.`);
       invalidateClientCache('/api/v1/registrar/');
       await loadCards(true, true);
     } finally {
@@ -249,7 +261,7 @@ export default function RegistrarIdCardsPage() {
       <div>Grade / Section: <strong>${escapeHtml(item.gradeName)} (${escapeHtml(item.sectionName)})</strong></div>
       <div>Academic Year: <strong>${escapeHtml(item.academicYear)}</strong></div>
       <div>Card Serial: <strong>${escapeHtml(item.card.cardSerial)}</strong></div>
-      <div>Verify URL: <strong>${escapeHtml(`${origin}/verify/id-card/${encodeURIComponent(item.card.cardSerial)}`)}</strong></div>
+      <div>Verify URL: <strong>${escapeHtml(`${origin}${item.card.verifyUrl}`)}</strong></div>
     </div></div></body></html>`;
     const blob = new Blob([html], { type: 'text/html' });
     const url = URL.createObjectURL(blob);
@@ -261,7 +273,7 @@ export default function RegistrarIdCardsPage() {
   };
 
   const verifyTargetUrl = selectedItem?.card
-    ? `${origin}/verify/id-card/${encodeURIComponent(selectedItem.card.cardSerial)}`
+    ? `${origin}${selectedItem.card.verifyUrl}`
     : '';
 
   return (
@@ -270,13 +282,13 @@ export default function RegistrarIdCardsPage() {
         <div>
           <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
             <QrCode className="w-4 h-4" />
-            <span>Digital Student ID Cards &amp; Cryptographic Verification · MOD-14</span>
+            <span>Student ID cards</span>
           </div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
             Student ID Cards Registry &amp; Issuance
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            PostgreSQL-backed student ID card issuance, reissue, revocation, printable layouts, and scannable QR verification
+            Issue, reissue, revoke and print student ID cards with a QR code for verification
           </p>
         </div>
 
@@ -414,7 +426,7 @@ export default function RegistrarIdCardsPage() {
                       </div>
                       <div className="text-[9px] text-stitch-gold font-mono truncate">
                         {selectedItem.card
-                          ? `/verify/id-card/${selectedItem.card.cardSerial}`
+                          ? selectedItem.card.verifyUrl
                           : 'Issue card to generate QR'}
                       </div>
                     </div>
@@ -467,7 +479,7 @@ export default function RegistrarIdCardsPage() {
                         <Download className="w-3.5 h-3.5 mr-1" /> Download
                       </Button>
                       <Link
-                        href={`/verify/id-card/${encodeURIComponent(selectedItem.card.cardSerial)}`}
+                        href={selectedItem.card.verifyUrl}
                         target="_blank"
                         className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                       >
@@ -597,7 +609,7 @@ export default function RegistrarIdCardsPage() {
                   {items.length === 0 ? (
                     <tr>
                       <td colSpan={5} className="py-8 text-center text-slate-400">
-                        {isLoading ? 'Loading ID card registry from PostgreSQL...' : 'No student enrollments match the selected filters.'}
+                        {isLoading ? 'Loading ID cards…' : 'No student enrollments match the selected filters.'}
                       </td>
                     </tr>
                   ) : (

@@ -92,9 +92,9 @@ describe('Annual Pass/Fail Rules (Grades 9-12)', () => {
     expect(c2.overallAnnualAverage).toBe(60);
     expect(c2.overallPassed).toBe(true);
 
-    // 3. 65% Math, 45% Eng, 60% Overall -> Pass (only Mathematics is a required core pass gate; English counts in overall)
+    // 3. 65% Math, 45% Eng, 60% Overall -> Fail (English must reach the pass mark, like Mathematics)
     const c3 = evaluateAnnualProgressionRule({ subjects: buildSubjects(65, 45, 70), passingThreshold: 50 });
-    expect(c3.decisionOutcome).toBe('Pass');
+    expect(c3.decisionOutcome).toBe('Fail');
     expect(c3.mathPassed).toBe(true);
     expect(c3.englishPassed).toBe(false);
     expect(c3.overallAnnualAverage).toBe(60);

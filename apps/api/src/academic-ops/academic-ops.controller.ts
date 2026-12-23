@@ -1,3 +1,4 @@
+import type { RegisterQuery } from '../examinations/result-register.service.js';
 import {
   Body,
   Controller,
@@ -428,6 +429,14 @@ export class AcademicOperationsController {
     @Req() req: AppointmentRequest,
   ) {
     return this.leadershipOps.getGradeYearResults(session, { academicYearId, gradeId, sectionId }, req.activeAppointment);
+  }
+
+  /** The Head of Grade's result registers: assigned grade only, every academic year. */
+  @Get('gradehead/registers')
+  @RequireActor(ActorCode.ACT_10)
+  @RequireAppointment('HeadOfGrade')
+  getGradeRegister(@Query() query: RegisterQuery, @CurrentSession() session: SmisSession, @Req() req: AppointmentRequest) {
+    return this.leadershipOps.getGradeRegister(session, query, req.activeAppointment);
   }
 
   /** Year results of the sections and subjects the teacher teaches (Department Head: the department's subjects). */

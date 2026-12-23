@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { readable } from '@/lib/display-text';
+import { confirmDialog } from '@/components/ui/confirm-dialog';
 import { useTeacherStore, type TeacherGradebookData } from '@/lib/use-teacher-store';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { parseMarkCell, fmtMark } from '@/components/teacher/mark-cell';
@@ -314,17 +316,24 @@ export default function TeacherGradebookPage() {
     );
   });
 
-  const confirmLeave = () => {
+  const confirmLeave = async () => {
     if (!dirty) return true;
-    if (!window.confirm('You have unsaved marks. Leave them without saving?')) return false;
+    const leave = await confirmDialog({
+      title: 'Leave without saving?',
+      message: 'The marks you typed on this sheet are not saved yet and will be lost.',
+      confirmLabel: 'Leave without saving',
+      cancelLabel: 'Keep editing',
+      tone: 'danger',
+    });
+    if (!leave) return false;
     if (data?.activeExaminationId && data.activeAssignment) {
       writeUnsaved(unsavedKey(data.activeExaminationId, data.activeAssignment.sectionId, data.activeAssignment.subjectId), null);
     }
     return true;
   };
 
-  const handleAssignmentChange = (key: string) => {
-    if (!confirmLeave()) return;
+  const handleAssignmentChange = async (key: string) => {
+    if (!(await confirmLeave())) return;
     setSelectedSectionKey(key);
     const [academicYearId, sectionId, subjectId] = key.split('::');
     // Keep the examination only when the new class is in the same grade; otherwise the server picks that grade's.
@@ -344,8 +353,8 @@ export default function TeacherGradebookPage() {
     }
   };
 
-  const handleExamChange = (examId: string) => {
-    if (!confirmLeave()) return;
+  const handleExamChange = async (examId: string) => {
+    if (!(await confirmLeave())) return;
     setSelectedExamId(examId);
     const [academicYearId, sectionId, subjectId] = selectedSectionKey.split('::');
     void hydrateGradebook(examId, sectionId, subjectId, false, academicYearId);
@@ -430,12 +439,12 @@ export default function TeacherGradebookPage() {
       toast.error('Save your marks before submitting.');
       return;
     }
-    if (
-      !window.confirm(
-        `Submit ${data.activeAssignment.subjectName} — ${data.activeAssignment.sectionName} marks to the Department Head for approval? You cannot change them unless they are returned to you.`,
-      )
-    )
-      return;
+    const go = await confirmDialog({
+      title: 'Submit these marks?',
+      message: `${data.activeAssignment.subjectName} — ${data.activeAssignment.sectionName} goes to the Department Head for approval. You cannot change the marks unless they are returned to you.`,
+      confirmLabel: 'Submit marks',
+    });
+    if (!go) return;
     setSubmitting(true);
     try {
       await submitMarks({
@@ -622,7 +631,8 @@ export default function TeacherGradebookPage() {
             id="gb-semester"
             value={semesterFilter}
             onChange={(e) => {
-              if (confirmLeave()) handleSemesterChange(e.target.value);
+              const next = e.target.value;
+              void confirmLeave().then((leave) => leave && handleSemesterChange(next));
             }}
             className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs font-medium bg-white"
           >
@@ -906,7 +916,7 @@ export default function TeacherGradebookPage() {
               <div key={sub.id} className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 text-xs space-y-2">
                 <div className="flex items-center justify-between flex-wrap gap-2">
                   <span className="font-bold text-slate-900">
-                    Version {sub.versionNo ?? data.submissions.length - idx} · Status: {sub.status}
+                    Version {sub.versionNo ?? data.submissions.length - idx} · Status: {readable(sub.status)}
                   </span>
                   <span className="font-mono text-[11px] text-slate-500">
                     {sub.submittedAt ? new Date(sub.submittedAt).toLocaleString() : ''}

@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
 import { ActorCode } from '@mafed/shared';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { StudentPicker } from '@/components/registrar/student-picker';
 import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache, expireClientCache } from '@/lib/client-cache';
 import {
   AcademicYearDto,
@@ -18,41 +19,39 @@ import {
   extractApiError,
 } from '@/components/registrar/types';
 
+const CATALOG_URL = '/api/v1/registrar/students?view=catalog';
+
 export default function RegistrarSectionsPage() {
   const [sections, setSections] = useState<SectionDto[]>(() => {
-    return getCachedSnapshot<any>('/api/v1/registrar/enrollments')?.sections || [];
-  });
-  const [students, setStudents] = useState<RegistrarStudentRow[]>(() => {
-    return getCachedSnapshot<any>('/api/v1/registrar/enrollments')?.students || [];
+    return getCachedSnapshot<any>(CATALOG_URL)?.sections || [];
   });
   const [years, setYears] = useState<AcademicYearDto[]>(() => {
-    return getCachedSnapshot<any>('/api/v1/registrar/enrollments')?.academicYears || [];
+    return getCachedSnapshot<any>(CATALOG_URL)?.academicYears || [];
   });
   const [grades, setGrades] = useState<GradeDto[]>(() => {
-    return getCachedSnapshot<any>('/api/v1/registrar/enrollments')?.grades || [];
+    return getCachedSnapshot<any>(CATALOG_URL)?.grades || [];
   });
   const [streams, setStreams] = useState<StreamDto[]>(() => {
-    return getCachedSnapshot<any>('/api/v1/registrar/enrollments')?.streams || [];
+    return getCachedSnapshot<any>(CATALOG_URL)?.streams || [];
   });
   const [selectedSectionId, setSelectedSectionId] = useState('ALL');
   const [transferModalOpen, setTransferModalOpen] = useState(false);
-  const [selectedStudentId, setSelectedStudentId] = useState('');
+  const [selectedStudent, setSelectedStudent] = useState<RegistrarStudentRow | null>(null);
   const [targetSectionId, setTargetSectionId] = useState('');
   const [isLoading, setIsLoading] = useState(
-    () => !getCachedSnapshot<any>('/api/v1/registrar/enrollments')?.success,
+    () => !getCachedSnapshot<any>(CATALOG_URL)?.success,
   );
 
   const loadData = useCallback(async (silent = false, force = false) => {
     if (!silent) setIsLoading(true);
     try {
-      if (force) expireClientCache('/api/v1/registrar/enrollments');
-      const { ok, data: json } = await cachedJsonFetch<any>('/api/v1/registrar/enrollments', {
+      if (force) expireClientCache(CATALOG_URL);
+      const { ok, data: json } = await cachedJsonFetch<any>(CATALOG_URL, {
         ttlMs: 15_000,
         force,
       });
       if (ok && json?.success) {
         setSections(json.sections || []);
-        setStudents(json.students || []);
         setYears(json.academicYears || []);
         setGrades(json.grades || []);
         setStreams(json.streams || []);
@@ -73,19 +72,19 @@ export default function RegistrarSectionsPage() {
 
   const handleAssign = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedStudentId || !targetSectionId) return;
+    if (!selectedStudent || !targetSectionId) return;
     const res = await fetch('/api/v1/registrar/sections/assign', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
-      body: JSON.stringify({ studentId: selectedStudentId, sectionId: targetSectionId }),
+      body: JSON.stringify({ studentId: selectedStudent.id, sectionId: targetSectionId }),
     });
     const json = await res.json().catch(() => null);
     if (res.ok && json?.success !== false) {
       invalidateClientCache('/api/v1/registrar/');
       toast.success('Student assigned to the section', { description: 'Capacity was checked live.' });
       setTransferModalOpen(false);
-      setSelectedStudentId('');
+      setSelectedStudent(null);
       setTargetSectionId('');
       await loadData(true, true);
     } else {
@@ -99,7 +98,7 @@ export default function RegistrarSectionsPage() {
         <div>
           <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
             <BookOpen className="w-4 h-4" />
-            <span>Classroom Capacity &amp; Section Governance · WF-02</span>
+            <span>Sections and capacity</span>
           </div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
             Section Allocations &amp; Classroom Capacity
@@ -175,22 +174,16 @@ export default function RegistrarSectionsPage() {
           >
             <h3 className="text-base font-bold text-slate-900">Assign / Transfer Student Section</h3>
             <div>
-              <label className="font-bold block mb-1">Student</label>
-              <select
-                required
-                value={selectedStudentId}
-                onChange={(e) => setSelectedStudentId(e.target.value)}
-                className="w-full p-2 rounded border border-slate-300 bg-white"
-              >
-                <option value="">-- Select Student --</option>
-                {students
-                  .filter((s) => s.lifecycleStatus !== 'Withdrawn')
-                  .map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.studentCode} — {s.fullName} ({s.latestEnrollment?.sectionName || 'No Section'})
-                    </option>
-                  ))}
-              </select>
+              <span className="font-bold block mb-1">Student</span>
+              <StudentPicker
+                label="Find the student"
+                hideWithdrawn
+                value={selectedStudent}
+                onPick={(st) => {
+                  setSelectedStudent(st);
+                  setTargetSectionId('');
+                }}
+              />
             </div>
             <div>
               <label className="font-bold block mb-1">Target Section</label>
@@ -203,7 +196,7 @@ export default function RegistrarSectionsPage() {
                 <option value="">-- Select Target Section --</option>
                 {sections
                   .filter((s) => {
-                    const selected = students.find((st) => st.id === selectedStudentId);
+                    const selected = selectedStudent;
                     if (!selected?.latestEnrollment?.gradeId) return true;
                     const sameGrade = s.grade?.id ? s.grade.id === selected.latestEnrollment.gradeId : true;
                     const sameYear =

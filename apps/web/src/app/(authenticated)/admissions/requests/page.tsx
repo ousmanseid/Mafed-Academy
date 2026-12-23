@@ -10,10 +10,10 @@ import {
   Mail,
   RefreshCw,
   Reply,
-  Search,
   Send,
   X,
 } from 'lucide-react';
+import { FilterBar, useFilters } from '@/components/ui/filter-bar';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { extractApiError } from '@/lib/api-error';
@@ -99,8 +99,8 @@ export default function AdmissionsRequestsPage() {
   const [rows, setRows] = useState<ContactInquiry[]>([]);
   const [total, setTotal] = useState(0);
   const [skip, setSkip] = useState(0);
-  const [search, setSearch] = useState('');
-  const [appliedSearch, setAppliedSearch] = useState('');
+  const filters = useFilters({ search: '', reply: '', delivery: '' }, () => setSkip(0));
+  const { search, reply, delivery } = filters.applied;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -121,7 +121,9 @@ export default function AdmissionsRequestsPage() {
     setError(null);
     try {
       const qs = new URLSearchParams({ take: String(PAGE_SIZE), skip: String(skip) });
-      if (appliedSearch) qs.set('q', appliedSearch);
+      if (search.trim()) qs.set('q', search.trim());
+      if (reply) qs.set('reply', reply);
+      if (delivery) qs.set('delivery', delivery);
       const res = await showThenRefresh<any>(
         `/api/v1/admissions/inquiries?${qs}`,
         (body) => {
@@ -142,7 +144,7 @@ export default function AdmissionsRequestsPage() {
     } finally {
       if (mine === listSeq.current) setLoading(false);
     }
-  }, [appliedSearch, skip]);
+  }, [search, reply, delivery, skip]);
 
   const loadInbound = useCallback(async (fresh = false) => {
     setInboundLoading(true);
@@ -156,13 +158,13 @@ export default function AdmissionsRequestsPage() {
       const body = await res.json().catch(() => null);
       const payload = body?.data ?? body;
       if (!res.ok || payload?.ok === false) {
-        setInboundError(payload?.error || 'Could not read IMAP inbox.');
+        setInboundError(payload?.error || 'Could not read the school inbox.');
         setInboundHeaders([]);
         return;
       }
       setInboundHeaders(Array.isArray(payload?.messages) ? payload.messages : []);
     } catch (e) {
-      setInboundError(e instanceof Error ? e.message : 'Could not read IMAP inbox.');
+      setInboundError(e instanceof Error ? e.message : 'Could not read the school inbox.');
       setInboundHeaders([]);
     } finally {
       setInboundLoading(false);
@@ -255,36 +257,15 @@ export default function AdmissionsRequestsPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
           <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-            Applicant Communications · COM-01
+            Applicant Communications
           </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">Website Inquiries</h1>
           <p className="text-xs sm:text-sm text-slate-600 mt-1">
             Messages sent through the school website contact form. Reply directly to the sender from{' '}
-            <span className="font-mono font-semibold">{SCHOOL_EMAIL}</span> (SMTP outbound); matching
-            visitor email replies are synced read-only from the school inbox (IMAP inbound).
+            <span className="font-mono font-semibold">{SCHOOL_EMAIL}</span>; matching
+            visitor email replies also appear here.
           </p>
         </div>
-        <form
-          className="flex items-center gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            setSkip(0);
-            setAppliedSearch(search.trim());
-          }}
-        >
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Reference, name, e-mail or subject"
-              className="pl-8 pr-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg w-64 focus:outline-none"
-            />
-          </div>
-          <Button type="submit" className="text-xs h-8 px-3">
-            Search
-          </Button>
           <button
             type="button"
             onClick={() => {
@@ -296,13 +277,37 @@ export default function AdmissionsRequestsPage() {
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading || inboundLoading ? 'animate-spin' : ''}`} />
           </button>
-        </form>
       </div>
+
+      <FilterBar
+        filters={filters}
+        resultCount={total}
+        fields={[
+          { id: 'search', type: 'search', label: 'Search', placeholder: 'Reference, name, e-mail or subject' },
+          {
+            id: 'reply',
+            type: 'select',
+            label: 'Reply',
+            allLabel: 'All inquiries',
+            options: [
+              { value: 'waiting', label: 'Waiting for a reply' },
+              { value: 'answered', label: 'Answered' },
+            ],
+          },
+          {
+            id: 'delivery',
+            type: 'select',
+            label: 'Inbox delivery',
+            allLabel: 'All',
+            options: Object.entries(DELIVERY_LABEL).map(([value, d]) => ({ value, label: d.label })),
+          },
+        ]}
+      />
 
       {inboundError && (
         <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-[11px] text-amber-900 flex items-center gap-2">
           <Inbox className="w-3.5 h-3.5 shrink-0 text-amber-700" />
-          <span>Inbound IMAP reply check unavailable: {inboundError}</span>
+          <span>E-mail replies could not be checked just now: {inboundError}</span>
         </div>
       )}
 
@@ -318,7 +323,7 @@ export default function AdmissionsRequestsPage() {
           <p className="text-xs text-slate-400 text-center py-6">Loading inquiries…</p>
         ) : rows.length === 0 && !error ? (
           <p className="text-xs text-slate-400 text-center py-6">
-            {appliedSearch ? `No inquiries match "${appliedSearch}".` : 'No website inquiries have been received.'}
+            {filters.active ? 'No inquiries match these filters.' : 'No website inquiries have been received.'}
           </p>
         ) : (
           rows.map((inq) => {
@@ -396,7 +401,7 @@ export default function AdmissionsRequestsPage() {
                 {replies.length > 0 && (
                   <div className="space-y-2 border-t border-slate-100 pt-3">
                     <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                      Staff replies (outbound SMTP)
+                      Staff replies
                     </p>
                     {replies.map((rep) => (
                       <div
@@ -427,8 +432,7 @@ export default function AdmissionsRequestsPage() {
                         {rep.error && !rep.sent && <p className="text-[11px] text-rose-700">{rep.error}</p>}
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <p className="text-[10px] text-slate-500">
-                            Reply-To: <span className="font-mono">{rep.replyToEmail}</span>
-                            {rep.messageId ? ` · Message-ID: ${rep.messageId}` : ''}
+                            Answers go to <span className="font-mono">{rep.replyToEmail}</span>
                           </p>
                           {!rep.sent && (
                             <Button
@@ -455,7 +459,7 @@ export default function AdmissionsRequestsPage() {
                 {syncedInbound.length > 0 ? (
                   <div className="space-y-2 border-t border-slate-100 pt-3">
                     <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-700 flex items-center gap-1.5">
-                      <Inbox className="w-3.5 h-3.5" /> Visitor replies received (synced inbound IMAP)
+                      <Inbox className="w-3.5 h-3.5" /> Visitor replies received 
                     </p>
                     <div className="space-y-2">
                       {syncedInbound.map((m) => (
@@ -472,7 +476,7 @@ export default function AdmissionsRequestsPage() {
                           <p className="text-slate-700 whitespace-pre-wrap">{m.textBody || '(no plain-text body)'}</p>
                           {m.attachments?.length > 0 && (
                             <p className="text-[10px] text-slate-500">
-                              Attachments (metadata only): {m.attachments.map((a) => `${a.filename}${a.blockedExecutable ? ' [blocked]' : ''}`).join(', ')}
+                              Attachments (not downloaded): {m.attachments.map((a) => `${a.filename}${a.blockedExecutable ? ' [blocked]' : ''}`).join(', ')}
                             </p>
                           )}
                         </div>
@@ -482,7 +486,7 @@ export default function AdmissionsRequestsPage() {
                 ) : matchedInbound.length > 0 ? (
                   <div className="space-y-2 border-t border-slate-100 pt-3">
                     <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-700 flex items-center gap-1.5">
-                      <Inbox className="w-3.5 h-3.5" /> Matching messages in school inbox (inbound IMAP · read-only)
+                      <Inbox className="w-3.5 h-3.5" /> Matching messages in school inbox 
                     </p>
                     <div className="space-y-1.5">
                       {matchedInbound.map((h) => (
@@ -538,7 +542,7 @@ export default function AdmissionsRequestsPage() {
                     </div>
                     <div className="flex items-center justify-between gap-3">
                       <p className="text-[10px] text-slate-500">
-                        &quot;Accepted by mail server&quot; confirms SMTP submission; it does not confirm recipient inbox placement.
+                        &quot;Accepted by mail server&quot; means the message was sent; it does not confirm that it reached the inbox.
                       </p>
                       <div className="flex gap-2">
                         <Button

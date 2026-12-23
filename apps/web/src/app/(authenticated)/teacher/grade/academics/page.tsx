@@ -4,6 +4,7 @@ import React, { useCallback, useState } from 'react';
 import Link from 'next/link';
 import { useGradeHeadStore } from '@/lib/use-gradehead-store';
 import { ConsolidatedResultsView } from '@/components/academics/consolidated-results-view';
+import { ResultRegister } from '@/components/academics/result-register';
 import { ClassYearResults } from '@/components/academics/year-results-table';
 import {
   GraduationCap,
@@ -37,7 +38,7 @@ const readyLines = (st: LineState | undefined): SubmissionLine[] => (st?.status 
 
 export default function TeacherGradeAcademicsPage() {
   const { academics, loading, error, reviewGradeSubmission } = useGradeHeadStore();
-  const [activeTab, setActiveTab] = useState<'year' | 'consolidated' | 'submissions'>('year');
+  const [activeTab, setActiveTab] = useState<'year' | 'register' | 'consolidated' | 'submissions'>('year');
   const [returningId, setReturningId] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   // Student lines are loaded when a submission is expanded, not with the page (they made it 0.5 MB).
@@ -113,14 +114,15 @@ export default function TeacherGradeAcademicsPage() {
 
       <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
         {[
-          { key: 'year', label: 'Unified Class Results' },
-          { key: 'consolidated', label: 'Exam Assessment Breakdown (T / A / F)' },
-          { key: 'submissions', label: `Audit Sheets (${academics.submissions?.length ?? 0})` },
+          { key: 'year', label: 'Review and approve' },
+          { key: 'register', label: 'Result register (all years)' },
+          { key: 'consolidated', label: 'Test, assignment and final marks' },
+          { key: 'submissions', label: `Submitted mark sheets (${academics.submissions?.length ?? 0})` },
         ].map((tab) => (
           <button
             key={tab.key}
             type="button"
-            onClick={() => setActiveTab(tab.key as 'consolidated' | 'year' | 'submissions')}
+            onClick={() => setActiveTab(tab.key as 'consolidated' | 'year' | 'submissions' | 'register')}
             className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${activeTab === tab.key
               ? 'bg-[#0B1843] text-white'
               : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
@@ -132,6 +134,8 @@ export default function TeacherGradeAcademicsPage() {
       </div>
 
       {/* Lazy-mounted tabs avoid firing Year Results and Consolidated View requests simultaneously on page load. */}
+      {activeTab === 'register' && <ResultRegister mode="gradehead" />}
+
       {activeTab === 'year' && <ClassYearResults mode="gradehead" />}
 
       {activeTab === 'consolidated' && <ConsolidatedResultsView mode="gradehead" />}
@@ -293,7 +297,7 @@ export default function TeacherGradeAcademicsPage() {
                           sub.isSelfSubmission ? (
                             <div className="text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 px-3 py-2 rounded-xl flex items-center gap-2">
                               <ShieldAlert className="w-4 h-4" />
-                              <span>IC-05: Cannot self-approve own marks</span>
+                              <span>You cannot approve marks you entered yourself</span>
                             </div>
                           ) : (
                             <>

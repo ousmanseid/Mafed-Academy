@@ -123,7 +123,7 @@ export function AddAcademicYearModal({
           <div>
             <span className="text-[11px] font-bold uppercase tracking-wider text-[#0B1843] flex items-center gap-1.5">
               <CalendarPlus className="w-4 h-4" />
-              Additional Academic Year Enrollment · IC-01 Preserved
+              Add to an academic year
             </span>
             <h3 className="text-lg font-bold text-slate-900 font-serif">
               Register {student.fullName} ({student.studentCode})
@@ -328,7 +328,7 @@ export function EditStudentModal({
         setErrorMsg(extractApiError(json, 'Failed to update student profile.'));
         return;
       }
-      onSuccess(`Updated student record ${student.studentCode} in PostgreSQL.`);
+      onSuccess(`Updated student record ${student.studentCode}.`);
     } finally {
       setBusy(false);
     }
@@ -461,7 +461,7 @@ export function StudentProfileModal({
             <span className="font-mono font-bold text-[#0B1843]">{student.studentCode}</span>
             <h3 className="text-lg font-bold text-slate-900 font-serif">{student.fullName}</h3>
             <p className="text-slate-500">
-              Account Mode: <strong>{student.accountManagementMode || 'Self'}</strong> · Lifecycle:{' '}
+              Account Mode: <strong>{student.accountManagementMode || 'Self'}</strong> · Status:{' '}
               <strong>{student.lifecycleStatus}</strong>
             </p>
           </div>

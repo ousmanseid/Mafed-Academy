@@ -12,9 +12,9 @@ import {
   AlertCircle,
   Download,
   Award,
-  ChevronRight,
   Filter,
 } from 'lucide-react';
+import { FilterBar, matchesSearch, optionsFrom, useFilters } from '@/components/ui/filter-bar';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
@@ -48,14 +48,14 @@ export default function StudentAssignmentsPage() {
     (a) => a.submission && a.submission.status === 'Graded'
   );
 
-  const displayedAssignments =
-    filterTab === 'ALL'
-      ? assignments
-      : filterTab === 'PENDING'
-      ? pendingList
-      : filterTab === 'SUBMITTED'
-      ? submittedList
-      : gradedList;
+  const filters = useFilters({ search: '', subject: '' });
+  const inTab =
+    filterTab === 'ALL' ? assignments : filterTab === 'PENDING' ? pendingList : filterTab === 'SUBMITTED' ? submittedList : gradedList;
+  const displayedAssignments = inTab.filter(
+    (a) =>
+      matchesSearch(filters.applied.search, a.title, a.teacherName) &&
+      (!filters.applied.subject || a.subjectName === filters.applied.subject),
+  );
 
   const handleOpenSubmit = (assignment: AssignmentItem) => {
     setTargetAssignment(assignment);
@@ -99,7 +99,7 @@ export default function StudentAssignmentsPage() {
         <div>
           <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
             <BookOpen className="w-4 h-4 text-stitch-gold" />
-            <span>Continuous Assessment & Coursework · FR-012, FR-013</span>
+            <span>Continuous Assessment & Coursework</span>
           </div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
             Assignments & Lab Deliverables
@@ -164,6 +164,17 @@ export default function StudentAssignmentsPage() {
           Graded with Feedback ({gradedList.length})
         </button>
       </div>
+
+      {assignments.length > 0 && (
+        <FilterBar
+          filters={filters}
+          resultCount={displayedAssignments.length}
+          fields={[
+            { id: 'search', type: 'search', label: 'Search', placeholder: 'Title or teacher' },
+            { id: 'subject', type: 'select', label: 'Subject', allLabel: 'All subjects', options: optionsFrom(assignments, (a) => a.subjectName) },
+          ]}
+        />
+      )}
 
       {/* Assignment List */}
       <div className="space-y-4">

@@ -17,6 +17,12 @@ import {
   REQUIRE_ACTIVE_APPOINTMENT_KEY,
 } from '../decorators/auth.decorators.js';
 
+// Nest's own metadata keys and argument kinds (not exported from its public entry point).
+const ROUTE_ARGS_METADATA = '__routeArguments__';
+const SSE_METADATA = '__sse__';
+const RESPONSE_ARGUMENT = 1;
+const NEXT_ARGUMENT = 2;
+
 export const SESSION_COOKIE_NAME = 'mafed_session';
 
 /** True for API routes under /finance (the request path, without the query string). */
@@ -49,10 +55,19 @@ export class SmisAuthzGuard implements CanActivate {
       : op();
   }
 
-  async canActivate(context: ExecutionContext): Promise<boolean> {
+  /** Reads that return their answer to Nest: a handler writing to the response itself cannot be held back. */
+  private canDeferConfirmation(context: ExecutionContext, request: Request): boolean {
+    if (request.method !== 'GET' || /\/auth\//.test(request.originalUrl ?? '')) return false;
+    if (Reflect.getMetadata(SSE_METADATA, context.getHandler())) return false;
+    const args = Reflect.getMetadata(ROUTE_ARGS_METADATA, context.getClass(), context.getHandler().name) ?? {};
+    return !Object.keys(args).some((key) => key.startsWith(`${RESPONSE_ARGUMENT}:`) || key.startsWith(`${NEXT_ARGUMENT}:`));
+  }
+
+  /** `confirmedSession`: set when a read is authorised again with the session the database just confirmed. */
+  async canActivate(context: ExecutionContext, confirmedSession?: SmisSession): Promise<boolean> {
     const request = context
       .switchToHttp()
-      .getRequest<Request & { userSession?: SmisSession; activeAppointment?: unknown }>();
+      .getRequest<Request & { userSession?: SmisSession; activeAppointment?: unknown; pendingSession?: { used: SmisSession; confirmed: Promise<SmisSession> } }>();
     const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
       context.getHandler(),
       context.getClass(),
@@ -88,7 +103,29 @@ export class SmisAuthzGuard implements CanActivate {
       throw Errors.unauthorized('Authentication required. Missing session credentials (SC-04).');
     }
 
-    const session = await this.sessionService.getSession(sessionId);
+    // A read starts on the session resolved moments ago while the database confirms it; its answer is held back
+    // until then (SessionConfirmationInterceptor). Everything that changes data waits for the confirmation here.
+    const pending =
+      !confirmedSession && this.canDeferConfirmation(context, request) ? this.sessionService.beginSession?.(sessionId) ?? null : null;
+    if (pending) {
+      request.pendingSession = pending;
+      try {
+        return await this.authorize(context, request, pending.used);
+      } catch {
+        // Never refuse on a session that may just have changed: decide again with the confirmed one.
+        request.pendingSession = undefined;
+        return await this.authorize(context, request, await pending.confirmed);
+      }
+    }
+    return await this.authorize(context, request, confirmedSession ?? (await this.sessionService.getSession(sessionId)));
+  }
+
+  /** Layers 2 to 5 for one resolved session. */
+  private async authorize(
+    context: ExecutionContext,
+    request: Request & { userSession?: SmisSession; activeAppointment?: unknown },
+    session: SmisSession,
+  ): Promise<boolean> {
     request.userSession = session;
 
     // =========================================================================

@@ -194,6 +194,14 @@ export interface RegistrarStudentRow {
   } | null;
 }
 
+/** A row of the paged roster: the enrollment shown for the chosen filters and its annual result. */
+export interface RosterStudentRow extends RegistrarStudentRow {
+  rosterEnrollment: RegistrarStudentEnrollmentItem | null;
+  resultOutcome: 'Pass' | 'Fail' | 'Pending';
+  progressionStatus: string | null;
+  annualAverage: number | null;
+}
+
 export interface GuardianDirectoryRow {
   id: string;
   personId: string;

@@ -1,5 +1,6 @@
 'use client';
 
+import { sectionLabel } from '@/lib/display-text';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { showThenRefresh, expireClientCache } from '@/lib/client-cache';
@@ -216,7 +217,7 @@ export function SemesterResultsView({ studentId }: { studentId?: string }) {
         {summary && sel && (
           <p className="text-xs text-slate-600">
             {sel.gradeName ?? 'Grade'}
-            {sel.sectionName ? ` · Section ${sel.sectionName}` : ''} ·{' '}
+            {sel.sectionName ? ` · ${sectionLabel(sel.sectionName)}` : ''} ·{' '}
             <span
               className={`font-bold ${
                 summary.publicationStatus === 'Published'

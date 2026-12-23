@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service.js';
 import { ActorCode } from '@mafed/shared';
+import { normalizeIp } from '../config/client-ip.js';
 
 /** Domain-specific audit event codes are stored as strings (see AuditLog.action in Prisma). */
 export type AuditAction = string;
@@ -83,7 +84,7 @@ export class AuditLogService {
           reason: entry.reason ?? null,
           beforeRedacted: sanitizedBefore as Prisma.InputJsonValue,
           afterRedacted: sanitizedAfter as Prisma.InputJsonValue,
-          ipAddress: entry.ipAddress ? entry.ipAddress.slice(0, 45) : null,
+          ipAddress: normalizeIp(entry.ipAddress),
         },
       });
 
@@ -209,7 +210,8 @@ export class AuditLogService {
         reason: row.reason,
         beforeRedacted: row.beforeRedacted,
         afterRedacted: row.afterRedacted,
-        ipAddress: row.ipAddress,
+        // Rows are append-only: an old value that is not an address is shown as not available, never rewritten.
+        ipAddress: normalizeIp(row.ipAddress),
         createdAt: row.createdAt,
         targetLabel: AuditLogService.targetLabel(row, userMap),
         summary: AuditLogService.summarize(row),

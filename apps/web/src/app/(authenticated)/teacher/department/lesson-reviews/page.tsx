@@ -1,9 +1,11 @@
 'use client';
 
 import React, { useState } from 'react';
+import { readable } from '@/lib/display-text';
 import Link from 'next/link';
 import { useDeptHeadStore } from '@/lib/use-depthead-store';
 import { FileSearch, CheckCircle2, XCircle, ArrowLeft, ShieldAlert, AlertTriangle, Loader2 } from 'lucide-react';
+import { FilterBar, matchesSearch, optionsFrom, useFilters } from '@/components/ui/filter-bar';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -42,6 +44,17 @@ export default function TeacherDepartmentLessonReviewsPage() {
       setSubmitting(false);
     }
   };
+
+  const filters = useFilters({ search: '', teacher: '', subject: '', section: '', status: '' });
+  const { search, teacher, subject, section, status } = filters.applied;
+  const visible = lessonReviews.filter(
+    (l) =>
+      matchesSearch(search, l.title, l.teacherName, `week ${l.weekNumber}`) &&
+      (!teacher || l.teacherName === teacher) &&
+      (!subject || l.subjectName === subject) &&
+      (!section || l.sectionName === section) &&
+      (!status || l.status === status),
+  );
 
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
@@ -87,6 +100,20 @@ export default function TeacherDepartmentLessonReviewsPage() {
         </Card>
       )}
 
+      {lessonReviews.length > 0 && (
+        <FilterBar
+          filters={filters}
+          resultCount={visible.length}
+          fields={[
+            { id: 'search', type: 'search', label: 'Search', placeholder: 'Title, teacher or week' },
+            { id: 'teacher', type: 'select', label: 'Teacher', allLabel: 'All teachers', options: optionsFrom(lessonReviews, (r) => r.teacherName) },
+            { id: 'subject', type: 'select', label: 'Subject', allLabel: 'All subjects', options: optionsFrom(lessonReviews, (r) => r.subjectName) },
+            { id: 'section', type: 'select', label: 'Section', allLabel: 'All sections', options: optionsFrom(lessonReviews, (r) => r.sectionName) },
+            { id: 'status', type: 'select', label: 'Status', allLabel: 'All statuses', options: optionsFrom(lessonReviews, (r) => r.status, readable) },
+          ]}
+        />
+      )}
+
       {loading && lessonReviews.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
           <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
@@ -98,7 +125,7 @@ export default function TeacherDepartmentLessonReviewsPage() {
         </Card>
       ) : (
         <div className="space-y-4">
-          {lessonReviews.map((lp) => (
+          {visible.map((lp) => (
             <Card key={lp.id} className="p-5 bg-white border-slate-200 shadow-sm">
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                 <div>
@@ -110,7 +137,7 @@ export default function TeacherDepartmentLessonReviewsPage() {
                       {lp.subjectName} · {lp.sectionName}
                     </span>
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
-                      {lp.status}
+                      {readable(lp.status)}
                     </span>
                   </div>
                   <h3 className="text-base font-bold text-slate-900 mt-2 flex items-center gap-2">
@@ -127,7 +154,7 @@ export default function TeacherDepartmentLessonReviewsPage() {
                   lp.isSelfPlan ? (
                     <div className="text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 px-3 py-2 rounded-xl flex items-center gap-2 shrink-0">
                       <ShieldAlert className="w-4 h-4" />
-                      <span>IC-05: Cannot self-approve own plan</span>
+                      <span>You cannot approve your own plan</span>
                     </div>
                   ) : (
                     <div className="flex gap-2 shrink-0">

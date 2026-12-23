@@ -113,12 +113,12 @@ const NAV_ITEMS: NavItem[] = [
     id: 'announcements',
     labelEn: 'ANNOUNCEMENTS',
     labelAm: 'ማስታወቂያዎች',
-    href: '/#announcements',
+    href: '/news',
     dropdown: [
       {
-        labelEn: 'Official Notices & Bulletins',
+        labelEn: 'All News & Announcements',
         labelAm: 'ኦፊሴላዊ ማስታወቂያዎች',
-        href: '/#announcements',
+        href: '/news',
       },
       {
         labelEn: 'Admissions Announcements',
@@ -128,7 +128,7 @@ const NAV_ITEMS: NavItem[] = [
       {
         labelEn: 'Academic Calendar & Terms',
         labelAm: 'የትምህርት ዘመን ካላንደር',
-        href: '/#announcements',
+        href: '/news?category=Academic',
       },
     ],
   },
@@ -152,7 +152,7 @@ const QUICK_SEARCH_DESTINATIONS = [
   { title: 'Natural Science & Social Science', subtitle: 'Academic streams and curriculum overview', href: '/#academics' },
   { title: 'Campus Facilities & Labs', subtitle: 'Classrooms, labs, library & school transport', href: '/#facilities' },
   { title: 'Campus & Contact Desk', subtitle: 'Campus location, contact desk & inquiry form', href: '/contact' },
-  { title: 'News & Events', subtitle: 'School news, notices, events and academic updates', href: '/#announcements' },
+  { title: 'News & Events', subtitle: 'School news, notices, events and academic updates', href: '/news' },
   { title: 'Career', subtitle: 'Recruitment application tracking', href: '/vacancies/track' },
   { title: 'Campus Photo Gallery', subtitle: 'Student life & academy highlights', href: '/gallery' },
   { title: 'SMIS Workspace Login', subtitle: 'Portal sign in for staff, students & parents', href: '/login' },
@@ -332,6 +332,10 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
         setActiveNavId('contact');
         return;
       }
+      if (path.startsWith('/news')) {
+        setActiveNavId('announcements');
+        return;
+      }
       if (path.startsWith('/gallery')) {
         setActiveNavId('gallery');
         return;
@@ -407,7 +411,7 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
           {/* Utility Links Right: News & Events | Career | Login | ADMISSIONS OPEN */}
           <div className="flex items-center space-x-4 lg:space-x-5 text-[12px] font-medium whitespace-nowrap">
             <Link
-              href="/#announcements"
+              href="/news"
               className="text-white/90 hover:text-[#DFB478] transition-colors"
             >
               News &amp; Events
@@ -801,7 +805,7 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
           {/* Secondary Links (top-bar items) */}
           <div className="flex items-center gap-3 text-sm font-semibold text-slate-800">
             <Link
-              href="/#announcements"
+              href="/news"
               onClick={() => setMobileMenuOpen(false)}
               className="flex-1 text-center py-2 rounded border border-slate-200 hover:border-[#0B1843] hover:text-[#0B1843] transition-colors"
             >

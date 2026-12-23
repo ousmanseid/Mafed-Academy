@@ -66,7 +66,7 @@ export const PaymentReconciliationModal: React.FC<PaymentReconciliationModalProp
           <div className="flex items-center gap-2">
             <Receipt className="w-5 h-5 text-stitch-gold-700" />
             <h3 className="text-sm font-bold text-slate-900 font-heading">
-              Bank Deposit Slip Reconciliation (IC-13, MOD-10)
+              Bank Deposit Slip Reconciliation
             </h3>
           </div>
           <button
@@ -146,7 +146,7 @@ export const PaymentReconciliationModal: React.FC<PaymentReconciliationModalProp
 
           <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-[11px] leading-relaxed flex items-center gap-2">
             <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
-            <span>Upon confirmation, dual-signed receipt sequence RCT-2026-NNNNNN will be cryptographically minted (IC-13).</span>
+            <span>Upon confirmation, an official receipt with its own number is issued.</span>
           </div>
 
           <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100">

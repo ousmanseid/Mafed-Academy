@@ -1,5 +1,7 @@
 'use client';
 
+import { sectionLabel } from '@/lib/display-text';
+import { confirmDialog, promptDialog } from '@/components/ui/confirm-dialog';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { showThenRefresh } from '@/lib/client-cache';
 import { useProgressiveRows } from '@/lib/use-progressive-rows';
@@ -269,20 +271,22 @@ function CellView({ cell, compact = false, showComponents = false }: { cell: Yea
         </span>
         {cell.state === 'pending_approval' && (
           <span className="text-[8px] px-1 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 font-bold">
-            {compact ? 'DEPT' : 'UNAPPROVED'}
+            {compact ? 'Dept.' : 'Not yet approved'}
           </span>
         )}
         {cell.state === 'grade_approved' && (
           <span className="text-[8px] px-1 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold">
-            {compact ? 'HOG' : 'READY REG'}
+            {compact ? 'Approved' : 'With Registrar'}
           </span>
         )}
       </span>
       {showComponents && cell.components && (
-        <span className="text-[9px] text-slate-400 font-mono">
-          {cell.components.test !== null ? `T${fmt(cell.components.test)}` : ''}{' '}
-          {cell.components.assignment !== null ? `A${fmt(cell.components.assignment)}` : ''}{' '}
-          {cell.components.finalExam !== null ? `F${fmt(cell.components.finalExam)}` : ''}
+        <span className="text-[10px] text-slate-500 font-sans">
+          {[
+            cell.components.test !== null ? `Test ${fmt(cell.components.test)}` : null,
+            cell.components.assignment !== null ? `Assignment ${fmt(cell.components.assignment)}` : null,
+            cell.components.finalExam !== null ? `Final ${fmt(cell.components.finalExam)}` : null,
+          ].filter(Boolean).join(' · ')}
         </span>
       )}
     </span>
@@ -384,8 +388,8 @@ export function StudentYearTable({
       </div>
       <p className="text-[10px] text-slate-500 leading-relaxed">
         Totals, averages and ranks appear once every required subject of the semester has an approved result; the Average column is the mean of both semesters.
-        {anyPrevious && ' PREVIOUS SCHOOL marks preserve the original score and grading scale from the issuing school (read-only for teachers & Grade Head); semesters containing previous-school marks are excluded from MAFED cohort ranks.'}
-        {anyPending && ' Marks with DEPT or READY REG badges were received through academic review and are not yet published to students.'}
+        {anyPrevious && ' Previous-school marks keep the original score and grading scale from the issuing school (read-only for teachers & Grade Head); semesters containing previous-school marks are excluded from MAFED cohort ranks.'}
+        {anyPending && ' Marks marked \'Not yet approved\' or \'With Registrar\' are not published to students yet.'}
       </p>
     </div>
   );
@@ -473,7 +477,7 @@ export function AnnualStandingCard({ decision }: { decision: AnnualDecisionView 
   const isFinalOutcome = decision.decisionOutcome === 'Pass' || decision.decisionOutcome === 'Fail';
   const targetLabel = [
     decision.targetGrade?.name,
-    decision.targetSection?.name ? `Section ${decision.targetSection.name}` : null,
+    decision.targetSection?.name ? `${sectionLabel(decision.targetSection.name)}` : null,
     decision.targetAcademicYear?.name || decision.targetAcademicYear?.code,
   ]
     .filter(Boolean)
@@ -683,7 +687,7 @@ export function StudentYearResults({ studentId }: { studentId?: string }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
           <span>
-            {t ? <><strong className="text-slate-900">{t.gradeName}</strong> · {t.academicYearName}{st?.sectionName ? ` · Section ${st.sectionName}` : ''}</> : 'No enrollment found.'}
+            {t ? <><strong className="text-slate-900">{t.gradeName}</strong> · {t.academicYearName}{st?.sectionName ? ` · ${sectionLabel(st.sectionName)}` : ''}</> : 'No enrollment found.'}
           </span>
           {s1Status && (
             <span className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${s1Status.style}`}>
@@ -918,7 +922,7 @@ export function ClassYearResults({ mode, grades }: { mode: ClassMode; grades?: A
 
   const handlePublishSemester = async (block: SemesterWorkflowBlock) => {
     if (!block.primaryExaminationId || !activeSectionId || !table) return;
-    if (!window.confirm(`Approve and publish ${block.semester} results for this section? Students and verified guardians will see them immediately.`)) return;
+    if (!(await confirmDialog({ title: `Publish ${block.semester} results?`, message: 'Students of this section and their verified guardians will see them immediately.', confirmLabel: 'Publish results' }))) return;
     setBusy(true);
     try {
       await postJson('/api/v1/registrar/transcripts/publish', {
@@ -938,9 +942,14 @@ export function ClassYearResults({ mode, grades }: { mode: ClassMode; grades?: A
 
   const handleReturnSheet = async (sheet: CourseSheetWorkflowItem) => {
     if (!sheet.markSubmissionId) return;
-    const reason = window.prompt(
-      `Return ${sheet.subjectName} (${sheet.sectionName}) to the Department Head. Reason (required, min 5 characters):`,
-    );
+    const reason = await promptDialog({
+      title: `Return ${sheet.subjectName}?`,
+      message: `The marks of ${sheet.sectionName} go back to the Department Head.`,
+      label: 'Reason',
+      required: true,
+      minLength: 5,
+      confirmLabel: 'Return marks',
+    });
     if (!reason || reason.trim().length < 5) return;
     setBusy(true);
     try {
@@ -1407,7 +1416,7 @@ export function ClassYearResults({ mode, grades }: { mode: ClassMode; grades?: A
                   <span className="font-mono text-xs font-bold text-[#0B1843]">{inspectedStudent.studentCode}</span>
                   {inspectedStudent.sectionName && (
                     <span className="px-2 py-0.5 rounded bg-slate-100 text-[10px] font-bold text-slate-700">
-                      Section {inspectedStudent.sectionName}
+                      {sectionLabel(inspectedStudent.sectionName)}
                     </span>
                   )}
                   {(inspectedStudent.semester1.includesPreviousSchool || inspectedStudent.semester2.includesPreviousSchool) && (

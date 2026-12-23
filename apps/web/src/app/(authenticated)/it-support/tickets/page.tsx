@@ -1,9 +1,11 @@
 'use client';
 
 import React, { useState } from 'react';
+import { readable } from '@/lib/display-text';
 import { useItSupportStore } from '@/lib/use-itsupport-store';
 import { ClipboardCheck, Plus, AlertTriangle, Loader2 } from 'lucide-react';
 import { toast } from '@/lib/toast';
+import { FilterBar, inDateRange, matchesSearch, optionsFrom, useFilters } from '@/components/ui/filter-bar';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -22,7 +24,7 @@ export default function ItSupportTicketsPage() {
     setSubmitting(true);
     try {
       await createTicket({ category, summary: summary.trim() });
-      toast.success('Support incident logged in PostgreSQL.');
+      toast.success('Support incident logged.');
       setIsCreating(false);
       setSummary('');
     } catch (err) {
@@ -44,6 +46,16 @@ export default function ItSupportTicketsPage() {
       setSubmitting(false);
     }
   };
+
+  const filters = useFilters({ search: '', status: '', category: '', assignee: '', from: '', to: '' });
+  const visible = tickets.filter(
+    (r) =>
+      matchesSearch(filters.applied.search, r.ticketCode, r.summary, r.requesterName) &&
+      inDateRange(r.createdAt, filters.applied.from, filters.applied.to) &&
+      (!filters.applied.status || r.status === filters.applied.status) &&
+      (!filters.applied.category || r.category === filters.applied.category) &&
+      (!filters.applied.assignee || r.assigneeName === filters.applied.assignee),
+  );
 
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
@@ -110,6 +122,21 @@ export default function ItSupportTicketsPage() {
         </Card>
       )}
 
+      {tickets.length > 0 && (
+        <FilterBar
+          filters={filters}
+          resultCount={visible.length}
+          fields={[
+            { id: 'search', type: 'search', label: 'Search', placeholder: 'Ticket number, summary or requester' },
+            { id: 'status', type: 'select', label: 'Status', allLabel: 'All statuses', options: optionsFrom(tickets, (r) => r.status, readable) },
+            { id: 'category', type: 'select', label: 'Category', allLabel: 'All categories', options: optionsFrom(tickets, (r) => r.category, readable) },
+            { id: 'assignee', type: 'select', label: 'Assigned to', allLabel: 'Anyone', options: optionsFrom(tickets, (r) => r.assigneeName) },
+            { id: 'from', type: 'date', label: 'Logged from' },
+            { id: 'to', type: 'date', label: 'Logged to' },
+          ]}
+        />
+      )}
+
       {loading && tickets.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
           <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
@@ -121,17 +148,17 @@ export default function ItSupportTicketsPage() {
         </Card>
       ) : (
         <div className="space-y-4">
-          {tickets.map((t) => (
+          {visible.map((t) => (
             <Card key={t.id} className="p-5 bg-white border-slate-200 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
                   <ClipboardCheck className="w-4 h-4 text-[#0B1843]" />
                   <span className="font-mono text-xs font-bold text-[#0B1843]">{t.ticketCode}</span>
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
-                    {t.category}
+                    {readable(t.category)}
                   </span>
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
-                    {t.status}
+                    {readable(t.status)}
                   </span>
                 </div>
                 <p className="text-sm font-bold text-slate-900 mt-1">{t.summary}</p>

@@ -1,5 +1,6 @@
 'use client';
 
+import { sectionLabel } from '@/lib/display-text';
 import React, { useCallback, useEffect, useState, useRef } from 'react';
 import { showThenRefresh } from '@/lib/client-cache';
 import { BookOpen, History, RefreshCw } from 'lucide-react';
@@ -160,7 +161,7 @@ export function AcademicHistoryList({
                 </div>
                 <div className="text-[11px] text-slate-500">
                   {e.schoolName || 'School not recorded'}
-                  {e.sectionName ? ` · Section ${e.sectionName}` : ''}
+                  {e.sectionName ? ` · ${sectionLabel(e.sectionName)}` : ''}
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2">

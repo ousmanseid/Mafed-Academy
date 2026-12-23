@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { forwardedClientIp } from '@/lib/server/client-ip';
 
 const API_BASE_URL =
   process.env.API_BASE_URL ||
@@ -21,10 +22,15 @@ export async function GET(
 
   // QR seal code: unlocks payer name and amount (the receipt number alone does not).
   const vfy = (new URL(req.url).searchParams.get('vfy') || '').trim().slice(0, 64);
+  const clientIp = forwardedClientIp(req.headers.get('x-forwarded-for')) ?? 'unknown';
   try {
     const upstream = await fetch(
       `${API_BASE_URL}/finance/receipts/verify/${encodeURIComponent(receiptNumber)}${vfy ? `?vfy=${encodeURIComponent(vfy)}` : ''}`,
-      { cache: 'no-store', signal: AbortSignal.timeout(15_000) }
+      {
+        cache: 'no-store',
+        signal: AbortSignal.timeout(15_000),
+        headers: { 'x-forwarded-for': clientIp },
+      }
     );
     const data = await upstream.json().catch(() => ({ valid: false, message: 'Invalid verification response.' }));
     return NextResponse.json(data, { status: upstream.status });

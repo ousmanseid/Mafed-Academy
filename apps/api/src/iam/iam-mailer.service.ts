@@ -2028,6 +2028,55 @@ export class IamMailerService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  /**
+   * The one email sent after the website newsletter form: a confirmation link for a new reader
+   * (`confirmUrl` set) or a short notice for an address that is already subscribed (`confirmUrl` null).
+   */
+  async sendNewsletterRequestEmail(params: {
+    toEmail: string;
+    confirmUrl: string | null;
+    unsubscribeUrl: string;
+    dedupeKey: string;
+  }): Promise<EmailDispatchResult> {
+    const official = this.getOfficialEmail();
+    const title = params.confirmUrl ? 'Confirm Your Subscription' : 'You Are Already Subscribed';
+    const intro = params.confirmUrl
+      ? `Someone asked to send school news from ${OFFICIAL_SCHOOL_NAME} to this address. Please confirm that it was you. The link works for 48 hours.`
+      : `Someone asked to send school news from ${OFFICIAL_SCHOOL_NAME} to this address. It is already subscribed, so there is nothing to do.`;
+    const outro = params.confirmUrl
+      ? 'If you did not ask for this, ignore this email. You will not be subscribed.'
+      : 'If you no longer want school news by email, you can unsubscribe at any time.';
+    return this.sendMail({
+      to: params.toEmail,
+      replyTo: official,
+      subject: `${OFFICIAL_SCHOOL_NAME}: ${params.confirmUrl ? 'please confirm your newsletter subscription' : 'you are already subscribed to our newsletter'}`,
+      text: [
+        intro,
+        ...(params.confirmUrl ? ['', 'Confirm your subscription:', params.confirmUrl] : []),
+        '',
+        outro,
+        '',
+        'Unsubscribe:',
+        params.unsubscribeUrl,
+      ].join('\n'),
+      html: this.wrapSchoolHtml({
+        sectionLabel: 'School Newsletter',
+        title,
+        bodyHtml: `
+          <p>${this.escapeHtml(intro)}</p>
+          ${params.confirmUrl ? `<p style="margin:20px 0;"><a href="${this.escapeHtml(params.confirmUrl)}" style="background:#0B1843;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:700;display:inline-block;">Confirm Subscription</a></p>` : ''}
+          <p>${this.escapeHtml(outro)}</p>
+          <p style="font-size:12px;color:#64748b;"><a href="${this.escapeHtml(params.unsubscribeUrl)}" style="color:#0B1843;">Unsubscribe</a></p>
+        `,
+        contactEmail: official,
+        footerNote: 'Sent because this address was entered in the newsletter form on the Mafed Academy website.',
+      }),
+      templateType: params.confirmUrl ? 'NEWSLETTER_DOUBLE_OPT_IN' : 'NEWSLETTER_ALREADY_SUBSCRIBED',
+      sensitiveCredential: true,
+      dedupeKey: params.dedupeKey,
+    });
+  }
+
   async sendNewsletterOfficeNotification(params: { subscriberEmail: string }): Promise<EmailDispatchResult> {
     const official = this.getContactReceiverEmail();
     const subject = `${OFFICIAL_SCHOOL_NAME} — New Newsletter Subscriber (${params.subscriberEmail})`;

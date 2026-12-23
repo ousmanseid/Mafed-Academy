@@ -148,13 +148,14 @@ function useItSupportStoreState(enabled = true) {
   const [accountsError, setAccountsError] = useState<string | null>(null);
   const accountsRequest = useRef(0);
   /** Server-searched, bounded account list (exact total in x-total-count). */
-  const loadAccounts = useCallback(async (search = '', limit = 200) => {
+  const loadAccounts = useCallback(async (search = '', status = '', limit = 200) => {
     const id = ++accountsRequest.current;
     setAccountsLoading(true);
     setAccountsError(null);
     try {
       const p = new URLSearchParams({ limit: String(limit) });
       if (search.trim()) p.set('search', search.trim());
+      if (status) p.set('status', status);
       const res = await fetch(`/api/v1/itsupport/passwords?${p.toString()}`, { credentials: 'include' });
       if (id !== accountsRequest.current) return; // a newer search superseded this one
       if (!res.ok) {

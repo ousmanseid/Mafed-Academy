@@ -1,20 +1,20 @@
 'use client';
 
 import React, { useState } from 'react';
+import { readable } from '@/lib/display-text';
 import Link from 'next/link';
 import {
   Bell,
-  CheckCircle,
   Clock,
   BookOpen,
   DollarSign,
   Award,
   UserCheck,
-  HelpCircle,
   ArrowRight,
   CheckCheck,
   ClipboardList,
 } from 'lucide-react';
+import { FilterBar, inDateRange, matchesSearch, optionsFrom, useFilters } from '@/components/ui/filter-bar';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
@@ -29,7 +29,7 @@ export default function StudentNotificationsPage() {
     markAllNotificationsAsRead,
   } = useStudentStore();
 
-  const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
+  const filters = useFilters({ search: '', category: '', read: '', from: '', to: '' });
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -46,10 +46,14 @@ export default function StudentNotificationsPage() {
     }
   };
 
-  const filteredNotifications =
-    categoryFilter === 'ALL'
-      ? notifications
-      : notifications.filter((n) => n.category === categoryFilter);
+  const { search, category, read, from, to } = filters.applied;
+  const filteredNotifications = notifications.filter(
+    (n) =>
+      matchesSearch(search, n.title, n.message) &&
+      (!category || n.category === category) &&
+      (!read || n.isRead === (read === 'read')) &&
+      inDateRange(n.createdAt, from, to),
+  );
 
   const getCategoryIcon = (category: string) => {
     switch (category) {
@@ -75,7 +79,7 @@ export default function StudentNotificationsPage() {
         <div>
           <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
             <Bell className="w-4 h-4 text-stitch-gold" />
-            <span>Real-time Event Subscriptions & Action Alerts</span>
+            <span>Notifications & Alerts</span>
           </div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
             Student Notification Center
@@ -108,22 +112,28 @@ export default function StudentNotificationsPage() {
         <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">{actionError}</div>
       )}
 
-      {/* Filter Tabs */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1">
-        {['ALL', 'ASSIGNMENT', 'ATTENDANCE', 'EXAMINATION', 'FINANCE', 'RESULT', 'SERVICE'].map((cat) => (
-          <button
-            key={cat}
-            onClick={() => setCategoryFilter(cat)}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors shrink-0 ${
-              categoryFilter === cat
-                ? 'bg-stitch-primary text-white shadow-xs'
-                : 'bg-white text-slate-700 hover:bg-slate-50 border border-stitch-border'
-            }`}
-          >
-            {cat === 'ALL' ? 'All Alerts' : cat}
-          </button>
-        ))}
-      </div>
+      {notifications.length > 0 && (
+        <FilterBar
+          filters={filters}
+          resultCount={filteredNotifications.length}
+          fields={[
+            { id: 'search', type: 'search', label: 'Search', placeholder: 'Title or message' },
+            { id: 'category', type: 'select', label: 'Category', allLabel: 'All categories', options: optionsFrom(notifications, (n) => n.category, readable) },
+            {
+              id: 'read',
+              type: 'select',
+              label: 'Read',
+              allLabel: 'All',
+              options: [
+                { value: 'unread', label: 'Unread' },
+                { value: 'read', label: 'Read' },
+              ],
+            },
+            { id: 'from', type: 'date', label: 'From' },
+            { id: 'to', type: 'date', label: 'To' },
+          ]}
+        />
+      )}
 
       {/* Notifications List */}
       <div className="space-y-3">
@@ -131,7 +141,7 @@ export default function StudentNotificationsPage() {
           <Card className="p-12 text-center bg-white border-stitch-border">
             <Bell className="w-10 h-10 text-slate-300 mx-auto mb-2" />
             <h3 className="text-sm font-bold text-slate-800">No Notifications</h3>
-            <p className="text-xs text-slate-500 mt-1">You have no alerts matching the selected category.</p>
+            <p className="text-xs text-slate-500 mt-1">{filters.active ? 'No notifications match these filters.' : 'You have no notifications yet.'}</p>
           </Card>
         ) : (
           filteredNotifications.map((n) => (
@@ -152,7 +162,7 @@ export default function StudentNotificationsPage() {
                   <div>
                     <div className="flex items-center gap-2">
                       <span className="text-[10px] font-bold uppercase tracking-wider text-stitch-primary bg-stitch-surface px-2 py-0.5 rounded border border-stitch-border">
-                        {n.category}
+                        {readable(n.category)}
                       </span>
                       {!n.isRead && (
                         <span className="w-2 h-2 rounded-full bg-stitch-gold shrink-0" />

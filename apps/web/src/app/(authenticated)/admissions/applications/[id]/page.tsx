@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { readable } from '@/lib/display-text';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { ActorCode } from '@mafed/shared';
@@ -328,7 +329,7 @@ export default function AdmissionApplicationDetailPage() {
                         : 'bg-amber-50 text-amber-800 border border-amber-200'
                       }`}
                   >
-                    Transfer Clearance: {app.transferRecord.verificationStatus}
+                    Transfer Clearance: {readable(app.transferRecord.verificationStatus)}
                   </span>
                 )}
               </div>
@@ -647,7 +648,7 @@ export default function AdmissionApplicationDetailPage() {
                 {app.statusHistory.map((h) => (
                   <div key={h.id} className="p-2.5 rounded-lg bg-slate-50 border border-slate-100">
                     <div className="flex justify-between font-bold text-slate-800">
-                      <span>{h.toStatus}</span>
+                      <span>{readable(h.toStatus)}</span>
                       <span className="font-mono text-[10px] text-slate-500">
                         {new Date(h.createdAt).toLocaleString()}
                       </span>
@@ -701,7 +702,7 @@ export default function AdmissionApplicationDetailPage() {
                             : 'bg-amber-100 text-amber-800'
                             }`}
                         >
-                          {doc.verificationStatus}
+                          {readable(doc.verificationStatus)}
                         </span>
                       </div>
 

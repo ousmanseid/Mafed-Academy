@@ -15,7 +15,6 @@ import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card'
 import { ActorCode } from '@mafed/shared';
 import { useParentStore } from '@/lib/use-parent-store';
 import { StudentAcademicRecordsPanel } from '@/components/academics/academic-record-views';
-import { PreliminaryResultsPanel } from '@/components/academics/preliminary-results-panel';
 
 export default function ParentResultsPage() {
   const {
@@ -36,10 +35,10 @@ export default function ParentResultsPage() {
         <Card className="p-8 bg-amber-50/60 border-2 border-dashed border-amber-300 rounded-2xl text-center space-y-3">
           <Lock className="w-10 h-10 text-amber-700 mx-auto" />
           <h2 className="text-lg font-bold text-slate-900 font-heading">
-            Academic Performance Records Restricted (IC-04)
+            Academic Performance Records Restricted
           </h2>
           <p className="text-xs text-amber-800 max-w-lg mx-auto">
-            Under MAFED institutional data access policy IC-04, published numerical report cards are protected until guardianship documents for{' '}
+            Published numerical report cards are protected until guardianship documents for{' '}
             <strong>{activeWard.fullName || 'this student'}</strong> are verified by the Registrar Office.
           </p>
         </Card>
@@ -100,13 +99,6 @@ export default function ParentResultsPage() {
         actorCode={ActorCode.ACT_12}
         customNotice="MAFED Numerical Grading Standard: Guardian Portal displays Test, Assignment and Final Examination (out of 60) marks, course totals, the semester average and one overall semester rank within the grade (no letter grades or course ranks)."
       />
-
-      {activeWard.studentId && (
-        <Card className="p-6 bg-white border-stitch-border space-y-3">
-          <h2 className="text-sm font-bold text-slate-900">Preliminary marks (not yet official)</h2>
-          <PreliminaryResultsPanel key={`prelim-${activeWard.studentId}`} studentId={activeWard.studentId} canComplain={false} />
-        </Card>
-      )}
 
       <Card className="p-6 bg-white border-stitch-border">
         {activeWard.studentId ? (

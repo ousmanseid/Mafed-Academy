@@ -138,9 +138,9 @@ export const WORKSPACE_HOME_BY_ACTOR: Record<ActorCode, { label: string; href: s
 
 export const CONSOLE_NAV_ITEMS: NavItem[] = [
   { label: 'Super Admin IAM', href: '/admin/super', icon: ShieldCheck, allowedActors: [ActorCode.ACT_01] },
-  { label: 'Role Matrix & PBAC', href: '/roles', icon: KeyRound, allowedActors: [ActorCode.ACT_01] },
+  { label: 'Roles & Permissions', href: '/roles', icon: KeyRound, allowedActors: [ActorCode.ACT_01] },
   { label: 'Sessions & Lockouts', href: '/sessions', icon: Activity, allowedActors: [ActorCode.ACT_01, ActorCode.ACT_14] },
-  { label: 'Immutable Audit Trail', href: '/audit', icon: FileSearch, allowedActors: [ActorCode.ACT_01] },
+  { label: 'Audit Trail', href: '/audit', icon: FileSearch, allowedActors: [ActorCode.ACT_01] },
   { label: 'Admin Operations', href: '/admin', icon: Building, allowedActors: [ActorCode.ACT_02] },
   { label: 'Campus Facilities', href: '/admin/facilities', icon: Building, allowedActors: [ActorCode.ACT_02, ActorCode.ACT_03] },
   { label: 'Director Executive', href: '/director', icon: Award, allowedActors: [ActorCode.ACT_03] },
@@ -668,7 +668,7 @@ export function AuthenticatedLayout({
                 MAFED ACADEMY
               </span>
               <span className="text-[10px] text-stitch-gold-300 font-mono tracking-wider">
-                SMIS Enterprise
+                School Management
               </span>
             </div>
           </Link>
@@ -860,7 +860,7 @@ export function AuthenticatedLayout({
         <div
           data-print-hide
           role="tooltip"
-          className="hidden lg:block fixed z-[60] -translate-y-1/2 pointer-events-none rounded-md bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-white shadow-lg whitespace-nowrap"
+          className="hidden lg:block fixed z-[60] -translate-y-1/2 pointer-events-none rounded-md border border-stitch-gold-300/60 bg-white px-2.5 py-1.5 text-xs font-semibold text-stitch-primary shadow-lg whitespace-nowrap"
           style={{ top: hoverTip.top, left: hoverTip.left }}
         >
           {hoverTip.label}

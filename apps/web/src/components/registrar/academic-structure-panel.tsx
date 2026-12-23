@@ -1,5 +1,6 @@
 'use client';
 
+import { sectionLabel } from '@/lib/display-text';
 import React, { useState } from 'react';
 import {
   Calendar,
@@ -361,7 +362,7 @@ export function AcademicStructurePanel({
                     '/api/v1/academics/grades',
                     'POST',
                     { gradeNumber, name: gradeName.trim(), requiresStream },
-                    `Grade "${gradeName}" created in PostgreSQL.`,
+                    `Grade "${gradeName}" created.`,
                   )
                 }
                 className="bg-[#0B1843] text-white text-xs font-bold"
@@ -504,7 +505,7 @@ export function AcademicStructurePanel({
                             `/api/v1/academics/sections/${s.id}`,
                             'PATCH',
                             { isActive: !s.isActive },
-                            `Section ${s.name} ${s.isActive ? 'deactivated' : 'activated'}.`,
+                            `${sectionLabel(s.name)} ${s.isActive ? 'deactivated' : 'activated'}.`,
                           )
                         }
                         className="text-[10px] font-bold text-slate-600 hover:text-slate-900 inline-flex items-center gap-1"

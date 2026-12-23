@@ -187,8 +187,8 @@ describe('Prompt 3 & Stage 5 Keleme AI, Conversations & Governance BFF + SSR Ver
     expect(drawerHtml).toContain('Keleme AI Assistant');
 
     const directorHtml = renderToStaticMarkup(React.createElement(DirectorKelemePage));
-    expect(directorHtml).toContain('Approved RAG Knowledge Repository');
-    expect(directorHtml).toContain('RAG Retrieval Sandbox Tester');
+    expect(directorHtml).toContain('Approved Knowledge Documents');
+    expect(directorHtml).toContain('Test a Knowledge Search');
 
     const superHtml = renderToStaticMarkup(React.createElement(SuperAdminKelemePage));
     expect(superHtml).toContain('AI Provider Configuration');

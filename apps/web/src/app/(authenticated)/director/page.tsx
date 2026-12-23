@@ -78,7 +78,7 @@ export default function SchoolDirectorOverviewPage() {
             {loading && !overview ? '...' : dockets?.activeAppointmentsCount ?? 0}
           </p>
           <span className="text-[11px] text-slate-500 mt-1 inline-block">
-            Time-bounded (IC-11)
+            Time-bounded
           </span>
         </Card>
         <Card className="p-5 bg-white border-slate-200 shadow-sm">
@@ -102,7 +102,7 @@ export default function SchoolDirectorOverviewPage() {
               Executive Appeals &amp; Governance Docket
             </h2>
             <p className="text-xs text-slate-500">
-              Statutory approvals requiring exclusive School Director authorization (BR-021, WF-13, WF-16).
+              Statutory approvals requiring exclusive School Director authorization.
             </p>
           </div>
           <Link href="/director/appeals" className="text-xs font-bold text-[#0B1843] hover:underline flex items-center gap-1">
@@ -120,7 +120,7 @@ export default function SchoolDirectorOverviewPage() {
             <div className="space-y-3">
               <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-2">
                 <Users className="w-4 h-4 text-[#0B1843]" />
-                <span>HR Hiring Recommendations (BR-021)</span>
+                <span>HR Hiring Recommendations</span>
               </h3>
               {(overview?.pendingHiringPreview || []).length === 0 ? (
                 <p className="text-xs text-slate-500 bg-slate-50 p-4 rounded-xl border border-slate-100">
@@ -148,7 +148,7 @@ export default function SchoolDirectorOverviewPage() {
             <div className="space-y-3">
               <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-2">
                 <ClipboardCheck className="w-4 h-4 text-[#B07D4F]" />
-                <span>Post-Publication Mark Corrections (WF-16)</span>
+                <span>Post-Publication Mark Corrections</span>
               </h3>
               {(overview?.pendingCorrectionsPreview || []).length === 0 ? (
                 <p className="text-xs text-slate-500 bg-slate-50 p-4 rounded-xl border border-slate-100">

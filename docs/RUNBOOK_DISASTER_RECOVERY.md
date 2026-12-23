@@ -8,95 +8,99 @@
 
 ---
 
-## 1. Executive Objectives: RTO & RPO
+## 1. What is in place, and what is not
 
-| Metric | Target SLA | Strategy & Implementation |
-| :--- | :--- | :--- |
-| **Recovery Point Objective (RPO)** | **≤ 1 Hour** | PostgreSQL 16 WAL (Write-Ahead Logging) continuous replication to secondary object storage + hourly snapshots. |
-| **Recovery Time Objective (RTO)** | **≤ 4 Hours** | Automated containerized restore pipeline orchestrated via `docker-compose.yml` and pre-built image registries. |
-| **Cryptographic Standard** | **AES-256-GCM** | All backup archives encrypted at rest with unforgeable 12-byte IV, 16-byte authentication tag, and SHA-256 digest. |
-| **Rehearsal Cadence** | **Monthly (`UC-46`)** | Automated headless restore rehearsal in an isolated non-production sandbox environment. |
+| Subject | Today |
+| :--- | :--- |
+| **Snapshots** | Made when a Super Admin presses **Trigger Encrypted Snapshot**. There is no schedule. Everything entered after the last snapshot is lost if only the snapshot is left. |
+| **Contents** | Every table, row, sequence, type, constraint, index, view, function and trigger of the `public` schema, at one moment in time. |
+| **Not included** | Uploaded files (`LOCAL_STORAGE_ROOT`), database users and their permissions, and the `.env` settings. Back these up separately. |
+| **Encryption** | AES-256-GCM. The key is derived (HKDF-SHA256) from `BACKUP_ENCRYPTION_KEY`; only a short key identifier is stored with a snapshot. |
+| **Where files are** | `BACKUP_STORAGE_PATH` on the API server only. Copy them to another place yourself, for example every night. |
+| **Restore over the live database** | Not possible from the application, on purpose. Section 3 describes how an operator recovers. |
 
----
-
-## 2. Backup Architecture & Encryption Protocol (`SC-32`)
-
-### 2.1 Encryption Envelope
-Every database snapshot is exported via `pg_dump` in binary format and piped directly into an in-flight AES-256-GCM cipher stream before writing to disk:
-
-```
-[PostgreSQL 16 Dump] 
-       │
-       ▼
-[AES-256-GCM Cipher Stream] ◄─── 32-Byte Master Key (Derived via HSM / KMS)
-       │                      ◄─── 12-Byte Cryptographic IV
-       ▼
-[Encrypted Archive (.enc)]
-       │
-       ├─► SHA-256 Checksum Computation
-       └─► Immutable Metadata Registration (table: backup_record)
-```
-
-### 2.2 Backup Verification Command Line
-To manually trigger and verify an encrypted backup using the Background Worker:
-
-```bash
-# Execute backup generator job
-pnpm --filter @mafed/worker start --job=BACKUP_GENERATOR
-
-# Verify SHA-256 checksum against backup_record database entry
-sha256sum /app/backups/mafed_smis_backup_pg16_*.enc
-```
+Goals such as a recovery point of one hour or a recovery time of four hours need scheduled snapshots or the database
+provider's own point-in-time recovery. They are not met by the application alone.
 
 ---
 
-## 3. Disaster Recovery Restore Procedure (`UC-46`)
+## 2. Snapshots (`SC-32`)
 
-In the event of database corruption, ransomware, or host failure, execute the following step-by-step restoration:
+### 2.1 Settings on the API server
 
-### Step 1: Isolate the Target Environment
-Prevent accidental live traffic routing during restoration:
+| Setting | Meaning |
+| :--- | :--- |
+| `BACKUP_ENCRYPTION_KEY` | At least 32 random characters: `openssl rand -base64 48`. **Keep a copy outside the server.** Without it no snapshot can be opened by anyone. |
+| `BACKUP_ENCRYPTION_PREVIOUS_KEYS` | Earlier keys, comma-separated. They open old snapshots and are never used for new ones. |
+| `BACKUP_STORAGE_PATH` | Folder of the encrypted files. |
+| `BACKUP_RECOVERY_DATABASE_URL` | A separate, empty PostgreSQL database for restore tests. |
+
+**Changing the key:** move the present value to `BACKUP_ENCRYPTION_PREVIOUS_KEYS`, set a new `BACKUP_ENCRYPTION_KEY`,
+restart the API, make a snapshot. Remove an old key only when no snapshot made with it is needed any more.
+
+### 2.2 Making and checking a snapshot
+
+Super Admin > Database Backups & Disaster Recovery:
+
+1. **Trigger Encrypted Snapshot** starts the work on the server and the list shows its progress. A snapshot is reported
+   as completed only after the written file has been read back and decrypted.
+2. **Check file** compares the file's fingerprint, decrypts it completely and checks its structure.
+3. **Test restore** restores the snapshot into `BACKUP_RECOVERY_DATABASE_URL`, compares structure, sequences and the
+   contents of every table with the snapshot, and empties that database again. Do this at least once a month.
+
+The application refuses a recovery database that is the live one, and one that holds anything it did not put there.
+
+---
+
+## 3. Recovery by an operator (`UC-46`)
+
+Restore into a **new, empty** database and then point the application at it. The damaged database stays as it is until
+the recovery has been accepted.
+
+### Step 1: Stop the application
 ```bash
 docker compose stop caddy web api worker
 ```
 
-### Step 2: Validate Archive Checksum & Decrypt
-Verify that the encrypted backup has not suffered bit rot or intentional tampering:
+### Step 2: Check the snapshot file
+Run on a machine with the built API (`pnpm --filter @mafed/api build`), in `apps/api`. Put the key in a file that only
+you can read, so that it does not appear in the command history.
 ```bash
-# 1. Compare stored SHA-256 against on-disk payload
-node -e "
-  const { createHash } = require('crypto');
-  const fs = require('fs');
-  const data = fs.readFileSync('mafed_smis_backup_pg16_latest.enc');
-  const digest = createHash('sha256').update(data).digest('hex');
-  console.log('Archive SHA-256:', digest);
-"
-
-# 2. Decrypt with AES-256-GCM
-node scripts/decrypt-backup.mjs \
-  --input=mafed_smis_backup_pg16_latest.enc \
-  --output=/tmp/restored_database.sql \
-  --key-env=BACKUP_ENCRYPTION_KEY
+export BACKUP_ENCRYPTION_KEY_FILE=/secure/backup.key
+node dist/iam/backup/restore-cli.js /path/to/snapshot.mafedbak
 ```
+It prints how many rows and tables the file holds. Any damage, change or wrong key stops it here.
 
-### Step 3: Recreate PostgreSQL 16 Target
+### Step 3: Create an empty database
 ```bash
 docker compose up -d postgres
-docker compose exec postgres dropdb -U smis_admin --if-exists mafed_smis_prod
-docker compose exec postgres createdb -U smis_admin mafed_smis_prod
+docker compose exec postgres createdb -U smis_admin mafed_smis_recovered
 ```
+With a hosted database (Neon), create a new database or branch without tables there and use its **direct** address,
+not the pooled one.
 
-### Step 4: Stream SQL Restore & Reapply Triggers
+### Step 4: Restore and compare
+The database user must be allowed to create extensions and tables.
 ```bash
-docker compose exec -T postgres psql -U smis_admin -d mafed_smis_prod < /tmp/restored_database.sql
+export BACKUP_RESTORE_TARGET_URL='postgresql://smis_admin:...@host:5432/mafed_smis_recovered'
+node dist/iam/backup/restore-cli.js /path/to/snapshot.mafedbak --restore
 ```
+The restore is one transaction: it either ends with "Restored and compared" or leaves the database empty. A database
+that already has tables is refused.
 
-### Step 5: Post-Restore Verification Checklist
-1. **User Accounts:** Verify all 16 actor categories can authenticate (`ACT-01`..`ACT-16`).
-2. **Student Enrollments:** Verify `student_enrollment` matches active student registry.
-3. **Audit Trail Immutability (`IC-14`):** Confirm `audit_log` records are intact and append-only triggers are active.
-4. **Marks Freeze (`IC-06`):** Verify `published_result` cannot be updated without a formal petition.
-5. **Fee Invariants (`IC-12`, `IC-13`):** Validate tuition allocations and ETB receipts.
+### Step 5: Switch over
+1. Give the application's database users (for example the read-only assistant user) their permissions again.
+2. Set `DATABASE_URL`, `DIRECT_URL` and `MIGRATION_DATABASE_URL` to the new database.
+3. Run `npx prisma migrate status`, and `npx prisma migrate deploy` if the snapshot is older than the application.
+4. Put back the uploaded files from their own copy.
+5. Start the application: `docker compose up -d`.
+
+### Step 6: Check before opening to users
+1. Sign in as Super Admin; compare the number of students, invoices and receipts with the last known figures.
+2. Open one student record, one published result and one receipt.
+3. Super Admin > Security: every check says "Works" (this includes the protection of the audit trail).
+4. Find out what was entered after the snapshot was made and enter it again.
+5. Make a new snapshot.
 
 ---
 

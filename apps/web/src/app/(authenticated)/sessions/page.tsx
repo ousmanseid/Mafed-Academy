@@ -1,9 +1,11 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { readable } from '@/lib/display-text';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { Activity, ShieldAlert, Unlock, PowerOff, Loader2, RefreshCw } from 'lucide-react';
 import { toast } from '@/lib/toast';
+import { ipText } from '@/lib/ip-display';
 import { getActorDisplayName } from '@mafed/shared';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -88,7 +90,7 @@ export default function SessionsAndLockoutsPage() {
         <div>
           <h1 className="text-2xl font-bold text-slate-900 font-heading">Active Sessions &amp; Lockouts</h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Live PostgreSQL session table and BR-032 brute-force lockout controls.
+            Signed-in sessions and accounts locked after failed sign-ins.
           </p>
         </div>
         <Button variant="outline" size="sm" onClick={() => void loadData(true)} className="text-xs flex items-center gap-1.5">
@@ -106,7 +108,7 @@ export default function SessionsAndLockoutsPage() {
           <Card className="p-6 bg-white border-stitch-border">
             <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2 pb-3 border-b border-slate-100">
               <Activity className="w-4 h-4 text-stitch-primary" />
-              Active PostgreSQL Sessions ({sessions.length})
+              Active Sessions ({sessions.length})
             </h2>
             {sessions.length === 0 ? (
               <p className="py-6 text-center text-xs text-slate-500">No active sessions recorded.</p>
@@ -119,7 +121,7 @@ export default function SessionsAndLockoutsPage() {
                         {s.fullName} <span className="font-mono text-slate-500">(@{s.username})</span>
                       </div>
                       <div className="text-[11px] text-slate-500">
-                        Role: <span>{getActorDisplayName(s.actorCode, s.actorCode)}</span> · IP: {s.ipAddress || 'local'} · Last activity:{' '}
+                        Role: <span>{getActorDisplayName(s.actorCode, s.actorCode)}</span> · IP: {ipText(s.ipAddress)} · Last activity:{' '}
                         {new Date(s.lastActivityAt).toLocaleString()}
                       </div>
                     </div>
@@ -155,7 +157,7 @@ export default function SessionsAndLockoutsPage() {
                         {acc.fullName} (@{acc.username})
                       </div>
                       <div className="text-[11px] text-slate-500">
-                        Status: <strong>{acc.status}</strong> · Failed Attempts: {acc.failedLoginCount}
+                        Status: <strong>{readable(acc.status)}</strong> · Failed Attempts: {acc.failedLoginCount}
                       </div>
                     </div>
                     <Button
@@ -184,7 +186,7 @@ export default function SessionsAndLockoutsPage() {
                 {recentFailures.slice(0, 20).map((f) => (
                   <div key={f.id} className="py-2 flex items-center justify-between">
                     <span>
-                      <strong className="font-mono">{f.outcome}</strong> — {f.user?.username || 'unknown identifier'} ({f.ipAddress || 'local'})
+                      <strong className="font-mono">{f.outcome}</strong> — {f.user?.username || 'unknown identifier'} (IP: {ipText(f.ipAddress)})
                     </span>
                     <span className="font-mono text-[11px] text-slate-400">
                       {new Date(f.createdAt).toLocaleString()}

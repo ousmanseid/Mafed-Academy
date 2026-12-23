@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { readable } from '@/lib/display-text';
 import { useHrStore, type HrCandidateRecord } from '@/lib/use-hr-store';
 import { useVisiblePoll } from '@/lib/use-visible-poll';
 import {
@@ -19,6 +20,7 @@ import {
   Mail,
 } from 'lucide-react';
 import { toast } from '@/lib/toast';
+import { FilterBar, matchesSearch, optionsFrom, useFilters } from '@/components/ui/filter-bar';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -224,6 +226,15 @@ export default function HrHiringDocketPage() {
 
   const set = (patch: Partial<ContractForm>) => setForm((f) => (f ? { ...f, ...patch } : f));
 
+  const filters = useFilters({ search: '', stage: '', department: '' });
+  const { search, stage: stageFilter, department } = filters.applied;
+  const visible = hiringDocket.filter(
+    (c) =>
+      matchesSearch(search, c.candidateName, c.applicationCode, c.email, c.vacancyTitle) &&
+      (!stageFilter || stageLabel(c).label === stageFilter) &&
+      (!department || c.department === department),
+  );
+
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
@@ -360,6 +371,18 @@ export default function HrHiringDocketPage() {
         </section>
       )}
 
+      {hiringDocket.length > 0 && (
+        <FilterBar
+          filters={filters}
+          resultCount={visible.length}
+          fields={[
+            { id: 'search', type: 'search', label: 'Search', placeholder: 'Candidate, application code or vacancy' },
+            { id: 'stage', type: 'select', label: 'Stage', allLabel: 'All stages', options: optionsFrom(hiringDocket, (c) => stageLabel(c).label) },
+            { id: 'department', type: 'select', label: 'Department', allLabel: 'All departments', options: optionsFrom(hiringDocket, (c) => c.department) },
+          ]}
+        />
+      )}
+
       <div className="space-y-4">
         {loading && hiringDocket.length === 0 ? (
           <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
@@ -372,7 +395,7 @@ export default function HrHiringDocketPage() {
           </Card>
         ) : (
           <div className="grid grid-cols-1 gap-4">
-            {hiringDocket.map((item) => {
+            {visible.map((item) => {
               const stage = stageLabel(item);
               const busy = busyId === item.id;
               const c = item.contract;
@@ -508,7 +531,7 @@ export default function HrHiringDocketPage() {
                   {c && item.status !== 'Approved' && (
                     <div className="grid grid-cols-2 md:grid-cols-5 gap-2 text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
                       <span>Contract v<strong>{c.versionNo}</strong>{c.acceptedVersion ? ` · accepted v${c.acceptedVersion}` : ''}</span>
-                      <span>Type: <strong>{c.contractType}</strong></span>
+                      <span>Type: <strong>{readable(c.contractType)}</strong></span>
                       <span>Salary: <strong>{typeof c.salaryEtb === 'number' ? c.salaryEtb.toLocaleString() : '—'} ETB</strong></span>
                       <span>Start: <strong>{c.startDate ? String(c.startDate).split('T')[0] : '—'}</strong>{c.endDate ? ` → ${String(c.endDate).split('T')[0]}` : ''}</span>
                       <span>Link expires: <strong>{c.expiresAt ? new Date(c.expiresAt).toLocaleDateString() : '—'}</strong></span>

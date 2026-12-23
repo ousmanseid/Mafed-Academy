@@ -1,11 +1,10 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
+import { readable } from '@/lib/display-text';
 import Link from 'next/link';
 import {
   XCircle,
-  Search,
-  Filter,
   Eye,
   Clock,
   Send,
@@ -15,7 +14,6 @@ import {
   RefreshCw,
   Download,
   ShieldCheck,
-  ListFilter,
   FolderOpen,
   MessageSquarePlus,
 } from 'lucide-react';
@@ -25,10 +23,10 @@ import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
 import { useAdmissionStatus } from '@/lib/admissions';
 import { useAdmissionsStore } from '@/lib/use-admissions-store';
 import { DocumentViewer } from '@/components/documents/document-viewer';
+import { ApplicationFilterBar, useApplicationList } from '@/components/admission/application-filters';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
-import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache, expireClientCache } from '@/lib/client-cache';
+import { invalidateClientCache } from '@/lib/client-cache';
 import {
-  normalizeApplicationRecord,
   NormalizedApplicationRecord,
   NormalizedApplicationDocument,
   getReadableAdmissionStatus,
@@ -39,18 +37,8 @@ export default function AdmissionOfficerConsolePage() {
   const { isOpen: isAdmissionOpen, setAdmissionStatus, refresh: refreshAdmissionStatus } = useAdmissionStatus();
   const [isTogglingCampaign, setIsTogglingCampaign] = useState(false);
   const { profile } = useAdmissionsStore();
-  const [applications, setApplications] = useState<NormalizedApplicationRecord[]>(() => {
-    const cached = getCachedSnapshot<{ success?: boolean; data?: any[] }>(
-      '/api/v1/admissions/applications',
-    );
-    return Array.isArray(cached?.data) ? cached.data.map(normalizeApplicationRecord) : [];
-  });
-  const [isLoading, setIsLoading] = useState(
-    () => !getCachedSnapshot<{ data?: any[] }>('/api/v1/admissions/applications')?.data,
-  );
-  const [filterText, setFilterText] = useState('');
-  const [pathwayFilter, setPathwayFilter] = useState('ALL');
-  const [statusFilter, setStatusFilter] = useState('ALL');
+  const list = useApplicationList();
+  const { all: applications, rows: filteredApplications, isLoading, reload: fetchApplications } = list;
   const [selectedApp, setSelectedApp] = useState<NormalizedApplicationRecord | null>(null);
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
 
@@ -65,36 +53,14 @@ export default function AdmissionOfficerConsolePage() {
   // In-System Document Viewer Modal
   const [viewerDoc, setViewerDoc] = useState<NormalizedApplicationDocument | null>(null);
 
-  const fetchApplications = useCallback(async (silent = false, force = false) => {
-    if (!silent) setIsLoading(true);
-    try {
-      if (force) expireClientCache('/api/v1/admissions/applications');
-      const { ok, data } = await cachedJsonFetch<{ success?: boolean; data?: any[] }>(
-        '/api/v1/admissions/applications',
-        { ttlMs: 15_000, force },
-      );
-      if (ok && data?.success !== false && Array.isArray(data?.data)) {
-        const mapped = data.data.map(normalizeApplicationRecord);
-        setApplications(mapped);
-        setSelectedApp((prev) =>
-          prev ? mapped.find((m: NormalizedApplicationRecord) => m.applicationNumber === prev.applicationNumber) || prev : null,
-        );
-      }
-    } catch (err) {
-      console.error('Failed to load applications:', err);
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
-
+  // The open application follows the list when it reloads (after a decision, or a change made elsewhere).
   useEffect(() => {
-    void fetchApplications();
-  }, [fetchApplications]);
+    setSelectedApp((prev) =>
+      prev ? [...applications, ...filteredApplications].find((a) => a.applicationNumber === prev.applicationNumber) || prev : null,
+    );
+  }, [applications, filteredApplications]);
 
-  useRealtimeSync(['admissions', 'finance', 'registrar'], () => {
-    void fetchApplications(true, true);
-    void refreshAdmissionStatus();
-  });
+  useRealtimeSync(['admissions'], () => void refreshAdmissionStatus());
 
   const handleToggleGlobalCampaign = async () => {
     setIsTogglingCampaign(true);
@@ -243,23 +209,6 @@ export default function AdmissionOfficerConsolePage() {
     return `${age} yrs`;
   };
 
-  const filteredApplications = applications.filter((a) => {
-    const q = filterText.trim().toLowerCase();
-    const matchesSearch =
-      !q ||
-      a.studentFullName.toLowerCase().includes(q) ||
-      a.applicationNumber.toLowerCase().includes(q) ||
-      a.guardianPhone.toLowerCase().includes(q) ||
-      a.guardianEmail.toLowerCase().includes(q) ||
-      a.email.toLowerCase().includes(q);
-
-    const matchesPathway =
-      pathwayFilter === 'ALL' || a.pathway.toUpperCase() === pathwayFilter.toUpperCase();
-    const matchesStatus = statusFilter === 'ALL' || a.status === statusFilter;
-
-    return matchesSearch && matchesPathway && matchesStatus;
-  });
-
   const countPending = applications.filter(
     (a) => a.status === 'Submitted' || a.status === 'UnderReview',
   ).length;
@@ -369,65 +318,15 @@ export default function AdmissionOfficerConsolePage() {
         </Card>
       </div>
 
-      {/* Filters & Search Toolbar */}
-      <Card className="p-4 bg-white border-stitch-border rounded-xl shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            placeholder="Search by Application Number, Student Name, Email, or Guardian Phone..."
-            value={filterText}
-            onChange={(e) => setFilterText(e.target.value)}
-            className="w-full pl-9 pr-4 py-2 text-xs rounded-lg border border-slate-200 focus:outline-none focus:ring-1 focus:ring-stitch-primary"
-          />
+      <div className="flex flex-col gap-2 lg:flex-row lg:items-start">
+        <div className="min-w-0 flex-1">
+          <ApplicationFilterBar list={list} />
         </div>
-
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <div className="flex items-center gap-1.5 text-slate-500">
-            <ListFilter className="w-4 h-4" />
-            <span>Pathway:</span>
-          </div>
-          <select
-            value={pathwayFilter}
-            onChange={(e) => setPathwayFilter(e.target.value)}
-            className="p-2 rounded-lg border border-slate-200 bg-white font-medium text-slate-700"
-          >
-            <option value="ALL">All Pathways</option>
-            <option value="New">New Student</option>
-            <option value="Transfer">Transfer Student (Grade 10+)</option>
-          </select>
-
-          <div className="flex items-center gap-1.5 text-slate-500 ml-1">
-            <Filter className="w-4 h-4" />
-            <span>Status:</span>
-          </div>
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="p-2 rounded-lg border border-slate-200 bg-white font-medium text-slate-700"
-          >
-            <option value="ALL">All Statuses</option>
-            <option value="Submitted">Waiting Admission Review</option>
-            <option value="UnderReview">Under Document Verification</option>
-            <option value="NeedsCorrection">Correction Requested</option>
-            <option value="ApprovedByAdmissions">Approved by Admission</option>
-            <option value="PaymentVerified">Payment Verified</option>
-            <option value="Enrolled">Registration Completed</option>
-            <option value="WaitingList">Waitlisted</option>
-            <option value="Rejected">Rejected</option>
-          </select>
-
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => void fetchApplications(false, true)}
-            className="text-xs ml-1"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 mr-1 ${isLoading ? 'animate-spin' : ''}`} />
-            Refresh
-          </Button>
-        </div>
-      </Card>
+        <Button variant="outline" size="sm" onClick={() => void fetchApplications(false, true)} className="self-start text-xs">
+          <RefreshCw className={`w-3.5 h-3.5 mr-1 ${isLoading ? 'animate-spin' : ''}`} />
+          Refresh
+        </Button>
+      </div>
 
       {/* Applications Table */}
       <Card className="p-5 bg-white border-stitch-border rounded-xl shadow-2xs overflow-hidden">
@@ -451,7 +350,7 @@ export default function AdmissionOfficerConsolePage() {
                 <tr>
                   <td colSpan={9} className="py-12 text-center text-slate-400">
                     {isLoading
-                      ? 'Loading live applicant dossiers from PostgreSQL...'
+                      ? 'Loading applications...'
                       : 'No applicant dossiers matching filter criteria.'}
                   </td>
                 </tr>
@@ -687,7 +586,7 @@ export default function AdmissionOfficerConsolePage() {
                           <span className="text-[11px] text-slate-500">
                             {doc.docRequirementCode} ·{' '}
                             <strong className={doc.verificationStatus === 'Verified' ? 'text-emerald-700' : 'text-amber-700'}>
-                              {doc.verificationStatus}
+                              {readable(doc.verificationStatus)}
                             </strong>
                           </span>
                         </div>

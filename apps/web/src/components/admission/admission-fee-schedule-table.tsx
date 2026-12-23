@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { readable } from '@/lib/display-text';
 
 export type AdmissionFeeStage = 'Application' | 'Registration' | 'AfterEnrollment';
 
@@ -116,7 +117,7 @@ export function AdmissionFeeScheduleTable({
                   </td>
                   <td className="px-3 py-2 align-top text-slate-600">{when}</td>
                   <td className="px-3 py-2 align-top">
-                    <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[11px] font-semibold whitespace-nowrap">{status}</span>
+                    <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[11px] font-semibold whitespace-nowrap">{readable(status)}</span>
                   </td>
                 </tr>
               );

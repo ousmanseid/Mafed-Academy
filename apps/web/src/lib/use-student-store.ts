@@ -253,6 +253,7 @@ function mapNotification(n: any): StudentNotificationItem {
     message: n.body || n.message || '',
     category,
     timestamp: created && !isNaN(created.getTime()) ? created.toLocaleString() : '',
+    createdAt: created && !isNaN(created.getTime()) ? created.toISOString() : undefined,
     isRead: Boolean(n.readAt) || n.isRead === true,
     actionUrl: NOTIFICATION_LINKS[category],
   };

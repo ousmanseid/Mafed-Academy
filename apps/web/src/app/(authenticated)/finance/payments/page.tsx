@@ -1,8 +1,11 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { FilterBar, useFilters } from '@/components/ui/filter-bar';
+import { Pager } from '@/components/ui/pager';
+import { promptDialog } from '@/components/ui/confirm-dialog';
 import Link from 'next/link';
-import { Search, Shield, ArrowLeft, Receipt, RefreshCw, Eye } from 'lucide-react';
+import { Shield, ArrowLeft, Receipt, RefreshCw, Eye } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -51,6 +54,21 @@ interface PaymentRecord {
 }
 
 const LIST_URL = '/api/v1/finance/payments/verify';
+const PAGE_SIZE = 250;
+/** The newest payments without any filter: the first page, and what the figures above the list are counted from. */
+const LATEST_URL = `${LIST_URL}?limit=${PAGE_SIZE}`;
+
+const STATE_OPTIONS = [
+  { value: 'verified', label: 'Verified' },
+  { value: 'open', label: 'Awaiting confirmation' },
+  { value: 'failed', label: 'Failed / cancelled' },
+  { value: 'timeout', label: 'Not confirmed (timed out)' },
+  { value: 'refunded', label: 'Refunded' },
+];
+const CHANNEL_OPTIONS = [
+  { value: 'chapa', label: 'Chapa (online)' },
+  { value: 'office', label: 'Recorded by Finance (cash / bank)' },
+];
 
 const STATUS_STYLE: Record<string, string> = {
   Receipted: 'bg-emerald-50 text-emerald-800 border-emerald-200',
@@ -89,15 +107,15 @@ const fmt = (v?: string | null) => (v ? new Date(v).toLocaleString() : '—');
  */
 export default function PaymentVerificationDeskPage() {
   const [payments, setPayments] = useState<PaymentRecord[]>(() => {
-    const cached = getCachedSnapshot<PaymentRecord[]>(LIST_URL);
+    const cached = getCachedSnapshot<PaymentRecord[]>(LATEST_URL);
     return Array.isArray(cached) ? cached : [];
   });
-  const [search, setSearch] = useState('');
-  const [appliedSearch, setAppliedSearch] = useState('');
-  const [filterStatus, setFilterStatus] = useState('ALL');
-  const [filterProvider, setFilterProvider] = useState<'ALL' | 'chapa' | 'manual'>('ALL');
+  const [latest, setLatest] = useState<PaymentRecord[]>(payments);
+  const [skip, setSkip] = useState(0);
+  const filters = useFilters({ search: '', state: '', channel: '', from: '', to: '' }, () => setSkip(0));
+  const { search: q, state, channel, from, to } = filters.applied;
   const [busyPaymentId, setBusyPaymentId] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(() => !Array.isArray(getCachedSnapshot<PaymentRecord[]>(LIST_URL)));
+  const [isLoading, setIsLoading] = useState(() => !Array.isArray(getCachedSnapshot<PaymentRecord[]>(LATEST_URL)));
   const [viewerDoc, setViewerDoc] = useState<ViewableDocumentItem | null>(null);
 
   const requestSeq = useRef(0);
@@ -106,23 +124,31 @@ export default function PaymentVerificationDeskPage() {
       const mine = ++requestSeq.current;
       try {
         if (force) expireClientCache('/api/v1/finance/');
-        const qs = new URLSearchParams({ limit: '250' });
-        if (appliedSearch) qs.set('q', appliedSearch);
+        const qs = new URLSearchParams({ limit: String(PAGE_SIZE) });
+        for (const [key, value] of Object.entries({ q: q.trim(), state, channel, from, to, skip: skip ? String(skip) : '' })) {
+          if (value) qs.set(key, value);
+        }
         const url = `${LIST_URL}?${qs}`;
+        // The figures always describe the unfiltered register, so they are refreshed beside a filtered list.
+        if (url !== LATEST_URL) {
+          void showThenRefresh<PaymentRecord[]>(LATEST_URL, (rows) => Array.isArray(rows) && setLatest(rows), { ttlMs: 15_000, force });
+        }
         if (!silent) setIsLoading(force || !getCachedSnapshot(url));
         const out = await showThenRefresh<PaymentRecord[]>(
           url,
           (rows) => {
-            if (mine === requestSeq.current && Array.isArray(rows)) setPayments(rows);
+            if (!Array.isArray(rows)) return;
+            if (url === LATEST_URL) setLatest(rows);
+            if (mine === requestSeq.current) setPayments(rows);
           },
           { ttlMs: 15_000, force },
         );
-        if (!out.ok && mine === requestSeq.current) toast.error('Payments could not be loaded. Try again.', { id: 'finance-payments-load' });
+        if (!out.ok && mine === requestSeq.current) toast.error(out.error || 'Payments could not be loaded. Try again.', { id: 'finance-payments-load' });
       } finally {
         if (mine === requestSeq.current) setIsLoading(false);
       }
     },
-    [appliedSearch],
+    [q, state, channel, from, to, skip],
   );
 
   useEffect(() => {
@@ -134,11 +160,19 @@ export default function PaymentVerificationDeskPage() {
   /** Legacy manual application-fee references only (never Chapa). */
   const handleLegacyAction = async (pay: PaymentRecord, action: 'VERIFY' | 'REJECT') => {
     if (!pay.applicationNumber) return;
-    const reason = action === 'REJECT' ? window.prompt('Reason for rejecting this payment reference (shown to the applicant):') : undefined;
-    if (action === 'REJECT' && (!reason || reason.trim().length < 5)) {
-      toast.error('A rejection reason of at least 5 characters is required.');
-      return;
-    }
+    const reason =
+      action === 'REJECT'
+        ? await promptDialog({
+            title: 'Reject this payment reference?',
+            message: `Reference ${pay.providerReference}, application ${pay.applicationNumber}.`,
+            label: 'Reason (shown to the applicant)',
+            required: true,
+            minLength: 5,
+            confirmLabel: 'Reject payment',
+            tone: 'danger',
+          })
+        : undefined;
+    if (reason === null) return;
     if (busyPaymentId) return;
     setBusyPaymentId(pay.id);
     try {
@@ -172,19 +206,11 @@ export default function PaymentVerificationDeskPage() {
     }
   };
 
-  const filtered = payments.filter((p) => {
-    const matchesProvider = filterProvider === 'ALL' || (filterProvider === 'chapa' ? p.provider === 'chapa' : p.provider !== 'chapa');
-    const matchesStatus =
-      filterStatus === 'ALL' ||
-      (filterStatus === 'VERIFIED' ? !!p.isConfirmedRevenue : filterStatus === 'OPEN' ? ['Initiated', 'Pending'].includes(p.status) : p.status === filterStatus);
-    return matchesProvider && matchesStatus;
-  });
-
-  const chapa = payments.filter((p) => p.provider === 'chapa');
+  const chapa = latest.filter((p) => p.provider === 'chapa');
   const verifiedChapa = chapa.filter((p) => p.isConfirmedRevenue);
   const openChapa = chapa.filter((p) => ['Initiated', 'Pending'].includes(p.status));
   const failedChapa = chapa.filter((p) => ['Failed', 'Timeout'].includes(p.status));
-  const issues = payments.filter((p) => p.verification?.issue);
+  const issues = latest.filter((p) => p.verification?.issue);
   const etb = (n: number) => `ETB ${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   return (
@@ -233,50 +259,19 @@ export default function PaymentVerificationDeskPage() {
 
       <Card className="p-5 border-slate-200 bg-white">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-100">
-          <h2 className="text-base font-bold text-slate-900 font-serif">Transactions ({filtered.length})</h2>
-          <div className="flex flex-wrap items-center gap-2">
-            <form
-              className="relative"
-              onSubmit={(e) => {
-                e.preventDefault();
-                setAppliedSearch(search.trim());
-              }}
-            >
-              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                placeholder="Name, student / application ID, tx ref, invoice, receipt"
-                aria-label="Search payments"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg w-72"
-              />
-            </form>
-            <select
-              value={filterStatus}
-              onChange={(e) => setFilterStatus(e.target.value)}
-              aria-label="Payment status"
-              className="text-xs py-1.5 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-700"
-            >
-              <option value="ALL">All statuses</option>
-              <option value="VERIFIED">Verified</option>
-              <option value="OPEN">Awaiting confirmation</option>
-              <option value="Failed">Failed / cancelled</option>
-              <option value="Timeout">Not confirmed (timed out)</option>
-              <option value="Refunded">Refunded</option>
-            </select>
-            <select
-              value={filterProvider}
-              onChange={(e) => setFilterProvider(e.target.value as 'ALL' | 'chapa' | 'manual')}
-              className="text-xs py-1.5 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-700"
-              aria-label="Payment channel"
-            >
-              <option value="chapa">Chapa (online)</option>
-              <option value="manual">Recorded by Finance (cash / bank)</option>
-              <option value="ALL">All channels</option>
-            </select>
-          </div>
+          <h2 className="text-base font-bold text-slate-900 font-serif">Transactions</h2>
         </div>
+        <FilterBar
+          className="mt-4"
+          filters={filters}
+          fields={[
+            { id: 'search', type: 'search', label: 'Search', placeholder: 'Name, student or application ID, reference, invoice, receipt' },
+            { id: 'state', type: 'select', label: 'Status', allLabel: 'All statuses', options: STATE_OPTIONS },
+            { id: 'channel', type: 'select', label: 'Channel', allLabel: 'All channels', options: CHANNEL_OPTIONS },
+            { id: 'from', type: 'date', label: 'From' },
+            { id: 'to', type: 'date', label: 'To' },
+          ]}
+        />
 
         <div className="overflow-x-auto mt-4">
           <table className="w-full text-left text-xs text-slate-600">
@@ -294,14 +289,14 @@ export default function PaymentVerificationDeskPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filtered.length === 0 ? (
+              {payments.length === 0 ? (
                 <tr>
                   <td colSpan={9} className="py-10 text-center text-slate-400">
                     {isLoading ? 'Loading payments…' : 'No payments match.'}
                   </td>
                 </tr>
               ) : (
-                filtered.map((t) => {
+                payments.map((t) => {
                   const isChapa = t.provider === 'chapa';
                   const v = t.verification;
                   // Only a legacy manual application-fee reference may be checked by hand; never a Chapa transaction.
@@ -424,6 +419,7 @@ export default function PaymentVerificationDeskPage() {
             </tbody>
           </table>
         </div>
+        <Pager offset={skip} pageSize={PAGE_SIZE} shown={payments.length} loading={isLoading} onChange={setSkip} />
       </Card>
 
       {viewerDoc && <DocumentViewer document={viewerDoc} title={viewerDoc.fileName} onClose={() => setViewerDoc(null)} />}

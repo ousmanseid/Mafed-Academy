@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { readable } from '@/lib/display-text';
 import Link from 'next/link';
 import { useHrStore } from '@/lib/use-hr-store';
 import {
@@ -46,7 +47,7 @@ export default function HrOfficerConsolePage() {
           'Institutional substitute coverage unavailable for requested dates.',
         );
       }
-      setActionFeedback(`Leave request ${decision.toLowerCase()} in database.`);
+      setActionFeedback(`Leave request ${decision.toLowerCase()}.`);
       setTimeout(() => setActionFeedback(null), 3500);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Unable to record leave decision.');
@@ -143,7 +144,7 @@ export default function HrOfficerConsolePage() {
                 key={stage}
                 className="px-2.5 py-0.5 rounded-md bg-slate-100 text-slate-700 font-semibold text-[11px]"
               >
-                {stage}: {count}
+                {readable(stage)}: {count}
               </span>
             ))}
           </div>
@@ -178,7 +179,7 @@ export default function HrOfficerConsolePage() {
           <div>
             <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
               <Calendar className="w-4 h-4 text-stitch-gold-700" />
-              Faculty &amp; Staff Leave Requests Docket (UC-39, WF-07)
+              Faculty &amp; Staff Leave Requests Docket
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
               Review, substitute-balance, and approve staff statutory and emergency leaves
@@ -194,7 +195,7 @@ export default function HrOfficerConsolePage() {
             </div>
           ) : leaves.length === 0 ? (
             <div className="py-8 text-center text-xs text-slate-500">
-              No leave requests recorded in PostgreSQL yet.{' '}
+              No leave requests yet.{' '}
               <Link href="/hr/leaves" className="text-[#0B1843] font-bold hover:underline">
                 Open Leave Administration
               </Link>
@@ -207,7 +208,7 @@ export default function HrOfficerConsolePage() {
                     <span className="font-bold text-slate-900">{leave.employeeName}</span>
                     <span className="font-mono text-[11px] text-slate-400">({leave.employeeCode})</span>
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
-                      {leave.leaveType}
+                      {readable(leave.leaveType)}
                     </span>
                     <span
                       className={`text-[10px] font-bold px-2 py-0.5 rounded ${
@@ -218,7 +219,7 @@ export default function HrOfficerConsolePage() {
                             : 'bg-amber-50 text-amber-800'
                       }`}
                     >
-                      {leave.status}
+                      {readable(leave.status)}
                     </span>
                   </div>
                   <p className="text-[11px] text-slate-500">
@@ -258,7 +259,7 @@ export default function HrOfficerConsolePage() {
           <div>
             <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
               <Users className="w-4 h-4 text-stitch-gold-700" />
-              Faculty &amp; Staff Directory (MOD-11)
+              Faculty &amp; Staff Directory
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
               Active staff master records, contracts, and pedagogical credentials
@@ -306,7 +307,7 @@ export default function HrOfficerConsolePage() {
                       <span className="text-[11px] text-slate-500">{s.roleTitle}</span>
                     </td>
                     <td className="py-3 px-4">
-                      <span className="font-semibold text-slate-700">{s.employmentType}</span>
+                      <span className="font-semibold text-slate-700">{readable(s.employmentType)}</span>
                     </td>
                     <td className="py-3 px-4">
                       <span
@@ -316,7 +317,7 @@ export default function HrOfficerConsolePage() {
                             : 'bg-amber-50 text-amber-800'
                         }`}
                       >
-                        {s.credentialStatus}
+                        {readable(s.credentialStatus)}
                       </span>
                     </td>
                     <td className="py-3 px-4 text-slate-600">{s.campusAllocation}</td>

@@ -1,18 +1,18 @@
 'use client';
 
 import React, { useState } from 'react';
+import { readable } from '@/lib/display-text';
 import {
   UserCheck,
   CheckCircle,
-  XCircle,
   Clock,
-  AlertTriangle,
   UploadCloud,
   FileText,
   AlertCircle,
   Calendar,
   Lock,
 } from 'lucide-react';
+import { FilterBar, optionsFrom, useFilters } from '@/components/ui/filter-bar';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
@@ -24,11 +24,12 @@ export default function ParentAttendancePage() {
     activeWard,
     activeAttendance,
     isAcademicAccessAllowed,
+    isLoading,
     submitAbsenceExplanation,
     createParentRequest,
   } = useParentStore();
 
-  const [selectedStatusFilter, setSelectedStatusFilter] = useState<string>('ALL');
+  const filters = useFilters({ status: '', subject: '', from: '', to: '' });
 
   // Submit explanation modal state
   const [explanationModalOpen, setExplanationModalOpen] = useState(false);
@@ -44,10 +45,16 @@ export default function ParentAttendancePage() {
   const [discrepancyNotes, setDiscrepancyNotes] = useState('');
   const [ticketSuccess, setTicketSuccess] = useState<string | null>(null);
 
-  const filteredAttendance =
-    selectedStatusFilter === 'ALL'
-      ? activeAttendance
-      : activeAttendance.filter((a) => a.status === selectedStatusFilter);
+  const { status, subject, from, to } = filters.applied;
+  const filteredAttendance = activeAttendance.filter((a) => {
+    const day = a.attendanceDate.slice(0, 10);
+    return (
+      (!status || a.status === status) &&
+      (!subject || a.subjectName === subject) &&
+      (!from || day >= from) &&
+      (!to || day <= to)
+    );
+  });
 
   const handleExplanationSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -96,13 +103,20 @@ export default function ParentAttendancePage() {
     }
   };
 
+  if (!isAcademicAccessAllowed && isLoading) {
+    return (
+      <p role="status" className="p-8 text-center text-xs text-slate-500">
+        Loading…
+      </p>
+    );
+  }
   if (!isAcademicAccessAllowed) {
     return (
       <div className="space-y-6 max-w-7xl mx-auto pb-12">
         <Card className="p-8 bg-amber-50/60 border-2 border-dashed border-amber-300 rounded-2xl text-center space-y-3">
           <Lock className="w-10 h-10 text-amber-700 mx-auto" />
           <h2 className="text-lg font-bold text-slate-900 font-heading">
-            Attendance Records Restricted (IC-04)
+            Attendance Records Restricted
           </h2>
           <p className="text-xs text-amber-800 max-w-lg mx-auto">
             You do not have verified academic access for <strong>{activeWard.fullName}</strong>. Please ensure the guardianship link has been certified by the Registrar Office.
@@ -119,7 +133,7 @@ export default function ParentAttendancePage() {
         <div>
           <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
             <UserCheck className="w-4 h-4 text-stitch-gold" />
-            <span>Ward Attendance &amp; Medical Leave Oversight · FR-011, UC-22</span>
+            <span>Ward Attendance &amp; Medical Leave Oversight</span>
           </div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
             Attendance Log for {activeWard.fullName}
@@ -205,22 +219,19 @@ export default function ParentAttendancePage() {
             <h3 className="text-sm font-bold text-slate-900">Recorded Session Log</h3>
           </div>
 
-          <div className="flex items-center gap-1.5 overflow-x-auto text-xs">
-            {['ALL', 'Present', 'AbsentExcused', 'Late'].map((st) => (
-              <button
-                key={st}
-                onClick={() => setSelectedStatusFilter(st)}
-                className={`px-3 py-1.5 rounded-lg font-bold transition-colors ${
-                  selectedStatusFilter === st
-                    ? 'bg-stitch-primary text-white shadow-2xs'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                }`}
-              >
-                {st === 'ALL' ? 'All Sessions' : st}
-              </button>
-            ))}
-          </div>
         </div>
+
+        <FilterBar
+          className="mt-4"
+          filters={filters}
+          resultCount={filteredAttendance.length}
+          fields={[
+            { id: 'status', type: 'select', label: 'Status', allLabel: 'All statuses', options: optionsFrom(activeAttendance, (a) => a.status, readable) },
+            { id: 'subject', type: 'select', label: 'Course', allLabel: 'All courses', options: optionsFrom(activeAttendance, (a) => a.subjectName) },
+            { id: 'from', type: 'date', label: 'From' },
+            { id: 'to', type: 'date', label: 'To' },
+          ]}
+        />
 
         <div className="mt-4 overflow-x-auto">
           <table className="w-full text-left text-xs">
@@ -276,7 +287,7 @@ export default function ParentAttendancePage() {
                       {rec.status === 'Present' && <CheckCircle className="w-3 h-3" />}
                       {rec.status === 'AbsentExcused' && <CheckCircle className="w-3 h-3" />}
                       {rec.status === 'Late' && <Clock className="w-3 h-3" />}
-                      {rec.status}
+                      {readable(rec.status)}
                     </span>
                   </td>
                   <td className="py-3 px-3 text-slate-600">

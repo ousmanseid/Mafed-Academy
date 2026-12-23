@@ -1,5 +1,6 @@
 'use client';
 
+import { sectionLabel } from '@/lib/display-text';
 import React from 'react';
 import { Briefcase, BookOpen, GraduationCap, Users, ShieldCheck } from 'lucide-react';
 import { Card } from '@/components/ui/card';
@@ -304,7 +305,7 @@ export function StudentSection({ student }: { student: StudentRecord }) {
               >
                 <span className="font-bold text-slate-900">
                   {e.academicYearName || e.academicYear} · {e.gradeName}
-                  {e.sectionName ? ` · Section ${e.sectionName}` : ''}
+                  {e.sectionName ? ` · ${sectionLabel(e.sectionName)}` : ''}
                   {e.streamName ? ` · ${e.streamName}` : ''}
                 </span>
                 <span className="text-slate-500">{e.status}</span>

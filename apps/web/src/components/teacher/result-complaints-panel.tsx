@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import { readable } from '@/lib/display-text';
 import { showThenRefresh } from '@/lib/client-cache';
 import { CheckCircle2, MessageSquareWarning, RefreshCw, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -131,7 +132,7 @@ export function ResultComplaintsPanel({ onMarksChanged }: { onMarksChanged?: () 
                 <span className="text-slate-500">
                   {c.subjectName} · {c.sectionName} · {c.examinationName}
                 </span>
-                <span className="ml-auto rounded-md border border-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-700">{c.status}</span>
+                <span className="ml-auto rounded-md border border-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-700">{readable(c.status)}</span>
               </div>
               <div className="text-slate-700">
                 <strong>{c.assessmentName ?? 'Course total'}</strong>

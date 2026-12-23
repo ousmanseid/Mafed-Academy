@@ -1,6 +1,10 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { readable } from '@/lib/display-text';
+import { FilterBar, useFilters } from '@/components/ui/filter-bar';
+import { Pager } from '@/components/ui/pager';
+import { confirmDialog } from '@/components/ui/confirm-dialog';
 import Link from 'next/link';
 import { ArrowLeft, RefreshCw, Search, FilePlus2, X, Layers } from 'lucide-react';
 import { Card } from '@/components/ui/card';
@@ -8,7 +12,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import {
-  billingGet, billingReference,
+  billingGet, billingShow, billingReference,
   billingPost,
   ETB,
   INVOICE_STATUS_LABEL,
@@ -50,6 +54,16 @@ interface AssignableFees {
     invoiceNumber: string | null;
   }>;
 }
+
+const INVOICE_PAGE = 100;
+const STATUS_OPTIONS = [
+  { value: 'Outstanding', label: 'Outstanding' },
+  { value: 'Unpaid', label: 'Unpaid' },
+  { value: 'PartiallyPaid', label: 'Partially paid' },
+  { value: 'Paid', label: 'Paid' },
+  { value: 'Waived', label: 'Exempted' },
+  { value: 'Cancelled', label: 'Cancelled' },
+];
 
 type Msg = { tone: 'ok' | 'error'; text: string } | null;
 
@@ -187,7 +201,7 @@ function AssignFees({ yearId, onDone }: { yearId: string; onDone: (msg: string) 
                   <span>
                     <span className="font-semibold text-slate-900 block">{r.studentName || r.studentCode}</span>
                     <span className="text-[10px] text-slate-500">
-                      {r.studentCode} · {r.grade} · {r.enrollmentStatus}
+                      {r.studentCode} · {r.grade} · {readable(r.enrollmentStatus)}
                     </span>
                   </span>
                   <span className="text-right text-[10px] text-slate-500">
@@ -370,7 +384,7 @@ function InvoicePanel({ invoiceId, onClose, onChanged }: { invoiceId: string; on
                       <td className="py-1 text-right font-mono">{ETB(o.amountDueEtb)}</td>
                       <td className="py-1 text-right font-mono">{ETB(o.amountPaidEtb)}</td>
                       <td className="py-1 text-right font-mono">{ETB(o.remainingEtb)}</td>
-                      <td className="py-1 text-right">{o.status}</td>
+                      <td className="py-1 text-right">{readable(o.status)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -523,8 +537,9 @@ export default function StudentInvoicesPage() {
   const [summary, setSummary] = useState<BillingSummary | null>(null);
   const [rows, setRows] = useState<InvoiceRow[]>([]);
   const [total, setTotal] = useState(0);
-  const [status, setStatus] = useState('');
-  const [q, setQ] = useState('');
+  const [skip, setSkip] = useState(0);
+  const filters = useFilters({ search: '', status: '' }, () => setSkip(0));
+  const { search: q, status } = filters.applied;
   const [loading, setLoading] = useState(true);
   const [msg, setMsg] = useState<Msg>(null);
   const [open, setOpen] = useState<string | null>(null);
@@ -550,35 +565,48 @@ export default function StudentInvoicesPage() {
     };
   }, []);
 
+  // Only the newest request may fill the table: filters can change while one is on its way.
+  const seq = useRef(0);
   const load = useCallback(async () => {
     if (!yearId) return;
+    const mine = ++seq.current;
     setLoading(true);
     try {
-      const [list, s] = await Promise.all([
-        billingGet<{ total: number; rows: InvoiceRow[] }>('invoices', { academicYearId: yearId, gradeId, status, q: q.trim(), take: 100 }),
-        billingGet<BillingSummary>('summary', { academicYearId: yearId }),
+      // The list and the totals appear as each arrives; neither waits for the other.
+      await Promise.all([
+        billingShow<{ total: number; rows: InvoiceRow[] }>(
+          'invoices',
+          { academicYearId: yearId, gradeId, status, q: q.trim(), take: INVOICE_PAGE, skip: skip || undefined },
+          (list) => {
+            if (mine !== seq.current) return;
+            setRows(list.rows);
+            setTotal(list.total);
+            setLoading(false);
+          },
+        ),
+        billingShow<BillingSummary>('summary', { academicYearId: yearId }, (s) => mine === seq.current && setSummary(s)),
       ]);
-      setRows(list.rows);
-      setTotal(list.total);
-      setSummary(s);
     } catch (e: any) {
-      setMsg({ tone: 'error', text: e.message });
+      if (mine === seq.current) setMsg({ tone: 'error', text: e.message });
     } finally {
-      setLoading(false);
+      if (mine === seq.current) setLoading(false);
     }
-  }, [yearId, gradeId, status, q]);
+  }, [yearId, gradeId, status, q, skip]);
 
   useEffect(() => {
     void load();
-    // Reload when filters change; the search box reloads on submit.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [yearId, gradeId, status]);
+  }, [load]);
   useRealtimeSync(['finance'], () => void load());
 
   const bulk = async () => {
     const yearName = ref?.academicYears.find((y) => y.id === yearId)?.name;
     const gradeName = ref?.grades.find((g) => g.id === gradeId)?.name ?? 'all grades';
-    if (!window.confirm(`Apply the published tariff to every pending or active student of ${yearName} (${gradeName}): bill the fees they have not been billed yet?`)) return;
+    const go = await confirmDialog({
+      title: 'Apply the published tariff?',
+      message: `Every pending or active student of ${yearName} (${gradeName}) is billed for the fees they have not been billed yet.`,
+      confirmLabel: 'Apply tariff',
+    });
+    if (!go) return;
     setBulkBusy(true);
     setMsg(null);
     try {
@@ -602,30 +630,33 @@ export default function StudentInvoicesPage() {
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto p-4 md:p-6 pb-16">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-2 border-b border-slate-200">
+      <div className="flex flex-col 2xl:flex-row 2xl:items-center justify-between gap-4 pb-2 border-b border-slate-200">
         <div>
           <div className="flex items-center gap-2">
             <Link href="/finance" className="p-1 rounded-lg hover:bg-slate-100 text-slate-500" aria-label="Back to finance">
               <ArrowLeft className="w-5 h-5" />
             </Link>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900 font-serif">Student Invoices &amp; Billing</h1>
-            <Badge variant="neutral" className="bg-blue-50 text-blue-900 border-blue-200 text-xs">
-              UC-30 · IC-12
-            </Badge>
           </div>
           <p className="text-sm text-slate-500 mt-1">
             Invoices billed from the published school tariff to applicants and students, and their balances.
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <select aria-label="Academic year" value={yearId} onChange={(e) => setYearId(e.target.value)} className="text-xs py-1.5 px-2.5 bg-slate-50 border border-slate-200 rounded-lg">
+        <div className="flex flex-wrap items-center gap-2">
+          <select aria-label="Academic year" value={yearId} onChange={(e) => {
+              setSkip(0);
+              setYearId(e.target.value);
+            }} className="text-xs py-1.5 px-2.5 bg-slate-50 border border-slate-200 rounded-lg">
             {(ref?.academicYears ?? []).map((y) => (
               <option key={y.id} value={y.id}>
                 {y.name}
               </option>
             ))}
           </select>
-          <select aria-label="Grade" value={gradeId} onChange={(e) => setGradeId(e.target.value)} className="text-xs py-1.5 px-2.5 bg-slate-50 border border-slate-200 rounded-lg">
+          <select aria-label="Grade" value={gradeId} onChange={(e) => {
+              setSkip(0);
+              setGradeId(e.target.value);
+            }} className="text-xs py-1.5 px-2.5 bg-slate-50 border border-slate-200 rounded-lg">
             <option value="">All grades</option>
             {(ref?.grades ?? []).map((g) => (
               <option key={g.id} value={g.id}>
@@ -645,7 +676,7 @@ export default function StudentInvoicesPage() {
       <Notice msg={msg} onClose={() => setMsg(null)} />
 
       {summary && (
-        <div className="grid grid-cols-2 md:grid-cols-6 gap-3">
+        <div className="grid grid-cols-2 md:grid-cols-3 2xl:grid-cols-6 gap-3">
           {[
             ['Invoices', String(summary.invoices.total - summary.invoices.cancelled)],
             ['Unpaid', String(summary.invoices.issued)],
@@ -667,35 +698,16 @@ export default function StudentInvoicesPage() {
       <Card className="p-5 border-slate-200 bg-white">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-100">
           <h2 className="text-base font-bold text-slate-900">Invoices ({total})</h2>
-          <form
-            className="flex items-center gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void load();
-            }}
-          >
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                placeholder="Student, code or INV-..."
-                aria-label="Search invoices"
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-                className="pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg w-56"
-              />
-            </div>
-            <select aria-label="Invoice status" value={status} onChange={(e) => setStatus(e.target.value)} className="text-xs py-1.5 px-2.5 bg-slate-50 border border-slate-200 rounded-lg">
-              <option value="">All statuses</option>
-              <option value="Outstanding">Outstanding</option>
-              <option value="Unpaid">Unpaid</option>
-              <option value="PartiallyPaid">Partially paid</option>
-              <option value="Paid">Paid</option>
-              <option value="Waived">Exempted</option>
-              <option value="Cancelled">Cancelled</option>
-            </select>
-          </form>
         </div>
+        <FilterBar
+          className="mt-4"
+          filters={filters}
+          resultCount={loading ? undefined : total}
+          fields={[
+            { id: 'search', type: 'search', label: 'Search', placeholder: 'Student, code, application or invoice number' },
+            { id: 'status', type: 'select', label: 'Status', allLabel: 'All statuses', options: STATUS_OPTIONS },
+          ]}
+        />
         <div className="overflow-x-auto mt-4">
           <table className="w-full text-left text-xs text-slate-600">
             <thead className="bg-slate-50 text-slate-700 font-semibold uppercase tracking-wider text-[10px] border-b border-slate-200">
@@ -759,6 +771,7 @@ export default function StudentInvoicesPage() {
             </tbody>
           </table>
         </div>
+        <Pager offset={skip} pageSize={INVOICE_PAGE} shown={rows.length} total={total} loading={loading} onChange={setSkip} />
       </Card>
 
       {open && <InvoicePanel invoiceId={open} onClose={() => setOpen(null)} onChanged={() => void load()} />}

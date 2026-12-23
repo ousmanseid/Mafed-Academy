@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import { readable } from '@/lib/display-text';
 import Link from 'next/link';
 import {
   CheckCircle,
@@ -15,7 +16,6 @@ import {
 } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { Card } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { extractApiError } from '@/lib/api-error';
@@ -370,9 +370,6 @@ export default function PeriodAttendancePage() {
             <h1 className="text-2xl font-bold tracking-tight text-slate-900 font-serif">
               Period Attendance Roll-Call
             </h1>
-            <Badge variant="neutral" className="bg-amber-50 text-amber-900 border-amber-200 text-xs">
-              Rule BR-010 / IC-14
-            </Badge>
           </div>
           <p className="text-sm text-slate-500 mt-1">
             Record session attendance across all 6 MAFED statuses, review past sessions, submit audited corrections, and review absence explanations.
@@ -419,9 +416,9 @@ export default function PeriodAttendancePage() {
       <div className="p-4 rounded-xl bg-amber-50/80 border border-amber-200 text-amber-900 text-xs flex items-start gap-3">
         <Shield className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
         <div>
-          <div className="font-bold text-sm text-amber-950">Immutable Attendance Ledger &amp; 6-Status Standard (BR-010 / IC-14)</div>
+          <div className="font-bold text-sm text-amber-950">Attendance records are permanent</div>
           <p className="mt-0.5 leading-relaxed text-amber-900">
-            Attendance records cannot be deleted. Corrections always preserve an append-only audit row with mandatory justification.
+            They cannot be deleted. To correct one, enter the reason; the original entry is kept.
           </p>
         </div>
       </div>
@@ -431,7 +428,7 @@ export default function PeriodAttendancePage() {
         <Card className="p-5 bg-amber-50 border-amber-200 shadow-sm">
           <form onSubmit={handleCorrectionSubmit} className="space-y-3">
             <h3 className="text-sm font-bold text-slate-900">
-              Submit Audited Correction for {correctingRecord.studentName} (Current: {correctingRecord.currentStatus})
+              Submit Audited Correction for {correctingRecord.studentName} (Current: {readable(correctingRecord.currentStatus)})
             </h3>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <select
@@ -582,7 +579,7 @@ export default function PeriodAttendancePage() {
                 className="inline-flex items-center gap-2 px-4 py-2 bg-stitch-primary text-white text-xs font-semibold rounded-lg hover:bg-stitch-primary-700 shadow-sm transition-colors disabled:opacity-60 cursor-pointer"
               >
                 {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                {isSaving ? 'Committing…' : 'Save Period Attendance (BR-010)'}
+                {isSaving ? 'Committing…' : 'Save Period Attendance'}
               </button>
             </div>
           </form>
@@ -622,7 +619,7 @@ export default function PeriodAttendancePage() {
                       {exp.sectionName} · {exp.attendanceDate} {exp.periodNo ? `Period ${exp.periodNo}` : 'Daily'}
                     </span>
                     <span className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[#0C1840] text-[10px] font-bold">
-                      {exp.status}
+                      {readable(exp.status)}
                     </span>
                   </div>
                   <p className="text-slate-700">{exp.explanationText}</p>

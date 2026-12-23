@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { readable } from '@/lib/display-text';
+import { confirmDialog } from '@/components/ui/confirm-dialog';
 import { CheckCircle, Plus, RefreshCw, Trash2, Lock, AlertCircle, Send, XCircle, History, Pencil, Ban, Copy, FileText } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -287,7 +289,16 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
 
   /** Removes a fee: from a draft directly, from the published tariff through a revision for the Director. */
   const removeFee = async (feeItemId: string, label: string, published: boolean) => {
-    if (published && !window.confirm(`Remove ${label} from the published tariff? A revision is sent to the School Director; issued invoices are not changed.`)) return;
+    if (
+      published &&
+      !(await confirmDialog({
+        title: `Remove ${label} from the published tariff?`,
+        message: 'A revision is sent to the School Director. Invoices already issued are not changed.',
+        confirmLabel: 'Remove fee',
+        tone: 'danger',
+      }))
+    )
+      return;
     await run(
       `del-${feeItemId}`,
       () => billingPost(published ? `fee-items/${feeItemId}/withdraw` : `fee-items/${feeItemId}/delete`, {}),
@@ -569,8 +580,14 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
                   size="sm"
                   className="text-xs text-rose-700 border-rose-200"
                   disabled={busy === `delete-${t.id}`}
-                  onClick={() => {
-                    if (window.confirm(`Delete ${t.name} (v${t.versionNo}) permanently? No invoice was issued from it. This cannot be undone.`)) {
+                  onClick={async () => {
+                    const go = await confirmDialog({
+                      title: `Delete ${t.name} (version ${t.versionNo})?`,
+                      message: 'No invoice was issued from it. This cannot be undone.',
+                      confirmLabel: 'Delete permanently',
+                      tone: 'danger',
+                    });
+                    if (go) {
                       void run(`delete-${t.id}`, () => billingPost(`tariffs/${t.id}/delete`, {}), `${t.name} (v${t.versionNo}) deleted.`);
                     }
                   }}
@@ -973,7 +990,7 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
                         <td className="py-1.5 pr-3 text-right tabular-nums">{ETB(r.originalAmountEtb)}</td>
                         <td className="py-1.5 pr-3 text-right tabular-nums">{ETB(r.amountPaidEtb)}</td>
                         <td className="py-1.5 pr-3 text-right tabular-nums">{ETB(r.outstandingEtb)}</td>
-                        <td className="py-1.5">{r.status}</td>
+                        <td className="py-1.5">{readable(r.status)}</td>
                       </tr>
                     ))}
                     {tariffInvoices.total > tariffInvoices.rows.length && (

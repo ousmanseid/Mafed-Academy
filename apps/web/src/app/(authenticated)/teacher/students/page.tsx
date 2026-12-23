@@ -51,7 +51,7 @@ export default function TeacherStudentsPage() {
         noteType,
         summary: summary.trim(),
       });
-      toast.success('Pastoral observation recorded in PostgreSQL.');
+      toast.success('Pastoral observation recorded.');
       setActiveEnrollmentId(null);
       setSummary('');
     } catch (err) {
@@ -65,7 +65,7 @@ export default function TeacherStudentsPage() {
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="border-b border-slate-200 pb-5">
         <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-          BR-017 Scoped Class Rosters · MOD-07
+          Class Rosters
         </span>
         <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
           Assigned Students &amp; Pastoral Notes

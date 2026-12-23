@@ -151,7 +151,7 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
           audienceScope,
           contentText: contentText.trim(),
         });
-        setDocFeedback('Draft institutional policy created. Approve it to index passive RAG chunks.');
+        setDocFeedback('Draft document saved. Approve it so Keleme can use it.');
       }
       setEditingDocId(null);
       setTitle('');
@@ -169,7 +169,7 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
     setDocFeedback(null);
     try {
       await approveKelemeDocument(id);
-      setDocFeedback('Document approved and indexed for grounded Keleme RAG retrieval (SC-26).');
+      setDocFeedback('Document approved. Keleme can now use it in answers.');
       await refreshAll();
     } catch (err: any) {
       setDocError(err?.message || 'Failed to approve document.');
@@ -181,7 +181,7 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
     setDocFeedback(null);
     try {
       await retireKelemeDocument(id);
-      setDocFeedback('Document retired and removed from active RAG index (SC-26).');
+      setDocFeedback('Document retired. Keleme no longer uses it.');
       if (selectedDocChunks?.documentId === id) setSelectedDocChunks(null);
       await refreshAll();
     } catch (err: any) {
@@ -424,10 +424,10 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
           <div>
             <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
               <BookOpen className="w-4 h-4 text-[#0B1843]" />
-              <span>Approved RAG Knowledge Repository (SC-26 / SC-27)</span>
+              <span>Approved Knowledge Documents</span>
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Only approved institutional policy documents are sanitized into passive RAG chunks for Keleme AI answers.
+              Keleme answers school questions only from the approved documents below.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -712,7 +712,7 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
       <Card className="p-6 bg-white border-slate-200 shadow-sm space-y-4">
         <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
           <Search className="w-4 h-4 text-[#0B1843]" />
-          <span>RAG Retrieval Sandbox Tester</span>
+          <span>Test a Knowledge Search</span>
         </h2>
         <form onSubmit={handleRetrievalTest} className="flex flex-col sm:flex-row gap-2">
           <Input

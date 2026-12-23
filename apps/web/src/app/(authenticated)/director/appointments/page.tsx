@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { readable } from '@/lib/display-text';
 import { useDirectorStore } from '@/lib/use-director-store';
 import {
   UserCheck,
@@ -11,6 +12,7 @@ import {
   AlertTriangle,
   Loader2,
 } from 'lucide-react';
+import { FilterBar, matchesSearch, optionsFrom, useFilters } from '@/components/ui/filter-bar';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -64,7 +66,7 @@ export default function DirectorAppointmentsPage() {
         endDate,
         activateImmediately,
       });
-      toast.success('Time-bounded leadership appointment recorded (WF-13 / EV-10).');
+      toast.success('Time-bounded leadership appointment recorded.');
       setIsCreating(false);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to save appointment.');
@@ -102,12 +104,23 @@ export default function DirectorAppointmentsPage() {
     }
   };
 
+  const filters = useFilters({ search: '', type: '', status: '', scope: '' });
+  const { search, type, status, scope } = filters.applied;
+  const { appointments } = appointmentsWorkbench;
+  const visible = appointments.filter(
+    (a) =>
+      matchesSearch(search, a.employeeName, a.employeeCode) &&
+      (!type || a.appointmentType === type) &&
+      (!status || a.status === status) &&
+      (!scope || (a.departmentName || a.gradeName) === scope),
+  );
+
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
           <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-            Time-Bounded Leadership Governance · WF-13 / IC-11 / BR-021
+            Time-Bounded Leadership Governance
           </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
             Department Head &amp; Head of Grade Appointments
@@ -173,7 +186,7 @@ export default function DirectorAppointmentsPage() {
                 >
                   {appointmentsWorkbench.departments.map((d) => (
                     <option key={d.id} value={d.id}>
-                      {d.name} ({d.code})
+                      {d.name}
                     </option>
                   ))}
                 </select>
@@ -196,7 +209,7 @@ export default function DirectorAppointmentsPage() {
               <Input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} required />
             </div>
             <div>
-              <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">End Date (IC-11)</label>
+              <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">End Date</label>
               <Input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} required />
             </div>
             <div className="flex items-center gap-2 pt-5">
@@ -242,6 +255,19 @@ export default function DirectorAppointmentsPage() {
         </Card>
       )}
 
+      {appointments.length > 0 && (
+        <FilterBar
+          filters={filters}
+          resultCount={visible.length}
+          fields={[
+            { id: 'search', type: 'search', label: 'Search', placeholder: 'Employee name or code' },
+            { id: 'type', type: 'select', label: 'Appointment', allLabel: 'All appointments', options: optionsFrom(appointments, (a) => a.appointmentType, readable) },
+            { id: 'status', type: 'select', label: 'Status', allLabel: 'All statuses', options: optionsFrom(appointments, (a) => a.status, readable) },
+            { id: 'scope', type: 'select', label: 'Department or grade', allLabel: 'All', options: optionsFrom(appointments, (a) => a.departmentName || a.gradeName) },
+          ]}
+        />
+      )}
+
       {loading && appointmentsWorkbench.appointments.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
           <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
@@ -253,7 +279,7 @@ export default function DirectorAppointmentsPage() {
         </Card>
       ) : (
         <div className="space-y-4">
-          {appointmentsWorkbench.appointments.map((apt) => (
+          {visible.map((apt) => (
             <Card key={apt.id} className="p-5 bg-white border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
@@ -262,7 +288,7 @@ export default function DirectorAppointmentsPage() {
                     {apt.employeeName} ({apt.employeeCode})
                   </h3>
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
-                    {apt.appointmentType}
+                    {readable(apt.appointmentType)}
                   </span>
                   <span
                     className={`text-[10px] font-bold px-2 py-0.5 rounded ${apt.status === 'Active'
@@ -270,7 +296,7 @@ export default function DirectorAppointmentsPage() {
                       : 'bg-slate-100 text-slate-600'
                       }`}
                   >
-                    {apt.status}
+                    {readable(apt.status)}
                   </span>
                 </div>
                 <p className="text-xs text-slate-600 mt-1">

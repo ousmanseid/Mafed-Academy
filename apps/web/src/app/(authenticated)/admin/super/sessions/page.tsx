@@ -1,5 +1,6 @@
 'use client';
 
+import { confirmDialog } from '@/components/ui/confirm-dialog';
 import React, { useState } from 'react';
 import { getActorDisplayName } from '@mafed/shared';
 import {
@@ -11,6 +12,7 @@ import {
 import { Card } from '@/components/ui/card';
 import { useSuperAdminStore } from '@/lib/use-superadmin-store';
 import { toast } from '@/lib/toast';
+import { IpAddress } from '@/components/consoles/super-admin/ip-address';
 
 export default function AccountLockoutsPage() {
   const { lockouts, recentFailures, sessions, releaseLockout, revokeSession } = useSuperAdminStore();
@@ -30,7 +32,7 @@ export default function AccountLockoutsPage() {
   };
 
   const handleRevokeSession = async (sessionId: string, who: string) => {
-    if (!window.confirm(`Sign ${who} out of this session now?`)) return;
+    if (!(await confirmDialog({ title: `Sign ${who} out?`, message: 'This ends the session now. They can sign in again.', confirmLabel: 'Sign out', tone: 'danger' }))) return;
     setPending(sessionId);
     try {
       const res = await revokeSession(sessionId);
@@ -46,13 +48,13 @@ export default function AccountLockoutsPage() {
       <div>
         <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
           <UserX className="w-4 h-4" />
-          <span>SC-02 · Brute Force Protection &amp; Session Governance</span>
+          <span>Sign-in protection</span>
         </div>
         <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
           Account Lockouts &amp; Active Session Controls
         </h1>
         <p className="text-xs text-slate-500 mt-1">
-          Automated lockouts triggered after 5 consecutive failed Argon2id attempts and live PostgreSQL session registry
+          Accounts are locked after 5 failed sign-ins in a row. End any open session here.
         </p>
       </div>
 
@@ -92,7 +94,7 @@ export default function AccountLockoutsPage() {
         <div className="p-4 border-b border-slate-100">
           <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
             <ShieldAlert className="w-4 h-4 text-red-600" />
-            <span>Locked or Throttled Accounts (SC-02)</span>
+            <span>Locked or Throttled Accounts</span>
           </h3>
         </div>
 
@@ -187,7 +189,7 @@ export default function AccountLockoutsPage() {
                       {(s.username || s.user?.username) && <div className="text-[10px] font-mono text-slate-500">@{s.username || s.user?.username}</div>}
                     </td>
                     <td className="p-3.5">{getActorDisplayName(s.actorCode, 'User')}</td>
-                    <td className="p-3.5 font-mono text-slate-500">{s.ipAddress || '—'}</td>
+                    <td className="p-3.5 font-mono text-slate-500"><IpAddress value={s.ipAddress} /></td>
                     <td className="p-3.5 font-mono text-slate-500">
                       {new Date(s.lastActivityAt).toLocaleString()}
                     </td>

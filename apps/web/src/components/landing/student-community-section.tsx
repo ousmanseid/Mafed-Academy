@@ -184,8 +184,7 @@ export const StudentCommunitySection: React.FC = () => {
               </div>
             </div>
 
-            <div className="mt-6 pt-4 border-t border-[#0B1843]/10 flex items-center justify-between text-xs text-slate-500">
-              <span>MoE National Exam Pass Rate: 98.4%</span>
+            <div className="mt-6 pt-4 border-t border-[#0B1843]/10 text-xs">
               <span className="font-semibold text-[#0B1843]">Grades 11 &amp; 12</span>
             </div>
           </div>
@@ -285,8 +284,7 @@ export const StudentCommunitySection: React.FC = () => {
               </div>
             </div>
 
-            <div className="mt-6 pt-4 border-t border-amber-900/10 flex items-center justify-between text-xs text-slate-500">
-              <span>MoE National Exam Pass Rate: 97.9%</span>
+            <div className="mt-6 pt-4 border-t border-amber-900/10 text-xs">
               <span className="font-semibold text-[#0B1843]">Grades 11 &amp; 12</span>
             </div>
           </div>

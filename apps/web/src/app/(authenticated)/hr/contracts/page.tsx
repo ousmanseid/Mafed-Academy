@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { readable } from '@/lib/display-text';
 import Link from 'next/link';
 import { useHrStore } from '@/lib/use-hr-store';
 import { useVisiblePoll } from '@/lib/use-visible-poll';
@@ -16,6 +17,7 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { toast } from '@/lib/toast';
+import { FilterBar, matchesSearch, optionsFrom, useFilters } from '@/components/ui/filter-bar';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -37,7 +39,7 @@ export default function HrContractsPage() {
   const [onboardingId, setOnboardingId] = useState<string | null>(null);
   const acceptedAwaitingRegistration = hiringDocket.filter((c) => c.status === 'OfferAccepted');
 
-  const [search, setSearch] = useState('');
+  const filters = useFilters({ search: '', department: '', type: '', status: '' });
   const [isIssuing, setIsIssuing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
@@ -53,11 +55,13 @@ export default function HrContractsPage() {
     }
   }, [employees, employeeId]);
 
+  const { search, department, type, status } = filters.applied;
   const filtered = contracts.filter(
-    (contract) =>
-      contract.employeeName.toLowerCase().includes(search.toLowerCase()) ||
-      contract.employeeCode.toLowerCase().includes(search.toLowerCase()) ||
-      contract.departmentName.toLowerCase().includes(search.toLowerCase())
+    (c) =>
+      matchesSearch(search, c.employeeName, c.employeeCode, c.jobTitle) &&
+      (!department || c.departmentName === department) &&
+      (!type || c.contractType === type) &&
+      (!status || c.status === status),
   );
 
   const handleIssueContract = async (e: React.FormEvent) => {
@@ -73,7 +77,7 @@ export default function HrContractsPage() {
         endDate: endDate || undefined,
         salaryEtb: Number(salaryEtb),
       });
-      toast.success('New employment contract version issued and persisted to PostgreSQL.');
+      toast.success('New employment contract version issued.');
       setIsIssuing(false);
       setEndDate('');
     } catch (err) {
@@ -89,7 +93,7 @@ export default function HrContractsPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
           <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-            Contracts &amp; Payroll Registry · MOD-11
+            Contracts &amp; Payroll Registry
           </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
             Employment Contracts &amp; Tenure Registry
@@ -275,23 +279,25 @@ export default function HrContractsPage() {
         </Card>
       )}
 
-      {/* Filter */}
-      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-center gap-3">
-        <Search className="w-4 h-4 text-slate-400" />
-        <Input
-          placeholder="Filter contracts by employee name, code, or department..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="h-9 text-xs border-slate-200"
+      {contracts.length > 0 && (
+        <FilterBar
+          filters={filters}
+          resultCount={filtered.length}
+          fields={[
+            { id: 'search', type: 'search', label: 'Search', placeholder: 'Name, code or job title' },
+            { id: 'department', type: 'select', label: 'Department', allLabel: 'All departments', options: optionsFrom(contracts, (c) => c.departmentName) },
+            { id: 'type', type: 'select', label: 'Contract type', allLabel: 'All types', options: optionsFrom(contracts, (c) => c.contractType, readable) },
+            { id: 'status', type: 'select', label: 'Status', allLabel: 'All statuses', options: optionsFrom(contracts, (c) => c.status, readable) },
+          ]}
         />
-      </div>
+      )}
 
       {/* Contracts Ledger */}
       <Card className="bg-white border-slate-200 shadow-sm overflow-x-auto">
         {loading && contracts.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
             <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
-            <span>Loading employment contracts from database...</span>
+            <span>Loading employment contracts...</span>
           </div>
         ) : filtered.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500">
@@ -325,7 +331,7 @@ export default function HrContractsPage() {
                           : 'bg-amber-50 text-amber-800 border-amber-200'
                       }`}
                     >
-                      v{contract.versionNo} · {contract.contractType}
+                      v{contract.versionNo} · {readable(contract.contractType)}
                     </span>
                   </td>
                   <td className="py-3.5 px-4 text-slate-600 font-mono text-[11px]">
@@ -349,7 +355,7 @@ export default function HrContractsPage() {
                         contract.status === 'Active' ? 'text-emerald-700' : 'text-slate-500'
                       }`}
                     >
-                      <CheckCircle2 className="w-3.5 h-3.5" /> {contract.status}
+                      <CheckCircle2 className="w-3.5 h-3.5" /> {readable(contract.status)}
                     </span>
                   </td>
                 </tr>

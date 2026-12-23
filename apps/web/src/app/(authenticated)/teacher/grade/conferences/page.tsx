@@ -1,9 +1,11 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { readable } from '@/lib/display-text';
 import Link from 'next/link';
 import { useGradeHeadStore } from '@/lib/use-gradehead-store';
 import { HeartHandshake, Plus, ArrowLeft, AlertTriangle, Loader2 } from 'lucide-react';
+import { FilterBar, inDateRange, matchesSearch, optionsFrom, useFilters } from '@/components/ui/filter-bar';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -54,6 +56,15 @@ export default function TeacherGradeConferencesPage() {
       setSubmitting(false);
     }
   };
+
+  const filters = useFilters({ search: '', status: '', from: '', to: '' });
+  const { conferences } = conferencesState;
+  const visible = conferences.filter(
+    (c) =>
+      matchesSearch(filters.applied.search, c.studentName, c.studentCode, c.guardianName) &&
+      (!filters.applied.status || c.status === filters.applied.status) &&
+      inDateRange(c.proposedSlot, filters.applied.from, filters.applied.to),
+  );
 
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
@@ -116,6 +127,19 @@ export default function TeacherGradeConferencesPage() {
         </Card>
       )}
 
+      {conferences.length > 0 && (
+        <FilterBar
+          filters={filters}
+          resultCount={visible.length}
+          fields={[
+            { id: 'search', type: 'search', label: 'Search', placeholder: 'Student or guardian' },
+            { id: 'status', type: 'select', label: 'Status', allLabel: 'All statuses', options: optionsFrom(conferences, (r) => r.status, readable) },
+            { id: 'from', type: 'date', label: 'From' },
+            { id: 'to', type: 'date', label: 'To' },
+          ]}
+        />
+      )}
+
       {loading && conferencesState.conferences.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
           <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
@@ -127,7 +151,7 @@ export default function TeacherGradeConferencesPage() {
         </Card>
       ) : (
         <div className="space-y-4">
-          {conferencesState.conferences.map((conf) => (
+          {visible.map((conf) => (
             <Card key={conf.id} className="p-5 bg-white border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
@@ -136,7 +160,7 @@ export default function TeacherGradeConferencesPage() {
                     {conf.studentName} ({conf.studentCode})
                   </h3>
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#F2F4FA] text-[#0B1843] border border-[#D4DCF0]">
-                    {conf.status}
+                    {readable(conf.status)}
                   </span>
                 </div>
                 <p className="text-xs text-slate-600 mt-1">

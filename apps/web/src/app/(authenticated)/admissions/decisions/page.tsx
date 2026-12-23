@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState } from 'react';
+import { readable } from '@/lib/display-text';
 import Link from 'next/link';
 import {
   AlertTriangle,
@@ -9,11 +10,9 @@ import {
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { useRealtimeSync } from '@/hooks/use-realtime-sync';
-import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache, expireClientCache } from '@/lib/client-cache';
+import { ApplicationFilterBar, useApplicationList } from '@/components/admission/application-filters';
+import { invalidateClientCache } from '@/lib/client-cache';
 import {
-  normalizeApplicationRecord,
-  NormalizedApplicationRecord,
   evaluateFinanceTransferReadiness,
   getReadableAdmissionStatus,
   getAdmissionStatusBadgeClass,
@@ -21,38 +20,11 @@ import {
 import { toast } from '@/lib/toast';
 
 export default function AdmissionsDecisionsPage() {
-  const [applicants, setApplicants] = useState<NormalizedApplicationRecord[]>(() => {
-    const cached = getCachedSnapshot<{ data?: any[] }>('/api/v1/admissions/applications');
-    return Array.isArray(cached?.data) ? cached.data.map(normalizeApplicationRecord) : [];
-  });
-  const [isLoading, setIsLoading] = useState(
-    () => !getCachedSnapshot<{ data?: any[] }>('/api/v1/admissions/applications')?.data,
-  );
+  const list = useApplicationList();
+  const { rows: applicants, isLoading, reload: loadApplications } = list;
   const [rejectingAppNumber, setRejectingAppNumber] = useState<string | null>(null);
   const [rejectionReason, setRejectionReason] = useState('');
   const [submittingAppNumber, setSubmittingAppNumber] = useState<string | null>(null);
-
-  const loadApplications = useCallback(async (silent = false, force = false) => {
-    if (!silent && (force || !getCachedSnapshot('/api/v1/admissions/applications'))) setIsLoading(true);
-    try {
-      if (force) expireClientCache('/api/v1/admissions/applications');
-      const { ok, data: json } = await cachedJsonFetch<{ data?: any[] }>(
-        '/api/v1/admissions/applications',
-        { ttlMs: 15_000, force },
-      );
-      if (ok && json?.data) {
-        setApplicants((json.data as any[]).map(normalizeApplicationRecord));
-      }
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadApplications();
-  }, [loadApplications]);
-
-  useRealtimeSync(['admissions', 'finance'], () => void loadApplications(true, true));
 
   const submitDecision = async (appNumber: string, payload: Record<string, any>, successMsg: string) => {
     if (submittingAppNumber) return false;
@@ -77,7 +49,7 @@ export default function AdmissionsDecisionsPage() {
       invalidateClientCache('/api/v1/admissions/');
       invalidateClientCache('/api/v1/finance/');
       invalidateClientCache('/api/v1/registrar/');
-      const emailHint = json?.emailStatus && json.emailStatus !== 'SENT' ? ` (email notice: ${json.emailStatus})` : '';
+      const emailHint = json?.emailStatus && json.emailStatus !== 'SENT' ? ' The e-mail notice was not confirmed as sent.' : '';
       toast.success(`${successMsg}${emailHint}`);
       void loadApplications(true, true); // confirmed by the server: close the dialog now, the list reloads behind it
       return true;
@@ -150,6 +122,8 @@ export default function AdmissionsDecisionsPage() {
         </Card>
       )}
 
+      <ApplicationFilterBar list={list} />
+
       <Card className="bg-white border border-slate-200/80 rounded-3xl overflow-hidden shadow-xs">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
@@ -163,6 +137,13 @@ export default function AdmissionsDecisionsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 font-sans">
+              {applicants.length === 0 && (
+                <tr>
+                  <td colSpan={5} className="py-10 text-center text-slate-400">
+                    {isLoading ? 'Loading applications...' : list.filters.active ? 'No applications match these filters.' : 'No applications yet.'}
+                  </td>
+                </tr>
+              )}
               {applicants.map((app) => {
                 const readiness = evaluateFinanceTransferReadiness(app);
                 const canDecide = readiness.canDecideStatus;
@@ -183,7 +164,7 @@ export default function AdmissionsDecisionsPage() {
                       </span>
                       {app.pathway === 'Transfer' && app.transferRecord && (
                         <span className="block text-[10px] text-slate-500">
-                          Clearance: {app.transferRecord.verificationStatus}
+                          Clearance: {readable(app.transferRecord.verificationStatus)}
                         </span>
                       )}
                     </td>

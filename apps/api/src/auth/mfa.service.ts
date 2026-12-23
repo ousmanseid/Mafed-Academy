@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { createHmac, randomBytes, createHash } from 'node:crypto';
+import { createHmac, randomBytes, createHash, timingSafeEqual } from 'node:crypto';
 
 /**
  * Enterprise TOTP (RFC 6238 / RFC 4226) Multi-Factor Authentication Service
@@ -42,11 +42,12 @@ export class MfaService {
       return false;
     }
 
+    const submitted = Buffer.from(token.trim());
     const currentStep = Math.floor(Date.now() / 1000 / this.stepSeconds);
 
     for (let delta = -windowSteps; delta <= windowSteps; delta++) {
       const expectedToken = this.computeTotp(secret, currentStep + delta);
-      if (expectedToken === token.trim()) {
+      if (timingSafeEqual(Buffer.from(expectedToken), submitted)) {
         return true;
       }
     }

@@ -56,7 +56,7 @@ export function BillingSummaryStrip({ onSummary }: { onSummary?: (s: BillingSumm
           </Link>
         </div>
       </div>
-      <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-3 mt-4 text-xs">
+      <div className="grid grid-cols-2 md:grid-cols-4 2xl:grid-cols-8 gap-3 mt-4 text-xs">
         {[
           ['Invoices', String(s.invoices.total - s.invoices.cancelled)],
           ['Unpaid', String(s.invoices.issued)],

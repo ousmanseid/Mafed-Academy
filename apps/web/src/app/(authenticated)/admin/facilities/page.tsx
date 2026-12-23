@@ -58,7 +58,7 @@ export default function CampusFacilitiesPage() {
         <div>
           <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
             <Building className="w-4 h-4" />
-            <span>MOD-10 · Campus Facilities</span>
+            <span>Campus Facilities</span>
           </div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Campus Rooms & Laboratories</h1>
           <p className="text-xs text-slate-500 mt-1">Classrooms and labs registered in the system, with seating capacity</p>

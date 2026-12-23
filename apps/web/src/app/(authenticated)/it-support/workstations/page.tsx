@@ -1,9 +1,11 @@
 'use client';
 
 import React, { useState } from 'react';
+import { readable } from '@/lib/display-text';
 import { useItSupportStore } from '@/lib/use-itsupport-store';
 import { Monitor, Plus, AlertTriangle, Loader2 } from 'lucide-react';
 import { toast } from '@/lib/toast';
+import { FilterBar, matchesSearch, optionsFrom, useFilters } from '@/components/ui/filter-bar';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -32,7 +34,7 @@ export default function ItSupportWorkstationsPage() {
         osVersion: osVersion.trim(),
         ipAddress: ipAddress.trim() || undefined,
       });
-      toast.success('Workstation terminal registered in PostgreSQL.');
+      toast.success('Workstation terminal registered.');
       setIsAdding(false);
       setAssetTag('');
       setHostname('');
@@ -45,12 +47,20 @@ export default function ItSupportWorkstationsPage() {
     }
   };
 
+  const filters = useFilters({ search: '', status: '', location: '' });
+  const visible = workstations.filter(
+    (r) =>
+      matchesSearch(filters.applied.search, r.assetTag, r.hostname, r.ipAddress, r.osVersion) &&
+      (!filters.applied.status || r.status === filters.applied.status) &&
+      (!filters.applied.location || r.labOrLocation === filters.applied.location),
+  );
+
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
           <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-            Endpoint Registry · it_workstation
+            Workstations
           </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
             Workstations &amp; Computer Lab Fleet
@@ -91,11 +101,23 @@ export default function ItSupportWorkstationsPage() {
         </Card>
       )}
 
+      {workstations.length > 0 && (
+        <FilterBar
+          filters={filters}
+          resultCount={visible.length}
+          fields={[
+            { id: 'search', type: 'search', label: 'Search', placeholder: 'Asset tag, host name, IP or system' },
+            { id: 'status', type: 'select', label: 'Status', allLabel: 'All statuses', options: optionsFrom(workstations, (r) => r.status, readable) },
+            { id: 'location', type: 'select', label: 'Location', allLabel: 'All locations', options: optionsFrom(workstations, (r) => r.labOrLocation) },
+          ]}
+        />
+      )}
+
       <Card className="bg-white border-slate-200 shadow-sm overflow-x-auto">
         {loading && workstations.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
             <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
-            <span>Loading workstations from PostgreSQL...</span>
+            <span>Loading workstations...</span>
           </div>
         ) : workstations.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500">No workstations registered yet.</div>
@@ -111,7 +133,7 @@ export default function ItSupportWorkstationsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
-              {workstations.map((w) => (
+              {visible.map((w) => (
                 <tr key={w.id} className="hover:bg-slate-50/70">
                   <td className="py-3 px-5">
                     <p className="font-bold text-slate-900 flex items-center gap-1.5">
@@ -126,7 +148,7 @@ export default function ItSupportWorkstationsPage() {
                   </td>
                   <td className="py-3 px-4">
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#F2F4FA] text-[#0B1843] border border-[#D4DCF0]">
-                      {w.status}
+                      {readable(w.status)}
                     </span>
                   </td>
                   <td className="py-3 px-5 text-right">

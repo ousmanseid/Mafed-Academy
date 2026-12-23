@@ -52,7 +52,7 @@ export default function RolesAndPbacMatrixPage() {
       const { ok, data } = await cachedJsonFetch<any>('/api/v1/superadmin/roles', { ttlMs: 15_000, force });
       if (ok) show(data);
     } catch {
-      if (!quiet) toast.error('Failed to load live PBAC role matrix from PostgreSQL.');
+      if (!quiet) toast.error('The roles could not be loaded.');
     } finally {
       setLoading(false);
     }
@@ -87,7 +87,7 @@ export default function RolesAndPbacMatrixPage() {
         return;
       }
       invalidateClientCache('/api/v1/superadmin/roles');
-      toast.success(`Updated permissions for ${selectedCode} in PostgreSQL and logged to Audit Trail.`);
+      toast.success(`Permissions updated for ${selectedRole?.name ?? 'the role'}.`);
       await loadMatrix(true);
     } catch {
       toast.error('Network error updating permissions.');
@@ -102,11 +102,11 @@ export default function RolesAndPbacMatrixPage() {
     <div className="space-y-6">
       <div className="border-b border-stitch-border pb-4">
         <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-stitch-primary bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200 mb-2">
-          <Shield className="w-3.5 h-3.5" /> Super Admin · PBAC Governance
+          <Shield className="w-3.5 h-3.5" /> Super Admin
         </span>
         <h1 className="text-2xl font-bold text-slate-900 font-heading">Institutional Roles &amp; Permissions Matrix</h1>
         <p className="text-xs text-slate-500 mt-0.5">
-          Live database assignment across all 15 institutional roles and 40 granular permissions with BR-030 enforcement.
+          Choose a role to see and change what it may do.
         </p>
       </div>
 
@@ -169,7 +169,7 @@ export default function RolesAndPbacMatrixPage() {
                 {selectedRole.code === 'ACT-01' && (
                   <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800 flex items-center gap-2">
                     <Lock className="w-4 h-4 shrink-0" />
-                    <span>BR-030 enforces separation of duties: Academic mark approvals and Fee authorizations cannot be granted to the Super Admin.</span>
+                    <span>Separation of duties: academic mark approvals and fee authorizations cannot be granted to the Super Admin.</span>
                   </div>
                 )}
 

@@ -1,3 +1,5 @@
+import { plainMessage } from './display-text';
+
 /**
  * The one notification pop-up system of the application (landing page, sign-in, every dashboard).
  *
@@ -38,8 +40,8 @@ const DEFAULT_DURATION: Record<ToastKind, number> = {
   success: 4500,
   info: 5000,
   warning: 7000,
-  // Errors stay long enough to read; the user can always close them.
-  error: 9000,
+  // Errors stay long enough to read and act on (hover or focus pauses them); the user can always close them.
+  error: 15000,
   pending: 0,
 };
 
@@ -62,12 +64,16 @@ export function subscribeToasts(listener: Listener): () => void {
 }
 
 function show(kind: ToastKind, title: string, opts: ToastOptions = {}): string {
-  const id = opts.id ?? `t${Date.now().toString(36)}${(seq++).toString(36)}`;
+  title = plainMessage(title);
+  const description = opts.description && plainMessage(opts.description);
+  // The same message again refreshes the one on screen instead of stacking a copy.
+  const same = items.find((t) => t.kind === kind && t.title === title && t.description === description && !t.action);
+  const id = opts.id ?? same?.id ?? `t${Date.now().toString(36)}${(seq++).toString(36)}`;
   const item: ToastItem = {
     id,
     kind,
     title,
-    description: opts.description,
+    description,
     durationMs: opts.durationMs ?? DEFAULT_DURATION[kind],
     action: opts.action,
     createdAt: Date.now(),

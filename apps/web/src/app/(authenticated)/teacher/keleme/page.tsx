@@ -10,7 +10,7 @@ const SUGGESTED_QUERIES = [
   'Show my classes today, assigned timetable, and pending marks or attendance',
   'Suggest formative assessment rubrics aligned with Ethiopian secondary curriculum',
   'Write a clear unit lesson plan outline with classroom examples',
-  'Explain separation of duties rule IC-05 for mark submission and moderation',
+  'Explain why teachers cannot approve their own submitted marks',
 ];
 
 export default function TeacherKelemePage() {

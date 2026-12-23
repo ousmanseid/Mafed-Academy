@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { readable } from '@/lib/display-text';
 import { showThenRefresh } from '@/lib/client-cache';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { notifyNotificationsChanged } from '@/lib/notification-badge';
@@ -18,6 +19,7 @@ import {
   Loader2,
   AlertTriangle,
 } from 'lucide-react';
+import { FilterBar, inDateRange, matchesSearch, optionsFrom, useFilters } from '@/components/ui/filter-bar';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { useParentStore } from '@/lib/use-parent-store';
@@ -33,15 +35,7 @@ interface FeedItem {
   isRead: boolean;
 }
 
-const FILTERS = [
-  { key: 'ALL', label: 'All' },
-  { key: 'Academic', label: 'Academic' },
-  { key: 'Attendance', label: 'Attendance' },
-  { key: 'Finance', label: 'Finance' },
-  { key: 'Announcement', label: 'Announcements' },
-  { key: 'Security', label: 'Account & security' },
-  { key: 'Guardianship', label: 'Guardianship' },
-] as const;
+const CATEGORY_LABEL: Record<string, string> = { Announcement: 'Announcements', Security: 'Account & security' };
 
 function categoryIcon(category: string) {
   switch (category) {
@@ -71,7 +65,7 @@ export default function ParentNotificationsPage() {
   const [rows, setRows] = useState<FeedItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
+  const filters = useFilters({ search: '', category: '', read: '', from: '', to: '' });
 
   const load = useCallback(async () => {
     setError(null);
@@ -120,7 +114,14 @@ export default function ParentNotificationsPage() {
     [rows, linkNotices],
   );
 
-  const filtered = categoryFilter === 'ALL' ? feed : feed.filter((n) => n.category === categoryFilter);
+  const { search, category, read, from, to } = filters.applied;
+  const filtered = feed.filter(
+    (n) =>
+      matchesSearch(search, n.title, n.message) &&
+      (!category || n.category === category) &&
+      (!read || n.isRead === (read === 'read')) &&
+      inDateRange(n.createdAt, from, to),
+  );
   const unreadCount = rows.filter((n) => !n.isRead).length;
 
   const markRead = async (id: string) => {
@@ -198,21 +199,28 @@ export default function ParentNotificationsPage() {
         </div>
       )}
 
-      <div className="flex items-center gap-2 overflow-x-auto pb-1">
-        {FILTERS.map((f) => (
-          <button
-            key={f.key}
-            onClick={() => setCategoryFilter(f.key)}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors shrink-0 ${
-              categoryFilter === f.key
-                ? 'bg-stitch-primary text-white shadow-xs'
-                : 'bg-white text-slate-700 hover:bg-slate-50 border border-stitch-border'
-            }`}
-          >
-            {f.label}
-          </button>
-        ))}
-      </div>
+      {feed.length > 0 && (
+        <FilterBar
+          filters={filters}
+          resultCount={filtered.length}
+          fields={[
+            { id: 'search', type: 'search', label: 'Search', placeholder: 'Title or message' },
+            { id: 'category', type: 'select', label: 'Category', allLabel: 'All categories', options: optionsFrom(feed, (n) => n.category, (c) => CATEGORY_LABEL[c] ?? readable(c)) },
+            {
+              id: 'read',
+              type: 'select',
+              label: 'Read',
+              allLabel: 'All',
+              options: [
+                { value: 'unread', label: 'Unread' },
+                { value: 'read', label: 'Read' },
+              ],
+            },
+            { id: 'from', type: 'date', label: 'From' },
+            { id: 'to', type: 'date', label: 'To' },
+          ]}
+        />
+      )}
 
       <div className="space-y-3">
         {loading ? (
@@ -223,7 +231,7 @@ export default function ParentNotificationsPage() {
           <Card className="p-12 text-center bg-white border-stitch-border">
             <Bell className="w-10 h-10 text-slate-300 mx-auto mb-2" />
             <h3 className="text-sm font-bold text-slate-800">No notifications</h3>
-            <p className="text-xs text-slate-500 mt-1">You have no notifications in this category.</p>
+            <p className="text-xs text-slate-500 mt-1">{filters.active ? 'No notifications match these filters.' : 'You have no notifications yet.'}</p>
           </Card>
         ) : (
           filtered.map((n) => (
@@ -241,7 +249,7 @@ export default function ParentNotificationsPage() {
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-[10px] font-bold uppercase tracking-wider text-stitch-primary bg-stitch-surface px-2 py-0.5 rounded border border-stitch-border">
-                        {n.category}
+                        {readable(n.category)}
                       </span>
                       {!n.isRead && <span className="w-2 h-2 rounded-full bg-stitch-gold shrink-0" />}
                       <span className="text-xs font-bold text-slate-900">{n.title}</span>

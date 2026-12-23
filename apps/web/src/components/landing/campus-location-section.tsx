@@ -13,6 +13,7 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import { SCHOOL_EMAIL } from '@/lib/school-contact';
+import { SocialLinks } from './social-links';
 
 const CAMPUS_ADDRESS = 'Bole Bulbula, Addis Ababa, Ethiopia';
 const OFFICIAL_EMAIL = SCHOOL_EMAIL;
@@ -293,6 +294,11 @@ export const CampusLocationContent: React.FC = () => {
                     {OFFICIAL_EMAIL}
                   </a>
                 </div>
+              </div>
+
+              <div className="space-y-3 pt-2">
+                <span className="font-bold text-[#0B1843] text-[13px] block">Follow the school</span>
+                <SocialLinks />
               </div>
             </div>
           </div>

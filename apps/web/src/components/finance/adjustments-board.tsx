@@ -1,11 +1,13 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { readable } from '@/lib/display-text';
 import Link from 'next/link';
 import { ChevronLeft, ChevronRight, Plus, RefreshCw, Search } from 'lucide-react';
+import { FilterBar, useFilters } from '@/components/ui/filter-bar';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { billingGet, ETB } from '@/components/finance/billing-client';
+import { billingShow, ETB } from '@/components/finance/billing-client';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { toast } from '@/lib/toast';
 
@@ -44,12 +46,9 @@ const TYPE_LABEL: Record<string, string> = { Credit: 'Discount', Waiver: 'Exempt
 export function AdjustmentsBoard({ canCreate = true }: { canCreate?: boolean }) {
   const [page, setPage] = useState<AdjustmentPage | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [type, setType] = useState('');
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
-  const [search, setSearch] = useState('');
-  const [applied, setApplied] = useState('');
   const [offset, setOffset] = useState(0);
+  const filters = useFilters({ search: '', type: '', from: '', to: '' }, () => setOffset(0));
+  const { search, type, from, to } = filters.applied;
 
   const seq = useRef(0);
   const load = useCallback(
@@ -57,25 +56,25 @@ export function AdjustmentsBoard({ canCreate = true }: { canCreate?: boolean }) 
       const mine = ++seq.current;
       if (!quiet) setLoadFailed(false);
       try {
-        const data = await billingGet<AdjustmentPage>('adjustments', {
+        await billingShow<AdjustmentPage>('adjustments', {
           type: type || undefined,
           from: from || undefined,
           to: to || undefined,
-          q: applied || undefined,
+          q: search.trim() || undefined,
           limit: PAGE,
           offset,
-        });
-        if (mine === seq.current) {
+        }, (data) => {
+          if (mine !== seq.current) return;
           setPage(data);
           setLoadFailed(false);
-        }
+        });
       } catch (e: any) {
         if (mine !== seq.current || quiet) return;
         setLoadFailed(true);
         toast.error(e.message);
       }
     },
-    [type, from, to, applied, offset],
+    [type, from, to, search, offset],
   );
 
   useEffect(() => {
@@ -87,10 +86,6 @@ export function AdjustmentsBoard({ canCreate = true }: { canCreate?: boolean }) 
   const rows = page?.items ?? [];
   const total = page?.total ?? null;
   const hasNext = total != null ? offset + PAGE < total : rows.length === PAGE;
-  const resetTo = (fn: () => void) => {
-    setOffset(0);
-    fn();
-  };
 
   return (
     <Card className="p-4 space-y-3">
@@ -123,47 +118,29 @@ export function AdjustmentsBoard({ canCreate = true }: { canCreate?: boolean }) 
           against what is still owed on that invoice.
         </p>
       )}
-      <div className="flex flex-wrap items-end gap-2">
-        <form
-          className="flex items-center gap-1"
-          onSubmit={(e) => {
-            e.preventDefault();
-            resetTo(() => setApplied(search.trim()));
-          }}
-        >
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Student, code, invoice, reason"
-            aria-label="Search adjustments"
-            className="w-56 text-xs px-2 py-1.5 rounded-lg border border-slate-300"
-          />
-          <button type="submit" className="p-1.5 rounded-lg border border-slate-300" aria-label="Search adjustments">
-            <Search className="w-4 h-4" />
-          </button>
-        </form>
-        <select
-          value={type}
-          onChange={(e) => resetTo(() => setType(e.target.value))}
-          aria-label="Adjustment type"
-          className="text-xs px-2 py-1.5 rounded-lg border border-slate-300 bg-white"
-        >
-          <option value="">All types</option>
-          <option value="Credit">Discount</option>
-          <option value="Waiver">Exemption</option>
-        </select>
-        <label className="text-[10px] text-slate-500 flex flex-col">
-          From
-          <input type="date" value={from} onChange={(e) => resetTo(() => setFrom(e.target.value))} className="text-xs px-2 py-1 rounded-lg border border-slate-300" />
-        </label>
-        <label className="text-[10px] text-slate-500 flex flex-col">
-          To
-          <input type="date" value={to} onChange={(e) => resetTo(() => setTo(e.target.value))} className="text-xs px-2 py-1 rounded-lg border border-slate-300" />
-        </label>
+      <FilterBar
+        filters={filters}
+        resultCount={page?.total ?? undefined}
+        fields={[
+          { id: 'search', type: 'search', label: 'Search', placeholder: 'Student, code, invoice, reason' },
+          {
+            id: 'type',
+            type: 'select',
+            label: 'Type',
+            allLabel: 'All types',
+            options: [
+              { value: 'Credit', label: 'Discount' },
+              { value: 'Waiver', label: 'Exemption' },
+            ],
+          },
+          { id: 'from', type: 'date', label: 'From' },
+          { id: 'to', type: 'date', label: 'To' },
+        ]}
+      >
         <button type="button" onClick={() => void load()} className="p-1.5 rounded-lg border border-slate-300" aria-label="Refresh adjustments">
           <RefreshCw className="w-4 h-4" />
         </button>
-      </div>
+      </FilterBar>
       {!page && !loadFailed && <p className="text-xs text-slate-500">Loading…</p>}
       {loadFailed && !page && <p className="text-xs text-rose-600">Adjustments could not be loaded. Use refresh to try again.</p>}
       {page && rows.length === 0 && <p className="text-xs text-slate-500 py-4 text-center">No discounts or exemptions match.</p>}
@@ -195,7 +172,7 @@ export function AdjustmentsBoard({ canCreate = true }: { canCreate?: boolean }) 
                     <div className="font-mono">{a.invoiceNumber}</div>
                     <div className="text-slate-500">
                       {a.periodLabel ? `${a.periodLabel} · ` : ''}
-                      {a.invoiceStatus}
+                      {readable(a.invoiceStatus)}
                     </div>
                   </td>
                   <td className="py-2 px-3">

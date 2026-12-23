@@ -14,6 +14,17 @@ export interface CreateAnnouncementDto {
   audienceFilterJson?: Record<string, unknown>;
 }
 
+/** What the public website may see of an announcement. */
+export interface PublicNewsItem {
+  id: string;
+  title: string;
+  category: string;
+  publishedAt: string;
+  body: string;
+  applyPath: string | null;
+  deadlineDate: string | null;
+}
+
 export interface AnnouncementResult {
   id: string;
   title: string;
@@ -268,8 +279,11 @@ export class AnnouncementService {
       orderBy: { publishedAt: 'desc' },
       take: 50,
     });
+    const visible = options?.isPublicOnly
+      ? announcements.filter((item) => this.isOpenToPublic(item))
+      : announcements;
 
-    return announcements.map((item) => {
+    return visible.map((item) => {
       const filter =
         item.audienceFilterJson && typeof item.audienceFilterJson === 'object'
           ? (item.audienceFilterJson as Record<string, any>)
@@ -286,6 +300,104 @@ export class AnnouncementService {
         pinned: Boolean(filter.pinned),
       };
     });
+  }
+
+  private filterOf(item: { audienceFilterJson: unknown }): Record<string, unknown> {
+    const json = item.audienceFilterJson;
+    return json && typeof json === 'object' && !Array.isArray(json) ? (json as Record<string, unknown>) : {};
+  }
+
+  /** Published by now and, for a vacancy, still open: the last day to apply (Addis Ababa) counts as open. */
+  private isOpenToPublic(item: { publishedAt: Date | null; audienceFilterJson: unknown }): boolean {
+    if (!item.publishedAt || item.publishedAt.getTime() > Date.now()) return false;
+    const { deadlineDate } = this.filterOf(item);
+    if (typeof deadlineDate !== 'string' || !/^\d{4}-\d{2}-\d{2}/.test(deadlineDate)) return true;
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Addis_Ababa' }).format(new Date());
+    return deadlineDate.slice(0, 10) >= today;
+  }
+
+  private categoryOf(item: { audienceFilterJson: unknown }): string {
+    const { category } = this.filterOf(item);
+    return typeof category === 'string' && category.trim() ? category.trim() : 'General';
+  }
+
+  /** Everything the website may show, newest first, without the bodies. */
+  private async publicNewsIndex() {
+    const rows = await this.prisma.announcement.findMany({
+      where: { status: 'Published', audienceScope: 'Public', publishedAt: { not: null, lte: new Date() } },
+      orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
+      select: { id: true, title: true, publishedAt: true, audienceFilterJson: true },
+      take: 1000,
+    });
+    return rows.filter((row) => this.isOpenToPublic(row));
+  }
+
+  private toPublicNews(row: {
+    id: string;
+    title: string;
+    bodySanitized: string;
+    publishedAt: Date | null;
+    audienceFilterJson: unknown;
+  }): PublicNewsItem {
+    const filter = this.filterOf(row);
+    // Only our own vacancy pages: never a link to another site or an arbitrary address.
+    const applyPath =
+      typeof filter.applyPath === 'string' && /^\/vacancies\/[A-Za-z0-9-]+$/.test(filter.applyPath)
+        ? filter.applyPath
+        : null;
+    return {
+      id: row.id,
+      title: row.title,
+      category: this.categoryOf(row),
+      publishedAt: row.publishedAt!.toISOString(),
+      body: row.bodySanitized,
+      applyPath,
+      deadlineDate: typeof filter.deadlineDate === 'string' ? filter.deadlineDate.slice(0, 10) : null,
+    };
+  }
+
+  /** News for the public website. Pinned notices come first; vacancies are always pinned, so they do not count. */
+  async listPublicNews(options: { page: number; pageSize: number; category?: string }) {
+    const index = await this.publicNewsIndex();
+    const categories = [...new Set(index.map((row) => this.categoryOf(row)))].sort();
+    const wanted = options.category?.trim().toLowerCase();
+    const matching = wanted ? index.filter((row) => this.categoryOf(row).toLowerCase() === wanted) : index;
+    const isPinned = (row: (typeof index)[number]) =>
+      Boolean(this.filterOf(row).pinned) && this.categoryOf(row) !== 'Vacancy';
+    const ordered = [...matching.filter(isPinned), ...matching.filter((row) => !isPinned(row))];
+
+    const pageSize = Math.min(Math.max(Math.trunc(options.pageSize) || 9, 1), 30);
+    const totalPages = Math.max(1, Math.ceil(ordered.length / pageSize));
+    const page = Math.min(Math.max(Math.trunc(options.page) || 1, 1), totalPages);
+    const ids = ordered.slice((page - 1) * pageSize, page * pageSize).map((row) => row.id);
+    const rows = ids.length
+      ? await this.prisma.announcement.findMany({
+          where: { id: { in: ids }, status: 'Published', audienceScope: 'Public' },
+        })
+      : [];
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    const items = ids.flatMap((id) => {
+      const row = byId.get(id);
+      return row ? [this.toPublicNews(row)] : [];
+    });
+    return { items, page, pageSize, total: ordered.length, totalPages, categories };
+  }
+
+  /** One public article with links to its neighbours. Anything not public answers "not found". */
+  async getPublicNewsItem(id: string) {
+    const index = await this.publicNewsIndex();
+    const position = index.findIndex((row) => row.id === id);
+    const row = position < 0 ? null : await this.prisma.announcement.findUnique({ where: { id } });
+    if (!row || row.status !== 'Published' || row.audienceScope !== 'Public') {
+      throw Errors.notFound('This announcement was not found.');
+    }
+    const link = (neighbour?: (typeof index)[number]) =>
+      neighbour ? { id: neighbour.id, title: neighbour.title } : null;
+    return {
+      item: this.toPublicNews(row),
+      newer: link(index[position - 1]),
+      older: link(index[position + 1]),
+    };
   }
 
   /**

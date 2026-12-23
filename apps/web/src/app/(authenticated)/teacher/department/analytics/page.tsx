@@ -20,7 +20,7 @@ export default function TeacherDepartmentAnalyticsPage() {
           Department Assessment Analytics
         </h1>
         <p className="text-xs sm:text-sm text-slate-600 mt-1">
-          Real pass rates and mean percentage scores aggregated from live examination marks.
+          Pass rates and average scores from the recorded examination marks.
         </p>
       </div>
 

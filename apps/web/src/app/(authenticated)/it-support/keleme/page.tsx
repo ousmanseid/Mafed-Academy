@@ -8,7 +8,7 @@ import { KelemeWorkspaceChat } from '@/components/keleme/keleme-workspace-chat';
 
 const SUGGESTED_QUERIES = [
   'Summarize open IT support tickets, locked accounts & workstation health',
-  'Explain SC-05 password reset boundaries between IT Support and Super Admin',
+  'Explain which password resets IT Support can do and which need the Super Admin',
   'Help debug a JavaScript or SQL query',
   'Write a clear scheduled maintenance notice for teachers and staff',
 ];

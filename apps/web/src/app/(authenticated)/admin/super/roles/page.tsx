@@ -30,7 +30,7 @@ export default function RbacRolesMatrixPage() {
         <div>
           <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
             <Shield className="w-4 h-4" />
-            <span>SC-03 · 15-Role RBAC Architecture &amp; Governance Matrix</span>
+            <span>Roles and permissions</span>
           </div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
             Institutional Role-Based Access Control (RBAC) Architecture

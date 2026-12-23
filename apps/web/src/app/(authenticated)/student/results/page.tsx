@@ -8,7 +8,6 @@ import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card'
 import { ActorCode } from '@mafed/shared';
 import { useStudentStore } from '@/lib/use-student-store';
 import { StudentAcademicRecordsPanel } from '@/components/academics/academic-record-views';
-import { PreliminaryResultsPanel } from '@/components/academics/preliminary-results-panel';
 
 export default function StudentResultsPage() {
   const { profile } = useStudentStore();
@@ -47,18 +46,6 @@ export default function StudentResultsPage() {
 
       <Card className="p-6 bg-white border-stitch-border">
         <StudentAcademicRecordsPanel />
-      </Card>
-
-      <Card className="p-6 bg-white border-stitch-border">
-        <div className="mb-4">
-          <h2 className="text-lg font-extrabold text-slate-900 font-heading">
-            Current-Term Preliminary Marks
-          </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Marks your teachers save appear here as preliminary results until the Department Head, Grade Head and Registrar approve them.
-          </p>
-        </div>
-        <PreliminaryResultsPanel canComplain />
       </Card>
     </div>
   );

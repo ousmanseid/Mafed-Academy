@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { readable } from '@/lib/display-text';
 import { Megaphone, Plus, Search, Info } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { useAdminStore, type AnnouncementAudience } from '@/lib/use-admin-store';
@@ -57,7 +58,7 @@ export default function AnnouncementsManagementPage() {
     setContent('');
     setPinned(false);
     toast.success(
-      `Draft "${title.trim()}" saved${result.id ? ` (ID ${result.id.slice(0, 8)})` : ''}. It will appear here once the Director publishes it.`,
+      `Draft "${title.trim()}" saved. It will appear here once the Director publishes it.`,
     );
   };
 
@@ -68,7 +69,7 @@ export default function AnnouncementsManagementPage() {
         <div>
           <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
             <Megaphone className="w-4 h-4" />
-            <span>MOD-13 · Institutional Noticeboard</span>
+            <span>Institutional Noticeboard</span>
           </div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Institutional Notices & Announcements</h1>
           <p className="text-xs text-slate-500 mt-1">
@@ -134,7 +135,7 @@ export default function AnnouncementsManagementPage() {
             <div className="space-y-1.5">
               <div className="flex items-center gap-2 flex-wrap">
                 <h3 className="text-base font-bold text-slate-900">{item.title}</h3>
-                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">{item.status}</span>
+                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">{readable(item.status)}</span>
               </div>
               <p className="text-slate-600 text-xs leading-relaxed">{item.content}</p>
               <div className="flex items-center gap-3 text-[11px] text-slate-400 pt-2 flex-wrap">

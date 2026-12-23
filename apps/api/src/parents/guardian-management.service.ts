@@ -1,4 +1,6 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
+import { cardVerifyPath } from '../student-services/digital-student-card.service.js';
+import { receiptVerifyPath } from '../finance/receipt.service.js';
 import * as crypto from 'node:crypto';
 import * as argon2 from 'argon2';
 import { Prisma } from '@prisma/client';
@@ -44,6 +46,13 @@ export interface GuardianInputDto {
    * Registration in Self mode still links the guardian's own account but leaves the student managing theirs.
    */
   guardianManagesStudentAccount?: boolean;
+}
+
+/** The card a guardian sees, with the address that proves it is genuine instead of the stored code itself. */
+function withVerifyUrl(card: any) {
+  if (!card) return null;
+  const { qrTokenHash, ...rest } = card;
+  return { ...rest, verifyUrl: qrTokenHash ? cardVerifyPath({ cardSerial: card.cardSerial, qrTokenHash }) : null };
 }
 
 @Injectable()
@@ -2126,7 +2135,7 @@ export class GuardianManagementService {
               this.prisma.payment.findMany({
                 where: { studentId: st.id },
                 take: 100,
-                include: { receipt: { select: { receiptNumber: true } } },
+                include: { receipt: { select: { receiptNumber: true, paymentId: true, amountEtb: true, issuedAt: true } } },
                 orderBy: { createdAt: 'desc' },
               }),
             ])
@@ -2161,7 +2170,7 @@ export class GuardianManagementService {
             status: a.status,
             ...(attCourse.get(a.id) ?? { subjectName: null, subjectCode: null, instructorName: null, recordedByName: null }),
           }));
-          digitalIdCard = idCards[0] || null;
+          digitalIdCard = withVerifyUrl(idCards[0]);
           enrollmentsList = st.enrollments.map((e) => ({
             id: e.id,
             academicYearId: e.academicYearId,
@@ -2201,6 +2210,7 @@ export class GuardianManagementService {
             providerReference: p.providerReference,
             status: p.status,
             receiptNumber: p.receipt?.receiptNumber || null,
+            receiptVerifyUrl: p.receipt?.issuedAt ? receiptVerifyPath(p.receipt) : null,
             createdAt: p.createdAt,
           }));
         }
@@ -2527,7 +2537,7 @@ export class GuardianManagementService {
                 (
                   SELECT json_build_object(
                     'id', dic.id, 'studentEnrollmentId', dic.student_enrollment_id,
-                    'cardSerial', dic.card_serial, 'status', dic.status, 'issuedAt', dic.issued_at
+                    'cardSerial', dic.card_serial, 'qrTokenHash', dic.qr_token_hash, 'status', dic.status, 'issuedAt', dic.issued_at
                   )
                     FROM digital_id_card dic
                     JOIN student_enrollment se ON se.id = dic.student_enrollment_id
@@ -2576,7 +2586,8 @@ export class GuardianManagementService {
                   FROM (
                     SELECT pay.id, pay.amount::double precision AS amount, pay.provider,
                            pay.provider_reference AS "providerReference", pay.status,
-                           rc.receipt_number AS "receiptNumber", pay.created_at AS "createdAt"
+                           rc.receipt_number AS "receiptNumber", rc.amount_etb::text AS "receiptAmount",
+                           rc.issued_at AS "receiptIssuedAt", pay.created_at AS "createdAt"
                       FROM payment pay
                       LEFT JOIN receipt rc ON rc.payment_id = pay.id
                      WHERE pay.student_id = s.id
@@ -2762,7 +2773,7 @@ export class GuardianManagementService {
             recordedByName: a.recordedByName ?? null,
           }))
           : [];
-        const digitalIdCard = canViewAcademic ? link.digital_id_card || null : null;
+        const digitalIdCard = canViewAcademic ? withVerifyUrl(link.digital_id_card) : null;
         const enrollmentsList = canViewAcademic
           ? enrollments.map((e) => ({
             id: e.id,
@@ -2776,7 +2787,14 @@ export class GuardianManagementService {
           : [];
 
         const invoices: any[] = canViewFinance && Array.isArray(link.invoices) ? link.invoices : [];
-        const payments: any[] = canViewFinance && Array.isArray(link.payments) ? link.payments : [];
+        const payments: any[] = canViewFinance && Array.isArray(link.payments)
+          ? link.payments.map(({ receiptAmount, receiptIssuedAt, ...p }: any) => ({
+            ...p,
+            receiptVerifyUrl: p.receiptNumber
+              ? receiptVerifyPath({ receiptNumber: p.receiptNumber, paymentId: p.id, amountEtb: receiptAmount, issuedAt: receiptIssuedAt })
+              : null,
+          }))
+          : [];
         const totalInvoicedEtb = invoices.reduce((sum, i) => sum + Number(i.totalAmountEtb || 0), 0);
         const settledPaymentsEtb = payments
           .filter((p) => ['Verified', 'Allocated', 'Receipted', 'Completed', 'Settled', 'Paid'].includes(p.status))

@@ -1,5 +1,6 @@
 'use client';
 
+import { yearLabel } from '@/lib/display-text';
 import React from 'react';
 import { Calendar, CalendarDays } from 'lucide-react';
 import { Card } from '@/components/ui/card';
@@ -23,10 +24,10 @@ export default function AcademicCalendarPage() {
       <div>
         <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
           <Calendar className="w-4 h-4" />
-          <span>MOD-01 · Academic Calendar & Terms</span>
+          <span>Academic Calendar & Terms</span>
         </div>
         <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-          {yearName ? `Academic Year ${yearName}` : 'Academic Calendar'}
+          {yearName ? `Academic Year ${yearLabel(yearName)}` : 'Academic Calendar'}
         </h1>
         <p className="text-xs text-slate-500 mt-1">Terms of the current academic year as configured in the system</p>
       </div>

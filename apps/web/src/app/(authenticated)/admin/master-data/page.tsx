@@ -59,7 +59,7 @@ export default function AcademicMasterDataPage() {
         <div>
           <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
             <Layers className="w-4 h-4" />
-            <span>MOD-02 · Academic Master Data Catalog</span>
+            <span>Academic Master Data Catalog</span>
           </div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Courses & Subject Catalog</h1>
           <p className="text-xs text-slate-500 mt-1">Subjects registered in the system and the department that owns each</p>

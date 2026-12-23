@@ -39,7 +39,7 @@ export default function SectionCapacityRosterPage() {
       <div>
         <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
           <Users className="w-4 h-4" />
-          <span>MOD-03 · Class Sections & Room Assignments</span>
+          <span>Class Sections & Room Assignments</span>
         </div>
         <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Section Capacity & Rosters</h1>
         <p className="text-xs text-slate-500 mt-1">Active sections with their capacity, active enrollments and assigned room</p>

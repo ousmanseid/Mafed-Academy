@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { readable } from '@/lib/display-text';
 import Link from 'next/link';
 import {
   DollarSign,
@@ -232,7 +233,7 @@ export default function FinanceOfficerConsolePage() {
       const data = await res.json().catch(() => null);
       if (res.ok && data?.success !== false) {
         toast.success(
-          `Payment rejected for ${selectedAdmissionApp.applicationNumber}. Reason logged in PostgreSQL.`,
+          `Payment rejected for ${selectedAdmissionApp.applicationNumber}. The reason was recorded.`,
         );
         setSelectedAdmissionApp(null);
         setIsRejecting(false);
@@ -384,7 +385,7 @@ export default function FinanceOfficerConsolePage() {
               className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800 shadow-sm transition-colors"
             >
               <FileSpreadsheet className="w-4 h-4" />
-              Fee Tariffs (BR-023)
+              Fee Tariffs
             </Link>
           </div>
         }
@@ -965,7 +966,7 @@ export default function FinanceOfficerConsolePage() {
           </div>
           <div className="flex items-center gap-1.5 mt-2 text-xs text-emerald-700">
             <TrendingUp className="w-3.5 h-3.5" />
-            <span>Verified PostgreSQL Ledger</span>
+            <span>Verified Ledger</span>
           </div>
         </Card>
 
@@ -991,7 +992,7 @@ export default function FinanceOfficerConsolePage() {
             ETB {unpaidObligationsTotal.toLocaleString()}
           </div>
           <p className="text-xs text-amber-700 mt-2 font-medium">
-            Unpaid Student Obligations (BR-026)
+            Unpaid Student Obligations
           </p>
         </Card>
 
@@ -1004,7 +1005,7 @@ export default function FinanceOfficerConsolePage() {
             {receiptedPayments.length} Vouchers
           </div>
           <p className="text-xs text-slate-500 mt-2">
-            Official Receipt Register (UC-33)
+            Official Receipt Register
           </p>
         </Card>
       </div>
@@ -1096,7 +1097,7 @@ export default function FinanceOfficerConsolePage() {
                             : 'bg-amber-50 text-amber-800 border-amber-200 text-[10px]'
                         }
                       >
-                        {v.status}
+                        {readable(v.status)}
                       </Badge>
                     </td>
                     <td className="py-3 px-3 text-right">
@@ -1150,7 +1151,7 @@ export default function FinanceOfficerConsolePage() {
             <ArrowUpRight className="w-4 h-4 text-slate-400 group-hover:text-stitch-gold transition-colors" />
           </div>
           <p className="text-xs text-slate-500">
-            Generate monthly tuition obligations with 10-installment schedules (UC-30, BR-024).
+            Generate monthly tuition obligations with 10-installment schedules.
           </p>
         </Link>
 
@@ -1166,7 +1167,7 @@ export default function FinanceOfficerConsolePage() {
             <ArrowUpRight className="w-4 h-4 text-slate-400 group-hover:text-stitch-gold transition-colors" />
           </div>
           <p className="text-xs text-slate-500">
-            Request refunds for Director approval, mark approved refunds as paid out, and review recorded discounts and exemptions (BR-024, BR-025).
+            Request refunds for Director approval, mark approved refunds as paid out, and review recorded discounts and exemptions.
           </p>
         </Link>
 
@@ -1271,7 +1272,7 @@ export default function FinanceOfficerConsolePage() {
                       <div className="min-w-0">
                         <span className="font-semibold text-slate-900 block truncate">{doc.fileName}</span>
                         <span className="text-[10px] text-slate-500">
-                          {doc.docRequirementCode} · {doc.verificationStatus}
+                          {doc.docRequirementCode} · {readable(doc.verificationStatus)}
                         </span>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">

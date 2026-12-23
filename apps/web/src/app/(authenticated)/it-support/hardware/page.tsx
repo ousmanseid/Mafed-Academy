@@ -1,9 +1,11 @@
 'use client';
 
 import React, { useState } from 'react';
+import { readable } from '@/lib/display-text';
 import { useItSupportStore } from '@/lib/use-itsupport-store';
 import { HardDrive, Plus, AlertTriangle, Loader2 } from 'lucide-react';
 import { toast } from '@/lib/toast';
+import { FilterBar, matchesSearch, optionsFrom, useFilters } from '@/components/ui/filter-bar';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -31,7 +33,7 @@ export default function ItSupportHardwarePage() {
         assignedLocationOrUser: assignedLocationOrUser.trim() || undefined,
         warrantyUntil: warrantyUntil || undefined,
       });
-      toast.success('Hardware peripheral registered in PostgreSQL.');
+      toast.success('Hardware peripheral registered.');
       setIsAdding(false);
       setSerialNumber('');
       setModelName('');
@@ -43,12 +45,20 @@ export default function ItSupportHardwarePage() {
     }
   };
 
+  const filters = useFilters({ search: '', status: '', type: '' });
+  const visible = hardware.filter(
+    (r) =>
+      matchesSearch(filters.applied.search, r.serialNumber, r.modelName, r.assignedLocationOrUser) &&
+      (!filters.applied.status || r.status === filters.applied.status) &&
+      (!filters.applied.type || r.assetType === filters.applied.type),
+  );
+
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
           <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-            Physical Peripherals Ledger · hardware_asset
+            Hardware Inventory
           </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
             Hardware Inventory &amp; Peripherals
@@ -100,6 +110,18 @@ export default function ItSupportHardwarePage() {
         </Card>
       )}
 
+      {hardware.length > 0 && (
+        <FilterBar
+          filters={filters}
+          resultCount={visible.length}
+          fields={[
+            { id: 'search', type: 'search', label: 'Search', placeholder: 'Serial number, model, place or person' },
+            { id: 'status', type: 'select', label: 'Status', allLabel: 'All statuses', options: optionsFrom(hardware, (r) => r.status, readable) },
+            { id: 'type', type: 'select', label: 'Type', allLabel: 'All types', options: optionsFrom(hardware, (r) => r.assetType) },
+          ]}
+        />
+      )}
+
       <Card className="bg-white border-slate-200 shadow-sm overflow-x-auto">
         {loading && hardware.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
@@ -119,7 +141,7 @@ export default function ItSupportHardwarePage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
-              {hardware.map((item) => (
+              {visible.map((item) => (
                 <tr key={item.id} className="hover:bg-slate-50/70">
                   <td className="py-3 px-5">
                     <p className="font-bold text-slate-900 flex items-center gap-1.5">
@@ -132,7 +154,7 @@ export default function ItSupportHardwarePage() {
                   <td className="py-3 px-4">{item.assignedLocationOrUser || 'IT Stock'}</td>
                   <td className="py-3 px-5">
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#F2F4FA] text-[#0B1843] border border-[#D4DCF0]">
-                      {item.status}
+                      {readable(item.status)}
                     </span>
                   </td>
                 </tr>

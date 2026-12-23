@@ -1,23 +1,36 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { readable } from '@/lib/display-text';
 import Link from 'next/link';
-import { ArrowLeft, ArrowDownLeft, ArrowUpRight, Calendar, RefreshCw, Search, X } from 'lucide-react';
+import { ArrowLeft, ArrowDownLeft, ArrowUpRight, Calendar, RefreshCw, X } from 'lucide-react';
+import { FilterBar, useFilters } from '@/components/ui/filter-bar';
+import { Pager } from '@/components/ui/pager';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import {
-  billingGet,
+  billingGet, billingShow,
+  billingReference,
   ETB,
   INVOICE_KIND_LABEL,
   INVOICE_STATUS_LABEL,
   INVOICE_STATUS_STYLE,
+  type BillingReference,
   type InvoiceDetail,
   type InvoiceRow,
 } from '@/components/finance/billing-client';
 
 const PAGE_SIZE = 25;
+const STATUS_OPTIONS = [
+  { value: 'Outstanding', label: 'Outstanding' },
+  { value: 'Unpaid', label: 'Unpaid' },
+  { value: 'PartiallyPaid', label: 'Partially paid' },
+  { value: 'Paid', label: 'Paid' },
+  { value: 'Waived', label: 'Exempted' },
+  { value: 'Cancelled', label: 'Cancelled' },
+];
 
 interface LedgerStudent {
   studentCode: string;
@@ -46,9 +59,10 @@ const fmtDate = (d: string | null | undefined) => (d ? new Date(d).toLocaleDateS
  * (GET /api/v1/finance/billing/invoices/:id) for the billed periods (debits) and payments (credits).
  */
 export default function StudentObligationLedgersPage() {
-  const [query, setQuery] = useState('');
-  const [appliedQuery, setAppliedQuery] = useState('');
   const [skip, setSkip] = useState(0);
+  const filters = useFilters({ search: '', academicYearId: '', gradeId: '', status: '' }, () => setSkip(0));
+  const { search: q, academicYearId, gradeId, status } = filters.applied;
+  const [ref, setRef] = useState<BillingReference | null>(null);
   const [rows, setRows] = useState<InvoiceRow[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -58,25 +72,42 @@ export default function StudentObligationLedgersPage() {
   const [ledgerLoading, setLedgerLoading] = useState(false);
   const [ledgerError, setLedgerError] = useState<string | null>(null);
 
+  // The year and grade choices; the ledger list does not wait for them.
+  useEffect(() => {
+    let left = false;
+    billingReference()
+      .then((r) => !left && setRef(r))
+      .catch(() => undefined);
+    return () => {
+      left = true;
+    };
+  }, []);
+
+  const seq = useRef(0);
   const loadInvoices = useCallback(async () => {
+    const mine = ++seq.current;
     setLoading(true);
     setListError(null);
     try {
-      const out = await billingGet<{ total: number; rows: InvoiceRow[] }>('invoices', {
-        q: appliedQuery || undefined,
-        take: PAGE_SIZE,
-        skip,
-      });
-      setRows(out.rows ?? []);
-      setTotal(out.total ?? 0);
+      await billingShow<{ total: number; rows: InvoiceRow[] }>(
+        'invoices',
+        { q: q.trim(), academicYearId, gradeId, status, take: PAGE_SIZE, skip },
+        (out) => {
+          if (mine !== seq.current) return;
+          setRows(out.rows ?? []);
+          setTotal(out.total ?? 0);
+          setLoading(false);
+        },
+      );
     } catch (e) {
+      if (mine !== seq.current) return;
       setRows([]);
       setTotal(0);
       setListError(e instanceof Error ? e.message : 'Could not load invoices.');
     } finally {
-      setLoading(false);
+      if (mine === seq.current) setLoading(false);
     }
-  }, [appliedQuery, skip]);
+  }, [q, academicYearId, gradeId, status, skip]);
 
   useEffect(() => {
     void loadInvoices();
@@ -103,12 +134,6 @@ export default function StudentObligationLedgersPage() {
     } finally {
       setLedgerLoading(false);
     }
-  };
-
-  const submitSearch = (e: React.FormEvent) => {
-    e.preventDefault();
-    setSkip(0);
-    setAppliedQuery(query.trim());
   };
 
   const live = ledger ? ledger.invoices.filter((i) => i.status !== 'Cancelled') : [];
@@ -145,8 +170,6 @@ export default function StudentObligationLedgersPage() {
     ? live.flatMap((inv) => inv.payments.map((p) => ({ ...p, invoiceNumber: inv.invoiceNumber })))
     : [];
 
-  const pageEnd = Math.min(skip + PAGE_SIZE, total);
-
   return (
     <div className="space-y-6 max-w-7xl mx-auto p-4 md:p-6 pb-16">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-2 border-b border-slate-200">
@@ -162,20 +185,6 @@ export default function StudentObligationLedgersPage() {
           </p>
         </div>
 
-        <form onSubmit={submitSearch} className="flex items-center gap-2">
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              placeholder="Student code, name, application or INV- number"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              className="pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-stitch-primary w-72"
-            />
-          </div>
-          <Button type="submit" className="text-xs h-8 px-3">
-            Search
-          </Button>
           <button
             type="button"
             onClick={() => void loadInvoices()}
@@ -184,8 +193,30 @@ export default function StudentObligationLedgersPage() {
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
           </button>
-        </form>
       </div>
+
+      <FilterBar
+        filters={filters}
+        resultCount={loading ? undefined : total}
+        fields={[
+          { id: 'search', type: 'search', label: 'Search', placeholder: 'Student code, name, application or invoice number' },
+          {
+            id: 'academicYearId',
+            type: 'select',
+            label: 'Academic year',
+            allLabel: 'All years',
+            options: (ref?.academicYears ?? []).map((y) => ({ value: y.id, label: y.name })),
+          },
+          {
+            id: 'gradeId',
+            type: 'select',
+            label: 'Grade',
+            allLabel: 'All grades',
+            options: (ref?.grades ?? []).map((g) => ({ value: g.id, label: g.name })),
+          },
+          { id: 'status', type: 'select', label: 'Status', allLabel: 'All statuses', options: STATUS_OPTIONS },
+        ]}
+      />
 
       {listError && (
         <div role="alert" className="p-3 rounded-xl text-xs font-semibold border bg-rose-50 border-rose-200 text-rose-800">
@@ -216,7 +247,7 @@ export default function StudentObligationLedgersPage() {
             ) : rows.length === 0 ? (
               <tr>
                 <td colSpan={7} className="py-6 text-center text-slate-400">
-                  {appliedQuery ? `No invoices match "${appliedQuery}".` : 'No invoices have been issued yet.'}
+                  {filters.active ? 'No invoices match these filters.' : 'No invoices have been issued yet.'}
                 </td>
               </tr>
             ) : (
@@ -254,28 +285,8 @@ export default function StudentObligationLedgersPage() {
             )}
           </tbody>
         </table>
-        <div className="flex items-center justify-between px-4 py-2.5 border-t border-slate-100 text-[11px] text-slate-500">
-          <span>{total > 0 ? `${skip + 1}–${pageEnd} of ${total}` : '0 invoices'}</span>
-          <div className="flex gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              className="text-[11px] h-7 px-2.5"
-              disabled={loading || skip === 0}
-              onClick={() => setSkip(Math.max(0, skip - PAGE_SIZE))}
-            >
-              Previous
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              className="text-[11px] h-7 px-2.5"
-              disabled={loading || pageEnd >= total}
-              onClick={() => setSkip(skip + PAGE_SIZE)}
-            >
-              Next
-            </Button>
-          </div>
+        <div className="px-4 pb-3">
+          <Pager offset={skip} pageSize={PAGE_SIZE} shown={rows.length} total={total} loading={loading} onChange={setSkip} />
         </div>
       </Card>
 
@@ -415,7 +426,7 @@ export default function StudentObligationLedgersPage() {
                               : 'bg-slate-50 text-slate-600 border-slate-200'
                           }`}
                         >
-                          {p.status}
+                          {readable(p.status)}
                         </Badge>
                       </div>
                     </div>

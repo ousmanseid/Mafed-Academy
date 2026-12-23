@@ -226,10 +226,10 @@ export class TeacherOpsService {
     const activeSlots$ = eager(() =>
       liveIdsPromise.then((liveIds) =>
         this.prisma.timetableSlot.findMany({
-          where: { teacherEmployeeId: employee.id, timetableId: { in: liveIds }, dayOfWeek: todayDowNow() },
+          where: { teacherEmployeeId: employee.id, timetableId: { in: liveIds } }, // the whole week: periods/week is counted from it
           include: { subject: true, section: { include: { grade: true } }, classroom: true },
           orderBy: [{ startTime: 'asc' }],
-          take: 20,
+          take: 200,
         }),
       ),
     );

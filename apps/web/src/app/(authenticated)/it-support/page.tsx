@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { readable } from '@/lib/display-text';
 import Link from 'next/link';
 import { useItSupportStore } from '@/lib/use-itsupport-store';
 import {
@@ -67,7 +68,7 @@ export default function ItSupportOverviewPage() {
               ? '...'
               : `${metrics?.onlineWorkstationsCount ?? 0} / ${metrics?.totalWorkstationsCount ?? 0}`}
           </p>
-          <span className="text-[11px] text-slate-500 mt-1 inline-block">Managed endpoint fleet</span>
+          <span className="text-[11px] text-slate-500 mt-1 inline-block">Managed computers</span>
         </Card>
         <Card className="p-5 bg-white border-slate-200 shadow-sm">
           <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Campus Access Points</p>
@@ -103,7 +104,7 @@ export default function ItSupportOverviewPage() {
         {loading && tickets.length === 0 ? (
           <div className="py-8 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
             <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
-            <span>Loading helpdesk incidents from PostgreSQL...</span>
+            <span>Loading support tickets...</span>
           </div>
         ) : tickets.length === 0 ? (
           <p className="text-xs text-slate-500 bg-slate-50 p-4 rounded-xl border border-slate-100">
@@ -117,11 +118,11 @@ export default function ItSupportOverviewPage() {
                   <span className="font-mono font-bold text-[#0B1843] mr-2">{t.ticketCode}</span>
                   <span className="font-bold text-slate-900">{t.summary}</span>
                   <p className="text-[11px] text-slate-500 mt-0.5">
-                    {t.category} · Requester: {t.requesterName}
+                    {readable(t.category)} · Requester: {t.requesterName}
                   </p>
                 </div>
                 <span className="text-[10px] font-bold px-2.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 shrink-0">
-                  {t.status}
+                  {readable(t.status)}
                 </span>
               </div>
             ))}

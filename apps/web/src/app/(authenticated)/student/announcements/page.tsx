@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { readable } from '@/lib/display-text';
 import {
   Megaphone,
   Pin,
@@ -38,7 +39,7 @@ export default function StudentAnnouncementsPage() {
         <div>
           <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
             <Megaphone className="w-4 h-4 text-stitch-gold" />
-            <span>Institutional Broadcasts & Circulars · FR-022</span>
+            <span>Institutional Broadcasts & Circulars</span>
           </div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
             Official School Announcements
@@ -98,7 +99,7 @@ export default function StudentAnnouncementsPage() {
                   </span>
                 )}
                 <span className="text-[11px] font-bold uppercase tracking-wider text-stitch-primary bg-stitch-surface border border-stitch-border px-2.5 py-0.5 rounded-lg">
-                  {item.category}
+                  {readable(item.category)}
                 </span>
                 <span className="text-[11px] font-medium text-slate-400">
                   Target: {item.targetAudience}

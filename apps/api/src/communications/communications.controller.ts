@@ -105,9 +105,11 @@ export class CommunicationsController {
   async getAnnouncementsFeed(
     @Query('isPublicOnly') isPublicOnly?: string,
     @Query('gradeId') gradeId?: string,
+    @CurrentSession() session?: SmisSession,
   ) {
     return await this.announcementService.getAnnouncementsForFeed({
-      isPublicOnly: isPublicOnly === 'true',
+      // Visitors who are not signed in only ever get public notices, whatever the query says.
+      isPublicOnly: isPublicOnly === 'true' || !session?.userId,
       gradeId,
     });
   }

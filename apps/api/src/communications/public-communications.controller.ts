@@ -6,19 +6,22 @@ import {
   HttpException,
   HttpStatus,
   Optional,
+  Param,
+  ParseUUIDPipe,
   Post,
   Query,
   Req,
 } from '@nestjs/common';
-import { resolvePublicWebBaseUrl } from '../common/public-web-url.js';
 import type { Request } from 'express';
 import * as crypto from 'node:crypto';
 import { Errors } from '@mafed/shared';
-import { PublicRoute } from '../auth/decorators/auth.decorators.js';
+import { PublicRoute, SkipSessionHydration } from '../auth/decorators/auth.decorators.js';
 import { RateLimiterService } from '../common/guards/rate-limiter.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { IamMailerService, OFFICIAL_SCHOOL_EMAIL } from '../iam/iam-mailer.service.js';
+import { AnnouncementService } from './announcement.service.js';
+import { NewsletterService } from './newsletter.service.js';
 
 @Controller('public')
 export class PublicCommunicationsController {
@@ -27,6 +30,8 @@ export class PublicCommunicationsController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditLogService,
+    private readonly newsletter: NewsletterService,
+    private readonly announcements: AnnouncementService,
     @Optional() private readonly mailer?: IamMailerService,
     @Optional() private readonly rateLimiter?: RateLimiterService,
   ) { }
@@ -290,174 +295,63 @@ export class PublicCommunicationsController {
     };
   }
 
+  private limitNewsletter(key: string, limit: number, windowSeconds: number): void {
+    const result = this.rateLimiter?.checkLimit(`newsletter:${key}`, limit, windowSeconds);
+    if (result && !result.isAllowed) throw Errors.rateLimitExceeded(result.resetSeconds);
+  }
+
+  /** Asks for a subscription; it becomes active only through the link sent to the address. */
   @PublicRoute()
   @Post('newsletter')
   @HttpCode(HttpStatus.OK)
-  async subscribeNewsletter(
-    @Body() body: { email?: string },
-    @Req() req?: Request,
+  async subscribeNewsletter(@Body() body: { email?: string; consent?: boolean }, @Req() req?: Request) {
+    this.limitNewsletter(`ip:${req?.ip || 'unknown'}`, 10, 600);
+    const address = String(body?.email || '').trim().toLowerCase().slice(0, 254);
+    this.limitNewsletter(`address:${address}`, 5, 3600);
+    return await this.newsletter.subscribe(
+      { email: body?.email, consent: body?.consent },
+      { ip: req?.ip, userAgent: req?.headers?.['user-agent'] },
+    );
+  }
+
+  // Confirm and unsubscribe are POST only: mail scanners open links in emails, and a GET must not change anything.
+  @PublicRoute()
+  @Post('newsletter/confirm')
+  @HttpCode(HttpStatus.OK)
+  async confirmNewsletter(@Body() body: { token?: string }, @Req() req?: Request) {
+    this.limitNewsletter(`token-ip:${req?.ip || 'unknown'}`, 30, 300);
+    return await this.newsletter.confirm(body?.token);
+  }
+
+  @PublicRoute()
+  @Post('newsletter/unsubscribe')
+  @HttpCode(HttpStatus.OK)
+  async unsubscribeNewsletter(@Body() body: { token?: string }, @Req() req?: Request) {
+    this.limitNewsletter(`token-ip:${req?.ip || 'unknown'}`, 30, 300);
+    return await this.newsletter.unsubscribe(body?.token);
+  }
+
+  // ---- News for the public website: published, public, not expired. Nothing else is ever returned here. ----
+
+  @PublicRoute()
+  @SkipSessionHydration()
+  @Get('news')
+  async listNews(
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+    @Query('category') category?: string,
   ) {
-    const cleanEmail = String(body?.email || '').trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      throw Errors.validation('Please provide a valid email address.');
-    }
-
-    const clientIp = req?.ip || 'unknown';
-    const limit = this.rateLimiter?.checkLimit(`newsletter:${clientIp}:${cleanEmail}`, 5, 300);
-    if (limit && !limit.isAllowed) {
-      throw Errors.forbidden(
-        'Too many subscription attempts recently. Please wait a few minutes and try again.',
-        'RATE_LIMIT_EXCEEDED',
-      );
-    }
-
-    const subKey = `newsletter.sub.${crypto.createHash('sha256').update(cleanEmail).digest('hex').slice(0, 24)}`;
-    if (typeof (this.prisma as any).systemConfig?.findUnique === 'function') {
-      const existing = await this.prisma.systemConfig.findUnique({ where: { key: subKey } });
-      if ((existing?.valueJson as any)?.status === 'Active') {
-        return {
-          success: true,
-          email: cleanEmail,
-          status: 'Active',
-          emailSent: false,
-          emailStatus: 'ALREADY_SUBSCRIBED',
-          emailError: null,
-          message: 'If this address is not yet subscribed, a confirmation link has been sent.',
-        };
-      }
-    }
-
-    const officialEmail = this.mailer?.getOfficialEmail() || OFFICIAL_SCHOOL_EMAIL;
-    const confirmToken = crypto.randomBytes(24).toString('base64url');
-    const unsubscribeToken = crypto.randomBytes(24).toString('base64url');
-    const confirmTokenHash = crypto.createHash('sha256').update(confirmToken).digest('hex');
-    const unsubscribeTokenHash = crypto.createHash('sha256').update(unsubscribeToken).digest('hex');
-    const publicBase = resolvePublicWebBaseUrl().url;
-    const confirmUrl = `${publicBase}/api/v1/public/newsletter/confirm?token=${encodeURIComponent(confirmToken)}&ref=${encodeURIComponent(subKey)}`;
-    const unsubscribeUrl = `${publicBase}/api/v1/public/newsletter/unsubscribe?token=${encodeURIComponent(unsubscribeToken)}&ref=${encodeURIComponent(subKey)}`;
-
-    const mailResult = this.mailer
-      ? typeof (this.mailer as any).sendNewsletterDoubleOptInEmail === 'function'
-        ? await (this.mailer as any).sendNewsletterDoubleOptInEmail({ toEmail: cleanEmail, confirmUrl, unsubscribeUrl })
-        : await this.mailer.sendNewsletterConfirmationEmail({ toEmail: cleanEmail })
-      : { sent: false, status: 'SMTP_NOT_CONFIGURED' as const, error: 'Mailer unavailable' };
-
-    if (!mailResult.sent) {
-      throw new HttpException(
-        {
-          success: false,
-          code: 'NEWSLETTER_EMAIL_FAILED',
-          email: cleanEmail,
-          emailSent: false,
-          emailStatus: mailResult.status,
-          emailError: mailResult.error || mailResult.status,
-          message: `We could not verify email delivery to ${cleanEmail} (${mailResult.error || mailResult.status}). Subscription was not completed. Please email ${officialEmail} directly.`,
-        },
-        HttpStatus.BAD_GATEWAY,
-      );
-    }
-
-    const record = {
-      email: cleanEmail,
-      requestedAt: new Date().toISOString(),
-      status: 'PendingConfirmation',
-      confirmTokenHash,
-      unsubscribeTokenHash,
-      confirmationMessageId: mailResult.messageId || null,
-    };
-    await this.prisma.systemConfig.upsert({
-      where: { key: subKey },
-      update: { valueJson: record, category: 'Communications' },
-      create: { key: subKey, valueJson: record, category: 'Communications' },
+    return await this.announcements.listPublicNews({
+      page: Number(page) || 1,
+      pageSize: Number(pageSize) || 9,
+      category: typeof category === 'string' ? category : undefined,
     });
-
-    await this.audit.log({
-      entityType: 'NewsletterSubscription',
-      entityId: cleanEmail,
-      eventCategory: 'Communications',
-      action: 'NEWSLETTER_CONFIRMATION_SENT',
-      ipAddress: req?.ip,
-      userAgent: req?.headers?.['user-agent'],
-      afterState: { email: cleanEmail, status: 'PendingConfirmation', messageId: mailResult.messageId || null },
-    });
-
-    return {
-      success: true,
-      email: cleanEmail,
-      status: 'PendingConfirmation',
-      emailSent: mailResult.sent,
-      emailStatus: mailResult.status,
-      emailError: null,
-      message: `Confirmation link sent to ${cleanEmail}. Please click the link in your email to activate your subscription.`,
-    };
   }
 
   @PublicRoute()
-  @Get('newsletter/confirm')
-  @HttpCode(HttpStatus.OK)
-  async confirmNewsletter(@Query('token') token?: string, @Query('ref') ref?: string) {
-    const cleanToken = String(token || '').trim();
-    const cleanRef = String(ref || '').trim();
-    if (cleanToken.length < 16 || !/^newsletter\.sub\.[a-f0-9]{24}$/.test(cleanRef)) {
-      throw Errors.validation('Invalid confirmation link.');
-    }
-    const existing = await this.prisma.systemConfig.findUnique({ where: { key: cleanRef } });
-    const val = (existing?.valueJson as Record<string, any> | null) ?? null;
-    if (!val) throw Errors.notFound('Newsletter subscription request not found.');
-    if (val.status === 'Active') {
-      return { success: true, status: 'Active', message: 'Your Mafed Academy newsletter subscription is already confirmed.' };
-    }
-    const tokenHash = crypto.createHash('sha256').update(cleanToken).digest('hex');
-    if (val.confirmTokenHash !== tokenHash) {
-      throw Errors.forbidden('Invalid or expired confirmation link.');
-    }
-    const nowIso = new Date().toISOString();
-    await this.prisma.systemConfig.upsert({
-      where: { key: cleanRef },
-      update: { valueJson: { ...val, status: 'Active', confirmedAt: nowIso, confirmTokenHash: null }, category: 'Communications' },
-      create: { key: cleanRef, valueJson: { ...val, status: 'Active', confirmedAt: nowIso, confirmTokenHash: null }, category: 'Communications' },
-    });
-    await this.audit.log({
-      entityType: 'NewsletterSubscription',
-      entityId: String(val.email || cleanRef),
-      eventCategory: 'Communications',
-      action: 'NEWSLETTER_CONFIRMED',
-      afterState: { email: val.email, status: 'Active' },
-    });
-    if (typeof (this.mailer as any)?.sendNewsletterOfficeNotification === 'function' && val.email) {
-      void (this.mailer as any).sendNewsletterOfficeNotification({ subscriberEmail: String(val.email) }).catch(() => { });
-    }
-    return { success: true, status: 'Active', message: 'Subscription confirmed. Thank you for subscribing to Mafed Academy updates.' };
-  }
-
-  @PublicRoute()
-  @Get('newsletter/unsubscribe')
-  @HttpCode(HttpStatus.OK)
-  async unsubscribeNewsletter(@Query('token') token?: string, @Query('ref') ref?: string) {
-    const cleanToken = String(token || '').trim();
-    const cleanRef = String(ref || '').trim();
-    if (cleanToken.length < 16 || !/^newsletter\.sub\.[a-f0-9]{24}$/.test(cleanRef)) {
-      throw Errors.validation('Invalid unsubscribe link.');
-    }
-    const existing = await this.prisma.systemConfig.findUnique({ where: { key: cleanRef } });
-    const val = (existing?.valueJson as Record<string, any> | null) ?? null;
-    if (!val) throw Errors.notFound('Newsletter subscription not found.');
-    const tokenHash = crypto.createHash('sha256').update(cleanToken).digest('hex');
-    if (val.unsubscribeTokenHash !== tokenHash) {
-      throw Errors.forbidden('Invalid unsubscribe link.');
-    }
-    await this.prisma.systemConfig.upsert({
-      where: { key: cleanRef },
-      update: { valueJson: { ...val, status: 'Unsubscribed', unsubscribedAt: new Date().toISOString() }, category: 'Communications' },
-      create: { key: cleanRef, valueJson: { ...val, status: 'Unsubscribed', unsubscribedAt: new Date().toISOString() }, category: 'Communications' },
-    });
-    await this.audit.log({
-      entityType: 'NewsletterSubscription',
-      entityId: String(val.email || cleanRef),
-      eventCategory: 'Communications',
-      action: 'NEWSLETTER_UNSUBSCRIBED',
-      afterState: { email: val.email, status: 'Unsubscribed' },
-    });
-    return { success: true, status: 'Unsubscribed', message: 'You have been unsubscribed from Mafed Academy newsletter updates.' };
+  @SkipSessionHydration()
+  @Get('news/:id')
+  async getNewsItem(@Param('id', ParseUUIDPipe) id: string) {
+    return await this.announcements.getPublicNewsItem(id);
   }
 }

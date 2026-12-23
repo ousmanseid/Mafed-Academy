@@ -634,7 +634,10 @@ export class FeeBillingService {
     // Student invoices, applicants' admission invoices and returning students' re-enrollment invoices.
     const where: Prisma.InvoiceWhereInput = { OR: [...BILLED_TARGETS], ...(query.feeVersionId ? { feeVersionId: query.feeVersionId } : {}) };
     const q = (query.q ?? '').trim();
-    if (query.academicYearId || query.gradeId || q) {
+    if (query.academicYearId && !query.gradeId && !q) {
+      // An invoice is always built from the tariff of its enrollment's own year, so the whole year needs no id list.
+      where.feeVersion = { academicYearId: query.academicYearId };
+    } else if (query.academicYearId || query.gradeId || q) {
       const enrollmentsRead = this.prisma.studentEnrollment.findMany({
         where: {
           ...(query.academicYearId ? { academicYearId: query.academicYearId } : {}),
@@ -706,17 +709,48 @@ export class FeeBillingService {
     else if (statusFilter) where.status = { not: 'Cancelled' };
 
     // Status is derived from obligations; filter after deriving so it never disagrees with the balance.
-    const rows = await this.prisma.invoice.findMany({
-      where,
-      select: this.invoiceSelect(),
-      orderBy: { issuedAt: 'desc' },
-      take: statusFilter && statusFilter !== 'Cancelled' ? 2000 : take + skip,
-    });
-    const mapped = await this.mapInvoices(rows);
-    const filtered = statusFilter && statusFilter !== 'Cancelled'
-      ? mapped.filter((r) => (statusFilter === 'Unpaid' ? r.status === 'Issued' : statusFilter === 'Outstanding' ? r.outstandingEtb > 0 : r.status === statusFilter))
-      : mapped;
-    return { total: filtered.length, rows: filtered.slice(skip, skip + take) };
+    // Invoices of one tariff run share their time, so the id keeps the page order stable.
+    const orderBy: Prisma.InvoiceOrderByWithRelationInput[] = [{ issuedAt: 'desc' }, { id: 'desc' }];
+    if (!statusFilter || statusFilter === 'Cancelled') {
+      const [total, page] = await Promise.all([
+        this.prisma.invoice.count({ where }),
+        this.prisma.invoice.findMany({ where, select: this.invoiceSelect(), orderBy, take, skip }),
+      ]);
+      return { total, rows: await this.mapInvoices(page) };
+    }
+    // The status of every matching invoice is worked out from its figures alone; names, items and
+    // the rest are read only for the page shown.
+    const BLOCK = 2000;
+    const matching: string[] = [];
+    const ids = (await this.prisma.invoice.findMany({ where, select: { id: true }, orderBy })).map((r) => r.id);
+    const blocks: string[][] = [];
+    for (let from = 0; from < ids.length; from += BLOCK) blocks.push(ids.slice(from, from + BLOCK));
+    const sums = (await Promise.all(blocks.map((b) => this.invoiceSums(Prisma.sql`i.id = ANY(${b}::uuid[])`)))).flat();
+    // Older invoices without period obligations: what was paid comes from their own payments.
+    const older = sums.filter((r) => r.monthlyObligations.length === 0).map((r) => r.id);
+    const olderPayments = new Map<string, PaymentFigure[]>();
+    if (older.length > 0) {
+      const rows = await this.prisma.invoice.findMany({
+        where: { id: { in: older } },
+        select: { id: true, payments: { select: { ...PAYMENT_FIGURE_SELECT, provider: true }, take: 50 } },
+      });
+      for (const r of rows) olderPayments.set(r.id, r.payments);
+    }
+    const byId = new Map(sums.map((r) => [r.id, r]));
+    for (const id of ids) {
+      const r = byId.get(id);
+      if (!r) continue;
+      const f = invoiceFigures({ ...r, payments: olderPayments.get(id) ?? [] });
+      const status = r.monthlyObligations.length > 0 ? derivedInvoiceStatus(r.status, { paid: f.paid, outstanding: f.outstanding, reductions: f.reductions }) : r.status;
+      const matches =
+        statusFilter === 'Unpaid' ? status === 'Issued' : statusFilter === 'Outstanding' ? status !== 'Cancelled' && f.outstanding > 0 : status === statusFilter;
+      if (matches) matching.push(id);
+    }
+    const pageIds = matching.slice(skip, skip + take);
+    const page = pageIds.length
+      ? await this.prisma.invoice.findMany({ where: { id: { in: pageIds } }, select: this.invoiceSelect(), orderBy, take: pageIds.length })
+      : [];
+    return { total: matching.length, rows: await this.mapInvoices(page) };
   }
 
   private invoiceSelect() {
@@ -955,35 +989,57 @@ export class FeeBillingService {
     return this.summaryCache.get(academicYearId ?? '', () => this.computeSummary(academicYearId));
   }
 
+  /**
+   * What invoiceFigures() needs for many invoices, summed in SQL: loading every period obligation (36k rows for
+   * 3.6k invoices) took seconds. Each invoice carries one obligation holding its sums (paid = allocated,
+   * outstanding = sum of unpaid parts) and one adjustment per direction, so the figures come out the same.
+   */
+  private async invoiceSums(filter: Prisma.Sql) {
+    const rows = await this.prisma.$queryRaw<Array<{
+      id: string; status: string; total: string; obligations: number; allocated: string | null; outstanding: string | null;
+      reductions: string | null; charges: string | null; items: number;
+    }>>`
+      SELECT i.id::text, i.status, i.total_amount_etb::text AS total,
+             COALESCE(o.cnt, 0)::int AS obligations, o.allocated::text, o.outstanding::text,
+             a.reductions::text, a.charges::text, COALESCE(it.cnt, 0)::int AS items
+      FROM invoice i
+      JOIN fee_version fv ON fv.id = i.fee_version_id
+      LEFT JOIN LATERAL (
+        SELECT COUNT(*) AS cnt, SUM(mo.amount_allocated) AS allocated,
+               COALESCE(SUM(GREATEST(0, mo.amount_due - mo.amount_allocated)) FILTER (WHERE mo.status <> 'Adjusted'), 0) AS outstanding
+        FROM monthly_obligation mo WHERE mo.invoice_id = i.id) o ON TRUE
+      LEFT JOIN LATERAL (
+        SELECT SUM(ad.amount_etb) FILTER (WHERE ad.adjustment_type <> 'Debit') AS reductions,
+               SUM(ad.amount_etb) FILTER (WHERE ad.adjustment_type = 'Debit') AS charges
+        FROM adjustment ad WHERE ad.invoice_id = i.id) a ON TRUE
+      LEFT JOIN LATERAL (SELECT COUNT(*) AS cnt FROM invoice_item ii WHERE ii.invoice_id = i.id) it ON TRUE
+      WHERE (i.student_enrollment_id IS NOT NULL OR i.application_id IS NOT NULL OR i.returning_case_id IS NOT NULL)
+        AND ${filter}
+      LIMIT 20000`;
+    return rows.map((r) => ({
+      id: r.id,
+      status: r.status,
+      totalAmountEtb: Number(r.total),
+      monthlyObligations:
+        r.obligations > 0
+          ? [{ amountDue: Number(r.allocated ?? 0) + Number(r.outstanding ?? 0), amountAllocated: Number(r.allocated ?? 0), status: 'Unpaid' }]
+          : [],
+      adjustments: [
+        ...(r.reductions ? [{ adjustmentType: 'Credit', amountEtb: Number(r.reductions) }] : []),
+        ...(r.charges ? [{ adjustmentType: 'Debit', amountEtb: Number(r.charges) }] : []),
+      ],
+      _count: { invoiceItems: r.items },
+    }));
+  }
+
   private async computeSummary(academicYearId?: string) {
     const yearId =
       academicYearId ?? (await this.prisma.academicYear.findFirst({ where: { isCurrent: true }, select: { id: true } }))?.id ?? null;
-    // Per-invoice sums come from SQL: loading every invoice with all its period obligations (36k rows for 3.6k
-    // invoices) took over a second. Invoices without obligations (older ones) still need their payments.
+    // Invoices without period obligations (older ones) also need their payments.
     const [versions, feeItemCount, invoiceRows, payments, receiptCount, chapaGroups, refunded, directPayments] = await Promise.all([
       this.prisma.feeVersion.groupBy({ by: ['status'], where: yearId ? { academicYearId: yearId } : {}, _count: { _all: true } }),
       this.prisma.feeItem.count({ where: { feeVersion: { ...(yearId ? { academicYearId: yearId } : {}), status: { in: BILLABLE_FEE_VERSION_STATUSES } } } }),
-      this.prisma.$queryRaw<Array<{
-        id: string; status: string; total: string; obligations: number; allocated: string | null; outstanding: string | null;
-        reductions: string | null; charges: string | null; items: number;
-      }>>`
-        SELECT i.id::text, i.status, i.total_amount_etb::text AS total,
-               COALESCE(o.cnt, 0)::int AS obligations, o.allocated::text, o.outstanding::text,
-               a.reductions::text, a.charges::text, COALESCE(it.cnt, 0)::int AS items
-        FROM invoice i
-        JOIN fee_version fv ON fv.id = i.fee_version_id
-        LEFT JOIN LATERAL (
-          SELECT COUNT(*) AS cnt, SUM(mo.amount_allocated) AS allocated,
-                 COALESCE(SUM(GREATEST(0, mo.amount_due - mo.amount_allocated)) FILTER (WHERE mo.status <> 'Adjusted'), 0) AS outstanding
-          FROM monthly_obligation mo WHERE mo.invoice_id = i.id) o ON TRUE
-        LEFT JOIN LATERAL (
-          SELECT SUM(ad.amount_etb) FILTER (WHERE ad.adjustment_type <> 'Debit') AS reductions,
-                 SUM(ad.amount_etb) FILTER (WHERE ad.adjustment_type = 'Debit') AS charges
-          FROM adjustment ad WHERE ad.invoice_id = i.id) a ON TRUE
-        LEFT JOIN LATERAL (SELECT COUNT(*) AS cnt FROM invoice_item ii WHERE ii.invoice_id = i.id) it ON TRUE
-        WHERE (i.student_enrollment_id IS NOT NULL OR i.application_id IS NOT NULL OR i.returning_case_id IS NOT NULL)
-          AND (${yearId}::uuid IS NULL OR fv.academic_year_id = ${yearId}::uuid)
-        LIMIT 20000`,
+      this.invoiceSums(Prisma.sql`(${yearId}::uuid IS NULL OR fv.academic_year_id = ${yearId}::uuid)`),
       this.prisma.payment.groupBy({ by: ['status'], _sum: { amount: true }, _count: { _all: true } }),
       this.prisma.receipt.count(),
       this.prisma.payment.groupBy({ by: ['status'], where: { provider: 'chapa' }, _sum: { amount: true }, _count: { _all: true } }),
@@ -1012,22 +1068,7 @@ export class FeeBillingService {
       if (!paymentsByInvoice.has(invoiceId)) paymentsByInvoice.set(invoiceId, []);
       paymentsByInvoice.get(invoiceId)!.push(p as PaymentFigure);
     }
-    // The same figures invoiceFigures() gives for the full rows: one obligation carrying the invoice's sums
-    // (paid = allocated, outstanding = sum of unpaid parts) and one adjustment per direction.
-    const invoices = invoiceRows.map((r) => ({
-      status: r.status,
-      totalAmountEtb: Number(r.total),
-      monthlyObligations:
-        r.obligations > 0
-          ? [{ amountDue: Number(r.allocated ?? 0) + Number(r.outstanding ?? 0), amountAllocated: Number(r.allocated ?? 0), status: 'Unpaid' }]
-          : [],
-      adjustments: [
-        ...(r.reductions ? [{ adjustmentType: 'Credit', amountEtb: Number(r.reductions) }] : []),
-        ...(r.charges ? [{ adjustmentType: 'Debit', amountEtb: Number(r.charges) }] : []),
-      ],
-      payments: paymentsByInvoice.get(r.id) ?? [],
-      _count: { invoiceItems: r.items },
-    }));
+    const invoices = invoiceRows.map((r) => ({ ...r, payments: paymentsByInvoice.get(r.id) ?? [] }));
 
     const inv = { total: 0, issued: 0, partiallyPaid: 0, paid: 0, waived: 0, cancelled: 0, feesAssigned: 0 };
     let billed = 0, collected = 0, outstanding = 0, discounts = 0;

@@ -20,6 +20,7 @@ import { StudentAcademicResultsService } from '../portals/student-academic-resul
 
 import { ConsolidatedResultsService } from '../examinations/consolidated-results.service.js';
 import { YearResultsService } from '../examinations/year-results.service.js';
+import { ResultRegisterService, type RegisterQuery } from '../examinations/result-register.service.js';
 import { eager } from './eager.js';
 
 /** Mark sheets of one section approved at the same time; small so one request never fills the connection pool. */
@@ -38,6 +39,7 @@ export class LeadershipOpsService {
     @Optional() private readonly consolidated?: ConsolidatedResultsService,
     @Optional() private readonly academicResults?: StudentAcademicResultsService,
     @Optional() private readonly yearResults?: YearResultsService,
+    @Optional() private readonly registers?: ResultRegisterService,
   ) {}
 
   /**
@@ -3076,6 +3078,17 @@ export class LeadershipOpsService {
       academicYears: years.map((y) => ({ id: y.id, name: y.name || y.code, status: y.status, isCurrent: y.isCurrent })),
       examinations,
     };
+  }
+
+  /** The result registers (every year) of the grades this Head of Grade is responsible for, and nothing else. */
+  async getGradeRegister(session: SmisSession, query: RegisterQuery, activeAppointment?: Appointment) {
+    if (query.gradeId && !/^[0-9a-f-]{36}$/i.test(query.gradeId)) throw Errors.validation('gradeId must be a UUID.');
+    const { appointment, grades } = await this.resolveHeadOfGradeScope(session.personId, query.gradeId, activeAppointment);
+    const result = await this.registers!.read(
+      { ...query, gradeId: appointment.gradeId! },
+      { gradeIds: [appointment.gradeId!], sectionId: appointment.sectionId ?? null },
+    );
+    return { ...result, grades };
   }
 
   /**

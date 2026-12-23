@@ -28,6 +28,7 @@ import { GuardianInvitationPanel, type GuardianInvitationResult } from '@/compon
 import { useAdmissionStatus } from '@/lib/admissions';
 import { clearAdmissionDraft, loadAdmissionDraft, saveAdmissionDraft } from '@/lib/admission-draft';
 import { Button } from '@/components/ui/button';
+import { confirmDialog } from '@/components/ui/confirm-dialog';
 import { SCHOOL_EMAIL, SCHOOL_EMAIL_MAILTO } from '@/lib/school-contact';
 
 interface ActiveSubmittedApp {
@@ -512,18 +513,17 @@ export default function ApplyPage() {
             <span>·</span>
             <button
               type="button"
-              onClick={() => {
-                if (
-                  window.confirm(
-                    'Are you sure you want to register a different applicant/child? Your existing application remains active and tracked under ' +
-                    submittedApp.applicationNumber
-                  )
-                ) {
-                  localStorage.removeItem('mafed_submitted_application');
-                  clearAdmissionDraft();
-                  // Start the next child's application from an empty form.
-                  window.location.assign('/admissions/apply');
-                }
+              onClick={async () => {
+                const go = await confirmDialog({
+                  title: 'Apply for another child?',
+                  message: `Your existing application stays active. You can follow it with its number, ${submittedApp.applicationNumber}.`,
+                  confirmLabel: 'Start a new application',
+                });
+                if (!go) return;
+                localStorage.removeItem('mafed_submitted_application');
+                clearAdmissionDraft();
+                // Start the next child's application from an empty form.
+                window.location.assign('/admissions/apply');
               }}
               className="text-slate-500 hover:text-slate-800 underline text-xs cursor-pointer"
             >

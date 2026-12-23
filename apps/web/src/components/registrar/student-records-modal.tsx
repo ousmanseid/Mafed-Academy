@@ -1,5 +1,7 @@
 'use client';
 
+import { showThenRefresh } from '@/lib/client-cache';
+import { confirmDialog } from '@/components/ui/confirm-dialog';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   X,
@@ -49,14 +51,11 @@ export function StudentRecordsModal({
     if (!studentIdOrCode) return;
     setIsLoading(true);
     try {
-      const res = await fetch(
+      await showThenRefresh<any>(
         `/api/v1/registrar/students/${encodeURIComponent(studentIdOrCode)}/records`,
-        { credentials: 'include' },
+        (json) => json?.data && setHistory(json.data),
+        { fresh: true },
       );
-      const json = await res.json().catch(() => null);
-      if (res.ok && json?.data) {
-        setHistory(json.data);
-      }
     } finally {
       setIsLoading(false);
     }
@@ -145,7 +144,7 @@ function RegistrarHistorySection({
     const ids = entry.recordIds ?? [];
     if (ids.length === 0) return;
     const what = entry.isMinistryExam ? 'the Grade 8 Ministry examination result' : `the ${entry.gradeName} ${entry.academicYear} report card`;
-    if (!window.confirm(`Remove ${what}? This is recorded in the audit log.`)) return;
+    if (!(await confirmDialog({ title: 'Remove this record?', message: `This removes ${what}. The removal is recorded in the audit log.`, confirmLabel: 'Remove record', tone: 'danger' }))) return;
     setActionError(null);
     const responses = await Promise.all(
       ids.map(async (id) => {

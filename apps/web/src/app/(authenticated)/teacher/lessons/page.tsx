@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { readable } from '@/lib/display-text';
 import { useTeacherStore } from '@/lib/use-teacher-store';
 import {
   BookOpen,
@@ -13,6 +14,7 @@ import {
   FileText,
   Pencil,
 } from 'lucide-react';
+import { FilterBar, matchesSearch, optionsFrom, useFilters } from '@/components/ui/filter-bar';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -87,7 +89,7 @@ export default function TeacherLessonsPage() {
       toast.success(
         submitNow
           ? 'Lesson plan saved and submitted for Department Head review.'
-          : 'Lesson plan saved as Draft in PostgreSQL.',
+          : 'Lesson plan saved as Draft.',
       );
       setIsCreating(false);
       setTitle('');
@@ -144,12 +146,22 @@ export default function TeacherLessonsPage() {
     }
   };
 
+  const filters = useFilters({ search: '', subject: '', section: '', status: '' });
+  const { search, subject, section, status } = filters.applied;
+  const visible = lessonPlans.filter(
+    (l) =>
+      matchesSearch(search, l.title, l.objectives, `week ${l.weekNumber}`) &&
+      (!subject || l.subjectName === subject) &&
+      (!section || l.sectionName === section) &&
+      (!status || l.status === status),
+  );
+
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
           <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-            Curriculum Pacing &amp; Teaching Materials · MOD-07
+            Curriculum Pacing &amp; Teaching Materials
           </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
             Lesson Plans &amp; Teaching Materials
@@ -426,6 +438,19 @@ export default function TeacherLessonsPage() {
         </Card>
       )}
 
+      {lessonPlans.length > 0 && (
+        <FilterBar
+          filters={filters}
+          resultCount={visible.length}
+          fields={[
+            { id: 'search', type: 'search', label: 'Search', placeholder: 'Title, objective or week' },
+            { id: 'subject', type: 'select', label: 'Subject', allLabel: 'All subjects', options: optionsFrom(lessonPlans, (r) => r.subjectName) },
+            { id: 'section', type: 'select', label: 'Section', allLabel: 'All sections', options: optionsFrom(lessonPlans, (r) => r.sectionName) },
+            { id: 'status', type: 'select', label: 'Status', allLabel: 'All statuses', options: optionsFrom(lessonPlans, (r) => r.status, readable) },
+          ]}
+        />
+      )}
+
       {loading && lessonPlans.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
           <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
@@ -437,7 +462,7 @@ export default function TeacherLessonsPage() {
         </Card>
       ) : (
         <div className="space-y-4">
-          {lessonPlans.map((lp) => (
+          {visible.map((lp) => (
             <Card key={lp.id} className="p-5 bg-white border-slate-200 shadow-sm">
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div>
@@ -457,7 +482,7 @@ export default function TeacherLessonsPage() {
                             : 'bg-amber-50 text-amber-800 border-amber-200'
                       }`}
                     >
-                      {lp.status}
+                      {readable(lp.status)}
                     </span>
                   </div>
                   <h3 className="text-base font-bold text-slate-900 mt-2 flex items-center gap-2">

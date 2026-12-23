@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { readable } from '@/lib/display-text';
 import { StudentAcademicRecordsPanel } from '@/components/academics/academic-record-views';
 import { useSemesterResults } from '@/components/academics/semester-results-view';
 import Link from 'next/link';
@@ -142,8 +143,8 @@ export default function StudentDashboardPage() {
         actions={
           <div className="flex flex-wrap items-center gap-2.5">
             <Link
-              href={profile.cardSerial ? `/verify/id-card/${encodeURIComponent(profile.cardSerial)}` : '/profile'}
-              target={profile.cardSerial ? '_blank' : undefined}
+              href={profile.cardVerifyUrl || '/profile'}
+              target={profile.cardVerifyUrl ? '_blank' : undefined}
               className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-stitch-surface border border-stitch-border text-slate-800 text-xs font-bold hover:bg-slate-100 transition-colors shadow-2xs"
             >
               <QrCode className="w-4 h-4 text-stitch-gold-700" />
@@ -434,7 +435,7 @@ export default function StudentDashboardPage() {
                 <div key={item.id} className="p-3 rounded-lg bg-slate-50 border border-slate-200">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-stitch-gold-800 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
-                      {item.category}
+                      {readable(item.category)}
                     </span>
                     <span className="text-[10px] text-slate-400">{item.publishedDate}</span>
                   </div>

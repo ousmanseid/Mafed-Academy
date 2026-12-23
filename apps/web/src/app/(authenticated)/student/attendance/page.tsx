@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { readable } from '@/lib/display-text';
 import {
   UserCheck,
   CheckCircle,
@@ -13,6 +14,7 @@ import {
   HelpCircle,
   Calendar,
 } from 'lucide-react';
+import { FilterBar, optionsFrom, useFilters } from '@/components/ui/filter-bar';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
@@ -28,7 +30,7 @@ export default function StudentAttendancePage() {
   } = useStudentStore();
   const presentCountForBanner = attendance.filter((a) => a.status === 'Present').length;
 
-  const [selectedStatusFilter, setSelectedStatusFilter] = useState<string>('ALL');
+  const filters = useFilters({ status: '', subject: '', from: '', to: '' });
 
   // Submit Explanation Modal State
   const [explanationModalOpen, setExplanationModalOpen] = useState(false);
@@ -54,10 +56,16 @@ export default function StudentAttendancePage() {
   const unexcusedCount = attendance.filter((a) => a.status === 'AbsentUnexcused').length;
   const lateCount = attendance.filter((a) => a.status === 'Late').length;
 
-  const filteredAttendance =
-    selectedStatusFilter === 'ALL'
-      ? attendance
-      : attendance.filter((a) => a.status === selectedStatusFilter);
+  const { status, subject, from, to } = filters.applied;
+  const filteredAttendance = attendance.filter((a) => {
+    const day = a.attendanceDate.slice(0, 10);
+    return (
+      (!status || a.status === status) &&
+      (!subject || a.subjectName === subject) &&
+      (!from || day >= from) &&
+      (!to || day <= to)
+    );
+  });
 
   // Only absences without an explanation on file can be explained (one explanation per record).
   const absentRecords = attendance.filter(
@@ -124,7 +132,7 @@ export default function StudentAttendancePage() {
         <div>
           <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
             <UserCheck className="w-4 h-4 text-stitch-gold" />
-            <span>Attendance Verification & Compliance · FR-011</span>
+            <span>Attendance Verification & Compliance</span>
           </div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
             Student Attendance History & Excuses
@@ -269,22 +277,19 @@ export default function StudentAttendancePage() {
             <h3 className="text-sm font-bold text-slate-900">Session Attendance Log</h3>
           </div>
 
-          <div className="flex items-center gap-1.5 overflow-x-auto text-xs">
-            {['ALL', 'Present', 'AbsentExcused', 'AbsentUnexcused', 'Late', 'PartialDay', 'PendingReview'].map((st) => (
-              <button
-                key={st}
-                onClick={() => setSelectedStatusFilter(st)}
-                className={`px-3 py-1.5 rounded-lg font-bold transition-colors ${
-                  selectedStatusFilter === st
-                    ? 'bg-stitch-primary text-white shadow-2xs'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                }`}
-              >
-                {st === 'ALL' ? 'All Sessions' : st}
-              </button>
-            ))}
-          </div>
         </div>
+
+        <FilterBar
+          className="mt-4"
+          filters={filters}
+          resultCount={filteredAttendance.length}
+          fields={[
+            { id: 'status', type: 'select', label: 'Status', allLabel: 'All statuses', options: optionsFrom(attendance, (a) => a.status, readable) },
+            { id: 'subject', type: 'select', label: 'Course', allLabel: 'All courses', options: optionsFrom(attendance, (a) => a.subjectName) },
+            { id: 'from', type: 'date', label: 'From' },
+            { id: 'to', type: 'date', label: 'To' },
+          ]}
+        />
 
         <div className="mt-4 overflow-x-auto">
           <table className="w-full text-left text-xs">
@@ -348,7 +353,7 @@ export default function StudentAttendancePage() {
                         {rec.status === 'AbsentExcused' && <CheckCircle className="w-3 h-3" />}
                         {rec.status === 'Late' && <Clock className="w-3 h-3" />}
                         {rec.status === 'AbsentUnexcused' && <XCircle className="w-3 h-3" />}
-                        {rec.status}
+                        {readable(rec.status)}
                       </span>
                     </td>
                     <td className="py-3 px-3">

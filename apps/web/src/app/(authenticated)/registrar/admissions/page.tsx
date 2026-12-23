@@ -25,7 +25,6 @@ import {
   StreamDto,
   CurriculumItemDto,
   ReadyApplicationRow,
-  RegistrarStudentRow,
 } from '@/components/registrar/types';
 import {
   EnrollmentRegistrationModal,
@@ -34,28 +33,25 @@ import {
 
 export default function RegistrarAdmissionsPage() {
   const [readyApplications, setReadyApplications] = useState<ReadyApplicationRow[]>(() => {
-    return getCachedSnapshot<any>('/api/v1/registrar/enrollments')?.readyApplications || [];
-  });
-  const [students, setStudents] = useState<RegistrarStudentRow[]>(() => {
-    return getCachedSnapshot<any>('/api/v1/registrar/enrollments')?.students || [];
+    return getCachedSnapshot<any>('/api/v1/registrar/enrollments?view=desk')?.readyApplications || [];
   });
   const [years, setYears] = useState<AcademicYearDto[]>(() => {
-    return getCachedSnapshot<any>('/api/v1/registrar/enrollments')?.academicYears || [];
+    return getCachedSnapshot<any>('/api/v1/registrar/enrollments?view=desk')?.academicYears || [];
   });
   const [grades, setGrades] = useState<GradeDto[]>(() => {
-    return getCachedSnapshot<any>('/api/v1/registrar/enrollments')?.grades || [];
+    return getCachedSnapshot<any>('/api/v1/registrar/enrollments?view=desk')?.grades || [];
   });
   const [sections, setSections] = useState<SectionDto[]>(() => {
-    return getCachedSnapshot<any>('/api/v1/registrar/enrollments')?.sections || [];
+    return getCachedSnapshot<any>('/api/v1/registrar/enrollments?view=desk')?.sections || [];
   });
   const [streams, setStreams] = useState<StreamDto[]>(() => {
-    return getCachedSnapshot<any>('/api/v1/registrar/enrollments')?.streams || [];
+    return getCachedSnapshot<any>('/api/v1/registrar/enrollments?view=desk')?.streams || [];
   });
   const [curricula, setCurricula] = useState<CurriculumItemDto[]>(() => {
-    return getCachedSnapshot<any>('/api/v1/registrar/enrollments')?.curricula || [];
+    return getCachedSnapshot<any>('/api/v1/registrar/enrollments?view=desk')?.curricula || [];
   });
   const [isLoading, setIsLoading] = useState(
-    () => !getCachedSnapshot<any>('/api/v1/registrar/enrollments')?.success,
+    () => !getCachedSnapshot<any>('/api/v1/registrar/enrollments?view=desk')?.success,
   );
   const [modalState, setModalState] = useState<{
     mode: 'APPLICANT' | 'DIRECT';
@@ -66,14 +62,13 @@ export default function RegistrarAdmissionsPage() {
   const loadQueue = useCallback(async (silent = false, force = false) => {
     if (!silent) setIsLoading(true);
     try {
-      if (force) expireClientCache('/api/v1/registrar/enrollments');
-      const { ok, data: json } = await cachedJsonFetch<any>('/api/v1/registrar/enrollments', {
+      if (force) expireClientCache('/api/v1/registrar/enrollments?view=desk');
+      const { ok, data: json } = await cachedJsonFetch<any>('/api/v1/registrar/enrollments?view=desk', {
         ttlMs: 15_000,
         force,
       });
       if (ok && json?.success) {
         setReadyApplications(json.readyApplications || []);
-        setStudents(json.students || []);
         setYears(json.academicYears || []);
         setGrades(json.grades || []);
         setSections(json.sections || []);
@@ -100,7 +95,7 @@ export default function RegistrarAdmissionsPage() {
         <div>
           <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
             <GraduationCap className="w-4 h-4" />
-            <span>Admissions Intake &amp; Matriculation Gate · IC-01, BR-002</span>
+            <span>Admissions intake</span>
           </div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
             Admissions Intake &amp; Scholar Matriculation
@@ -199,7 +194,6 @@ export default function RegistrarAdmissionsPage() {
         <EnrollmentRegistrationModal
           mode={modalState.mode}
           applicant={modalState.applicant}
-          existingStudents={students}
           years={years}
           grades={grades}
           sections={sections}

@@ -102,7 +102,7 @@ export default function ApiIntegrationsPage() {
     {
       id: 'INT-PG',
       name: 'Primary PostgreSQL / Neon Cluster',
-      provider: 'PostgreSQL + Immutable Triggers (IC-14)',
+      provider: 'PostgreSQL + Immutable Triggers',
       endpoint: 'Configured via DATABASE_URL',
       authMethod: 'TLS Connection String',
       healthy: Boolean(telemetry?.databaseConnected),

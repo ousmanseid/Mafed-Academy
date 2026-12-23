@@ -1,161 +1,189 @@
 'use client';
 
-import React, { useState } from 'react';
-import {
-  Lock,
-  Key,
-  ShieldCheck,
-  RefreshCw,
-  CheckCircle,
-  AlertTriangle,
-} from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { AlertTriangle, CheckCircle, Key, Lock, RefreshCw, ShieldCheck, XCircle } from 'lucide-react';
 import { Card } from '@/components/ui/card';
-import { useSuperAdminStore } from '@/lib/use-superadmin-store';
-import { toast } from '@/lib/toast';
+import { extractApiError } from '@/lib/api-error';
 
-interface CryptoKeyItem {
-  keyId: string;
-  keyName: string;
-  algorithm: string;
-  usage: string;
-  status: 'ACTIVE' | 'ROTATION_SCHEDULED' | 'ARCHIVED';
-  lastRotated: string;
-  nextRotation: string;
+interface SecurityStatus {
+  checkedAt: string;
+  keys: Array<{
+    setting: string;
+    name: string;
+    purpose: string;
+    ifMissing: string;
+    howToChange: string;
+    state: 'Ready' | 'Development value' | 'Missing';
+    keyId?: string | null;
+    previousKeys?: number;
+  }>;
+  checks: Array<{ name: string; description: string; passed: boolean }>;
+  passwords: { protected: number; waitingForActivation: number; other: number; twoStepSignIn: number };
 }
 
-const CRYPTO_KEYS: CryptoKeyItem[] = []; // ZERO-MOCK: fabricated records removed; live data hydration pending.
+const STATE = {
+  Ready: { tone: 'bg-emerald-50 text-emerald-700', icon: CheckCircle, label: 'Ready' },
+  'Development value': { tone: 'bg-amber-50 text-amber-800', icon: AlertTriangle, label: 'Replace before real use' },
+  Missing: { tone: 'bg-red-50 text-red-700', icon: XCircle, label: 'Not set' },
+} as const;
 
-export default function CryptographicSecurityPage() {
-  const [keys, setKeys] = useState<CryptoKeyItem[]>(CRYPTO_KEYS);
+export default function SecurityStatusPage() {
+  const [status, setStatus] = useState<SecurityStatus | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
 
-  const handleRotateKey = (keyId: string) => {
-    setKeys((prev) =>
-      prev.map((k) =>
-        k.keyId === keyId
-          ? {
-              ...k,
-              lastRotated: new Date().toISOString().split('T')[0] ?? '',
-              nextRotation: '',
-            }
-          : k
-      )
-    );
-    toast.warning(`Key rotation for ${keyId} is not connected to a live service. No key was rotated.`);
-  };
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch('/api/v1/superadmin/security-status', { credentials: 'include', cache: 'no-store' });
+      if (!res.ok) throw new Error(await extractApiError(res, 'The checks could not be run.'));
+      setStatus(await res.json());
+      setError(null);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
-      {/* Header */}
-      <div>
-        <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
-          <Lock className="w-4 h-4" />
-          <span>SC-01 / SC-02 · Cryptographic Hardware Security & Key Vault</span>
-        </div>
-        <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-          Institutional Cryptographic Security & Vault Infrastructure
-        </h1>
-        <p className="text-xs text-slate-500 mt-1">
-          Argon2id password hardening, AES-256-GCM envelope encryption, and Ed25519 session signing keys
-        </p>
-      </div>
-
-      {/* Security Parameters Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <Card className="p-4 bg-white border-stitch-border">
-          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Password Hashing Standard</span>
-          <div className="mt-2 text-xl font-bold text-slate-900 font-heading">Argon2id</div>
-          <div className="mt-1 text-xs text-slate-500">
-            Memory: 64MB · Time Cost: 3 · Parallelism: 4 threads
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
+            <Lock className="w-4 h-4" />
+            <span>Security</span>
           </div>
-          <div className="mt-2 pt-2 border-t border-slate-100 text-[11px] text-emerald-600 font-bold flex items-center gap-1">
-            <ShieldCheck className="w-3.5 h-3.5" />
-            OWASP & NIST Compliant
-          </div>
-        </Card>
-
-        <Card className="p-4 bg-white border-stitch-border">
-          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Storage At Rest</span>
-          <div className="mt-2 text-xl font-bold text-slate-900 font-heading">AES-256-GCM</div>
-          <div className="mt-1 text-xs text-slate-500">
-            Authenticated Envelope Encryption with IV nonce randomization
-          </div>
-          <div className="mt-2 pt-2 border-t border-slate-100 text-[11px] text-emerald-600 font-bold flex items-center gap-1">
-            <ShieldCheck className="w-3.5 h-3.5" />
-            Zero Plaintext Leakage
-          </div>
-        </Card>
-
-        <Card className="p-4 bg-white border-stitch-border">
-          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">In-Transit Encryption</span>
-          <div className="mt-2 text-xl font-bold text-slate-900 font-heading">TLS 1.3 / HSTS</div>
-          <div className="mt-1 text-xs text-slate-500">
-            ECDHE Key Exchange · Strict Transport Security 31536000s
-          </div>
-          <div className="mt-2 pt-2 border-t border-slate-100 text-[11px] text-emerald-600 font-bold flex items-center gap-1">
-            <ShieldCheck className="w-3.5 h-3.5" />
-            A+ SSL Labs Benchmark
-          </div>
-        </Card>
-      </div>
-
-      {/* Keys Inventory Table */}
-      <Card className="bg-white border-stitch-border overflow-hidden">
-        <div className="p-4 border-b border-slate-100">
-          <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-            <Key className="w-4 h-4 text-stitch-gold-700" />
-            <span>Cryptographic Key Lifecycle & Rotation Registry</span>
-          </h3>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Hardware security module (HSM) managed cryptographic roots
+          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Encryption &amp; Keys</h1>
+          <p className="text-xs text-slate-500 mt-1">
+            Whether passwords, snapshots and signed links are protected, and which secret keys the server has.
           </p>
         </div>
+        <button
+          type="button"
+          disabled={loading}
+          onClick={() => void load()}
+          className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-600 shadow-sm disabled:opacity-50"
+        >
+          <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+          {loading ? 'Checking…' : 'Check again'}
+        </button>
+      </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase text-[10px] tracking-wider">
-                <th className="p-3.5">Key Identifier</th>
-                <th className="p-3.5">Key Name & Purpose</th>
-                <th className="p-3.5">Algorithm & Parameters</th>
-                <th className="p-3.5">Last Rotated</th>
-                <th className="p-3.5">Next Due</th>
-                <th className="p-3.5">Status</th>
-                <th className="p-3.5 text-right">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {keys.map((k) => (
-                <tr key={k.keyId} className="hover:bg-slate-50/80 transition-colors">
-                  <td className="p-3.5 font-mono font-bold text-slate-800">{k.keyId}</td>
-                  <td className="p-3.5">
-                    <div className="font-bold text-slate-900">{k.keyName}</div>
-                    <div className="text-[10px] text-slate-500">{k.usage}</div>
-                  </td>
-                  <td className="p-3.5 font-mono text-[11px] text-slate-700">{k.algorithm}</td>
-                  <td className="p-3.5 font-mono text-slate-600">{k.lastRotated}</td>
-                  <td className="p-3.5 font-mono text-stitch-primary font-bold">{k.nextRotation}</td>
-                  <td className="p-3.5">
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold">
-                      <CheckCircle className="w-3 h-3" />
-                      Active
-                    </span>
-                  </td>
-                  <td className="p-3.5 text-right">
-                    <button
-                      type="button"
-                      onClick={() => handleRotateKey(k.keyId)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-600 shadow-2xs"
-                    >
-                      <RefreshCw className="w-3 h-3" />
-                      <span>Rotate Key</span>
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      {error && (
+        <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3.5 text-xs font-semibold text-red-800">
+          {error}
         </div>
-      </Card>
+      )}
+      {!status && loading && <p className="text-xs text-slate-500">Running the checks…</p>}
+
+      {status && (
+        <>
+          <Card className="bg-white border-stitch-border overflow-hidden">
+            <div className="p-4 border-b border-slate-100">
+              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-stitch-gold-700" />
+                <span>Checks</span>
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">Run on the server at {new Date(status.checkedAt).toLocaleString()}.</p>
+            </div>
+            <ul className="divide-y divide-slate-100">
+              {status.checks.map((c) => (
+                <li key={c.name} className="flex items-start justify-between gap-4 p-4 text-xs">
+                  <div>
+                    <p className="font-bold text-slate-900">{c.name}</p>
+                    <p className="text-slate-600 mt-0.5">{c.description}</p>
+                  </div>
+                  <Pill tone={c.passed ? STATE.Ready.tone : STATE.Missing.tone} icon={c.passed ? CheckCircle : XCircle}>
+                    {c.passed ? 'Works' : 'Does not work'}
+                  </Pill>
+                </li>
+              ))}
+            </ul>
+          </Card>
+
+          <Card className="p-4 bg-white border-stitch-border text-xs text-slate-700">
+            <h3 className="text-sm font-bold text-slate-900">Accounts</h3>
+            <p className="mt-1">
+              {status.passwords.protected.toLocaleString()} accounts have a protected password.{' '}
+              {status.passwords.waitingForActivation.toLocaleString()} have not chosen one yet.{' '}
+              {status.passwords.other > 0 && (
+                <strong className="text-red-700">
+                  {status.passwords.other.toLocaleString()} have a password in an unknown form and cannot sign in until it is reset.
+                </strong>
+              )}
+            </p>
+            <p className="mt-1">
+              {status.passwords.twoStepSignIn > 0
+                ? `${status.passwords.twoStepSignIn.toLocaleString()} accounts are marked for two-step sign-in, which this system does not offer yet. They cannot finish signing in.`
+                : 'Two-step sign-in is not offered by this system yet.'}
+            </p>
+          </Card>
+
+          <Card className="bg-white border-stitch-border overflow-hidden">
+            <div className="p-4 border-b border-slate-100">
+              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <Key className="w-4 h-4 text-stitch-gold-700" />
+                <span>Secret keys</span>
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Keys are kept in the server&apos;s settings and are never shown here. The person who runs the server changes them there and restarts it.
+              </p>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase text-[10px] tracking-wider">
+                    <th className="p-3.5">Used for</th>
+                    <th className="p-3.5">Status</th>
+                    <th className="p-3.5">How to change it</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {status.keys.map((k) => {
+                    const state = STATE[k.state];
+                    return (
+                      <tr key={k.setting} className="align-top">
+                        <td className="p-3.5">
+                          <div className="font-bold text-slate-900">{k.name}</div>
+                          <div className="text-slate-600">{k.purpose}</div>
+                          <div className="mt-0.5 text-[10px] text-slate-500">Server setting: {k.setting}</div>
+                        </td>
+                        <td className="p-3.5">
+                          <Pill tone={state.tone} icon={state.icon}>
+                            {state.label}
+                          </Pill>
+                          {k.state === 'Missing' && <p className="mt-1 text-[11px] text-slate-600">{k.ifMissing}</p>}
+                          {k.keyId && (
+                            <p className="mt-1 text-[11px] text-slate-600">
+                              Key {k.keyId}
+                              {k.previousKeys ? `, and ${k.previousKeys} earlier for old snapshots` : ''}
+                            </p>
+                          )}
+                        </td>
+                        <td className="p-3.5 text-slate-700 max-w-md">{k.howToChange}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        </>
+      )}
     </div>
+  );
+}
+
+function Pill({ tone, icon: Icon, children }: { tone: string; icon: React.ComponentType<{ className?: string }>; children: React.ReactNode }) {
+  return (
+    <span className={`inline-flex shrink-0 items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${tone}`}>
+      <Icon className="w-3 h-3" />
+      {children}
+    </span>
   );
 }

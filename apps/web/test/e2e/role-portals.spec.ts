@@ -64,7 +64,7 @@ describe('C267 - Phase 9 Super Admin & Role Portals End-to-End Integration Suite
           onTriggerBackup: vi.fn(),
         })
       );
-      expect(html).toContain('Active Account Lockouts (SC-02)');
+      expect(html).toContain('Active Account Lockouts');
       // No demo lockout persona is embedded; the real empty state is rendered.
       expect(html).toContain('Zero Active Account Lockouts');
       expect(html).not.toContain('Kidanemariam');
@@ -77,7 +77,7 @@ describe('C267 - Phase 9 Super Admin & Role Portals End-to-End Integration Suite
       const html = renderToStaticMarkup(
         React.createElement(SuperAdminAuditLogViewer, { onExportCsv: onExport })
       );
-      expect(html).toContain('Immutable Forensic Audit Trail (SC-21, SC-29)');
+      expect(html).toContain('Immutable Forensic Audit Trail');
       // Event rows come from the live audit ledger; no demo event codes are baked in.
       expect(html).not.toContain('AUD-AUTH-LOGIN');
       expect(html).not.toContain('AUD-ROLE-APPOINT');
@@ -157,10 +157,10 @@ describe('C267 - Phase 9 Super Admin & Role Portals End-to-End Integration Suite
         })
       );
 
-      expect(html).toContain('Grade Amendment Determination (IC-05, IC-06)');
-      expect(html).toContain('Locked Assessment Safeguard (IC-05)');
+      expect(html).toContain('Grade Amendment Determination');
+      expect(html).toContain('Locked Assessment Safeguard');
       expect(html).toContain('Official Clerical Justification *');
-      expect(html).toContain('Certify &amp; Amend Mark (IC-06)');
+      expect(html).toContain('Certify &amp; Amend Mark');
     });
   });
 
@@ -178,11 +178,11 @@ describe('C267 - Phase 9 Super Admin & Role Portals End-to-End Integration Suite
         })
       );
 
-      expect(html).toContain('Disciplinary Hearing &amp; Investigation (WF-17)');
+      expect(html).toContain('Disciplinary Hearing &amp; Investigation');
       expect(html).toContain('Level 1: Official Behavioral Warning &amp; Counseling');
       expect(html).toContain('Level 2: Mandatory In-Person Parent Conference');
       expect(html).toContain('Level 3: Escalated to School Director for Suspension');
-      expect(html).toContain('Dispatch formal notice to verified guardian portal (MOD-05)');
+      expect(html).toContain('Dispatch formal notice to verified guardian portal');
     });
   });
 
@@ -201,10 +201,10 @@ describe('C267 - Phase 9 Super Admin & Role Portals End-to-End Integration Suite
         })
       );
 
-      expect(html).toContain('Bank Deposit Slip Reconciliation (IC-13, MOD-10)');
+      expect(html).toContain('Bank Deposit Slip Reconciliation');
       expect(html).toContain('Commercial Bank of Ethiopia (CBE) - Bole Branch');
       expect(html).toContain('ETB 4,500.00');
-      expect(html).toContain('Upon confirmation, dual-signed receipt sequence RCT-2026-NNNNNN will be cryptographically minted (IC-13).');
+      expect(html).toContain('Upon confirmation, an official receipt with its own number is issued.');
     });
   });
 });

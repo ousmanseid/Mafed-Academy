@@ -1022,6 +1022,91 @@ export class StudentAcademicResultsService {
   }
 
   /**
+   * Everything an official transcript prints: who the student is, every MAFED year with published results (marks
+   * out of 100, semester and annual averages, the annual decision) and the verified records of earlier schools,
+   * kept apart. Marks that are not published never appear.
+   */
+  async getTranscript(studentIdOrCode: string) {
+    const student = await this.prisma.student.findFirst({
+      where: UUID_RE.test(studentIdOrCode) ? { id: studentIdOrCode } : { studentCode: studentIdOrCode },
+      select: {
+        id: true,
+        studentCode: true,
+        currentLifecycleStatus: true,
+        person: { select: { firstName: true, middleName: true, lastName: true, gender: true, dateOfBirth: true } },
+        enrollments: { orderBy: { enrolledAt: 'desc' }, select: ENROLLMENT_SELECT },
+      },
+    });
+    if (!student) throw Errors.notFound('Student not found.');
+    const enrollments = student.enrollments.filter((e) => e.status !== 'Pending');
+    const policy = this.loadPolicy();
+    const [ctx, reports, decisions, history] = await Promise.all([
+      this.enrollmentContext(enrollments),
+      Promise.all(enrollments.map((e) => this.buildEnrollmentReport(e, policy))),
+      this.prisma.annualAcademicDecision.findMany({
+        where: { studentEnrollmentId: { in: enrollments.map((e) => e.id) } },
+        select: { studentEnrollmentId: true, decisionOutcome: true, progressionStatus: true, supplementaryApplied: true, overallAnnualAverage: true },
+      }),
+      this.getAcademicHistory(student.id, student),
+    ]);
+    const pct = (value: number | null, max: number) => (value === null ? null : round2(max > 0 ? (value / max) * 100 : value));
+    const years = enrollments
+      .map((e, i) => {
+        const report = reports[i]!;
+        const year = ctx.year.get(e.academicYearId);
+        const decision = decisions.find((d) => d.studentEnrollmentId === e.id);
+        const subjects = report.courses.map((c) => ({
+          name: c.subjectName as string,
+          code: c.courseCode as string,
+          semester1: pct(c.semester1, c.maxMarks),
+          semester2: pct(c.semester2, c.maxMarks),
+          final: pct(c.yearlyAverage, c.maxMarks),
+        }));
+        const complete = report.summary.yearly.value !== null;
+        return {
+          enrollmentId: e.id,
+          academicYear: year?.name || year?.code || '',
+          startsAt: year?.startDate ? new Date(year.startDate).getTime() : 0,
+          grade: ctx.grade.get(e.gradeId)?.name ?? '',
+          section: e.sectionId ? ctx.section.get(e.sectionId)?.name ?? null : null,
+          enrollmentStatus: e.status,
+          subjects,
+          published: subjects.some((x) => x.semester1 !== null || x.semester2 !== null),
+          complete,
+          semester1Average: report.summary.semester1.value,
+          semester2Average: report.summary.semester2.value,
+          annualAverage: complete ? report.summary.yearly.value : null,
+          annualTotal: complete ? round2(subjects.reduce((sum, x) => sum + (x.final ?? 0), 0)) : null,
+          annualMaximum: subjects.length * 100,
+          rank: complete ? { position: report.summary.yearly.rank, of: report.summary.yearly.cohortSize } : null,
+          outcome: decision?.decisionOutcome ?? 'Pending',
+          promotion: decision?.progressionStatus ?? 'None',
+          supplementaryApplied: decision?.supplementaryApplied ?? false,
+        };
+      })
+      .sort((a, b) => a.startsAt - b.startsAt);
+    const printed = years.filter((y) => y.published);
+    const finished = printed.filter((y) => y.annualAverage !== null);
+    return {
+      student: {
+        id: student.id,
+        studentCode: student.studentCode,
+        fullName: [student.person.firstName, student.person.middleName, student.person.lastName].filter(Boolean).join(' '),
+        gender: student.person.gender,
+        dateOfBirth: student.person.dateOfBirth ? new Date(student.person.dateOfBirth).toISOString().slice(0, 10) : null,
+        status: student.currentLifecycleStatus,
+      },
+      years: printed,
+      /** Years without any published result: named so that a gap on the transcript is explained, never filled. */
+      yearsWithoutResults: years.filter((y) => !y.published).map((y) => ({ academicYear: y.academicYear, grade: y.grade })),
+      previousSchools: history.entries.filter((e) => e.origin === 'External'),
+      overall: { completedYears: finished.length, average: finished.length ? round2(mean(finished.map((y) => y.annualAverage!))!) : null },
+      passMark: (await policy).passMark,
+      generatedAt: new Date().toISOString(),
+    };
+  }
+
+  /**
    * Which previous academic records the student's admission needs, by entry grade and pathway:
    *  - entering Grade 9: the Grade 8 Ministry examination result (one score out of 100);
    *  - entering Grade 10–12 (transfer): the previous grade's Semester 1 and Semester 2 report cards from the

@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useState } from 'react';
+import { readable } from '@/lib/display-text';
+import { toast } from '@/lib/toast';
 import Link from 'next/link';
 import {
   Award,
@@ -64,7 +66,7 @@ export default function ParentPortalPage() {
         setAbsenceReason('');
       }, 1500);
     } catch (err: any) {
-      window.alert(err?.message || 'Unable to submit the absence note.');
+      toast.error(err?.message || 'Unable to submit the absence note.');
     } finally {
       setSubmittingAbsence(false);
     }
@@ -89,7 +91,7 @@ export default function ParentPortalPage() {
         setConferenceNotes('');
       }, 1500);
     } catch (err: any) {
-      window.alert(err?.message || 'Unable to submit the conference request.');
+      toast.error(err?.message || 'Unable to submit the conference request.');
     } finally {
       setSubmittingConference(false);
     }
@@ -153,7 +155,7 @@ export default function ParentPortalPage() {
           <div>
             <span className="text-[11px] font-bold text-stitch-gold-700 uppercase tracking-wider flex items-center gap-1.5">
               <ShieldCheck className="w-3.5 h-3.5" />
-              Verified Wards &amp; Dependent Children (IC-04)
+              Verified Wards &amp; Dependent Children
             </span>
             <h3 className="text-sm font-bold text-slate-900 mt-0.5">
               Select Linked Child Dashboard
@@ -169,7 +171,7 @@ export default function ParentPortalPage() {
           <div className="mt-4 p-6 text-center rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 space-y-2">
             <p>
               {isLoading
-                ? 'Loading linked student wards from PostgreSQL...'
+                ? 'Loading your children...'
                 : 'No students are linked to your guardian account yet.'}
             </p>
             <Link
@@ -206,7 +208,7 @@ export default function ParentPortalPage() {
                     <div className="min-w-0">
                       <span className="block text-xs font-bold text-slate-900 truncate">{ward.fullName}</span>
                       <span className="block text-[11px] text-slate-500">
-                        {ward.grade} · {ward.relationshipType} {ward.isPrimary ? '· Primary' : ''}
+                        {ward.grade} · {readable(ward.relationshipType)} {ward.isPrimary ? '· Primary' : ''}
                       </span>
                       <span className="font-mono text-[10px] text-[#0B1843] font-bold">{ward.studentCode}</span>
                     </div>
@@ -217,7 +219,7 @@ export default function ParentPortalPage() {
                       : 'bg-amber-50 text-amber-800 border-amber-200'
                       }`}
                   >
-                    {ward.verificationStatus}
+                    {readable(ward.verificationStatus)}
                   </span>
                 </button>
               );
@@ -233,10 +235,10 @@ export default function ParentPortalPage() {
             <Lock className="w-6 h-6" />
           </div>
           <h3 className="text-base font-bold text-amber-950 font-heading">
-            Protected Student Records Restricted (Status: {activeWard.verificationStatus})
+            Protected Student Records Restricted (Status: {readable(activeWard.verificationStatus)})
           </h3>
           <p className="text-xs text-amber-900 max-w-xl mx-auto leading-relaxed">
-            In compliance with institutional security rule <strong>IC-04</strong>, academic marks, enrolled courses, attendance logs, and financial ledgers for{' '}
+            To protect students, academic marks, enrolled courses, attendance logs, and financial ledgers for{' '}
             <strong>{activeWard.fullName} ({activeWard.studentCode})</strong> remain withheld until your guardianship link is officially verified by the Registrar Office.
             {activeWard.rejectionReason && (
               <span className="block mt-2 font-semibold text-rose-800">
@@ -327,9 +329,9 @@ export default function ParentPortalPage() {
               </div>
               <div className="mt-3 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between">
                 <span className="font-mono">{activeWard.digitalIdCard?.cardSerial || 'ID Pending'}</span>
-                {activeWard.digitalIdCard?.cardSerial && (
+                {activeWard.digitalIdCard?.verifyUrl && (
                   <Link
-                    href={`/verify/id-card/${encodeURIComponent(activeWard.digitalIdCard.cardSerial)}`}
+                    href={activeWard.digitalIdCard.verifyUrl}
                     target="_blank"
                     className="text-stitch-primary font-bold hover:underline inline-flex items-center gap-0.5"
                   >
@@ -447,7 +449,7 @@ export default function ParentPortalPage() {
                     {activeAttendance.slice(0, 6).map((a) => (
                       <div key={a.id} className="flex justify-between items-center py-1 border-b border-slate-50">
                         <span className="font-mono text-slate-700">{a.attendanceDate} (P{a.periodNo})</span>
-                        <span className="font-bold text-[#0B1843]">{a.status}</span>
+                        <span className="font-bold text-[#0B1843]">{readable(a.status)}</span>
                       </div>
                     ))}
                   </div>
@@ -481,7 +483,7 @@ export default function ParentPortalPage() {
               <button onClick={() => setAbsenceModalOpen(false)} className="font-bold text-slate-400">✕</button>
             </div>
             {absenceSuccess ? (
-              <div className="py-6 text-center text-emerald-700 font-bold">Absence explanation recorded in PostgreSQL!</div>
+              <div className="py-6 text-center text-emerald-700 font-bold">Absence explanation sent.</div>
             ) : (
               <form onSubmit={handleAbsenceSubmit} className="space-y-3">
                 <input type="date" required value={absenceDate} onChange={(e) => setAbsenceDate(e.target.value)} className="w-full p-2 border rounded-lg" />

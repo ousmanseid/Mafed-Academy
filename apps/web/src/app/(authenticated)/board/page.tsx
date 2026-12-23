@@ -143,7 +143,7 @@ export default function SchoolBoardConsolePage() {
           <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Capacity Utilization</span>
           <div className="flex items-baseline justify-between mt-2">
             <span className="text-2xl font-extrabold text-slate-900 font-heading">—</span>
-            <span className="text-xs font-bold text-sky-600 bg-sky-50 px-2 py-0.5 rounded">Awaiting live enrollment data</span>
+            <span className="text-xs font-bold text-sky-600 bg-sky-50 px-2 py-0.5 rounded">No enrollment data yet</span>
           </div>
           <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between">
             <span>Not computed by the system yet</span>
@@ -170,7 +170,7 @@ export default function SchoolBoardConsolePage() {
             { title: 'Expulsion Ratifications', href: '/board/expulsions', desc: 'Major and Severe case reviews', icon: ShieldAlert, badge: `${pendingExpulsionsCount} Pending` },
             { title: 'Capital Projects', href: '/board/strategic', desc: 'Not tracked by the system yet', icon: Building, badge: `${projects.length} Projects` },
             { title: 'Accreditation Standing', href: '/board/accreditation', desc: 'MoE accreditation certificate', icon: Shield, badge: accreditationStanding },
-            { title: 'Keleme Board Copilot', href: '/board/keleme', desc: 'AI scenario & fiscal forecasts', icon: Sparkles, badge: 'MOD-16' },
+            { title: 'Keleme Board Copilot', href: '/board/keleme', desc: 'AI scenario & fiscal forecasts', icon: Sparkles, badge: 'AI' },
             { title: 'Profile', href: '/profile', desc: 'Personal details, settings and security', icon: User, badge: 'Account' },
           ].map((m) => {
             const Icon = m.icon;
@@ -265,7 +265,7 @@ export default function SchoolBoardConsolePage() {
                 <span className="font-bold text-slate-800">Natural Sciences STEM Stream</span>
                 <span className="block text-[10px] text-slate-400">Physics, Chemistry, Biology, Advanced Math</span>
               </div>
-              <span className="font-bold text-slate-400 font-mono">— awaiting live enrollment data</span>
+              <span className="font-bold text-slate-400 font-mono">No enrollment data yet</span>
             </div>
 
             <div className="flex items-center justify-between p-3 rounded-lg bg-slate-50">
@@ -273,7 +273,7 @@ export default function SchoolBoardConsolePage() {
                 <span className="font-bold text-slate-800">Social Sciences Stream</span>
                 <span className="block text-[10px] text-slate-400">Economics, Geography, History, English</span>
               </div>
-              <span className="font-bold text-slate-400 font-mono">— awaiting live enrollment data</span>
+              <span className="font-bold text-slate-400 font-mono">No enrollment data yet</span>
             </div>
 
             <div className="flex items-center justify-between p-3 rounded-lg bg-slate-50">
@@ -281,7 +281,7 @@ export default function SchoolBoardConsolePage() {
                 <span className="font-bold text-slate-800">Foundation Secondary (Grades 9 & 10)</span>
                 <span className="block text-[10px] text-slate-400">National standard general secondary curriculum</span>
               </div>
-              <span className="font-bold text-slate-400 font-mono">— awaiting live enrollment data</span>
+              <span className="font-bold text-slate-400 font-mono">No enrollment data yet</span>
             </div>
 
             <div className="p-3 rounded-lg bg-stitch-surface border border-stitch-border flex items-center gap-2 text-slate-700">

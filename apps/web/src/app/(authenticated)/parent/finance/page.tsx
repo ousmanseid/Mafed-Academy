@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { readable } from '@/lib/display-text';
 import Link from 'next/link';
 import {
   DollarSign,
@@ -11,6 +12,7 @@ import {
   Lock,
   QrCode,
 } from 'lucide-react';
+import { FilterBar, inDateRange, optionsFrom, useFilters } from '@/components/ui/filter-bar';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
@@ -24,6 +26,7 @@ export default function ParentFinancePage() {
     activeWard,
     activePayments,
     isFinancialAccessAllowed,
+    isLoading,
     createParentRequest,
     selectChild,
   } = useParentStore();
@@ -55,6 +58,14 @@ export default function ParentFinancePage() {
   const [ticketSuccess, setTicketSuccess] = useState<string | null>(null);
   const [financeActionError, setFinanceActionError] = useState<string | null>(null);
 
+  const filters = useFilters({ status: '', method: '', from: '', to: '' });
+  const visiblePayments = activePayments.filter(
+    (p) =>
+      (!filters.applied.status || p.status === filters.applied.status) &&
+      (!filters.applied.method || p.paymentMethod === filters.applied.method) &&
+      inDateRange(p.submittedAt, filters.applied.from, filters.applied.to),
+  );
+
   const handleInquirySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!inquiryNotes || !activeWard.studentCode) return;
@@ -78,6 +89,13 @@ export default function ParentFinancePage() {
     }
   };
 
+  if (!isFinancialAccessAllowed && isLoading) {
+    return (
+      <p role="status" className="p-8 text-center text-xs text-slate-500">
+        Loading…
+      </p>
+    );
+  }
   if (!isFinancialAccessAllowed) {
     return (
       <div className="space-y-6 max-w-7xl mx-auto pb-12">
@@ -85,7 +103,7 @@ export default function ParentFinancePage() {
         <Card className="p-8 bg-amber-50/60 border-2 border-dashed border-amber-300 rounded-2xl text-center space-y-3">
           <Lock className="w-10 h-10 text-amber-700 mx-auto" />
           <h2 className="text-lg font-bold text-slate-900 font-heading">
-            Financial Ledger Restricted (IC-04)
+            Financial Ledger Restricted
           </h2>
           <p className="text-xs text-amber-800 max-w-lg mx-auto">
             You do not have verified financial access for <strong>{activeWard.fullName}</strong>. Legal custody documentation must be confirmed by the Registrar and Bursar Office before fee invoices and payment ledgers are accessible.
@@ -102,7 +120,7 @@ export default function ParentFinancePage() {
         <div>
           <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
             <DollarSign className="w-4 h-4 text-stitch-gold" />
-            <span>Parent Fee Obligations &amp; Electronic Settlements · FR-018, UC-31</span>
+            <span>Parent Fee Obligations &amp; Electronic Settlements</span>
           </div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
             Tuition Fee Ledger for {activeWard.fullName}
@@ -198,10 +216,23 @@ export default function ParentFinancePage() {
             <Receipt className="w-5 h-5 text-stitch-gold-700" />
             <div>
               <h3 className="text-sm font-bold text-slate-900">Payment Transaction &amp; Verification Ledger</h3>
-              <p className="text-xs text-slate-500">Dual-reconciled receipts with cryptographic verification links</p>
+              <p className="text-xs text-slate-500">Your payments and their official receipts</p>
             </div>
           </div>
         </div>
+
+        {activePayments.length > 0 && (
+          <FilterBar
+            filters={filters}
+            resultCount={visiblePayments.length}
+            fields={[
+              { id: 'status', type: 'select', label: 'Status', allLabel: 'All statuses', options: optionsFrom(activePayments, (r) => r.status, readable) },
+              { id: 'method', type: 'select', label: 'Method', allLabel: 'All methods', options: optionsFrom(activePayments, (p) => p.paymentMethod) },
+              { id: 'from', type: 'date', label: 'From' },
+              { id: 'to', type: 'date', label: 'To' },
+            ]}
+          />
+        )}
 
         <div className="mt-4 overflow-x-auto">
           <table className="w-full text-left text-xs">
@@ -217,7 +248,7 @@ export default function ParentFinancePage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {activePayments.map((p) => (
+              {visiblePayments.map((p) => (
                 <tr key={p.id} className="hover:bg-slate-50/50 transition-colors">
                   <td className="py-3 px-3 text-slate-600 font-medium">
                     {new Date(p.submittedAt).toLocaleDateString()}
@@ -242,13 +273,13 @@ export default function ParentFinancePage() {
                       }`}
                     >
                       {p.status === 'Verified' ? <CheckCircle className="w-3 h-3" /> : <Clock className="w-3 h-3" />}
-                      {p.status}
+                      {readable(p.status)}
                     </span>
                   </td>
                   <td className="py-3 px-3 text-right">
                     {p.receiptNumber ? (
                       <Link
-                        href={`/verify/receipt/${p.receiptNumber}`}
+                        href={p.receiptVerifyUrl || `/verify/receipt/${encodeURIComponent(p.receiptNumber)}`}
                         target="_blank"
                         className="inline-flex items-center gap-1 text-[11px] font-bold text-stitch-primary hover:underline"
                       >

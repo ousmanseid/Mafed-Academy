@@ -7,6 +7,7 @@ import {
   HttpStatus,
   Optional,
   Param,
+  ParseUUIDPipe,
   Patch,
   Post,
   Put,
@@ -22,6 +23,8 @@ import type { SmisSession } from '../auth/session.service.js';
 import { SessionService } from '../auth/session.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { IamService } from './iam.service.js';
+import { BackupService } from './backup/backup.service.js';
+import { SecurityStatusService } from './security-status.service.js';
 import { IamMailerService, OFFICIAL_SCHOOL_EMAIL } from './iam-mailer.service.js';
 import { RealtimeService } from '../events/realtime.service.js';
 
@@ -37,6 +40,8 @@ export class IamController {
     private readonly iamService: IamService,
     private readonly sessionService: SessionService,
     private readonly auditService: AuditLogService,
+    private readonly backups: BackupService,
+    private readonly securityStatus: SecurityStatusService,
     @Optional() private readonly mailer?: IamMailerService,
     @Optional() private readonly realtime?: RealtimeService,
   ) { }
@@ -250,17 +255,36 @@ export class IamController {
   @Get('backups')
   @RequireActor(ActorCode.ACT_01)
   async listBackups() {
-    return this.iamService.listBackups();
+    return this.backups.list();
   }
 
+  /** Records the snapshot and answers at once; the work runs in the background and the list shows its outcome. */
   @Post('backups')
+  @HttpCode(HttpStatus.ACCEPTED)
   @RequireActor(ActorCode.ACT_01)
   async createBackup(@CurrentSession() session: SmisSession, @Req() req: Request) {
-    return this.iamService.createBackup({
-      userId: session.userId,
-      actorCode: session.actorCode,
-      ipAddress: req.ip,
-    });
+    return this.backups.start({ userId: session.userId, actorCode: session.actorCode, ipAddress: req.ip });
+  }
+
+  @Post('backups/:id/verify')
+  @HttpCode(HttpStatus.ACCEPTED)
+  @RequireActor(ActorCode.ACT_01)
+  async verifyBackup(@Param('id', ParseUUIDPipe) id: string, @CurrentSession() session: SmisSession, @Req() req: Request) {
+    return this.backups.startCheck(id, 'Integrity', { userId: session.userId, actorCode: session.actorCode, ipAddress: req.ip });
+  }
+
+  /** Restores the snapshot into the separate recovery database and compares it. Never touches the live database. */
+  @Post('backups/:id/rehearsal')
+  @HttpCode(HttpStatus.ACCEPTED)
+  @RequireActor(ActorCode.ACT_01)
+  async rehearseBackup(@Param('id', ParseUUIDPipe) id: string, @CurrentSession() session: SmisSession, @Req() req: Request) {
+    return this.backups.startCheck(id, 'Rehearsal', { userId: session.userId, actorCode: session.actorCode, ipAddress: req.ip });
+  }
+
+  @Get('security-status')
+  @RequireActor(ActorCode.ACT_01)
+  async getSecurityStatus() {
+    return this.securityStatus.getStatus();
   }
 
   @Get('telemetry')

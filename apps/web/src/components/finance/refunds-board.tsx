@@ -2,9 +2,10 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckCircle, ChevronLeft, ChevronRight, HandCoins, RefreshCw, Search, XCircle } from 'lucide-react';
+import { FilterBar, useFilters } from '@/components/ui/filter-bar';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { billingGet, billingPost, ETB } from '@/components/finance/billing-client';
+import { billingGet, billingShow, billingPost, ETB } from '@/components/finance/billing-client';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { toast } from '@/lib/toast';
 
@@ -91,10 +92,9 @@ export function RefundsBoard({ mode }: { mode: 'finance' | 'director' }) {
   const [page, setPage] = useState<RefundPage | null>(null);
   // Only the list load: while it has failed the table does not claim to be loading.
   const [loadFailed, setLoadFailed] = useState(false);
-  const [filter, setFilter] = useState<string>(mode === 'director' ? 'Pending' : '');
-  const [search, setSearch] = useState('');
-  const [appliedSearch, setAppliedSearch] = useState('');
   const [offset, setOffset] = useState(0);
+  const filters = useFilters({ search: '', status: mode === 'director' ? 'Pending' : '', from: '', to: '' }, () => setOffset(0));
+  const { search: listSearch, status, from, to } = filters.applied;
   const [busy, setBusy] = useState<string | null>(null);
   const [comments, setComments] = useState<Record<string, string>>({});
 
@@ -112,16 +112,18 @@ export function RefundsBoard({ mode }: { mode: 'finance' | 'director' }) {
       const mine = ++seq.current;
       if (!quiet) setLoadFailed(false);
       try {
-        const data = await billingGet<RefundPage>('refunds', {
-          status: filter || undefined,
-          q: appliedSearch || undefined,
+        await billingShow<RefundPage>('refunds', {
+          status,
+          q: listSearch.trim(),
+          from,
+          to,
           limit: PAGE,
           offset,
-        });
-        if (mine === seq.current) {
+        }, (data) => {
+          if (mine !== seq.current) return;
           setPage(data);
           setLoadFailed(false);
-        }
+        });
       } catch (e: any) {
         if (mine !== seq.current) return;
         // A background refresh that fails keeps the rows on screen; only a direct load reports the failure.
@@ -131,7 +133,7 @@ export function RefundsBoard({ mode }: { mode: 'finance' | 'director' }) {
         }
       }
     },
-    [filter, appliedSearch, offset],
+    [status, listSearch, from, to, offset],
   );
 
   useEffect(() => {
@@ -320,50 +322,33 @@ export function RefundsBoard({ mode }: { mode: 'finance' | 'director' }) {
             )}
           </h2>
           <div className="flex flex-wrap items-center gap-2">
-            <form
-              className="flex items-center gap-1"
-              onSubmit={(e) => {
-                e.preventDefault();
-                setOffset(0);
-                setAppliedSearch(search.trim());
-              }}
-            >
-              <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Student, code, invoice, receipt"
-                aria-label="Search refunds"
-                className="w-56 text-xs px-2 py-1.5 rounded-lg border border-slate-300"
-              />
-              <button type="submit" className="p-1.5 rounded-lg border border-slate-300" aria-label="Search refunds">
-                <Search className="w-4 h-4" />
-              </button>
-            </form>
-            <select
-              value={filter}
-              onChange={(e) => {
-                setOffset(0);
-                setFilter(e.target.value);
-              }}
-              aria-label="Refund status"
-              className="text-xs px-2 py-1.5 rounded-lg border border-slate-300 bg-white"
-            >
-              <option value="">All statuses</option>
-              {STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {STATUS_LABEL[s]}
-                  {page?.counts ? ` (${page.counts[s] ?? 0})` : ''}
-                </option>
-              ))}
-            </select>
             <button type="button" onClick={() => void load()} className="p-1.5 rounded-lg border border-slate-300" aria-label="Refresh refunds">
               <RefreshCw className="w-4 h-4" />
             </button>
           </div>
         </div>
+        <FilterBar
+          filters={filters}
+          resultCount={page?.total ?? undefined}
+          fields={[
+            { id: 'search', type: 'search', label: 'Search', placeholder: 'Student, code, invoice, receipt' },
+            {
+              id: 'status',
+              type: 'select',
+              label: 'Status',
+              allLabel: 'All statuses',
+              options: STATUSES.map((s) => ({
+                value: s,
+                label: `${STATUS_LABEL[s]}${page?.counts ? ` (${page.counts[s] ?? 0})` : ''}`,
+              })),
+            },
+            { id: 'from', type: 'date', label: 'Requested from' },
+            { id: 'to', type: 'date', label: 'Requested to' },
+          ]}
+        />
         {!page && !loadFailed && <p className="text-xs text-slate-500">Loading…</p>}
         {loadFailed && !page && <p className="text-xs text-rose-600">Refunds could not be loaded. Use refresh to try again.</p>}
-        {page && rows.length === 0 && <p className="text-xs text-slate-500 py-4 text-center">No refunds{filter ? ` with status ${STATUS_LABEL[filter]}` : ''}.</p>}
+        {page && rows.length === 0 && <p className="text-xs text-slate-500 py-4 text-center">No refunds{filters.values.status ? ` with status ${STATUS_LABEL[filters.values.status]}` : ''}.</p>}
         {rows.length > 0 && (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">

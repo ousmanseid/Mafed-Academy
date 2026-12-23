@@ -39,7 +39,7 @@ export default function BoardAccreditationPage() {
             Ministry of Education Accreditation & Regulatory Standing
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Ministry of Education institutional licensure and statutory condition audit — awaiting live standing data
+            Ministry of Education institutional licensure and statutory condition audit — no standing recorded yet
           </p>
         </div>
 
@@ -101,7 +101,7 @@ export default function BoardAccreditationPage() {
           </div>
           <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100">
             <span className="text-slate-400 text-[10px] uppercase font-bold block mb-1">Accreditation Tier</span>
-            <span className="font-bold text-slate-900">Awaiting live accreditation data</span>
+            <span className="font-bold text-slate-900">Not recorded yet</span>
           </div>
         </div>
       </Card>

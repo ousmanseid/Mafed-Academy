@@ -1,5 +1,6 @@
 'use client';
 
+import { StudentPicker } from './student-picker';
 import { GradeCoursePickerCell } from './history-course-picker';
 import React, { useState, useMemo } from 'react';
 import {
@@ -103,7 +104,6 @@ function prepareHistoricalRecords(records: HistoricalRecordBlock[]) {
 interface EnrollmentRegistrationModalProps {
   mode: 'APPLICANT' | 'DIRECT';
   applicant?: ReadyApplicationRow | null;
-  existingStudents: RegistrarStudentRow[];
   years: AcademicYearDto[];
   grades: GradeDto[];
   sections: SectionDto[];
@@ -133,7 +133,6 @@ interface EnrollmentRegistrationModalProps {
 export function EnrollmentRegistrationModal({
   mode,
   applicant,
-  existingStudents,
   years,
   grades: allGrades,
   sections,
@@ -157,7 +156,8 @@ export function EnrollmentRegistrationModal({
 
   // Direct Registration Identity Fields
   const [directStudentType, setDirectStudentType] = useState<'NEW' | 'EXISTING'>('NEW');
-  const [existingStudentId, setExistingStudentId] = useState('');
+  const [existingStudent, setExistingStudent] = useState<RegistrarStudentRow | null>(null);
+  const existingStudentId = existingStudent?.id ?? '';
   const [fullName, setFullName] = useState(applicant?.studentName || '');
   const [email, setEmail] = useState(applicant?.email || '');
   const [phone, setPhone] = useState(applicant?.phone || '');
@@ -265,9 +265,8 @@ export function EnrollmentRegistrationModal({
     ]);
   };
 
-  const handleExistingPick = (id: string) => {
-    setExistingStudentId(id);
-    const st = existingStudents.find((s) => s.id === id);
+  const handleExistingPick = (st: RegistrarStudentRow | null) => {
+    setExistingStudent(st);
     if (st) {
       setFullName(st.fullName);
       setEmail(st.email);
@@ -280,6 +279,10 @@ export function EnrollmentRegistrationModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+    if (mode === 'DIRECT' && directStudentType === 'EXISTING' && !existingStudent) {
+      setErrorMsg('Choose the existing student first.');
+      return;
+    }
     if (mode === 'DIRECT' && directStudentType === 'NEW' && (!fullName.trim() || !email.trim())) {
       setErrorMsg('Student full name and email are required to dispatch portal login credentials.');
       return;
@@ -493,20 +496,8 @@ export function EnrollmentRegistrationModal({
 
               {directStudentType === 'EXISTING' ? (
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">Select Existing Student</label>
-                  <select
-                    required
-                    value={existingStudentId}
-                    onChange={(e) => handleExistingPick(e.target.value)}
-                    className="w-full p-2.5 rounded-lg border border-slate-300 bg-white"
-                  >
-                    <option value="">-- Choose Student --</option>
-                    {existingStudents.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.studentCode} — {s.fullName} ({s.lifecycleStatus})
-                      </option>
-                    ))}
-                  </select>
+                  <span className="font-bold text-slate-700 block mb-1">Existing student</span>
+                  <StudentPicker label="Find the existing student" value={existingStudent} onPick={handleExistingPick} />
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

@@ -38,7 +38,7 @@ export default function AdministratorConsolePage() {
         >
           <Layers className="w-5 h-5 mx-auto text-stitch-primary group-hover:scale-110 transition-transform mb-1.5" />
           <span className="block text-xs font-bold text-slate-900">Master Data</span>
-          <span className="block text-[10px] text-slate-500 mt-0.5">MOD-02 Catalog</span>
+          <span className="block text-[10px] text-slate-500 mt-0.5">Subjects</span>
         </Link>
         <Link
           href="/admin/calendar"
@@ -54,7 +54,7 @@ export default function AdministratorConsolePage() {
         >
           <Clock className="w-5 h-5 mx-auto text-blue-600 group-hover:scale-110 transition-transform mb-1.5" />
           <span className="block text-xs font-bold text-slate-900">Timetables</span>
-          <span className="block text-[10px] text-slate-500 mt-0.5">MOD-04 Matrix</span>
+          <span className="block text-[10px] text-slate-500 mt-0.5">Schedules</span>
         </Link>
         <Link
           href="/admin/facilities"
@@ -70,7 +70,7 @@ export default function AdministratorConsolePage() {
         >
           <Megaphone className="w-5 h-5 mx-auto text-purple-600 group-hover:scale-110 transition-transform mb-1.5" />
           <span className="block text-xs font-bold text-slate-900">Notices</span>
-          <span className="block text-[10px] text-slate-500 mt-0.5">MOD-13 Dispatch</span>
+          <span className="block text-[10px] text-slate-500 mt-0.5">Notices</span>
         </Link>
         <Link
           href="/admin/assets"
@@ -118,7 +118,6 @@ export default function AdministratorConsolePage() {
           <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Published Notices</span>
           <div className="flex items-baseline justify-between mt-2">
             <span className="text-2xl font-extrabold text-slate-900 font-heading">{announcements.length}</span>
-            <span className="text-xs font-bold text-sky-600 bg-sky-50 px-2 py-0.5 rounded">MOD-13</span>
           </div>
           <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center gap-1">
             <BellRing className="w-3.5 h-3.5 text-slate-400" />

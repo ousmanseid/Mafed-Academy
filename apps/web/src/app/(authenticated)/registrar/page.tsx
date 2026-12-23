@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { Pager } from '@/components/academics/result-register';
+import React, { useRef, useState, useEffect, useCallback, useMemo } from 'react';
 import { toast, toastResult } from '@/lib/toast';
 import Link from 'next/link';
 import {
@@ -60,6 +61,8 @@ import {
   StudentProfileModal,
 } from '@/components/registrar/student-management-modals';
 
+const ROSTER_PAGE_SIZE = 25;
+
 export default function RegistrarConsolePage() {
   const [activeTab, setActiveTab] = useState<
     'PENDING_ENROLLMENTS' | 'ROSTER' | 'STRUCTURE' | 'RETURNING'
@@ -75,7 +78,7 @@ export default function RegistrarConsolePage() {
   const [isLoading, setIsLoading] = useState(false);
 
   // Live PostgreSQL State (hydrated from client snapshot when returning to dashboard)
-  const initialRegSnap = getCachedSnapshot<any>('/api/v1/registrar/enrollments');
+  const initialRegSnap = getCachedSnapshot<any>('/api/v1/registrar/enrollments?view=desk');
   const initialDeptSnap = getCachedSnapshot<any>('/api/v1/academics/departments');
   const [years, setYears] = useState<AcademicYearDto[]>(() => (initialRegSnap?.success && Array.isArray(initialRegSnap.academicYears) ? initialRegSnap.academicYears : []));
   const [grades, setGrades] = useState<GradeDto[]>(() => (initialRegSnap?.success && Array.isArray(initialRegSnap.grades) ? initialRegSnap.grades : []));
@@ -85,7 +88,12 @@ export default function RegistrarConsolePage() {
   const [subjects, setSubjects] = useState<SubjectDto[]>(() => (initialRegSnap?.success && Array.isArray(initialRegSnap.subjects) ? initialRegSnap.subjects : []));
   const [curricula, setCurricula] = useState<CurriculumItemDto[]>(() => (initialRegSnap?.success && Array.isArray(initialRegSnap.curricula) ? initialRegSnap.curricula : []));
   const [readyApplications, setReadyApplications] = useState<ReadyApplicationRow[]>(() => (initialRegSnap?.success && Array.isArray(initialRegSnap.readyApplications) ? initialRegSnap.readyApplications : []));
-  const [students, setStudents] = useState<RegistrarStudentRow[]>(() => (initialRegSnap?.success && Array.isArray(initialRegSnap.students) ? initialRegSnap.students : []));
+  const [studentCounts, setStudentCounts] = useState<{ total: number; active: number } | null>(() => initialRegSnap?.studentCounts ?? null);
+  // The roster tab shows one page at a time, searched and filtered in the database.
+  const [roster, setRoster] = useState<{ students: RegistrarStudentRow[]; total: number } | null>(null);
+  const [rosterPage, setRosterPage] = useState(1);
+  const [rosterError, setRosterError] = useState(false);
+  const rosterSeq = useRef(0);
   const [assigningStudentId, setAssigningStudentId] = useState<string | null>(null);
   const [withdrawing, setWithdrawing] = useState(false);
 
@@ -126,11 +134,11 @@ export default function RegistrarConsolePage() {
   const [isResending, setIsResending] = useState(false);
 
   const loadRegistrarData = useCallback(async (silent = false, force = silent) => {
-    if (!silent && !getCachedSnapshot('/api/v1/registrar/enrollments')) setIsLoading(true);
+    if (!silent && !getCachedSnapshot('/api/v1/registrar/enrollments?view=desk')) setIsLoading(true);
     try {
       if (force) expireClientCache('/api/v1/registrar/enrollments');
       const [regOut, deptOut] = await Promise.all([
-        cachedJsonFetch<any>('/api/v1/registrar/enrollments', { ttlMs: 15_000, force }).catch(() => null),
+        cachedJsonFetch<any>('/api/v1/registrar/enrollments?view=desk', { ttlMs: 15_000, force }).catch(() => null),
         cachedJsonFetch<any>('/api/v1/academics/departments', { ttlMs: 60_000, force }).catch(() => null),
       ]);
       const regRes = regOut?.ok ? regOut.data : null;
@@ -144,7 +152,7 @@ export default function RegistrarConsolePage() {
         if (Array.isArray(regRes.subjects)) setSubjects(regRes.subjects);
         if (Array.isArray(regRes.curricula)) setCurricula(regRes.curricula);
         if (Array.isArray(regRes.readyApplications)) setReadyApplications(regRes.readyApplications);
-        if (Array.isArray(regRes.students)) setStudents(regRes.students);
+        if (regRes.studentCounts) setStudentCounts(regRes.studentCounts);
       }
       if (Array.isArray(deptRes?.data)) setDepartments(deptRes.data);
       else if (Array.isArray(deptRes)) setDepartments(deptRes);
@@ -157,8 +165,41 @@ export default function RegistrarConsolePage() {
     void loadRegistrarData();
   }, [loadRegistrarData]);
 
+  const rosterUrl = useMemo(() => {
+    const q = new URLSearchParams({ view: 'roster', page: String(rosterPage), pageSize: String(ROSTER_PAGE_SIZE) });
+    if (searchQuery.trim()) q.set('q', searchQuery.trim());
+    if (yearFilter !== 'ALL') q.set('academicYearId', yearFilter);
+    if (gradeFilter !== 'ALL') q.set('gradeId', gradeFilter);
+    if (sectionFilter !== 'ALL') q.set('sectionId', sectionFilter);
+    if (statusFilter !== 'ALL') q.set('registrationStatus', statusFilter);
+    if (modeFilter !== 'ALL') q.set('accountManagementMode', modeFilter);
+    return `/api/v1/registrar/students?${q}`;
+  }, [rosterPage, searchQuery, yearFilter, gradeFilter, sectionFilter, statusFilter, modeFilter]);
+  useEffect(() => setRosterPage(1), [searchQuery, yearFilter, gradeFilter, sectionFilter, statusFilter, modeFilter]);
+
+  const loadRoster = useCallback(async (force = false) => {
+    const mine = ++rosterSeq.current;
+    if (force) expireClientCache('/api/v1/registrar/students');
+    const res = await cachedJsonFetch<any>(rosterUrl, { ttlMs: 15_000, force }).catch(() => null);
+    if (mine !== rosterSeq.current) return; // a later search or filter has priority
+    const ok = Boolean(res?.ok && res.data?.success);
+    setRosterError(!ok);
+    if (ok) setRoster({ students: res!.data.students, total: res!.data.total });
+  }, [rosterUrl]);
+
+  useEffect(() => {
+    if (activeTab !== 'ROSTER') return;
+    const timer = setTimeout(() => void loadRoster(), searchQuery ? 250 : 0);
+    return () => clearTimeout(timer);
+  }, [activeTab, loadRoster, searchQuery]);
+
+  /** After a change: the queue and counts, and the roster page when it is open. */
+  const refreshAll = useCallback(async () => {
+    await Promise.all([loadRegistrarData(true), activeTab === 'ROSTER' ? loadRoster(true) : expireClientCache('/api/v1/registrar/students')]);
+  }, [loadRegistrarData, loadRoster, activeTab]);
+
   useRealtimeSync(['registrar', 'admissions', 'finance', 'students'], () => {
-    void loadRegistrarData(true);
+    void refreshAll();
   });
 
   const handleCopyUsername = () => {
@@ -199,7 +240,7 @@ export default function RegistrarConsolePage() {
             ? `Portal credentials email dispatched to ${d.toEmail || identifier}.`
             : `Credential delivery failed for ${identifier}: ${d.credentialsDeliveryStatus || d.emailStatus || 'unknown'}${d.emailError ? ` (${d.emailError})` : ''}`,
         );
-        await loadRegistrarData(true);
+        await refreshAll();
       } else {
         toast.error(`${extractApiError(json, 'Could not resend credentials')}`);
       }
@@ -221,7 +262,7 @@ export default function RegistrarConsolePage() {
       const json = await res.json().catch(() => null);
       if (res.ok && json?.success !== false) {
         toast.success('Student section assignment saved.');
-        await loadRegistrarData(true);
+        await refreshAll();
       } else {
         toast.error(`${extractApiError(json, 'Failed to assign section')}`);
       }
@@ -254,7 +295,7 @@ export default function RegistrarConsolePage() {
         );
         setWithdrawStudentTarget(null);
         setWithdrawReason('');
-        await loadRegistrarData(true);
+        await refreshAll();
       } else {
         toast.error(`${extractApiError(json, 'Failed to withdraw student')}`);
       }
@@ -267,41 +308,7 @@ export default function RegistrarConsolePage() {
     () => readyApplications.filter((a) => a.status === 'PaymentVerified'),
     [readyApplications],
   );
-  const activeStudentsCount = useMemo(
-    () => students.filter((s) => s.lifecycleStatus === 'Active').length,
-    [students],
-  );
-
-  const filteredStudents = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return students.filter((s) => {
-      const matchesSearch =
-        !q ||
-        s.fullName.toLowerCase().includes(q) ||
-        s.studentCode.toLowerCase().includes(q) ||
-        s.email.toLowerCase().includes(q) ||
-        s.phone.toLowerCase().includes(q) ||
-        s.username.toLowerCase().includes(q) ||
-        (s.latestEnrollment?.sectionName || '').toLowerCase().includes(q);
-      if (!matchesSearch) return false;
-      if (yearFilter !== 'ALL' && !s.enrollments?.some((e) => e.academicYearId === yearFilter)) {
-        return false;
-      }
-      if (gradeFilter !== 'ALL' && !s.enrollments?.some((e) => e.gradeId === gradeFilter || e.gradeName === gradeFilter)) {
-        return false;
-      }
-      if (sectionFilter !== 'ALL' && !s.enrollments?.some((e) => e.sectionId === sectionFilter)) {
-        return false;
-      }
-      if (statusFilter !== 'ALL' && s.lifecycleStatus !== statusFilter) {
-        return false;
-      }
-      if (modeFilter !== 'ALL' && (s.accountManagementMode || 'Self') !== modeFilter) {
-        return false;
-      }
-      return true;
-    });
-  }, [students, searchQuery, yearFilter, gradeFilter, sectionFilter, statusFilter, modeFilter]);
+  const rosterStudents = roster?.students ?? [];
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
@@ -456,8 +463,8 @@ export default function RegistrarConsolePage() {
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-emerald-200 text-xs">
             <span className={enrollmentResult.emailSent === false ? 'text-amber-900 font-medium' : 'text-emerald-900'}>
               {enrollmentResult.emailSent === false
-                ? `Student account created, but email delivery failed for ${enrollmentResult.recipientEmail}${enrollmentResult.emailError ? ` (${enrollmentResult.emailError})` : ''}. Use Resend Portal Email after checking SMTP.`
-                : `Login credentials & password-change enforcement accepted by mail server for ${enrollmentResult.recipientEmail}. Plaintext credentials are never stored in PostgreSQL.`}
+                ? `Student account created, but email delivery failed for ${enrollmentResult.recipientEmail}${enrollmentResult.emailError ? ` (${enrollmentResult.emailError})` : ''}. Check the address, then use Resend Portal Email.`
+                : `The sign-in details were handed to the mail server for ${enrollmentResult.recipientEmail}. The student chooses a new password at first sign-in.`}
             </span>
             <Button
               size="sm"
@@ -497,7 +504,7 @@ export default function RegistrarConsolePage() {
           }`}
         >
           <Users className="w-4 h-4" />
-          <span>Official Student Registration Roster ({activeStudentsCount} Active / {students.length} Total)</span>
+          <span>Students {studentCounts ? `(${studentCounts.active} Active / ${studentCounts.total} Total)` : ''}</span>
         </button>
 
         <button
@@ -534,10 +541,10 @@ export default function RegistrarConsolePage() {
             <div>
               <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 font-heading">
                 <FileCheck className="w-4 h-4 text-stitch-gold-700" />
-                Step 4 — Official Registration &amp; Credential Minting Queue
+                Applications ready for registration
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                Applications verified by Admissions and Finance. Complete grade, section, subjects, and historical records to mint permanent Student ID and send portal credentials.
+                Applications verified by Admissions and Finance. Choose the grade, section and subjects to register the student. This creates the student ID and sends the sign-in details.
               </p>
             </div>
             <Badge variant="neutral" className="bg-sky-50 text-sky-800 border-sky-300 text-xs">
@@ -618,7 +625,7 @@ export default function RegistrarConsolePage() {
                             }
                             className="bg-[#0B1843] hover:bg-[#07102E] text-white text-xs font-semibold px-3 py-1"
                           >
-                            <Key className="w-3.5 h-3.5 mr-1" /> Register &amp; Mint ID
+                            <Key className="w-3.5 h-3.5 mr-1" /> Register student
                           </Button>
                         </div>
                       </td>
@@ -636,7 +643,7 @@ export default function RegistrarConsolePage() {
         <Card className="p-6 bg-white border-stitch-border space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <h3 className="text-sm font-bold text-slate-900">
-              Official Student Registration Roster (MOD-04)
+              Student registration
             </h3>
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <div className="relative">
@@ -712,19 +719,19 @@ export default function RegistrarConsolePage() {
                   <th className="py-2.5 px-3">Student ID</th>
                   <th className="py-2.5 px-3">Name &amp; Username</th>
                   <th className="py-2.5 px-3">Grade / Section</th>
-                  <th className="py-2.5 px-3">Lifecycle &amp; Email</th>
+                  <th className="py-2.5 px-3">Status &amp; Email</th>
                   <th className="py-2.5 px-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredStudents.length === 0 ? (
+                {rosterStudents.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="py-8 text-center text-slate-400">
-                      No registered students found matching criteria.
+                      {rosterError ? 'The students could not be loaded.' : roster ? 'No registered students found matching criteria.' : 'Loading students…'}
                     </td>
                   </tr>
                 ) : (
-                  filteredStudents.map((st) => {
+                  rosterStudents.map((st) => {
                     const gradeSecs = sections.filter(
                       (s) => !st.latestEnrollment?.gradeId || s.gradeId === st.latestEnrollment.gradeId,
                     );
@@ -834,6 +841,9 @@ export default function RegistrarConsolePage() {
               </tbody>
             </table>
           </div>
+          {roster && roster.total > ROSTER_PAGE_SIZE && (
+            <Pager page={rosterPage} pages={Math.ceil(roster.total / ROSTER_PAGE_SIZE)} total={roster.total} pageSize={ROSTER_PAGE_SIZE} onPage={setRosterPage} />
+          )}
         </Card>
       )}
 
@@ -847,7 +857,7 @@ export default function RegistrarConsolePage() {
           departments={departments}
           subjects={subjects}
           curricula={curricula}
-          onRefresh={() => loadRegistrarData(true)}
+          onRefresh={() => refreshAll()}
           onNotice={notify}
         />
       )}
@@ -860,7 +870,7 @@ export default function RegistrarConsolePage() {
           sections={sections}
           streams={streams}
           onNotice={notify}
-          onRefreshRoster={() => loadRegistrarData(true)}
+          onRefreshRoster={() => refreshAll()}
         />
       )}
 
@@ -869,7 +879,6 @@ export default function RegistrarConsolePage() {
         <EnrollmentRegistrationModal
           mode={enrollModalState.mode}
           applicant={enrollModalState.applicant}
-          existingStudents={students}
           years={years}
           grades={grades}
           sections={sections}
@@ -879,7 +888,7 @@ export default function RegistrarConsolePage() {
           onSuccess={(res) => {
             setEnrollmentResult(res);
             setEnrollModalState(null);
-            void loadRegistrarData(true);
+            void refreshAll();
           }}
         />
       )}
@@ -889,7 +898,7 @@ export default function RegistrarConsolePage() {
           onClose={() => setExcelModalOpen(false)}
           onImported={async (msg) => {
             notify(msg);
-            await loadRegistrarData(true);
+            await refreshAll();
           }}
         />
       )}
@@ -900,7 +909,7 @@ export default function RegistrarConsolePage() {
           years={years}
           grades={grades}
           onClose={() => setRecordsStudentId(null)}
-          onSaved={() => loadRegistrarData(true)}
+          onSaved={() => refreshAll()}
         />
       )}
 
@@ -933,7 +942,7 @@ export default function RegistrarConsolePage() {
           onSuccess={(msg) => {
             setEditStudent(null);
             notify(msg);
-            void loadRegistrarData(true);
+            void refreshAll();
           }}
         />
       )}
@@ -950,7 +959,7 @@ export default function RegistrarConsolePage() {
           onSuccess={(msg) => {
             setAddYearStudent(null);
             notify(msg);
-            void loadRegistrarData(true);
+            void refreshAll();
           }}
         />
       )}

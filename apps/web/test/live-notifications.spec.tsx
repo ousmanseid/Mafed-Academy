@@ -103,13 +103,13 @@ describe('Notification drawer', () => {
     window.addEventListener(NOTIFICATIONS_CHANGED_EVENT, bell);
     await render(<NotificationDrawer isOpen onClose={() => undefined} />);
     await settle(10);
-    const item = host!.querySelector('[aria-label^="Mark"]') as HTMLElement;
+    const item = document.body.querySelector('[aria-label^="Mark"]') as HTMLElement;
     expect(item).toBeTruthy();
     await act(async () => { item.click(); });
     await settle(10);
     expect(posts).toEqual(['/api/v1/notifications/n1/read']);
     expect(bell).toHaveBeenCalledTimes(1);
-    expect(host!.querySelector('[aria-label^="Mark"]')).toBeNull();
+    expect(document.body.querySelector('[aria-label^="Mark"]')).toBeNull();
     window.removeEventListener(NOTIFICATIONS_CHANGED_EVENT, bell);
   });
 
@@ -119,9 +119,9 @@ describe('Notification drawer', () => {
     stubNotifications(list);
     await render(<NotificationDrawer isOpen onClose={() => undefined} />);
     await settle(10);
-    expect(host!.textContent).toContain('No notifications');
+    expect(document.body.textContent).toContain('No notifications');
     list.push({ id: 'n2', category: 'Academic', title: 'New results', body: 'Semester 1', readAt: null, createdAt: new Date().toISOString() });
     await emit('notifications');
-    expect(host!.textContent).toContain('New results');
+    expect(document.body.textContent).toContain('New results');
   });
 });

@@ -60,6 +60,11 @@ export interface IssuedDigitalCardResult {
   };
 }
 
+/** Address in the card's QR code. The code after the dot proves the card is genuine; the serial alone is guessable. */
+export function cardVerifyPath(card: { cardSerial: string; qrTokenHash: string }): string {
+  return `/verify/id-card/${encodeURIComponent(`${card.cardSerial}.${card.qrTokenHash.slice(0, 16)}`)}`;
+}
+
 /**
  * Enterprise Digital Student ID Card Service (MOD-14, FR-023, TC-064, TC-065)
  * Source Authority: ARCHITECTURE.md, FR-023, TC-064, TC-065, TBD-19
@@ -161,7 +166,7 @@ export class DigitalStudentCardService {
         cardSerial: existingActiveCard.cardSerial,
         qrTokenHash: existingActiveCard.qrTokenHash,
         qrPayload,
-        verifyUrl: `/verify/id-card/${encodeURIComponent(existingActiveCard.cardSerial)}`,
+        verifyUrl: cardVerifyPath(existingActiveCard),
         status: existingActiveCard.status,
         issuedAt: existingActiveCard.issuedAt,
         validUntil: existingActiveCard.validUntil ?? null,
@@ -244,7 +249,7 @@ export class DigitalStudentCardService {
         cardSerial: card.cardSerial,
         qrTokenHash: card.qrTokenHash,
         qrPayload,
-        verifyUrl: `/verify/id-card/${encodeURIComponent(card.cardSerial)}`,
+        verifyUrl: cardVerifyPath(card),
         status: card.status,
         issuedAt: card.issuedAt,
         validUntil,
@@ -387,7 +392,7 @@ export class DigitalStudentCardService {
         cardSerial: card.cardSerial,
         qrTokenHash: card.qrTokenHash,
         qrPayload,
-        verifyUrl: `/verify/id-card/${encodeURIComponent(card.cardSerial)}`,
+        verifyUrl: cardVerifyPath(card),
         status: card.status,
         issuedAt: card.issuedAt,
         validUntil,
@@ -493,7 +498,7 @@ export class DigitalStudentCardService {
                 id: latestCard.id,
                 cardSerial: latestCard.cardSerial,
                 qrTokenHash: latestCard.qrTokenHash,
-                verifyUrl: `/verify/id-card/${encodeURIComponent(latestCard.cardSerial)}`,
+                verifyUrl: cardVerifyPath(latestCard),
                 status: latestCard.status,
                 issuedAt: latestCard.issuedAt,
                 validUntil: latestCard.validUntil,
@@ -563,7 +568,9 @@ export class DigitalStudentCardService {
   /**
    * Verify digital ID card validity and authenticity (TC-065)
    */
-  async verifyDigitalCard(cardSerial: string, tokenHashPrefix?: string): Promise<DigitalCardVerificationResult> {
+  async verifyDigitalCard(serialOrQrValue: string, tokenHashPrefix?: string): Promise<DigitalCardVerificationResult> {
+    // The QR code holds "<serial>.<code>" (see cardVerifyPath).
+    const [cardSerial = '', codeFromQr] = serialOrQrValue.trim().split('.', 2);
     const card = await this.prisma.digitalIdCard.findUnique({
       where: { cardSerial },
     });
@@ -583,11 +590,18 @@ export class DigitalStudentCardService {
 
     // The QR code carries the first 16 hex characters of the token hash. Card serials are
     // sequential, so the serial alone must never reveal who holds the card: the prefix is required.
-    const prefix = String(tokenHashPrefix ?? '').trim().toLowerCase();
+    const prefix = String(tokenHashPrefix || codeFromQr || '').trim().toLowerCase();
+    if (!prefix) {
+      return {
+        valid: false,
+        message: 'Scan the QR code on the card to check it. The card number alone does not prove that a card is genuine.',
+        cardSerial: card.cardSerial,
+      };
+    }
     if (prefix.length < 16 || !card.qrTokenHash.toLowerCase().startsWith(prefix)) {
       return {
         valid: false,
-        message: 'Cryptographic token hash verification failed. Tampered or counterfeit QR code.',
+        message: 'This code does not belong to a genuine card. The card may be a copy or may have been changed.',
         cardSerial: card.cardSerial,
       };
     }

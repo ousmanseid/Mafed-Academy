@@ -1,5 +1,6 @@
 'use client';
 
+import { sectionLabel } from '@/lib/display-text';
 import React, { useState } from 'react';
 import {
   Calendar as CalendarIcon,
@@ -53,7 +54,7 @@ export default function StudentTimetablePage() {
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
             {profile.grade && /^grade/i.test(profile.grade) ? profile.grade : profile.grade ? `Grade ${profile.grade}` : ''}
-            {profile.section ? ` · Section ${profile.section}` : ''}
+            {profile.section ? ` · ${sectionLabel(profile.section)}` : ''}
             {profile.stream ? ` · ${profile.stream}` : ''}
             {profile.homeroomTeacher ? ` · Homeroom: ${profile.homeroomTeacher}` : ''}
           </p>

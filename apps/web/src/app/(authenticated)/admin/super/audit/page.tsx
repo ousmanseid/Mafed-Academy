@@ -7,6 +7,8 @@ import { Card } from '@/components/ui/card';
 import { toast } from '@/lib/toast';
 import { showThenRefresh } from '@/lib/client-cache';
 import { downloadCsv } from '@/lib/export-csv';
+import { ipText } from '@/lib/ip-display';
+import { IpAddress } from '@/components/consoles/super-admin/ip-address';
 
 interface AuditRow {
   id: string;
@@ -108,7 +110,7 @@ export default function ForensicAuditTrailPage() {
         r.targetLabel ?? '',
         r.targetId ?? '',
         r.summary ?? '',
-        r.ipAddress ?? '',
+        ipText(r.ipAddress),
       ]),
     );
     toast.success(`Exported ${rows.length} audit rows.`);
@@ -197,7 +199,7 @@ export default function ForensicAuditTrailPage() {
                       <div className="text-[10px] text-slate-400 font-mono">{log.targetId ?? ''}</div>
                     </td>
                     <td className="p-3 text-slate-700 max-w-xs truncate">{log.summary ?? '—'}</td>
-                    <td className="p-3 font-mono text-[11px] text-slate-600">{log.ipAddress ?? '—'}</td>
+                    <td className="p-3 font-mono text-[11px] text-slate-600"><IpAddress value={log.ipAddress} /></td>
                   </tr>
                 ))
               )}
@@ -242,7 +244,7 @@ export default function ForensicAuditTrailPage() {
               <dt className="text-slate-500">Reason</dt>
               <dd>{detail.reason ?? '—'}</dd>
               <dt className="text-slate-500">IP address</dt>
-              <dd className="font-mono">{detail.ipAddress ?? '—'}</dd>
+              <dd><IpAddress value={detail.ipAddress} /></dd>
               <dt className="text-slate-500">Audit row</dt>
               <dd className="font-mono break-all">{detail.id}</dd>
             </dl>

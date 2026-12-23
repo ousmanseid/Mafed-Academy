@@ -88,33 +88,4 @@ describe('SystemHealthService (MOD-16, INT-13, SC-32)', () => {
     expect(ready.status).toBe('DOWN');
     expect(ready.checks.database.status).toBe('DOWN');
   });
-
-  it('records verified disaster recovery rehearsal and logs audit (SC-32)', async () => {
-    mockPrisma.backupRecord.findUnique.mockResolvedValue({
-      id: 'bak-100',
-      sha256Checksum: 'abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890',
-    });
-
-    mockPrisma.backupRecord.update.mockImplementation(async ({ data }: any) => ({
-      id: 'bak-100',
-      status: data.status,
-      restoreVerifiedAt: data.restoreVerifiedAt,
-    }));
-
-    const result = await service.recordBackupRehearsal(
-      'bak-100',
-      'it-admin-1',
-      'Stage database dry-run restoration passed successfully',
-    );
-
-    expect(result.status).toBe('Verified');
-    expect(result.restoreVerifiedAt).toBeInstanceOf(Date);
-    expect(mockAudit.log).toHaveBeenCalledWith(
-      expect.objectContaining({
-        action: 'DISASTER_RECOVERY_REHEARSAL_VERIFIED',
-        entityId: 'bak-100',
-      }),
-      expect.anything(),
-    );
-  });
 });

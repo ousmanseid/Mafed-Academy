@@ -118,7 +118,8 @@ describe('DigitalStudentCardService (MOD-14, FR-023, TC-064, TC-065)', () => {
     });
 
     // The QR code carries the first 16 hex characters of the token hash.
-    const verification = await service.verifyDigitalCard('MAFED-ID-2026-000008', 'abcdef0123456789');
+    // The value the card's own QR code holds.
+    const verification = await service.verifyDigitalCard('MAFED-ID-2026-000008.abcdef0123456789');
 
     expect(verification.valid).toBe(true);
     expect(verification.studentName).toBe('Bethlehem Tefera');
@@ -141,6 +142,7 @@ describe('DigitalStudentCardService (MOD-14, FR-023, TC-064, TC-065)', () => {
       expect(verification.valid).toBe(false);
       expect(verification.studentName).toBeUndefined();
     }
+    expect((await service.verifyDigitalCard('MAFED-ID-2026-000008.ffffffffffffffff')).valid).toBe(false);
     expect(mockPrisma.studentEnrollment.findUnique).not.toHaveBeenCalled();
   });
 

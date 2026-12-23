@@ -1,5 +1,6 @@
 'use client';
 
+import { promptDialog } from '@/components/ui/confirm-dialog';
 import React, { useState, useEffect, useCallback } from 'react';
 import { toast } from '@/lib/toast';
 import Link from 'next/link';
@@ -77,7 +78,7 @@ export default function RegistrarGuardiansPage() {
     () => getCachedSnapshot<any>(GUARDIANS_SNAPSHOT_URL)?.guardians || [],
   );
   const [students, setStudents] = useState<RegistrarStudentRow[]>(
-    () => getCachedSnapshot<any>('/api/v1/registrar/students')?.students || [],
+    () => getCachedSnapshot<any>('/api/v1/registrar/students?view=roster&page=1&pageSize=300')?.students || [],
   );
 
   const [isLoading, setIsLoading] = useState(
@@ -151,7 +152,7 @@ export default function RegistrarGuardiansPage() {
   const needsStudents = activeTab === 'LINK_BUILDER' || createGuardianOpen;
   useEffect(() => {
     if (!needsStudents || students.length > 0) return;
-    cachedJsonFetch<any>('/api/v1/registrar/students', { ttlMs: 30_000 })
+    cachedJsonFetch<any>('/api/v1/registrar/students?view=roster&page=1&pageSize=300', { ttlMs: 30_000 })
       .then((sOut) => {
         if (sOut.ok && sOut.data?.success) {
           setStudents(sOut.data.students || []);
@@ -206,7 +207,7 @@ export default function RegistrarGuardiansPage() {
       }
       toast.success(
         decision === 'Verified'
-          ? 'Guardian relationship verified in PostgreSQL. IC-04 Portal access unlocked according to permissions.'
+          ? 'The guardian is verified and can now see what you allowed.'
           : decision === 'MoreDocumentsRequested'
           ? 'Requested additional supporting legal documents from guardian.'
           : 'Guardian relationship request rejected with recorded audit reason.',
@@ -389,10 +390,15 @@ export default function RegistrarGuardiansPage() {
   };
 
   const handleDeactivateLink = async (link: GuardianLinkRow) => {
-    const reason = window.prompt(
-      `Enter reason for deactivating/unlinking ${link.guardianName} from ${link.studentName}:`,
-      'Guardianship link deactivated by Registrar',
-    );
+    const reason = await promptDialog({
+      title: `Unlink ${link.guardianName}?`,
+      message: `${link.guardianName} will no longer see the information of ${link.studentName}.`,
+      label: 'Reason',
+      required: true,
+      minLength: 5,
+      confirmLabel: 'Unlink guardian',
+      tone: 'danger',
+    });
     if (!reason || reason.trim().length < 5) return;
     setBusyKey(`deactivate-${link.id}`);
     try {
@@ -465,7 +471,7 @@ export default function RegistrarGuardiansPage() {
         <div>
           <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
             <UserCheck className="w-4 h-4" />
-            <span>Guardian Registry, Linking &amp; Verification · IC-03, IC-04</span>
+            <span>Guardians</span>
           </div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
             Guardian &amp; Ward Linking Verification
@@ -487,7 +493,7 @@ export default function RegistrarGuardiansPage() {
 
       <PrivilegeBanner
         actorCode={ActorCode.ACT_04}
-        customNotice="Registrar Authority: Independent Guardian provisioning, activation emails, multi-student linking, primary contact designation, and IC-04 custody clearance."
+        customNotice="Registrar Authority: Independent Guardian provisioning, activation emails, multi-student linking, primary contact designation, and custody clearance."
       />
 
       {/* Live Stats Strip */}
@@ -575,7 +581,7 @@ export default function RegistrarGuardiansPage() {
 
             {pendingLinks.length === 0 ? (
               <div className="py-8 text-center text-slate-400 text-xs">
-                No pending guardian verification requests in PostgreSQL.
+                No guardian requests are waiting for verification.
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -732,7 +738,7 @@ export default function RegistrarGuardiansPage() {
           <div className="flex items-center justify-between pb-3 border-b border-slate-100">
             <div>
               <h3 className="text-sm font-bold text-slate-900">Guardian Account Registry</h3>
-              <p className="text-slate-500">Independent guardian accounts synced with PostgreSQL &amp; Nodemailer SMTP</p>
+              <p className="text-slate-500">Guardian accounts and the students linked to them</p>
             </div>
             <Button size="sm" onClick={openNewGuardianModal} className="bg-[#0B1843] text-white font-bold">
               <PlusCircle className="w-3.5 h-3.5 mr-1" /> Add Guardian
@@ -1096,7 +1102,7 @@ export default function RegistrarGuardiansPage() {
             )}
 
             <div className="p-3 bg-blue-50 border border-blue-200 rounded-xl space-y-2">
-              <strong className="text-blue-950 block">IC-04 Access Permissions Granted on Approval:</strong>
+              <strong className="text-blue-950 block">What the guardian may see after approval:</strong>
               <div className="flex flex-wrap gap-4">
                 <label className="flex items-center gap-1.5 cursor-pointer">
                   <input type="checkbox" checked={grantAcademic} onChange={(e) => setGrantAcademic(e.target.checked)} />
@@ -1104,7 +1110,7 @@ export default function RegistrarGuardiansPage() {
                 </label>
                 <label className="flex items-center gap-1.5 cursor-pointer">
                   <input type="checkbox" checked={grantFinancial} onChange={(e) => setGrantFinancial(e.target.checked)} />
-                  <span>Financial Ledgers &amp; Invoices</span>
+                  <span>Fees and invoices</span>
                 </label>
                 <label className="flex items-center gap-1.5 cursor-pointer">
                   <input type="checkbox" checked={grantNotifications} onChange={(e) => setGrantNotifications(e.target.checked)} />

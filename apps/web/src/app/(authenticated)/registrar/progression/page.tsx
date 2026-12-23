@@ -28,6 +28,7 @@ import { Input } from '@/components/ui/input';
 import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { toast } from '@/lib/toast';
+import { BulkProgressionDialog } from '@/components/registrar/bulk-progression-dialog';
 
 type ProgressionTab = 'ELIGIBLE' | 'FAILED' | 'PENDING';
 
@@ -91,7 +92,6 @@ interface ProgressionDecisionRow {
   passingThresholdUsed: number;
   supplementaryApplied: boolean;
   failedSubjects: Array<{ subjectId: string; code: string; name: string; annualAverage: number | null }>;
-  calculationDetails: CalculationSubjectRow[];
   blockingReasons: string[];
   evaluatedAt: string | null;
   progressionEnrollmentId: string | null;
@@ -180,6 +180,16 @@ export default function RegistrarProgressionPage() {
 
   // Detail modal
   const [detailRow, setDetailRow] = useState<ProgressionDecisionRow | null>(null);
+  const [detailSubjects, setDetailSubjects] = useState<CalculationSubjectRow[] | null>(null);
+  const openDetail = async (row: ProgressionDecisionRow) => {
+    setDetailRow(row);
+    setDetailSubjects(null);
+    const res = await fetch(`/api/v1/registrar/progression/decisions/${encodeURIComponent(row.id)}`, { credentials: 'include' }).catch(() => null);
+    const body = await res?.json().catch(() => null);
+    const list = body?.data?.calculationDetailsJson ?? body?.data?.decision?.calculationDetailsJson;
+    if (!res?.ok) toast.error(body?.error?.message || 'The subject results could not be loaded.');
+    setDetailSubjects(Array.isArray(list) ? list : []);
+  };
 
   // Promote modal
   const [promoteRow, setPromoteRow] = useState<ProgressionDecisionRow | null>(null);
@@ -410,7 +420,7 @@ export default function RegistrarProgressionPage() {
         }),
       });
       const body = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(body?.error?.message || body?.message || 'Repeating registration failed.');
+      if (!res.ok) throw new Error(body?.error?.message || body?.message || 'The student could not be registered to repeat this grade.');
       toast.success(`${repeatRow.studentName} registered to repeat ${repeatRow.gradeName}.`);
       setRepeatRow(null);
       await loadWorkspace();
@@ -523,6 +533,18 @@ export default function RegistrarProgressionPage() {
         : workspace?.pendingResults ?? [];
   const drawnRows = useProgressiveRows(rowsToShow);
 
+  // Bulk confirmation: students whose promotion (or repeating) can be confirmed right now.
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [bulkStudents, setBulkStudents] = useState<ProgressionDecisionRow[] | null>(null);
+  const canSelect = (r: ProgressionDecisionRow) =>
+    !r.progressionEnrollmentId &&
+    (tab === 'ELIGIBLE' ? r.status === 'Passed' : tab === 'FAILED' ? r.status === 'Failed' : false);
+  const selectable = rowsToShow.filter(canSelect);
+  const chosen = selectable.filter((r) => selected.has(r.id));
+  const allChosen = selectable.length > 0 && chosen.length === selectable.length;
+  useEffect(() => setSelected(new Set()), [tab, academicYearId, gradeId, sectionId, debouncedSearch]);
+  const sourceGrade = workspace?.grades.find((g) => g.id === (gradeId || workspace.selectedGradeId)) ?? null;
+
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
       {/* Header */}
@@ -574,7 +596,7 @@ export default function RegistrarProgressionPage() {
 
       <PrivilegeBanner
         actorCode={ActorCode.ACT_04}
-        customNotice="MAFED Grades 9–12 Pass Rule: A student passes only after both Semester 1 and Semester 2 official results are published AND Mathematics ≥ 50% and Overall Annual Average ≥ 50%. Missing marks are never treated as zero."
+        customNotice="MAFED Grades 9–12 Pass Rule: A student passes only after both Semester 1 and Semester 2 official results are published and the English average, the Mathematics average and the overall average are each at least 50%. Missing marks are never treated as zero."
       />
 
       {/* Supplementary Governance Banner */}
@@ -736,6 +758,41 @@ export default function RegistrarProgressionPage() {
         </button>
       </div>
 
+      {selectable.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs">
+          <label className="inline-flex cursor-pointer items-center gap-2 font-semibold text-slate-800">
+            <input
+              type="checkbox"
+              className="h-4 w-4 accent-[#0B1843]"
+              checked={allChosen}
+              ref={(el) => { if (el) el.indeterminate = chosen.length > 0 && !allChosen; }}
+              onChange={() => setSelected(allChosen ? new Set() : new Set(selectable.map((r) => r.id)))}
+            />
+            Select all {selectable.length} {tab === 'ELIGIBLE' ? 'eligible students' : 'students who repeat'}
+          </label>
+          <span className="flex items-center gap-3">
+            <span role="status" className="text-slate-600">{chosen.length} selected</span>
+            <Button size="sm" disabled={chosen.length === 0} onClick={() => setBulkStudents(chosen)} className="bg-[#0B1843] text-white text-xs font-bold">
+              {tab === 'FAILED' ? 'Repeat this grade' : sourceGrade && sourceGrade.gradeNumber >= 12 ? 'Confirm graduation' : 'Confirm promotion'}
+            </Button>
+          </span>
+        </div>
+      )}
+
+      {bulkStudents && sourceGrade && workspace && (
+        <BulkProgressionDialog
+          action={tab === 'FAILED' ? 'repeat' : 'promote'}
+          students={bulkStudents}
+          sourceGradeName={sourceGrade.name}
+          targetGrade={tab === 'FAILED' ? sourceGrade : workspace.nextGrade}
+          years={workspace.targetAcademicYears}
+          sections={workspace.targetSections}
+          streams={workspace.streams}
+          onClose={() => { setBulkStudents(null); setSelected(new Set()); }}
+          onDone={() => void loadWorkspace()}
+        />
+      )}
+
       {/* Table */}
       <Card className="bg-white border-stitch-border overflow-x-auto">
         {loading && !workspace ? (
@@ -781,10 +838,12 @@ export default function RegistrarProgressionPage() {
           <table className="w-full text-left border-collapse min-w-[920px] text-xs">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold uppercase text-slate-500 tracking-wider">
+                {selectable.length > 0 && <th className="py-3 pl-4 w-8"><span className="sr-only">Select</span></th>}
                 <th className="py-3 px-4">Student</th>
                 <th className="py-3 px-3">Grade / Section</th>
-                <th className="py-3 px-3 text-center">Math Avg</th>
-                <th className="py-3 px-3 text-center">Overall Avg</th>
+                <th className="py-3 px-3 text-center">English average</th>
+                <th className="py-3 px-3 text-center">Mathematics average</th>
+                <th className="py-3 px-3 text-center">Overall average</th>
                 <th className="py-3 px-3">
                   {tab === 'FAILED' ? 'Failed Subjects & Supp. Status' : tab === 'PENDING' ? 'Blocking Reasons' : 'Decision & Placement'}
                 </th>
@@ -799,6 +858,25 @@ export default function RegistrarProgressionPage() {
 
                 return (
                   <tr key={row.id} className="hover:bg-slate-50/70 align-top">
+                    {selectable.length > 0 && (
+                      <td className="py-3 pl-4">
+                        {canSelect(row) && (
+                          <input
+                            type="checkbox"
+                            aria-label={`Select ${row.studentName}`}
+                            className="h-4 w-4 accent-[#0B1843]"
+                            checked={selected.has(row.id)}
+                            onChange={() =>
+                              setSelected((prev) => {
+                                const next = new Set(prev);
+                                if (!next.delete(row.id)) next.add(row.id);
+                                return next;
+                              })
+                            }
+                          />
+                        )}
+                      </td>
+                    )}
                     <td className="py-3 px-4">
                       <div className="font-bold text-slate-900">{row.studentName}</div>
                       <div className="text-[11px] font-mono text-slate-500">{row.studentCode}</div>
@@ -808,6 +886,11 @@ export default function RegistrarProgressionPage() {
                       <div className="text-[11px] text-slate-500">
                         {row.sectionName || 'Unassigned'} · {row.enrollmentStatus}
                       </div>
+                    </td>
+                    <td className="py-3 px-3 text-center font-mono font-bold">
+                      <span className={row.englishPassed === false ? 'text-rose-700' : row.englishPassed === true ? 'text-emerald-700' : 'text-slate-400'}>
+                        {fmt(row.englishAnnualAverage)}
+                      </span>
                     </td>
                     <td className="py-3 px-3 text-center font-mono font-bold">
                       <span className={row.mathPassed === false ? 'text-rose-700' : row.mathPassed === true ? 'text-emerald-700' : 'text-slate-400'}>
@@ -892,7 +975,7 @@ export default function RegistrarProgressionPage() {
                         <Button
                           size="sm"
                           variant="outline"
-                          onClick={() => setDetailRow(row)}
+                          onClick={() => void openDetail(row)}
                           className="text-[11px] h-7 px-2.5 font-bold"
                         >
                           <Eye className="w-3 h-3 mr-1" />
@@ -1001,7 +1084,8 @@ export default function RegistrarProgressionPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {detailRow.calculationDetails.map((c) => (
+                {!detailSubjects && <tr><td colSpan={9} className="p-4 text-center text-slate-500">Loading subject results…</td></tr>}
+                {(detailSubjects ?? []).map((c) => (
                   <tr key={c.subjectId}>
                     <td className="py-2 px-3 font-semibold text-slate-900">
                       {c.name} <span className="text-[10px] font-mono text-slate-500">({c.code})</span>
@@ -1236,7 +1320,7 @@ export default function RegistrarProgressionPage() {
                   disabled={Boolean(busyAction) || !targetYearId || !targetSectionId}
                   className="bg-rose-700 hover:bg-rose-800 text-white font-bold"
                 >
-                  {busyAction === `repeat-${repeatRow.id}` ? 'Registering...' : 'Confirm Repeating Registration'}
+                  {busyAction === `repeat-${repeatRow.id}` ? 'Registering...' : 'Repeat this grade'}
                 </Button>
               </div>
             </form>

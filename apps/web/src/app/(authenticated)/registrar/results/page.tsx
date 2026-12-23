@@ -1,5 +1,7 @@
 'use client';
 
+import { sectionLabel } from '@/lib/display-text';
+import { promptDialog } from '@/components/ui/confirm-dialog';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { showThenRefresh } from '@/lib/client-cache';
 import { CheckCircle2, ClipboardList, Eye, Plus, RefreshCw, Send, Trash2, Undo2 } from 'lucide-react';
@@ -10,6 +12,7 @@ import { ActorCode } from '@mafed/shared';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { toast } from '@/lib/toast';
 import { ConsolidatedResultsView } from '@/components/academics/consolidated-results-view';
+import { ResultRegister } from '@/components/academics/result-register';
 import { ClassYearResults } from '@/components/academics/year-results-table';
 import {
   AssessmentSetEditor,
@@ -104,7 +107,7 @@ export default function RegistrarResultsPage() {
   const [setup, setSetup] = useState<SetupData | null>(null);
   const [packages, setPackages] = useState<PackagesData | null>(null);
   const [selectedExamId, setSelectedExamId] = useState('');
-  const [activeTab, setActiveTab] = useState<'unified' | 'setup' | 'packages'>('unified');
+  const [activeTab, setActiveTab] = useState<'register' | 'unified' | 'setup' | 'packages'>('register');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [lines, setLines] = useState<{ id: string; data: any } | null>(null);
@@ -188,7 +191,7 @@ export default function RegistrarResultsPage() {
           <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
             <ClipboardList className="w-4 h-4" /> Mark Submission
           </div>
-          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Mark Submission: Entry Periods, Assessment Setup &amp; Results Approval</h1>
+          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Academic Results</h1>
           <p className="text-xs text-slate-500 mt-1">
             Teacher → Department Head → Head of Grade → Registrar. Results reach students only when the Registrar publishes Head-of-Grade-approved packages.
           </p>
@@ -200,14 +203,15 @@ export default function RegistrarResultsPage() {
 
       <PrivilegeBanner
         actorCode={ActorCode.ACT_04}
-        customNotice="Registrar Authority (BR-019): review complete Head-of-Grade-approved class results in one unified table before publishing to students, manage examination assessments & mark-entry periods, or return an incorrect package to the Department Head."
+        customNotice="Review complete Head-of-Grade-approved class results in one unified table before publishing to students, manage examination assessments & mark-entry periods, or return an incorrect package to the Department Head."
       />
 
       <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
         {[
-          { key: 'unified', label: 'Unified Class Results & Publication' },
-          { key: 'setup', label: 'Examinations & Mark-Entry Periods' },
-          { key: 'packages', label: 'Exam Component Matrix & Packages' },
+          { key: 'register', label: 'Result register' },
+          { key: 'unified', label: 'Approve and publish' },
+          { key: 'setup', label: 'Examinations and mark entry periods' },
+          { key: 'packages', label: 'Test, assignment and final marks' },
         ].map((t) => (
           <button
             key={t.key}
@@ -224,11 +228,13 @@ export default function RegistrarResultsPage() {
         ))}
       </div>
 
+      {activeTab === 'register' && <ResultRegister mode="registrar" />}
+
       {activeTab === 'unified' && setup && setup.grades.length > 0 && <ClassYearResults mode="registrar" grades={setup.grades} />}
 
       {activeTab === 'packages' && setup && setup.grades.length > 0 && <ConsolidatedResultsView mode="registrar" grades={setup.grades} />}
 
-      {activeTab !== 'unified' && !loading && !setup?.academicYearId && (
+      {!['unified', 'register'].includes(activeTab) && !loading && !setup?.academicYearId && (
         <Card className="p-6 text-xs text-slate-600">No active academic year. Activate an academic year before configuring examinations.</Card>
       )}
 
@@ -562,7 +568,7 @@ export default function RegistrarResultsPage() {
                     <div key={sec.sectionId} className="rounded-xl border border-slate-200">
                       <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 px-3 py-2">
                         <span className="font-bold text-slate-800">
-                          Section {sec.sectionName}
+                          {sectionLabel(sec.sectionName)}
                           {sec.published && <span className="ml-2 font-normal text-slate-500">Published v{sec.published.versionNo} · {String(sec.published.publishedAt).slice(0, 10)}</span>}
                         </span>
                         <Button
@@ -572,7 +578,7 @@ export default function RegistrarResultsPage() {
                           onClick={() =>
                             void run(
                               () => send('/api/v1/registrar/transcripts/publish', 'POST', { examinationId: exam.id, gradeId: exam.gradeId, sectionId: sec.sectionId }),
-                              `Results for Section ${sec.sectionName} published to students and parents.`,
+                              `Results for ${sectionLabel(sec.sectionName)} published to students and parents.`,
                             )
                           }
                           className="bg-emerald-700 text-white text-xs font-bold disabled:opacity-50"
@@ -624,8 +630,15 @@ export default function RegistrarResultsPage() {
                                       <button
                                         type="button"
                                         className="inline-flex items-center gap-0.5 text-rose-700 font-bold"
-                                        onClick={() => {
-                                          const reason = window.prompt(`Reason for returning ${s.subjectName} (Section ${sec.sectionName}) to the Department Head:`);
+                                        onClick={async () => {
+                                          const reason = await promptDialog({
+                                            title: `Return ${s.subjectName}?`,
+                                            message: `The marks of section ${sec.sectionName} go back to the Department Head.`,
+                                            label: 'Reason',
+                                            required: true,
+                                            minLength: 5,
+                                            confirmLabel: 'Return marks',
+                                          });
                                           if (!reason || reason.trim().length < 5) return;
                                           void run(
                                             () => send('/api/v1/registrar/results/return', 'POST', { markSubmissionId: s.markSubmissionId, comments: reason.trim() }),
