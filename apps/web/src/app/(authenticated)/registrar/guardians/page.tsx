@@ -379,6 +379,7 @@ export default function RegistrarGuardiansPage() {
       );
       const json = await res.json().catch(() => null);
       if (res.ok && json?.success) {
+        invalidateClientCache('/api/v1/registrar/guardians');
         toast.success(`Updated primary guardian designation for ${link.studentName}.`);
         await loadData(true);
       }
@@ -406,6 +407,7 @@ export default function RegistrarGuardiansPage() {
       );
       const json = await res.json().catch(() => null);
       if (res.ok && json?.success) {
+        invalidateClientCache('/api/v1/registrar/guardians');
         toast.success(`Guardian link revoked cleanly (${link.guardianName} ↔ ${link.studentCode}).`);
         await loadData(true);
       } else {

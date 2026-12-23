@@ -7,7 +7,7 @@ import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
-import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
+import { cachedJsonFetch, getCachedSnapshot, expireClientCache } from '@/lib/client-cache';
 import { QrCodeSvg } from '@/components/registrar/qr-code-svg';
 
 interface ReceiptRow {
@@ -40,7 +40,7 @@ export default function OfficialReceiptsRegisterPage() {
   const loadReceipts = useCallback(async (silent = false, force = false) => {
     if (!silent) setIsLoading(true);
     try {
-      if (force) invalidateClientCache('/api/v1/finance/receipts');
+      if (force) expireClientCache('/api/v1/finance/receipts');
       const { ok, data } = await cachedJsonFetch<ReceiptRow[]>('/api/v1/finance/receipts', {
         ttlMs: 15_000,
         force,

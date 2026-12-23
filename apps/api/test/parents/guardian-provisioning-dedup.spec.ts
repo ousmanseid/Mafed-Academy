@@ -146,4 +146,28 @@ describe('guardian provisioning from admission', () => {
       /Guardian phone/,
     );
   });
+
+  it('refuses to attach Parent/Guardian role onto the official school or Super Admin email', async () => {
+    const { service } = harness();
+    await expect(
+      service.provisionOrLinkGuardianForStudent({ ...input, email: 'mafedacademyteam@gmail.com' }, caller),
+    ).rejects.toThrow(/official school address/i);
+
+    const { service: svcSuper } = harness({
+      personWithEmail: {
+        id: 'p-sa',
+        student: null,
+        guardian: null,
+        userAccount: {
+          id: 'u-sa',
+          username: 'superadmin',
+          email: 'admin@example.org',
+          userRoles: [{ revokedAt: null, role: { code: ActorCode.ACT_01 } }],
+        },
+      },
+    });
+    await expect(
+      svcSuper.provisionOrLinkGuardianForStudent({ ...input, email: 'admin@example.org' }, caller),
+    ).rejects.toThrow(/Super Admin/i);
+  });
 });

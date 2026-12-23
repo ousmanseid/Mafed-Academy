@@ -40,9 +40,10 @@ function semesterAverage(rows: SubjectRow[], semester: Semester): number | null 
   let max = 0;
   for (const r of rows) {
     const v = toNum(r[key]);
-    if (!r.subjectId || v === null || !Number.isFinite(v)) continue;
+    const m = toNum(r.maxMarks) ?? 100;
+    if (!r.subjectId || v === null || !Number.isFinite(v) || !Number.isFinite(m) || m <= 0) continue;
     total += Math.round(v * 100) / 100;
-    max += 100;
+    max += Math.round(m * 100) / 100;
   }
   return max > 0 ? Math.round((total / max) * 10000) / 100 : null;
 }
@@ -221,8 +222,12 @@ export function PreviousRecordsEditor({
       const key = r.subjectId;
       if (names.has(key)) return `${r.subjectName.trim()} is listed twice.`;
       names.add(key);
-      // Previous-school marks are entered exactly as printed on the source report card, out of 100.
-      const max = 100;
+      // Previous-school marks preserve their original mark and grading scale (default out of 100).
+      const parsedScale = toNum(r.maxMarks);
+      const max = parsedScale === null ? 100 : parsedScale;
+      if (!Number.isFinite(max) || max <= 0 || max > 1000) {
+        return `${r.subjectName.trim()}: grading scale must be a positive number up to 1000.`;
+      }
       for (const k of ['semester1', 'semester2'] as const) {
         const v = toNum(r[k]);
         if (v !== null && (!Number.isFinite(v) || v < 0 || v > max)) return `${r.subjectName.trim()}: marks must be between 0 and ${max}.`;
@@ -255,7 +260,7 @@ export function PreviousRecordsEditor({
         const key = sem === 'Semester 1' ? 'semester1' : 'semester2';
         const subjects = filled
           .filter((r) => r[key].trim() !== '')
-          .map((r) => ({ subjectId: r.subjectId, subjectName: r.subjectName.trim(), score: toNum(r[key]), maxMarks: 100 }));
+          .map((r) => ({ subjectId: r.subjectId, subjectName: r.subjectName.trim(), score: toNum(r[key]), maxMarks: toNum(r.maxMarks) ?? 100 }));
         if (subjects.length) {
           records.push({ ...base, sourceType: source, termName: sem, semesterRank: (sem === 'Semester 1' ? s1Rank : s2Rank) || null, subjects, ...annual });
         }
@@ -454,9 +459,10 @@ export function PreviousRecordsEditor({
                         </td>
                         {semesters.map((s) => {
                           const k = s === 'Semester 1' ? 'semester1' : 'semester2';
+                          const maxScale = toNum(r.maxMarks) ?? 100;
                           return (
                             <td key={s} className="py-1 px-1">
-                              <input type="number" step="0.01" min="0" max="100" value={r[k]} onChange={(e) => update(idx, { [k]: e.target.value })} className={`${input} w-20 text-right font-mono`} aria-label={`${s} mark ${idx + 1}`} />
+                              <input type="number" step="0.01" min="0" max={maxScale > 0 ? maxScale : 1000} value={r[k]} onChange={(e) => update(idx, { [k]: e.target.value })} className={`${input} w-20 text-right font-mono`} aria-label={`${s} mark ${idx + 1}`} />
                             </td>
                           );
                         })}
@@ -470,8 +476,21 @@ export function PreviousRecordsEditor({
                             )}
                           </td>
                         )}
-                        <td className="py-1 px-1 text-right font-mono text-slate-500" title="Previous-school marks are always out of 100, as printed on the source report card">
-                          / 100
+                        <td className="py-1 px-1 text-right font-mono text-slate-700">
+                          <div className="inline-flex items-center justify-end gap-1">
+                            <span className="text-slate-400">/</span>
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="1"
+                              max="1000"
+                              value={r.maxMarks}
+                              onChange={(e) => update(idx, { maxMarks: e.target.value })}
+                              className={`${input} w-16 text-right font-mono`}
+                              aria-label={`Grading scale out of for row ${idx + 1}`}
+                              title="Original grading scale on the source report card (e.g. 100, 60, 50)"
+                            />
+                          </div>
                         </td>
                         <td className="py-1 pl-1">
                           <button type="button" aria-label="Remove subject" onClick={() => setRows((p) => (p.length > 1 ? p.filter((_, i) => i !== idx) : p))} className="text-rose-600 p-1">

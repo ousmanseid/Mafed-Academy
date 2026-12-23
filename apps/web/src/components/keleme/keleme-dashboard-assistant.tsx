@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { ActorCode } from '@mafed/shared';
@@ -55,6 +55,76 @@ export function extractNavigablePaths(text: string, allowedHrefs: ReadonlySet<st
   }
   return found;
 }
+
+interface KelemeMessageRowProps {
+  msg: KelemeChatMessage;
+  allowedHrefs: ReadonlySet<string>;
+  navigableLabels: Record<string, string>;
+  onNavigate: (href: string) => void;
+  onRetry: (prompt: string) => void;
+  onRegenerate: (id: string) => void;
+  onRate: (messageId: string, rating: 'helpful' | 'not_helpful', comment?: string) => Promise<void>;
+}
+
+const KelemeMessageRow = React.memo(function KelemeMessageRow({
+  msg,
+  allowedHrefs,
+  navigableLabels,
+  onNavigate,
+  onRetry,
+  onRegenerate,
+  onRate,
+}: KelemeMessageRowProps) {
+  const isUser = msg.sender === 'user';
+  const paths = useMemo(
+    () => (!isUser && !msg.error ? extractNavigablePaths(msg.text, allowedHrefs) : []),
+    [isUser, msg.error, msg.text, allowedHrefs],
+  );
+  return (
+    <div className={cn('flex flex-col', isUser ? 'items-end' : 'items-start')}>
+      <div
+        className={cn(
+          'rounded-2xl px-3.5 py-2.5 shadow-xs leading-relaxed',
+          isUser
+            ? 'max-w-[85%] bg-[#0B1843] text-white rounded-br-sm text-[13px]'
+            : msg.error
+              ? 'max-w-[94%] bg-red-50 text-red-800 border border-red-200 rounded-bl-sm text-[13px]'
+              : 'max-w-[94%] bg-white text-slate-800 border border-slate-200/90 rounded-bl-sm',
+        )}
+      >
+        {isUser ? (
+          <p className="whitespace-pre-wrap break-words">{msg.text}</p>
+        ) : (
+          <KelemeMarkdownContent text={msg.text} isStreaming={msg.isStreaming} />
+        )}
+        {!isUser && (
+          <KelemeMessageExtras
+            message={msg}
+            onRetry={onRetry}
+            onRegenerate={onRegenerate}
+            onRate={onRate}
+          />
+        )}
+        {paths.length > 0 && (
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {paths.map((href) => (
+              <button
+                key={href}
+                type="button"
+                onClick={() => onNavigate(href)}
+                className="inline-flex items-center gap-1 rounded-full border border-[#D4DCF0] bg-[#F2F4FA] px-2.5 py-1 text-[11px] font-semibold text-[#0B1843] hover:bg-slate-200/70 cursor-pointer"
+              >
+                <ArrowUpRight className="w-3 h-3" />
+                {navigableLabels[href] || href}
+              </button>
+            ))}
+          </div>
+        )}
+        <div className={cn('mt-1 text-[10px]', isUser ? 'text-slate-300' : 'text-slate-400')}>{msg.timestamp}</div>
+      </div>
+    </div>
+  );
+});
 
 export interface KelemeDashboardAssistantProps {
   user: { actorCode?: ActorCode; name: string };
@@ -115,11 +185,16 @@ export function KelemeDashboardAssistant({ user, guest = false, fullPageHref, fo
     setIsOpen(true);
   };
 
-  const handleSend = async (prompt?: string) => {
+  const { sendMessage, regenerateResponse, rateMessage } = chat;
+  const handleSend = useCallback(async (prompt?: string) => {
     const text = (prompt ?? chat.inputText).trim();
     if (!text || isLoading) return;
-    await chat.sendMessage(prompt);
-  };
+    await sendMessage(prompt);
+  }, [chat.inputText, isLoading, sendMessage]);
+
+  const handleNavigate = useCallback((href: string) => router.push(href), [router]);
+  const handleRetry = useCallback((prompt: string) => { void handleSend(prompt); }, [handleSend]);
+  const handleRegenerate = useCallback((id: string) => { void regenerateResponse(id); }, [regenerateResponse]);
 
   if (onFullPage) return null;
 
@@ -212,16 +287,16 @@ export function KelemeDashboardAssistant({ user, guest = false, fullPageHref, fo
                 )}
               </div>
             ) : (
-            <KelemeConversationToolbar
-              conversations={chat.conversations}
-              activeConversationId={chat.activeConversationId}
-              historyLoading={chat.historyLoading}
-              onSelectConversation={(id) => void chat.selectConversation(id)}
-              onNewConversation={chat.startNewConversation}
-              onDeleteConversation={(id) => chat.removeConversation(id)}
-              onRenameConversation={chat.renameConversation}
-              onClearHistory={chat.clearHistory}
-            />
+              <KelemeConversationToolbar
+                conversations={chat.conversations}
+                activeConversationId={chat.activeConversationId}
+                historyLoading={chat.historyLoading}
+                onSelectConversation={(id) => void chat.selectConversation(id)}
+                onNewConversation={chat.startNewConversation}
+                onDeleteConversation={(id) => chat.removeConversation(id)}
+                onRenameConversation={chat.renameConversation}
+                onClearHistory={chat.clearHistory}
+              />
             )}
             <KelemeErrorBanner message={chat.errorBanner} onDismiss={() => chat.setErrorBanner(null)} />
           </div>
@@ -239,54 +314,18 @@ export function KelemeDashboardAssistant({ user, guest = false, fullPageHref, fo
               </div>
             )}
 
-            {messages.map((msg) => {
-              const isUser = msg.sender === 'user';
-              const paths = !isUser && !msg.error ? extractNavigablePaths(msg.text, allowedHrefs) : [];
-              return (
-                <div key={msg.id} className={cn('flex flex-col', isUser ? 'items-end' : 'items-start')}>
-                  <div
-                    className={cn(
-                      'rounded-2xl px-3.5 py-2.5 shadow-xs leading-relaxed',
-                      isUser
-                        ? 'max-w-[85%] bg-[#0B1843] text-white rounded-br-sm text-[13px]'
-                        : msg.error
-                          ? 'max-w-[94%] bg-red-50 text-red-800 border border-red-200 rounded-bl-sm text-[13px]'
-                          : 'max-w-[94%] bg-white text-slate-800 border border-slate-200/90 rounded-bl-sm',
-                    )}
-                  >
-                    {isUser ? (
-                      <p className="whitespace-pre-wrap break-words">{msg.text}</p>
-                    ) : (
-                      <KelemeMarkdownContent text={msg.text} isStreaming={msg.isStreaming} />
-                    )}
-                    {!isUser && (
-                      <KelemeMessageExtras
-                        message={msg}
-                        onRetry={(prompt) => void handleSend(prompt)}
-                        onRegenerate={(id) => void chat.regenerateResponse(id)}
-                        onRate={chat.rateMessage}
-                      />
-                    )}
-                    {paths.length > 0 && (
-                      <div className="mt-2 flex flex-wrap gap-1.5">
-                        {paths.map((href) => (
-                          <button
-                            key={href}
-                            type="button"
-                            onClick={() => router.push(href)}
-                            className="inline-flex items-center gap-1 rounded-full border border-[#D4DCF0] bg-[#F2F4FA] px-2.5 py-1 text-[11px] font-semibold text-[#0B1843] hover:bg-slate-200/70 cursor-pointer"
-                          >
-                            <ArrowUpRight className="w-3 h-3" />
-                            {navigableLabels[href] || href}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                    <div className={cn('mt-1 text-[10px]', isUser ? 'text-slate-300' : 'text-slate-400')}>{msg.timestamp}</div>
-                  </div>
-                </div>
-              );
-            })}
+            {messages.map((msg) => (
+              <KelemeMessageRow
+                key={msg.id}
+                msg={msg}
+                allowedHrefs={allowedHrefs}
+                navigableLabels={navigableLabels}
+                onNavigate={handleNavigate}
+                onRetry={handleRetry}
+                onRegenerate={handleRegenerate}
+                onRate={rateMessage}
+              />
+            ))}
 
             {isLoading && !messages.some((m) => m.isStreaming) && (
               <div className="px-1">

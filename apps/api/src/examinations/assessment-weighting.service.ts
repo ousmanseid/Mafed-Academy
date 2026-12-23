@@ -142,9 +142,27 @@ export class AssessmentWeightingService {
     // Weight equals the maximum mark, so the course total is exactly the sum of the assessments.
     dto = { ...dto, name, maxScore, weightPercent: maxScore };
 
-    const exam = await this.prisma.examination.findUnique({
-      where: { id: dto.examinationId },
-    });
+    const [exam, subject, activeSubmissions, existingComponents] = await Promise.all([
+      this.prisma.examination.findUnique({
+        where: { id: dto.examinationId },
+      }),
+      this.prisma.subject.findUnique({
+        where: { id: dto.subjectId },
+      }),
+      this.prisma.markSubmission.count({
+        where: {
+          examinationId: dto.examinationId,
+          subjectId: dto.subjectId,
+          status: { notIn: ['Draft', 'ReturnedToTeacher'] },
+        },
+      }),
+      this.prisma.assessmentComponent.findMany({
+        where: {
+          examinationId: dto.examinationId,
+          subjectId: dto.subjectId,
+        },
+      }),
+    ]);
 
     if (!exam) {
       throw Errors.notFound(`Examination ${dto.examinationId} not found.`);
@@ -172,10 +190,6 @@ export class AssessmentWeightingService {
       );
     }
 
-    const subject = await this.prisma.subject.findUnique({
-      where: { id: dto.subjectId },
-    });
-
     if (!subject) {
       throw Errors.notFound(`Subject ${dto.subjectId} not found.`);
     }
@@ -198,25 +212,14 @@ export class AssessmentWeightingService {
     }
 
     // Check if marks are already locked/submitted
-    const activeSubmissions = await this.prisma.markSubmission.count({
-      where: {
-        examinationId: dto.examinationId,
-        subjectId: dto.subjectId,
-        status: { notIn: ['Draft', 'ReturnedToTeacher'] },
-      },
-    });
+
 
     if (activeSubmissions > 0) {
       throw Errors.conflict('Cannot alter assessment structure while mark submissions are under active review or approved.');
     }
 
     // Calculate current total weight
-    const existingComponents = await this.prisma.assessmentComponent.findMany({
-      where: {
-        examinationId: dto.examinationId,
-        subjectId: dto.subjectId,
-      },
-    });
+
 
     if (existingComponents.some((c) => componentCategory(c.name) === category)) {
       throw Errors.conflict(`${subject.name} already has a ${name} component for this examination.`);

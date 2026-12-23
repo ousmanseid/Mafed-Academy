@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react';
+import { showThenRefresh } from '@/lib/client-cache';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, CheckCircle2, Clock, Filter, MessageSquareWarning, RefreshCw, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -100,18 +101,23 @@ export function PreliminaryResultsPanel({ studentId, canComplain }: { studentId?
   const [complainFor, setComplainFor] = useState<{ exam: PrelimExam; course: PrelimCourse } | null>(null);
 
   const url = `/api/v1/results/preliminary/me${studentId ? `?studentId=${encodeURIComponent(studentId)}` : ''}`;
+  const seq = useRef(0);
   const load = useCallback(async () => {
-    try {
-      const res = await fetch(url, { credentials: 'include', cache: 'no-store' });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || json?.success === false) throw new Error(errorText(json, 'Could not load preliminary results.'));
-      setData((json?.data ?? json) as PrelimData);
-      setError(null);
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setLoading(false);
-    }
+    const mine = ++seq.current;
+    const res = await showThenRefresh<any>(
+      url,
+      (json) => {
+        if (mine !== seq.current || json?.success === false) return;
+        setData((json?.data ?? json) as PrelimData);
+        setError(null);
+        setLoading(false);
+      },
+      { fresh: true, fallbackError: 'Could not load preliminary results.' },
+    );
+    if (mine !== seq.current) return;
+    if (!res.ok) setError(res.error);
+    else if ((res.data as any)?.success === false) setError(errorText(res.data, 'Could not load preliminary results.'));
+    setLoading(false);
   }, [url]);
 
   useEffect(() => {

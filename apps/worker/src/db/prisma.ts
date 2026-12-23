@@ -9,7 +9,11 @@ export interface WorkerDbClient {
     findMany(args: any): Promise<any[]>;
     findUnique(args: any): Promise<any | null>;
     update(args: any): Promise<any>;
+    updateMany?(args: any): Promise<{ count: number }>;
     create(args: any): Promise<any>;
+  };
+  systemConfig?: {
+    upsert(args: any): Promise<any>;
   };
   notification: {
     create(args: any): Promise<any>;
@@ -33,9 +37,47 @@ export interface WorkerDbClient {
   };
   userAccount: {
     findMany(args: any): Promise<any[]>;
+    findUnique?(args: any): Promise<any | null>;
+  };
+  userRole?: {
+    findMany(args: any): Promise<any[]>;
+  };
+  student?: {
+    findUnique(args: any): Promise<any | null>;
+  };
+  studentEnrollment?: {
+    findMany(args: any): Promise<any[]>;
+  };
+  parentStudentLink?: {
+    findUnique(args: any): Promise<any | null>;
+  };
+  employee?: {
+    findUnique(args: any): Promise<any | null>;
+  };
+  feeVersion?: {
+    findUnique(args: any): Promise<any | null>;
+  };
+  announcement?: {
+    findUnique(args: any): Promise<any | null>;
+  };
+  payment?: {
+    findUnique(args: any): Promise<any | null>;
+  };
+  markSubmission?: {
+    findUnique(args: any): Promise<any | null>;
+  };
+  subject?: {
+    findUnique(args: any): Promise<any | null>;
+  };
+  application?: {
+    findUnique(args: any): Promise<any | null>;
+  };
+  notificationPreference?: {
+    findMany(args: any): Promise<Array<{ userId: string }>>;
   };
   auditLog: {
     create(args: any): Promise<any>;
+    findFirst?(args: any): Promise<any | null>;
   };
   $transaction<T>(fn: (tx: WorkerDbClient) => Promise<T>): Promise<T>;
   $connect?(): Promise<void>;

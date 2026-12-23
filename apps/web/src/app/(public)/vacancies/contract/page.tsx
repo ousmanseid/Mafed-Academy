@@ -218,7 +218,9 @@ function ContractPageInner() {
               {result.decision === 'Accept'
                 ? 'HR has been notified and will register your teacher account and send your username and one-time temporary password.'
                 : 'HR has been notified. No teacher account will be created.'}
-              {result.emailSent ? ' A confirmation email has been sent to you.' : ''}
+              {result.emailSent
+                ? ' A confirmation email was accepted by the mail server for your address.'
+                : ' Your decision is saved, though the confirmation email could not be sent automatically right now.'}
             </p>
           </div>
         </div>

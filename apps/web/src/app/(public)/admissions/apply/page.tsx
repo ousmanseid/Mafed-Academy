@@ -70,7 +70,12 @@ export default function ApplyPage() {
       // Coming back to continue a saved application (link from the payment return or status page).
       const resume = new URLSearchParams(window.location.search).get('resume')?.trim().toUpperCase();
       if (resume && /^APP-\d{4}-\d+$/.test(resume)) {
-        const current = JSON.parse(localStorage.getItem('mafed_submitted_application') || 'null');
+        let current: { applicationNumber?: string } | null = null;
+        try {
+          current = JSON.parse(localStorage.getItem('mafed_submitted_application') || 'null');
+        } catch {
+          current = null;
+        }
         if (current?.applicationNumber !== resume) {
           localStorage.setItem(
             'mafed_submitted_application',
@@ -103,12 +108,12 @@ export default function ApplyPage() {
               if (res?.success && liveApp?.applicationNumber) {
                 const updated: ActiveSubmittedApp = {
                   applicationNumber: liveApp.applicationNumber,
-                  studentFullName: liveApp.studentFullName || parsed.studentFullName,
-                  targetGrade: liveApp.targetGrade || parsed.targetGrade,
+                  studentFullName: liveApp.studentFullName || liveApp.studentName || parsed.studentFullName || '',
+                  targetGrade: liveApp.targetGrade || liveApp.gradeLevel || parsed.targetGrade || '',
                   pathway: liveApp.pathway || parsed.pathway || 'New',
                   submittedAt: liveApp.submittedAt || parsed.submittedAt,
                   status: liveApp.status || parsed.status,
-                  financeStatus: liveApp.financeStatus,
+                  financeStatus: liveApp.financeStatus || parsed.financeStatus,
                   admissionNotes: liveApp.admissionNotes,
                   correctionRequestedNotes: liveApp.correctionRequestedNotes,
                   paymentVerifiedAt: liveApp.paymentVerifiedAt,

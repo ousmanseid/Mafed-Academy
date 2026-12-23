@@ -99,7 +99,7 @@ export default function HrHiringDocketPage() {
     resendEmployeeActivation,
   } = useHrStore();
   // Candidates accept/decline from their email link; keep the docket current while HR has it open.
-  useVisiblePoll(refreshHiringDocket, 15_000);
+  useVisiblePoll(refreshHiringDocket, 60_000);
 
   const [busyId, setBusyId] = useState<string | null>(null);
   // Kept until dismissed: an unreachable link must not disappear with the success toast.

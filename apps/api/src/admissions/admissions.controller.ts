@@ -48,6 +48,9 @@ import { RealtimeService } from '../events/realtime.service.js';
 @Controller('admissions')
 @UseGuards(SmisAuthzGuard)
 export class AdmissionsController {
+  private readonly inboundReplyCache = new Map<string, { value: any; expiresAt: number }>();
+  private readonly inboundReplyInFlight = new Map<string, Promise<any>>();
+
   constructor(
     private readonly campaignService: AdmissionCampaignService,
     private readonly applicationService: AdmissionApplicationService,
@@ -112,6 +115,7 @@ export class AdmissionsController {
         const v = (r.valueJson ?? {}) as Record<string, unknown>;
         const str = (x: unknown) => (typeof x === 'string' ? x : '');
         const rawReplies = Array.isArray(v.replies) ? v.replies : [];
+        const rawInbound = Array.isArray(v.inboundReplies) ? v.inboundReplies : [];
         return {
           referenceId: str(v.referenceId) || r.key.replace('contact.inquiry.', ''),
           senderName: str(v.senderName),
@@ -138,6 +142,21 @@ export class AdmissionsController {
               repliedAt: str(rep.repliedAt),
             };
           }),
+          inboundReplies: rawInbound.map((item) => {
+            const inb = (item ?? {}) as Record<string, unknown>;
+            return {
+              inboundKey: str(inb.inboundKey),
+              from: str(inb.from),
+              fromEmail: str(inb.fromEmail),
+              subject: str(inb.subject),
+              textBody: str(inb.textBody),
+              messageId: str(inb.messageId) || null,
+              inReplyTo: str(inb.inReplyTo) || null,
+              attachments: Array.isArray(inb.attachments) ? inb.attachments : [],
+              receivedAt: str(inb.receivedAt),
+              status: str(inb.status) || 'RECEIVED',
+            };
+          }),
         };
       }),
     };
@@ -149,14 +168,40 @@ export class AdmissionsController {
    */
   @Get('inquiries/inbound-replies')
   @RequireActor(ActorCode.ACT_05, ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
-  async listInboundInquiryReplies(@Query('limit') limitRaw?: string) {
+  async listInboundInquiryReplies(
+    @Query('limit') limitRaw?: string,
+    @Query('fresh') freshRaw?: string,
+  ) {
     if (!this.imapInbox) {
       return { ok: false, mailbox: 'INBOX', totalMessages: null, messages: [], error: 'IMAP inbox service unavailable.' };
     }
-    return this.imapInbox.listRecentInboxHeaders({
-      limit: Math.min(Math.max(Number(limitRaw) || 25, 1), 50),
-      refPrefix: 'INQ-',
-    });
+    const limit = Math.min(Math.max(Number(limitRaw) || 25, 1), 50);
+    const cacheKey = String(limit);
+    const bypass = freshRaw === 'true' || freshRaw === '1';
+    if (!bypass) {
+      const hit = this.inboundReplyCache.get(cacheKey);
+      if (hit && Date.now() < hit.expiresAt) return hit.value;
+      const pending = this.inboundReplyInFlight.get(cacheKey);
+      if (pending) return pending;
+    }
+    const req = this.imapInbox
+      .listRecentInboxHeaders({
+        limit,
+        refPrefix: 'INQ-',
+      })
+      .then((res) => {
+        if (res && typeof res === 'object' && (res as any).ok !== false) {
+          this.inboundReplyCache.set(cacheKey, { value: res, expiresAt: Date.now() + 30_000 });
+        }
+        return res;
+      })
+      .finally(() => {
+        if (this.inboundReplyInFlight.get(cacheKey) === req) {
+          this.inboundReplyInFlight.delete(cacheKey);
+        }
+      });
+    this.inboundReplyInFlight.set(cacheKey, req);
+    return req;
   }
 
   /**
@@ -254,19 +299,41 @@ export class AdmissionsController {
       repliedAt: new Date().toISOString(),
     };
 
-    const priorReplies = Array.isArray(value.replies) ? value.replies : [];
-    const nextReplies = [...priorReplies, replyRecord];
-    await this.prisma.systemConfig.update({
-      where: { key: inquiryKey },
-      data: {
-        valueJson: {
-          ...value,
-          replies: nextReplies,
-          replyCount: nextReplies.length,
-          lastRepliedAt: replyRecord.repliedAt,
-        } as any,
-      },
-    });
+    // Row-locked update prevents concurrent staff replies or IMAP sync from overwriting each other.
+    if (typeof (this.prisma as any).$transaction === 'function' && typeof (this.prisma as any).$queryRaw === 'function') {
+      await this.prisma.$transaction(async (tx) => {
+        const locked = await tx.$queryRaw<Array<{ value_json: any }>>`
+          SELECT value_json FROM system_config WHERE key = ${inquiryKey} FOR UPDATE`;
+        const latest = ((locked[0]?.value_json ?? value) || {}) as Record<string, unknown>;
+        const priorReplies = Array.isArray(latest.replies) ? latest.replies : [];
+        const nextReplies = [...priorReplies, replyRecord];
+        await tx.systemConfig.update({
+          where: { key: inquiryKey },
+          data: {
+            valueJson: {
+              ...latest,
+              replies: nextReplies,
+              replyCount: nextReplies.length,
+              lastRepliedAt: replyRecord.repliedAt,
+            } as any,
+          },
+        });
+      });
+    } else {
+      const priorReplies = Array.isArray(value.replies) ? value.replies : [];
+      const nextReplies = [...priorReplies, replyRecord];
+      await this.prisma.systemConfig.update({
+        where: { key: inquiryKey },
+        data: {
+          valueJson: {
+            ...value,
+            replies: nextReplies,
+            replyCount: nextReplies.length,
+            lastRepliedAt: replyRecord.repliedAt,
+          } as any,
+        },
+      });
+    }
 
     await this.audit?.log({
       entityType: 'ContactInquiry',
@@ -305,6 +372,102 @@ export class AdmissionsController {
       referenceId,
       reply: replyRecord,
     };
+  }
+
+  /** Retries a previously failed inquiry reply atomically (never duplicates an already sent reply). */
+  @Post('inquiries/:referenceId/replies/:replyId/retry')
+  @HttpCode(HttpStatus.OK)
+  @RequireActor(ActorCode.ACT_05, ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
+  async retryContactInquiryReply(
+    @Param('referenceId') rawRef: string,
+    @Param('replyId') replyId: string,
+    @CurrentSession() session: SmisSession,
+  ) {
+    if (!this.prisma) {
+      throw Errors.illegalState('Inquiry records are unavailable.', 'INQUIRIES_UNAVAILABLE');
+    }
+    const referenceId = String(rawRef || '').trim().toUpperCase();
+    if (!/^INQ-\d{4}-[A-F0-9]{4,10}$/.test(referenceId)) {
+      throw Errors.validation('Invalid inquiry reference identifier.');
+    }
+    const inquiryKey = `contact.inquiry.${referenceId}`;
+    const existing = await this.prisma.systemConfig.findUnique({ where: { key: inquiryKey } });
+    if (!existing) throw Errors.notFound(`Inquiry ${referenceId} not found.`);
+    const value = (existing.valueJson ?? {}) as Record<string, unknown>;
+    const replies = Array.isArray(value.replies) ? (value.replies as Array<Record<string, unknown>>) : [];
+    const target = replies.find((r) => String(r?.id) === replyId);
+    if (!target) throw Errors.notFound('Reply record not found.');
+    if (target.sent === true) {
+      return { success: true, referenceId, reply: target, duplicatePrevented: true, message: 'This reply was already sent.' };
+    }
+    const senderEmail = typeof value.senderEmail === 'string' ? value.senderEmail.trim() : '';
+    const senderName = typeof value.senderName === 'string' ? value.senderName.trim() : 'Valued Visitor';
+    const originalSubject = typeof value.subject === 'string' ? value.subject.trim() : 'Website Inquiry';
+    const originalMessage = typeof value.message === 'string' ? value.message : '';
+    const originalSubmittedAt = typeof value.submittedAt === 'string' ? value.submittedAt : existing.updatedAt.toISOString();
+    const originalMessageId = typeof value.messageId === 'string' ? value.messageId : null;
+    const replyMessage = typeof target.message === 'string' ? target.message : '';
+    const replySubject = typeof target.subject === 'string' ? target.subject : '';
+    const repliedByName = typeof target.repliedByName === 'string' ? target.repliedByName : 'Mafed Academy Admissions Team';
+
+    const mailResult = this.mailer
+      ? await this.mailer.sendContactInquiryReply({
+          toEmail: senderEmail,
+          recipientName: senderName,
+          referenceId,
+          originalSubject,
+          originalMessage,
+          originalSubmittedAt,
+          originalMessageId,
+          replySubject: replySubject || undefined,
+          replyMessage,
+          repliedByName,
+          triggeredByUserId: session.userId,
+        })
+      : { sent: false, status: 'SMTP_NOT_CONFIGURED' as const, error: 'Mailer service unavailable.', replyToEmail: OFFICIAL_SCHOOL_EMAIL };
+
+    const updatedReply = {
+      ...target,
+      sent: mailResult.sent,
+      status: mailResult.status,
+      messageId: mailResult.messageId || target.messageId || null,
+      error: mailResult.error || null,
+      retriedAt: new Date().toISOString(),
+    };
+
+    if (typeof (this.prisma as any).$transaction === 'function' && typeof (this.prisma as any).$queryRaw === 'function') {
+      await this.prisma.$transaction(async (tx) => {
+        const locked = await tx.$queryRaw<Array<{ value_json: any }>>`
+          SELECT value_json FROM system_config WHERE key = ${inquiryKey} FOR UPDATE`;
+        const latest = ((locked[0]?.value_json ?? value) || {}) as Record<string, unknown>;
+        const list = Array.isArray(latest.replies) ? (latest.replies as Array<Record<string, unknown>>) : [];
+        const nextList = list.map((r) => (String(r?.id) === replyId ? updatedReply : r));
+        await tx.systemConfig.update({
+          where: { key: inquiryKey },
+          data: { valueJson: { ...latest, replies: nextList } as any },
+        });
+      });
+    } else {
+      const nextList = replies.map((r) => (String(r?.id) === replyId ? updatedReply : r));
+      await this.prisma.systemConfig.update({
+        where: { key: inquiryKey },
+        data: { valueJson: { ...value, replies: nextList } as any },
+      });
+    }
+
+    if (!mailResult.sent) {
+      throw new HttpException(
+        {
+          success: false,
+          code: 'EMAIL_DELIVERY_FAILED',
+          referenceId,
+          reply: updatedReply,
+          message: `Retry failed for ${senderEmail} (${mailResult.error || mailResult.status}).`,
+        },
+        HttpStatus.BAD_GATEWAY,
+      );
+    }
+    return { success: true, referenceId, reply: updatedReply, message: `Reply accepted by mail server for ${senderEmail}.` };
   }
 
   /**

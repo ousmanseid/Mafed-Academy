@@ -89,13 +89,15 @@ export class BackupGeneratorWorker {
 
     this.backupRecords.set(record.id, record);
 
-    // Enqueue audit notification for Super Admin (SC-32)
-    await this.queueService.add('notification-queue', 'send-backup-audit', {
-      type: 'BACKUP_CREATED',
-      recipientEmail:
-        process.env.SUPER_ADMIN_ALERT_EMAIL?.trim() || 'mafedacademyteam@gmail.com',
-      message: `SC-32 Encrypted Backup Generated: ${filename} (${record.byteSize} bytes, SHA-256: ${record.encryptedSha256})`,
-    });
+    // Enqueue audit notification for Super Admin (SC-32) when an alert address is configured.
+    const alertEmail = process.env.SUPER_ADMIN_ALERT_EMAIL?.trim();
+    if (alertEmail) {
+      await this.queueService.add('notification-queue', 'send-backup-audit', {
+        type: 'BACKUP_CREATED',
+        recipientEmail: alertEmail,
+        message: `SC-32 Encrypted Backup Generated: ${filename} (${record.byteSize} bytes, SHA-256: ${record.encryptedSha256})`,
+      });
+    }
 
     return { record, encryptedBuffer };
   }

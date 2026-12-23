@@ -25,7 +25,7 @@ describe('HrWorkflowService (MOD-07, MOD-11, WF-05, WF-07, BR-021)', () => {
       hiringDecision: { create: vi.fn() },
       employeeCredential: { findMany: vi.fn(), findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
       userRole: { findMany: vi.fn().mockResolvedValue([]) },
-      notification: { create: vi.fn() },
+      notification: { create: vi.fn(), createMany: vi.fn() },
       documentFile: { create: vi.fn() },
       $transaction: vi.fn(async (cb: any) => await cb(mockPrisma)),
     };
@@ -116,7 +116,8 @@ describe('HrWorkflowService (MOD-07, MOD-11, WF-05, WF-07, BR-021)', () => {
     );
 
     expect(res.application.status).toBe('Approved');
-    expect(mockPrisma.notification.create).toHaveBeenCalledTimes(1);
+    expect(mockPrisma.notification.createMany).toHaveBeenCalledTimes(1);
+    expect(mockPrisma.notification.createMany.mock.calls[0][0].data.map((n: any) => n.recipientUserId)).toEqual(['hr-user-1']);
     expect(mockAudit.log).toHaveBeenCalled();
   });
 
@@ -277,17 +278,17 @@ describe('HrWorkflowService (MOD-07, MOD-11, WF-05, WF-07, BR-021)', () => {
       department: { findUnique: vi.fn().mockResolvedValue({ id: 'dept-math', name: 'Mathematics' }) },
       employee: {
         count: vi.fn().mockResolvedValue(5),
-        findUnique: vi.fn().mockResolvedValue(null),
+        findMany: vi.fn().mockResolvedValue([]),
         create: vi.fn().mockResolvedValue({ id: 'emp-new', employeeCode: 'EMP-2026-0006', person: { firstName: 'Abebe', lastName: 'Kebede' } }),
       },
       userAccount: {
         findFirst: vi.fn().mockResolvedValue(null),
-        findUnique: vi.fn().mockResolvedValue(null),
+        findMany: vi.fn().mockResolvedValue([]),
         create: vi.fn().mockResolvedValue({
           id: 'user-new',
           username: 'abebe.kebede',
-          status: 'Active',
-          mustChangePassword: true,
+          status: 'PendingActivation',
+          mustChangePassword: false,
         }),
       },
       employmentContract: { create: vi.fn() },
@@ -315,18 +316,18 @@ describe('HrWorkflowService (MOD-07, MOD-11, WF-05, WF-07, BR-021)', () => {
 
     const onboarded = await fullService.onboardHiredCandidate('app-ok', {}, 'hr-1', ActorCode.ACT_06);
     expect(onboarded.employee.employeeCode).toBe('EMP-2026-0006');
-    expect(onboarded.accountStatus).toBe('Active');
-    expect(onboarded.mustChangePassword).toBe(true);
+    expect(onboarded.accountStatus).toBe('PendingActivation');
+    expect(onboarded.mustChangePassword).toBe(false);
     expect(onboarded.emailDelivery.status).toBe('SMTP_NOT_CONFIGURED');
     expect(onboarded.emailDelivery.sent).toBe(false);
     expect(mockMailer.sendActivationInvite).toHaveBeenCalledWith(
       expect.objectContaining({
         toEmail: 'abebe.math@example.com',
         activationToken: 'tok-raw-123',
-        temporaryPassword: expect.any(String),
         purpose: 'Activation',
       }),
     );
+    expect(mockMailer.sendActivationInvite.mock.calls[0]![0]).not.toHaveProperty('temporaryPassword');
     expect(onboardingPrisma.vacancy.update).toHaveBeenCalledWith(
       expect.objectContaining({ data: { status: 'Closed' } }),
     );

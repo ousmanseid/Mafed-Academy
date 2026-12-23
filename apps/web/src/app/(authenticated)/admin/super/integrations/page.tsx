@@ -42,7 +42,7 @@ export default function ApiIntegrationsPage() {
   const handleProbeAll = async () => {
     setProbing(true);
     try {
-      const [, probeRes] = await Promise.all([refresh(), probeKelemeConfig()]);
+      const [, probeRes] = await Promise.all([refresh(true), probeKelemeConfig()]);
       setKelemeProbe(probeRes);
       toast.success(`Live connector health refreshed. Keleme AI status: ${probeRes.status} (${probeRes.detail})`);
     } catch (err: any) {
@@ -73,7 +73,7 @@ export default function ApiIntegrationsPage() {
       healthy: Boolean(telemetry?.mailerConfigured),
       statusLabel: telemetry?.mailerConfigured ? 'CONNECTED' : 'UNCONFIGURED',
       detail: telemetry?.mailerConfigured ? 'SMTP credentials active for invitations and recovery.' : 'Set SMTP_PASS in environment.',
-      manageHref: '/admin/super/telemetry',
+      manageHref: '/admin/super/emails',
     },
     {
       id: 'INT-SMS',
@@ -146,9 +146,8 @@ export default function ApiIntegrationsPage() {
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <span className="font-mono text-xs font-bold text-slate-400">{c.id}</span>
               <span
-                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold ${
-                  c.healthy ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'
-                }`}
+                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold ${c.healthy ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'
+                  }`}
               >
                 {c.healthy ? <CheckCircle className="w-3.5 h-3.5" /> : <AlertTriangle className="w-3.5 h-3.5" />}
                 {c.statusLabel}

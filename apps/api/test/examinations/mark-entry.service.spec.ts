@@ -337,6 +337,20 @@ describe('MarkEntryService (MOD-08, WF-07, IC-06, TC-032, TC-034)', () => {
       expect(mockPrisma.studentMark.findMany).toHaveBeenCalledTimes(1);
     });
 
+    it('excludes S2-admitted students on Semester 1 rosters while keeping them on Semester 2', async () => {
+      mockPrisma.markSubmission.create.mockResolvedValue({ id: 'sub-s1', status: 'Submitted' });
+      await service.submitMarksForReview({ examinationId: examId, sectionId, subjectId, employeeId }, userId);
+      const s1Where = mockPrisma.studentEnrollment.findMany.mock.calls[0]![0].where;
+      expect(s1Where.OR).toEqual([{ admissionSemester: null }, { admissionSemester: { lt: 2 } }]);
+
+      mockPrisma.term.findUnique.mockResolvedValueOnce({ name: 'Semester 2', sequenceNo: 2, academicYearId: 'ay-1' });
+      mockPrisma.markSubmission.findFirst.mockResolvedValueOnce(null);
+      await service.submitMarksForReview({ examinationId: examId, sectionId, subjectId, employeeId }, userId);
+      const s2Where = mockPrisma.studentEnrollment.findMany.mock.calls[1]![0].where;
+      expect(s2Where.OR).toBeUndefined();
+      expect(s2Where.courseRegistrations.some.semester).toBe('Semester 2');
+    });
+
     it('should reject submission if assessment components do not equal 100% weight', async () => {
       mockAssessmentWeighting.validateSubjectWeighting.mockResolvedValue({
         isValid: false,

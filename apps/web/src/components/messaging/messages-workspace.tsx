@@ -14,6 +14,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { showThenRefresh } from '@/lib/client-cache';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 
 // ------------------------------------------------------------------ types (as the API returns them)
@@ -150,11 +151,20 @@ export function MessagesWorkspace() {
   // ---- conversation list
   const loadList = useCallback(async (q: string) => {
     const seq = ++listSeq.current;
+    const url = `/api/v1/messaging/conversations${q ? `?q=${encodeURIComponent(q)}` : ''}`;
     try {
-      const rows = await api<ConversationSummary[]>(`/api/v1/messaging/conversations${q ? `?q=${encodeURIComponent(q)}` : ''}`);
-      if (seq !== listSeq.current) return;
-      setConversations(Array.isArray(rows) ? rows : []);
-      setListError(null);
+      const res = await showThenRefresh<unknown>(
+        url,
+        (body) => {
+          if (seq !== listSeq.current) return;
+          const rows = unwrap<ConversationSummary[]>(body);
+          setConversations(Array.isArray(rows) ? rows : []);
+          setListError(null);
+          setListLoading(false);
+        },
+        { fresh: true, fallbackError: 'Something went wrong. Try again.' },
+      );
+      if (!res.ok) throw new Error(res.error);
     } catch (err) {
       if (seq === listSeq.current) setListError((err as Error).message);
     } finally {

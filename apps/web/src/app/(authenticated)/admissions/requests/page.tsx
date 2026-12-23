@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import {
   AlertCircle,
@@ -17,7 +17,22 @@ import {
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { extractApiError } from '@/lib/api-error';
+import { showThenRefresh } from '@/lib/client-cache';
+import { SCHOOL_EMAIL } from '@/lib/school-contact';
 import { toast } from '@/lib/toast';
+
+interface InboundReplyRecord {
+  inboundKey: string;
+  from: string;
+  fromEmail: string;
+  subject: string;
+  textBody: string;
+  messageId: string | null;
+  inReplyTo: string | null;
+  attachments: Array<{ filename: string; contentType: string; sizeBytes: number; blockedExecutable?: boolean }>;
+  receivedAt: string;
+  status: string;
+}
 
 interface InquiryReplyRecord {
   id: string;
@@ -45,6 +60,7 @@ interface ContactInquiry {
   originalMessageId?: string | null;
   submittedAt: string;
   replies?: InquiryReplyRecord[];
+  inboundReplies?: InboundReplyRecord[];
 }
 
 interface InboundReplyHeader {
@@ -96,33 +112,44 @@ export default function AdmissionsRequestsPage() {
   const [replySubject, setReplySubject] = useState('');
   const [replyMessage, setReplyMessage] = useState('');
   const [sendingRef, setSendingRef] = useState<string | null>(null);
+  const [retryingReplyId, setRetryingReplyId] = useState<string | null>(null);
 
+  const listSeq = useRef(0);
   const load = useCallback(async () => {
+    const mine = ++listSeq.current; // a slower answer to an earlier search never replaces the current one
     setLoading(true);
     setError(null);
     try {
       const qs = new URLSearchParams({ take: String(PAGE_SIZE), skip: String(skip) });
       if (appliedSearch) qs.set('q', appliedSearch);
-      const res = await fetch(`/api/v1/admissions/inquiries?${qs}`, { credentials: 'include', cache: 'no-store' });
-      if (!res.ok) throw new Error(await extractApiError(res, 'Could not load inquiries.'));
-      const body = await res.json().catch(() => null);
-      const payload = body && typeof body === 'object' && 'data' in body && !('rows' in body) ? body.data : body;
-      setRows(Array.isArray(payload?.rows) ? payload.rows : []);
-      setTotal(Number(payload?.total) || 0);
+      const res = await showThenRefresh<any>(
+        `/api/v1/admissions/inquiries?${qs}`,
+        (body) => {
+          if (mine !== listSeq.current) return;
+          const payload = body && typeof body === 'object' && 'data' in body && !('rows' in body) ? body.data : body;
+          setRows(Array.isArray(payload?.rows) ? payload.rows : []);
+          setTotal(Number(payload?.total) || 0);
+          setLoading(false);
+        },
+        { fresh: true, fallbackError: 'Could not load inquiries.' },
+      );
+      if (!res.ok) throw new Error(res.error);
     } catch (e) {
+      if (mine !== listSeq.current) return;
       setRows([]);
       setTotal(0);
       setError(e instanceof Error ? e.message : 'Could not load inquiries.');
     } finally {
-      setLoading(false);
+      if (mine === listSeq.current) setLoading(false);
     }
   }, [appliedSearch, skip]);
 
-  const loadInbound = useCallback(async () => {
+  const loadInbound = useCallback(async (fresh = false) => {
     setInboundLoading(true);
     setInboundError(null);
     try {
-      const res = await fetch('/api/v1/admissions/inquiries/inbound-replies?limit=30', {
+      const qs = fresh ? 'limit=30&fresh=true' : 'limit=30';
+      const res = await fetch(`/api/v1/admissions/inquiries/inbound-replies?${qs}`, {
         credentials: 'include',
         cache: 'no-store',
       });
@@ -199,6 +226,28 @@ export default function AdmissionsRequestsPage() {
     }
   };
 
+  const retryReply = async (inq: ContactInquiry, rep: InquiryReplyRecord) => {
+    setRetryingReplyId(rep.id);
+    try {
+      const res = await fetch(
+        `/api/v1/admissions/inquiries/${encodeURIComponent(inq.referenceId)}/replies/${encodeURIComponent(rep.id)}/retry`,
+        { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: '{}' },
+      );
+      const body = await res.json().catch(() => null);
+      const payload = body?.data ?? body;
+      if (!res.ok || !payload?.success) {
+        throw new Error(payload?.message || body?.error?.message || 'Retry failed.');
+      }
+      toast.success(`Reply accepted by mail server for ${inq.senderEmail}.`);
+      await load();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Retry failed.');
+      await load();
+    } finally {
+      setRetryingReplyId(null);
+    }
+  };
+
   const pageEnd = Math.min(skip + PAGE_SIZE, total);
 
   return (
@@ -211,8 +260,8 @@ export default function AdmissionsRequestsPage() {
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">Website Inquiries</h1>
           <p className="text-xs sm:text-sm text-slate-600 mt-1">
             Messages sent through the school website contact form. Reply directly to the sender from{' '}
-            <span className="font-mono font-semibold">mafedacademyteam@gmail.com</span> (SMTP outbound); matching
-            visitor email replies are checked read-only from the school inbox (IMAP inbound).
+            <span className="font-mono font-semibold">{SCHOOL_EMAIL}</span> (SMTP outbound); matching
+            visitor email replies are synced read-only from the school inbox (IMAP inbound).
           </p>
         </div>
         <form
@@ -240,7 +289,7 @@ export default function AdmissionsRequestsPage() {
             type="button"
             onClick={() => {
               void load();
-              void loadInbound();
+              void loadInbound(true);
             }}
             aria-label="Refresh"
             className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50"
@@ -279,7 +328,9 @@ export default function AdmissionsRequestsPage() {
             };
             const isComposing = openReplyRef === inq.referenceId;
             const replies = inq.replies ?? [];
+            const syncedInbound = inq.inboundReplies ?? [];
             const matchedInbound = inboundByRef.get(inq.referenceId.toUpperCase()) ?? [];
+            const inboundCount = syncedInbound.length > 0 ? syncedInbound.length : matchedInbound.length;
 
             return (
               <Card key={inq.referenceId} className="p-6 bg-white border border-slate-200/80 rounded-3xl shadow-xs space-y-4">
@@ -295,9 +346,9 @@ export default function AdmissionsRequestsPage() {
                           {replies.length} {replies.length === 1 ? 'reply logged' : 'replies logged'}
                         </span>
                       )}
-                      {matchedInbound.length > 0 && (
+                      {inboundCount > 0 && (
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200">
-                          {matchedInbound.length} in IMAP inbox
+                          {inboundCount} visitor {inboundCount === 1 ? 'reply' : 'replies'}
                         </span>
                       )}
                       <span className="text-[11px] text-slate-400">
@@ -350,9 +401,8 @@ export default function AdmissionsRequestsPage() {
                     {replies.map((rep) => (
                       <div
                         key={rep.id}
-                        className={`p-3 rounded-xl border text-xs space-y-1 ${
-                          rep.sent ? 'bg-emerald-50/40 border-emerald-200/80' : 'bg-rose-50/50 border-rose-200'
-                        }`}
+                        className={`p-3 rounded-xl border text-xs space-y-1 ${rep.sent ? 'bg-emerald-50/40 border-emerald-200/80' : 'bg-rose-50/50 border-rose-200'
+                          }`}
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                           <span className="font-semibold text-slate-800">
@@ -375,16 +425,61 @@ export default function AdmissionsRequestsPage() {
                         </div>
                         <p className="text-slate-700 whitespace-pre-wrap">{rep.message}</p>
                         {rep.error && !rep.sent && <p className="text-[11px] text-rose-700">{rep.error}</p>}
-                        <p className="text-[10px] text-slate-500">
-                          Reply-To: <span className="font-mono">{rep.replyToEmail}</span>
-                          {rep.messageId ? ` · Message-ID: ${rep.messageId}` : ''}
-                        </p>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="text-[10px] text-slate-500">
+                            Reply-To: <span className="font-mono">{rep.replyToEmail}</span>
+                            {rep.messageId ? ` · Message-ID: ${rep.messageId}` : ''}
+                          </p>
+                          {!rep.sent && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              disabled={retryingReplyId === rep.id}
+                              onClick={() => void retryReply(inq, rep)}
+                              className="h-6 text-[10px] px-2 font-bold"
+                            >
+                              {retryingReplyId === rep.id ? (
+                                <Loader2 className="w-3 h-3 mr-1 animate-spin" />
+                              ) : (
+                                <RefreshCw className="w-3 h-3 mr-1" />
+                              )}
+                              Retry reply
+                            </Button>
+                          )}
+                        </div>
                       </div>
                     ))}
                   </div>
                 )}
 
-                {matchedInbound.length > 0 && (
+                {syncedInbound.length > 0 ? (
+                  <div className="space-y-2 border-t border-slate-100 pt-3">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-700 flex items-center gap-1.5">
+                      <Inbox className="w-3.5 h-3.5" /> Visitor replies received (synced inbound IMAP)
+                    </p>
+                    <div className="space-y-2">
+                      {syncedInbound.map((m) => (
+                        <div key={m.inboundKey} className="p-3 rounded-xl bg-indigo-50/40 border border-indigo-200/70 text-xs space-y-1">
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                            <span className="font-semibold text-slate-900">
+                              {m.from || m.fromEmail}
+                            </span>
+                            <span className="text-[10px] font-bold text-indigo-700">
+                              RECEIVED · {m.receivedAt ? new Date(m.receivedAt).toLocaleString() : ''}
+                            </span>
+                          </div>
+                          <p className="text-[11px] font-semibold text-slate-700">{m.subject}</p>
+                          <p className="text-slate-700 whitespace-pre-wrap">{m.textBody || '(no plain-text body)'}</p>
+                          {m.attachments?.length > 0 && (
+                            <p className="text-[10px] text-slate-500">
+                              Attachments (metadata only): {m.attachments.map((a) => `${a.filename}${a.blockedExecutable ? ' [blocked]' : ''}`).join(', ')}
+                            </p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : matchedInbound.length > 0 ? (
                   <div className="space-y-2 border-t border-slate-100 pt-3">
                     <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-700 flex items-center gap-1.5">
                       <Inbox className="w-3.5 h-3.5" /> Matching messages in school inbox (inbound IMAP · read-only)
@@ -404,7 +499,7 @@ export default function AdmissionsRequestsPage() {
                       ))}
                     </div>
                   </div>
-                )}
+                ) : null}
 
                 {isComposing && (
                   <form
@@ -416,7 +511,7 @@ export default function AdmissionsRequestsPage() {
                   >
                     <div className="text-[11px] text-slate-600 bg-slate-50 px-3 py-2 rounded-lg border border-slate-200">
                       Sending to <span className="font-mono font-bold">{inq.senderEmail}</span> with{' '}
-                      <span className="font-mono">From / Reply-To: mafedacademyteam@gmail.com</span>
+                      <span className="font-mono">From / Reply-To: {inq.destinationEmail || SCHOOL_EMAIL}</span>
                     </div>
                     <div>
                       <label className="block text-[11px] font-bold text-slate-700 mb-1">Subject</label>

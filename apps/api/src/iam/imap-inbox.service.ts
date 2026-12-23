@@ -11,6 +11,45 @@ export interface ImapConfig {
   user: string;
   pass: string;
   rawPass: string;
+  allowInsecurePlaintext: boolean;
+}
+
+export interface ImapAttachmentMeta {
+  filename: string;
+  contentType: string;
+  sizeBytes: number;
+  blockedExecutable: boolean;
+}
+
+export interface ImapFetchedMessage {
+  uid: number;
+  uidValidity: number | null;
+  from: string;
+  fromEmail: string;
+  to: string;
+  replyTo: string;
+  subject: string;
+  date: string;
+  messageId: string;
+  inReplyTo: string;
+  references: string;
+  matchedRef: string | null;
+  textBody: string;
+  htmlSanitized: string;
+  attachments: ImapAttachmentMeta[];
+  isBounce: boolean;
+  isSelfCopy: boolean;
+  truncated: boolean;
+}
+
+export interface ImapSyncFetchResult {
+  ok: boolean;
+  mailbox: string;
+  uidValidity: number | null;
+  uidNext: number | null;
+  totalMessages: number | null;
+  messages: ImapFetchedMessage[];
+  error?: string;
 }
 
 export interface ImapVerifyResult {
@@ -45,6 +84,146 @@ export interface ImapInboxListResult {
 
 const COMMAND_TIMEOUT_MS = 10_000;
 const REF_PATTERN = /\b((?:INQ|REC|APP)-\d{4}-[A-Z0-9]{4,10})\b/i;
+const DEFAULT_MAX_MESSAGE_BYTES = 262_144; // 256 KB safety cap per message
+const DANGEROUS_EXT_RE = /\.(?:exe|bat|cmd|com|scr|pif|msi|vbs|js|jse|wsf|ps1|sh|dll|hta|jar)$/i;
+const EMAIL_ADDR_RE = /<([^<>@\s]+@[^<>@\s]+)>|([^\s<>,;"']+@[^\s<>,;"']+)/;
+
+function extractEmailAddress(header: string): string {
+  const m = EMAIL_ADDR_RE.exec(String(header || ''));
+  return (m?.[1] || m?.[2] || '').trim().toLowerCase();
+}
+
+function decodeQuotedPrintable(input: string, charset: string): string {
+  const unfolded = input.replace(/=\r?\n/g, '');
+  const bytes: number[] = [];
+  for (let i = 0; i < unfolded.length; i++) {
+    const ch = unfolded[i]!;
+    if (ch === '=' && /^[0-9A-F]{2}$/i.test(unfolded.slice(i + 1, i + 3))) {
+      bytes.push(parseInt(unfolded.slice(i + 1, i + 3), 16));
+      i += 2;
+    } else {
+      bytes.push(unfolded.charCodeAt(i) & 0xff);
+    }
+  }
+  return Buffer.from(bytes).toString(charset === 'utf-8' ? 'utf8' : 'latin1');
+}
+
+function decodeBodyTransfer(body: string, encoding: string, charset: string): string {
+  const enc = (encoding || '').toLowerCase().trim();
+  const cs = (charset || 'utf-8').toLowerCase().trim();
+  if (enc === 'base64') {
+    const cleaned = body.replace(/\s+/g, '');
+    try {
+      return Buffer.from(cleaned, 'base64').toString(cs === 'utf-8' ? 'utf8' : 'latin1');
+    } catch {
+      return body;
+    }
+  }
+  if (enc === 'quoted-printable') {
+    return decodeQuotedPrintable(body, cs);
+  }
+  return body;
+}
+
+/**
+ * Strips scripts, styles, embeds, inline event handlers, and unsafe URI schemes from inbound HTML.
+ * Produces safe preview text or stripped markup — never executed in the browser directly.
+ */
+export function sanitizeInboundHtml(html: string): string {
+  return String(html || '')
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<(script|style|iframe|object|embed|svg|math|form|meta|link|base)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
+    .replace(/<(script|style|iframe|object|embed|svg|math|form|meta|link|base|input|button)\b[^>]*\/?>/gi, '')
+    .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/\s+(?:href|src|action|formaction)\s*=\s*(?:"\s*(?:javascript|vbscript|data):[^"]*"|'\s*(?:javascript|vbscript|data):[^']*'|(?:javascript|vbscript|data):[^\s>]+)/gi, '')
+    .replace(/\s+style\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/<[^>]+>/g, (tag) => (/^<\/?(?:p|br|div|b|strong|i|em|ul|ol|li|blockquote)\b/i.test(tag) ? tag : ' '))
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim()
+    .slice(0, 8000);
+}
+
+function htmlToPlainText(html: string): string {
+  return sanitizeInboundHtml(html)
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(?:p|div|li|blockquote)>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+    .slice(0, 8000);
+}
+
+function parseMimeParam(header: string, paramName: string): string {
+  const re = new RegExp(`(?:^|;)\\s*${paramName}\\s*=\\s*(?:"([^"]*)"|([^;\\s]+))`, 'i');
+  const m = re.exec(header || '');
+  return (m?.[1] || m?.[2] || '').trim();
+}
+
+function parseMimeParts(rawMessage: string, state: {
+  textParts: string[];
+  htmlParts: string[];
+  attachments: ImapAttachmentMeta[];
+}, depth = 0): void {
+  if (depth > 5) return;
+  const sepIdx = rawMessage.search(/\r?\n\r?\n/);
+  if (sepIdx === -1) return;
+  const rawHeaders = rawMessage.slice(0, sepIdx);
+  const sepLen = rawMessage.slice(sepIdx).startsWith('\r\n\r\n') ? 4 : 2;
+  const body = rawMessage.slice(sepIdx + sepLen);
+  const headers = unfoldHeaders(rawHeaders);
+  const contentType = headers['content-type'] || 'text/plain; charset=utf-8';
+  const disposition = headers['content-disposition'] || '';
+  const transferEnc = headers['content-transfer-encoding'] || '7bit';
+  const charset = parseMimeParam(contentType, 'charset') || 'utf-8';
+  const boundary = parseMimeParam(contentType, 'boundary');
+
+  if (/^multipart\//i.test(contentType) && boundary) {
+    const delimiter = `--${boundary}`;
+    const chunks = body.split(delimiter);
+    for (let i = 1; i < chunks.length; i++) {
+      const part = chunks[i]!;
+      if (part.startsWith('--')) break;
+      const trimmed = part.replace(/^\r?\n/, '').replace(/\r?\n$/, '');
+      if (trimmed) parseMimeParts(trimmed, state, depth + 1);
+    }
+    return;
+  }
+
+  const filename = decodeMimeWords(
+    parseMimeParam(disposition, 'filename') || parseMimeParam(contentType, 'name') || '',
+  ).trim();
+  const isAttachment =
+    /^attachment\b/i.test(disposition) ||
+    (filename.length > 0 && !/^text\/(?:plain|html)\b/i.test(contentType));
+  if (isAttachment) {
+    const estBytes =
+      transferEnc.toLowerCase() === 'base64'
+        ? Math.floor((body.replace(/\s+/g, '').length * 3) / 4)
+        : Buffer.byteLength(body, 'utf8');
+    const safeMime = contentType.split(';')[0]!.trim().toLowerCase() || 'application/octet-stream';
+    state.attachments.push({
+      filename: (filename || 'attachment').slice(0, 140),
+      contentType: safeMime.slice(0, 80),
+      sizeBytes: estBytes,
+      blockedExecutable: DANGEROUS_EXT_RE.test(filename) || /x-msdownload|x-sh|javascript|executable/i.test(safeMime),
+    });
+    return;
+  }
+
+  if (/^text\/plain\b/i.test(contentType)) {
+    const decoded = decodeBodyTransfer(body, transferEnc, charset).trim();
+    if (decoded) state.textParts.push(decoded.slice(0, 8000));
+  } else if (/^text\/html\b/i.test(contentType)) {
+    const decoded = decodeBodyTransfer(body, transferEnc, charset).trim();
+    if (decoded) state.htmlParts.push(decoded.slice(0, 16_000));
+  }
+}
 
 function decodeMimeWords(input: string): string {
   // RFC 2047 §6.2: linear whitespace separating adjacent encoded-words must be ignored,
@@ -165,7 +344,8 @@ export class ImapInboxService {
     const rawPass = this.readEnv('IMAP_PASS') || this.readEnv('SMTP_PASS');
     const pass = host.toLowerCase().includes('gmail.com') ? rawPass.replace(/\s+/g, '') : rawPass;
     const configured = Boolean(host && Number.isInteger(port) && port > 0 && user && pass);
-    return { configured, host, port, secure, user, pass, rawPass };
+    const allowInsecurePlaintext = this.readEnv('IMAP_ALLOW_INSECURE_PLAINTEXT').toLowerCase() === 'true';
+    return { configured, host, port, secure, user, pass, rawPass, allowInsecurePlaintext };
   }
 
   public getPublicConfig() {
@@ -195,10 +375,14 @@ export class ImapInboxService {
     cfg: ImapConfig,
     fn: (send: (cmd: string) => Promise<string>) => Promise<T>,
   ): Promise<T> {
+    if (!cfg.secure && !cfg.allowInsecurePlaintext) {
+      throw new Error('Refusing plaintext IMAP LOGIN without TLS (set IMAP_SECURE=true on port 993).');
+    }
     return await new Promise<T>((resolve, reject) => {
       let settled = false;
       let tagSeq = 0;
-      let buffer = '';
+      const chunks: Buffer[] = [];
+      let totalBytes = 0;
       let waiting:
         | { tag: string; resolve: (raw: string) => void; reject: (err: Error) => void; timer: NodeJS.Timeout }
         | { tag: null; resolve: (raw: string) => void; reject: (err: Error) => void; timer: NodeJS.Timeout }
@@ -233,13 +417,32 @@ export class ImapInboxService {
         if (!settled) finish(new Error('IMAP connection closed unexpectedly.'));
       });
 
+      const consumeBuffer = (): Buffer => {
+        const combined = chunks.length === 1 ? chunks[0]! : Buffer.concat(chunks);
+        chunks.length = 0;
+        totalBytes = 0;
+        return combined;
+      };
+
       const checkBuffer = () => {
         if (!waiting) return;
+        const buf = consumeBuffer();
+        const text = buf.toString('utf8');
         if (waiting.tag === null) {
-          const nl = buffer.indexOf('\r\n');
-          if (nl === -1) return;
-          const line = buffer.slice(0, nl);
-          buffer = buffer.slice(nl + 2);
+          const nl = buf.indexOf(0x0a); // \n
+          if (nl === -1) {
+            if (buf.length > 0) {
+              chunks.push(buf);
+              totalBytes = buf.length;
+            }
+            return;
+          }
+          const line = buf.subarray(0, nl).toString('utf8').replace(/\r$/, '');
+          const rest = buf.subarray(nl + 1);
+          if (rest.length > 0) {
+            chunks.push(rest);
+            totalBytes = rest.length;
+          }
           const w = waiting;
           waiting = null;
           clearTimeout(w.timer);
@@ -247,11 +450,21 @@ export class ImapInboxService {
           return;
         }
         const re = new RegExp(`(?:^|\\r\\n)${waiting.tag} (OK|NO|BAD)[^\\r\\n]*\\r\\n`);
-        const match = re.exec(buffer);
-        if (!match) return;
-        const endIdx = match.index + match[0].length;
-        const raw = buffer.slice(0, endIdx);
-        buffer = buffer.slice(endIdx);
+        const match = re.exec(text);
+        if (!match) {
+          if (buf.length > 0) {
+            chunks.push(buf);
+            totalBytes = buf.length;
+          }
+          return;
+        }
+        const endByteIdx = Buffer.byteLength(text.slice(0, match.index + match[0].length), 'utf8');
+        const raw = buf.subarray(0, endByteIdx).toString('utf8');
+        const rest = buf.subarray(endByteIdx);
+        if (rest.length > 0) {
+          chunks.push(rest);
+          totalBytes = rest.length;
+        }
         const w = waiting;
         waiting = null;
         clearTimeout(w.timer);
@@ -264,8 +477,9 @@ export class ImapInboxService {
       };
 
       socket.on('data', (chunk: Buffer) => {
-        buffer += chunk.toString('utf8');
-        if (buffer.length > 2 * 1024 * 1024) {
+        chunks.push(chunk);
+        totalBytes += chunk.length;
+        if (totalBytes > 4 * 1024 * 1024) {
           finish(new Error('IMAP response exceeded safety limit.'));
           return;
         }
@@ -455,6 +669,176 @@ export class ImapInboxService {
       return {
         ok: false,
         mailbox,
+        totalMessages: null,
+        messages: [],
+        error: safe,
+      };
+    }
+  }
+
+  public parseFetchedMessage(rawFetch: string, uidValidity: number | null, mailboxUser: string, maxBytes: number): ImapFetchedMessage[] {
+    const out: ImapFetchedMessage[] = [];
+    const blockRe = /\* \d+ FETCH \(([^\r\n]*?)\{(\d+)\}\r\n/gi;
+    const rawBuf = Buffer.from(rawFetch, 'utf8');
+    let match: RegExpExecArray | null;
+    while ((match = blockRe.exec(rawFetch)) !== null) {
+      const meta = match[1] || '';
+      const uidMatch = /\bUID\s+(\d+)/i.exec(meta);
+      const uid = uidMatch ? Number(uidMatch[1]) : 0;
+      const literalLen = Number(match[2]);
+      const bodyStartBytes = Buffer.byteLength(rawFetch.slice(0, match.index + match[0].length), 'utf8');
+      const truncated = literalLen > maxBytes;
+      const sliceBuf = rawBuf.subarray(bodyStartBytes, bodyStartBytes + Math.min(literalLen, maxBytes));
+      const rawMessage = sliceBuf.toString('utf8');
+      const sepIdx = rawMessage.search(/\r?\n\r?\n/);
+      const rawHeaders = sepIdx === -1 ? rawMessage : rawMessage.slice(0, sepIdx);
+      const headers = unfoldHeaders(rawHeaders);
+
+      const mimeState = { textParts: [] as string[], htmlParts: [] as string[], attachments: [] as ImapAttachmentMeta[] };
+      parseMimeParts(rawMessage, mimeState);
+
+      const from = headers.from || '';
+      const fromEmail = extractEmailAddress(from);
+      const subject = headers.subject || '(no subject)';
+      const refMatch = REF_PATTERN.exec(subject);
+      const officialEmail = mailboxUser.trim().toLowerCase();
+      const autoSubmitted = (headers['auto-submitted'] || '').toLowerCase();
+      const isBounce =
+        /mailer-daemon|postmaster|delivery-status/i.test(from) ||
+        /delivery status notification|undeliverable|mail delivery subsystem|returned mail/i.test(subject) ||
+        autoSubmitted === 'auto-replied' ||
+        autoSubmitted === 'auto-generated';
+      const isSelfCopy =
+        Boolean(officialEmail && fromEmail === officialEmail) &&
+        /website inquiry \[|hr alert|smtp test message|new newsletter subscriber/i.test(subject);
+
+      const rawHtml = mimeState.htmlParts.join('\n').trim();
+      const htmlSanitized = rawHtml ? sanitizeInboundHtml(rawHtml) : '';
+      const textBody = (mimeState.textParts.join('\n\n').trim() || (rawHtml ? htmlToPlainText(rawHtml) : '')).slice(0, 8000);
+
+      out.push({
+        uid,
+        uidValidity,
+        from,
+        fromEmail,
+        to: headers.to || '',
+        replyTo: headers['reply-to'] || '',
+        subject,
+        date: headers.date || '',
+        messageId: headers['message-id'] || '',
+        inReplyTo: headers['in-reply-to'] || '',
+        references: headers.references || '',
+        matchedRef: refMatch ? refMatch[1]!.toUpperCase() : null,
+        textBody,
+        htmlSanitized,
+        attachments: mimeState.attachments.slice(0, 20),
+        isBounce,
+        isSelfCopy,
+        truncated,
+      });
+    }
+    return out.sort((a, b) => a.uid - b.uid);
+  }
+
+  /**
+   * Strictly read-only fetch of new messages via UIDVALIDITY/UID cursor and BODY.PEEK[].
+   * Never marks messages read, moves, flags, or deletes anything in Gmail.
+   */
+  public async fetchIncomingMessages(options?: {
+    mailbox?: string;
+    lastUid?: number;
+    lastUidValidity?: number | null;
+    maxMessages?: number;
+    maxMessageBytes?: number;
+  }): Promise<ImapSyncFetchResult> {
+    const mailbox = options?.mailbox || 'INBOX';
+    const maxMessages = Math.min(Math.max(Number(options?.maxMessages) || 25, 1), 50);
+    const maxMessageBytes = Math.min(Math.max(Number(options?.maxMessageBytes) || DEFAULT_MAX_MESSAGE_BYTES, 16_384), 524_288);
+    const cfg = this.getImapConfig();
+    if (!cfg.configured) {
+      return {
+        ok: false,
+        mailbox,
+        uidValidity: null,
+        uidNext: null,
+        totalMessages: null,
+        messages: [],
+        error: 'IMAP is not configured (set IMAP_HOST/IMAP_USER/IMAP_PASS or Gmail SMTP credentials).',
+      };
+    }
+
+    try {
+      const result = await this.withSession(cfg, async (send) => {
+        await send(`LOGIN ${quoteImapString(cfg.user)} ${quoteImapString(cfg.pass)}`);
+        const examined = await send(`EXAMINE ${quoteImapString(mailbox)}`);
+        const existsMatch = /\*\s+(\d+)\s+EXISTS/i.exec(examined);
+        const uvMatch = /\[UIDVALIDITY\s+(\d+)\]/i.exec(examined);
+        const unMatch = /\[UIDNEXT\s+(\d+)\]/i.exec(examined);
+        const totalMessages = existsMatch ? Number(existsMatch[1]) : 0;
+        const uidValidity = uvMatch ? Number(uvMatch[1]) : null;
+        const uidNext = unMatch ? Number(unMatch[1]) : null;
+        if (totalMessages === 0) {
+          return { uidValidity, uidNext, totalMessages: 0, messages: [] as ImapFetchedMessage[] };
+        }
+
+        const sameMailboxEpoch =
+          options?.lastUidValidity != null &&
+          uidValidity != null &&
+          options.lastUidValidity === uidValidity &&
+          typeof options.lastUid === 'number' &&
+          options.lastUid > 0;
+
+        let targetUids: number[];
+        if (sameMailboxEpoch) {
+          const searchResp = await send(`UID SEARCH UID ${options!.lastUid! + 1}:*`);
+          const line = searchResp.split(/\r?\n/).find((l) => /^\* SEARCH\b/i.test(l)) || '';
+          targetUids = line
+            .replace(/^\* SEARCH\s*/i, '')
+            .trim()
+            .split(/\s+/)
+            .filter((s) => /^\d+$/.test(s))
+            .map(Number)
+            .filter((u) => u > options!.lastUid!)
+            .sort((a, b) => a - b)
+            .slice(0, maxMessages);
+        } else {
+          const start = Math.max(1, totalMessages - maxMessages + 1);
+          const uidListResp = await send(`FETCH ${start}:${totalMessages} (UID)`);
+          targetUids = [...uidListResp.matchAll(/\bUID\s+(\d+)/gi)]
+            .map((m) => Number(m[1]))
+            .sort((a, b) => a - b)
+            .slice(-maxMessages);
+        }
+
+        if (targetUids.length === 0) {
+          return { uidValidity, uidNext, totalMessages, messages: [] as ImapFetchedMessage[] };
+        }
+
+        // Fetch capped byte prefix per UID so large messages never blow memory.
+        const messages: ImapFetchedMessage[] = [];
+        for (const uid of targetUids) {
+          const fetched = await send(`UID FETCH ${uid} (UID BODY.PEEK[]<0.${maxMessageBytes}>)`);
+          const parsed = this.parseFetchedMessage(fetched, uidValidity, cfg.user, maxMessageBytes);
+          messages.push(...parsed);
+        }
+        return { uidValidity, uidNext, totalMessages, messages };
+      });
+      return {
+        ok: true,
+        mailbox,
+        uidValidity: result.uidValidity,
+        uidNext: result.uidNext,
+        totalMessages: result.totalMessages,
+        messages: result.messages,
+      };
+    } catch (error) {
+      const safe = this.sanitizeError(error, cfg);
+      this.logger.warn(`IMAP incoming sync fetch failed (${cfg.host}:${cfg.port}): ${safe}`);
+      return {
+        ok: false,
+        mailbox,
+        uidValidity: null,
+        uidNext: null,
         totalMessages: null,
         messages: [],
         error: safe,

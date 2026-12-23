@@ -161,6 +161,37 @@ export class EmploymentContractService {
     });
   }
 
+  /** Aggregate payroll summary without loading all contract/employee/person rows into Node. */
+  async getContractSummary(): Promise<{
+    monthlyPayrollEtb: number;
+    permanentCount: number;
+    fixedTermCount: number;
+    totalActiveContracts: number;
+  }> {
+    if (typeof (this.prisma.employmentContract as any).groupBy === 'function') {
+      const groups = await this.prisma.employmentContract.groupBy({
+        by: ['contractType'],
+        where: { status: 'Active' },
+        _sum: { salaryEtb: true },
+        _count: { _all: true },
+      });
+      let monthlyPayrollEtb = 0;
+      let permanentCount = 0;
+      let fixedTermCount = 0;
+      let totalActiveContracts = 0;
+      for (const g of groups) {
+        const cnt = g._count?._all ?? 0;
+        totalActiveContracts += cnt;
+        monthlyPayrollEtb += Number(g._sum?.salaryEtb ?? 0);
+        if (g.contractType === 'Permanent') permanentCount += cnt;
+        else fixedTermCount += cnt;
+      }
+      return { monthlyPayrollEtb, permanentCount, fixedTermCount, totalActiveContracts };
+    }
+    const res = await this.listContracts({ status: 'Active' });
+    return res.summary;
+  }
+
   /**
    * List all employment contracts with confidential payroll summary (TC-055: HR / Director / Admin only)
    */

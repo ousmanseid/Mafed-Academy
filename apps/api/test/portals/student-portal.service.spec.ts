@@ -8,14 +8,14 @@ const PAST = new Date(Date.now() - 86_400_000);
 
 function setup() {
   const prisma: any = {
-    student: { findFirst: vi.fn().mockResolvedValue({ id: 'stu-1' }) },
-    studentEnrollment: {
-      findMany: vi.fn().mockResolvedValue([
-        { id: 'enr-1', academicYearId: 'ay-1', gradeId: 'g-9', sectionId: 'sec-A', status: 'Active' },
-      ]),
+    student: {
+      findFirst: vi.fn().mockResolvedValue({
+        id: 'stu-1',
+        enrollments: [{ id: 'enr-1', academicYearId: 'ay-1', gradeId: 'g-9', sectionId: 'sec-A', status: 'Active' }],
+      }),
     },
     assignment: { findUnique: vi.fn() },
-    documentFile: { findMany: vi.fn() },
+    documentFile: { findMany: vi.fn().mockResolvedValue([]) },
     assignmentSubmission: { findFirst: vi.fn().mockResolvedValue(null), create: vi.fn() },
     submissionFile: { createMany: vi.fn() },
     $transaction: vi.fn(async (fn: any) => fn(prisma)),

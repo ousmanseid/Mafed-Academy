@@ -7,7 +7,7 @@ import {
 } from '../../src/portals/enrollment-workflow.controller.js';
 
 const session = (actorCode: string) => ({ userId: `u-${actorCode}`, actorCode }) as any;
-const STAFF_ACTIONS = ['APPROVE', 'REJECT', 'WAITLIST', 'REQUEST_CORRECTION', 'VERIFY_DOCUMENTS', 'VERIFY_MARKS', 'START_REVIEW', 'ADD_REMARK'];
+const STAFF_ACTIONS = ['APPROVE', 'REJECT', 'WAITLIST', 'REQUEST_CORRECTION', 'VERIFY_DOCUMENTS', 'VERIFY_MARKS', 'VERIFY_TRANSFER_CLEARANCE', 'START_REVIEW', 'ADD_REMARK'];
 const ALL_ACTORS = Object.values(ActorCode) as string[];
 
 async function statusOf(p: Promise<unknown> | (() => unknown)): Promise<number | 'ok'> {

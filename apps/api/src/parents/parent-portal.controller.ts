@@ -51,9 +51,11 @@ export class ParentPortalController {
         (await this.profileService.getOrCreateGuardianForPerson(session.personId)).id,
       );
     }
-    const payload = await this.guardianMgmt.getGuardianPortalPayload(session, studentId);
-    // Admission applications naming this guardian that have not become a registered student yet.
-    const pendingApplications = await this.guardianMgmt.listGuardianApplications(session.personId);
+    const [payload, pendingApplications] = await Promise.all([
+      this.guardianMgmt.getGuardianPortalPayload(session, studentId),
+      // Admission applications naming this guardian that have not become a registered student yet.
+      this.guardianMgmt.listGuardianApplications(session.personId),
+    ]);
     return payload && typeof payload === 'object' ? { ...payload, pendingApplications } : payload;
   }
 
@@ -100,8 +102,7 @@ export class ParentPortalController {
   @Get('children')
   @RequireActor(ActorCode.ACT_12)
   async getChildren(@CurrentSession() session: SmisSession) {
-    const guardian = await this.profileService.getOrCreateGuardianForPerson(session.personId);
-    return await this.profileService.getGuardianChildren(guardian.id);
+    return await this.profileService.getChildrenOfPerson(session.personId);
   }
 
   /**

@@ -31,7 +31,33 @@ type Listener = (domain: string | null) => void;
  * (and at sign-out).
  */
 const listeners = new Set<Listener>();
+const focusListeners = new Set<() => void>();
 let sharedSource: EventSource | null = null;
+let windowListenersAttached = false;
+
+function handleGlobalVisibility() {
+  if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+    for (const fn of [...focusListeners]) fn();
+  }
+}
+
+function handleGlobalFocus() {
+  for (const fn of [...focusListeners]) fn();
+}
+
+function attachGlobalFocusListeners() {
+  if (windowListenersAttached || typeof window === 'undefined') return;
+  windowListenersAttached = true;
+  window.addEventListener('visibilitychange', handleGlobalVisibility);
+  window.addEventListener('focus', handleGlobalFocus);
+}
+
+function detachGlobalFocusListeners() {
+  if (!windowListenersAttached || typeof window === 'undefined') return;
+  windowListenersAttached = false;
+  window.removeEventListener('visibilitychange', handleGlobalVisibility);
+  window.removeEventListener('focus', handleGlobalFocus);
+}
 
 const DOMAIN_CACHE_PREFIXES: Record<string, string[]> = {
   admissions: ['/api/v1/admissions/', '/api/v1/registrar/', '/api/v1/finance/', '/api/v1/director/'],
@@ -42,14 +68,36 @@ const DOMAIN_CACHE_PREFIXES: Record<string, string[]> = {
   parents: ['/api/v1/parents/', '/api/v1/registrar/'],
   results: ['/api/v1/examinations/', '/api/v1/students/', '/api/v1/parents/', '/api/v1/teacher/', '/api/v1/depthead/', '/api/v1/gradehead/', '/api/v1/registrar/'],
   director: ['/api/v1/director/', '/api/v1/finance/', '/api/v1/hr/'],
-  notifications: ['/api/v1/notifications'],
+  notifications: ['/api/v1/notifications', '/api/v1/communications/notifications'],
   messages: ['/api/v1/messaging/', '/api/v1/messages'],
   hr: ['/api/v1/hr/', '/api/v1/staff/', '/api/v1/depthead/', '/api/v1/director/'],
   admin: ['/api/v1/superadmin/', '/api/v1/audit'],
 };
 
+const PUBLIC_ROUTE_PREFIXES = [
+  '/admissions/apply',
+  '/admissions/status',
+  '/admissions/track',
+  '/payments/chapa/return',
+  '/vacancies',
+  '/login',
+  '/activate',
+  '/reset-password',
+  '/forgot-password',
+  '/contact',
+  '/about',
+];
+
+function isPublicPathname(pathname: string): boolean {
+  if (!pathname) return false;
+  return PUBLIC_ROUTE_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
+}
+
 function openSharedStream() {
   if (sharedSource || typeof window === 'undefined' || typeof EventSource === 'undefined') return;
+  // Never open an authenticated SSE stream on unauthenticated public routes (e.g. /admissions/apply),
+  // otherwise a 401 from /realtime/stream would redirect active applicants to /login?reason=session_ended.
+  if (isPublicPathname(window.location.pathname)) return;
   try {
     sharedSource = new EventSource('/api/v1/realtime/stream', { withCredentials: true });
     let lastErrorAt = 0;
@@ -72,18 +120,22 @@ function openSharedStream() {
       const now = Date.now();
       if (now - lastErrorAt > 5_000) {
         lastErrorAt = now;
+        if (isPublicPathname(window.location.pathname)) {
+          closeSharedStream();
+          return;
+        }
         // Confirm the session is still valid (kicked/revoked sessions close SSE immediately and fail /auth/me with 401).
         void fetch('/api/v1/auth/me', { credentials: 'include', cache: 'no-store' })
           .then((res) => {
             if (res.status === 401) {
               closeSharedStream();
               window.dispatchEvent(new Event('mafed:logout'));
-              if (window.location.pathname !== '/login') {
+              if (!isPublicPathname(window.location.pathname)) {
                 window.location.replace('/login?reason=session_ended');
               }
             }
           })
-          .catch(() => {});
+          .catch(() => { });
       }
     });
     sharedSource.addEventListener('open', () => {
@@ -124,6 +176,8 @@ function subscribe(listener: Listener): () => void {
 if (typeof window !== 'undefined') {
   window.addEventListener('mafed:logout', () => {
     listeners.clear();
+    focusListeners.clear();
+    detachGlobalFocusListeners();
     closeSharedStream();
   });
 }
@@ -185,21 +239,15 @@ export function useRealtimeSync(
       }
     };
 
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        scheduleFocusRefresh();
-      }
-    };
-
-    window.addEventListener('visibilitychange', handleVisibility);
-    window.addEventListener('focus', scheduleFocusRefresh);
+    focusListeners.add(scheduleFocusRefresh);
+    attachGlobalFocusListeners();
     window.addEventListener('mafed:logout', stop);
 
     return () => {
       stop();
       unsubscribe();
-      window.removeEventListener('visibilitychange', handleVisibility);
-      window.removeEventListener('focus', scheduleFocusRefresh);
+      focusListeners.delete(scheduleFocusRefresh);
+      if (focusListeners.size === 0) detachGlobalFocusListeners();
       window.removeEventListener('mafed:logout', stop);
     };
   }, [domainsKey, enabled]);

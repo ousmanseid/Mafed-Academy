@@ -21,7 +21,7 @@ import { Button } from '@/components/ui/button';
 import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
 import { ActorCode } from '@mafed/shared';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
-import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
+import { cachedJsonFetch, getCachedSnapshot, expireClientCache } from '@/lib/client-cache';
 import { toast } from '@/lib/toast';
 
 type RequestStatus = 'Submitted' | 'Processing' | 'Issued' | 'Rejected';
@@ -171,9 +171,9 @@ export default function RegistrarRequestsPage() {
 
   const loadList = useCallback(async (silent = false, force = false) => {
     const url = listUrlRef.current;
-    if (!silent) setIsLoading(true);
+    if (!silent && (force || !getCachedSnapshot(url))) setIsLoading(true);
     try {
-      if (force) invalidateClientCache(BASE);
+      if (force) expireClientCache(BASE);
       const { ok, data } = await cachedJsonFetch<any>(url, { ttlMs: 15_000, force });
       if (url !== listUrlRef.current) return; // a newer filter set replaced this one
       if (ok && data) {

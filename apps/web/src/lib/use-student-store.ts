@@ -386,11 +386,8 @@ function useStudentStoreState(enabled = true) {
     setIsLoading(true);
 
     const fetchMyStudentProfile = () =>
-      fetch('/api/v1/students/me', {
-        cache: 'no-store',
-        credentials: 'include',
-      })
-        .then((res) => (res.ok ? res.json() : null))
+      cachedJsonFetch<any>('/api/v1/students/me', { force: true })
+        .then((res) => (res.ok ? res.data : null))
         .then((json) => {
           if (!active || !json?.success) return;
           const payload = json.data || json;
@@ -518,18 +515,10 @@ function useStudentStoreState(enabled = true) {
     void loadNotifications();
     void loadRequests();
 
-    const syncInterval = window.setInterval(() => {
-      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
-        void fetchMyStudentProfile();
-        void fetchFeeTotals();
-        void loadAssignments();
-        void loadNotifications();
-        void loadRequests();
-      }
-    }, 60000);
+    // Live SSE (useRealtimeSync) updates changed domains immediately and handles tab-focus revalidation,
+    // so no redundant 5-endpoint 60s background poll is needed here.
     return () => {
       active = false;
-      window.clearInterval(syncInterval);
     };
   }, [enabled]);
 
@@ -603,19 +592,12 @@ function useStudentStoreState(enabled = true) {
     if (!loaders) return;
     await Promise.all(keys.map((k) => loaders[k]?.()));
   }, []);
-  // Live server events refresh student courses, assignments, timetable, results, notifications and fee totals.
-  useRealtimeSync(
-    ['notifications', 'students', 'results', 'academics', 'finance'],
-    () =>
-      void reload(
-        'profile',
-        'assignments',
-        'timetable',
-        'announcements',
-        'notifications',
-        'feeTotals',
-      ),
-  );
+  // Live server events refresh only the slices affected by each domain, and only on the owning store instance.
+  useRealtimeSync(['notifications'], () => void reload('notifications'), enabled);
+  useRealtimeSync(['finance'], () => void reload('feeTotals'), enabled);
+  useRealtimeSync(['results'], () => void reload('profile'), enabled);
+  useRealtimeSync(['academics'], () => void reload('assignments', 'timetable'), enabled);
+  useRealtimeSync(['students'], () => void reload('profile', 'announcements', 'requests'), enabled);
 
   // 1. Update Contact Information. Only the phone number can be changed by the student (PUT /profile ->
   // /staff/me/contact, the self-service contact endpoint of every account). The home address is kept by

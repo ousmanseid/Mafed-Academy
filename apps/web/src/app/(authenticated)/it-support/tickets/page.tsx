@@ -33,11 +33,15 @@ export default function ItSupportTicketsPage() {
   };
 
   const handleStatus = async (id: string, status: string) => {
+    if (submitting) return;
+    setSubmitting(true);
     try {
       await updateTicketStatus(id, status);
       toast.success(`Ticket moved to ${status}.`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to update ticket.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -139,21 +143,21 @@ export default function ItSupportTicketsPage() {
               {t.status !== 'Closed' && (
                 <div className="flex flex-wrap gap-2 shrink-0">
                   {t.status === 'Open' && (
-                    <Button size="sm" variant="outline" onClick={() => void handleStatus(t.id, 'InProgress')} className="text-xs font-bold cursor-pointer">
+                    <Button size="sm" variant="outline" disabled={submitting} onClick={() => void handleStatus(t.id, 'InProgress')} className="text-xs font-bold cursor-pointer">
                       Start Triage
                     </Button>
                   )}
                   {['Open', 'InProgress'].includes(t.status) && (
-                    <Button size="sm" variant="outline" onClick={() => void handleStatus(t.id, 'EscalatedToSuperAdmin')} className="text-amber-800 border-amber-200 text-xs font-bold cursor-pointer">
+                    <Button size="sm" variant="outline" disabled={submitting} onClick={() => void handleStatus(t.id, 'EscalatedToSuperAdmin')} className="text-amber-800 border-amber-200 text-xs font-bold cursor-pointer">
                       Escalate → Super Admin
                     </Button>
                   )}
                   {t.status !== 'Resolved' && (
-                    <Button size="sm" onClick={() => void handleStatus(t.id, 'Resolved')} className="bg-emerald-600 text-white text-xs font-bold cursor-pointer">
+                    <Button size="sm" disabled={submitting} onClick={() => void handleStatus(t.id, 'Resolved')} className="bg-emerald-600 text-white text-xs font-bold cursor-pointer">
                       Resolve
                     </Button>
                   )}
-                  <Button size="sm" variant="outline" onClick={() => void handleStatus(t.id, 'Closed')} className="text-xs font-bold cursor-pointer">
+                  <Button size="sm" variant="outline" disabled={submitting} onClick={() => void handleStatus(t.id, 'Closed')} className="text-xs font-bold cursor-pointer">
                     Close
                   </Button>
                 </div>

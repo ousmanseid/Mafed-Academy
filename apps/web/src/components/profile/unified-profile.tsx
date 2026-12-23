@@ -19,6 +19,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { PhoneInput } from '@/components/ui/phone-input';
 import { clearAuthMeCache, fetchAuthMe } from '@/lib/auth-me';
+import { cachedJsonFetch, getCachedSnapshot } from '@/lib/client-cache';
 import { toast } from '@/lib/toast';
 import { NotificationPreferencesPanel } from './notification-preferences-panel';
 import {
@@ -96,11 +97,10 @@ interface ProfileData {
   sectionErrors: string[];
 }
 
-async function getJson(url: string): Promise<{ ok: boolean; body: any }> {
+async function getJsonFresh(url: string): Promise<{ ok: boolean; body: any }> {
   try {
-    const res = await fetch(url, { cache: 'no-store', credentials: 'include' });
-    const body = await res.json().catch(() => null);
-    return { ok: res.ok, body };
+    const res = await cachedJsonFetch<any>(url, { force: true });
+    return { ok: res.ok, body: res.ok ? res.data : null };
   } catch {
     return { ok: false, body: null };
   }
@@ -121,7 +121,15 @@ async function sendJson(url: string, method: 'PUT' | 'POST', payload: unknown): 
   }
 }
 
-async function loadProfile(force: boolean): Promise<{ data: ProfileData | null; error: string | null }> {
+/** Thrown when a part of the profile has no last known answer, so nothing is shown before the server replies. */
+class NoSnapshot extends Error {}
+async function readSnapshot(url: string): Promise<{ ok: boolean; body: any }> {
+  const body = getCachedSnapshot<any>(url);
+  if (body === undefined) throw new NoSnapshot();
+  return { ok: true, body };
+}
+
+async function loadProfile(force: boolean, getJson = getJsonFresh): Promise<{ data: ProfileData | null; error: string | null }> {
   const me = await fetchAuthMe({ force });
   const user: AccountUser | undefined = me.ok ? me.data?.user : undefined;
   if (!user) {
@@ -547,9 +555,19 @@ export function UnifiedProfile() {
 
   useEffect(() => {
     let active = true;
+    let fresh = false;
+    // The profile as last seen appears at once; the server's answer replaces it.
+    loadProfile(false, readSnapshot)
+      .then((result) => {
+        if (!active || fresh || !result.data) return;
+        setData(result.data);
+        setLoading(false);
+      })
+      .catch(() => undefined);
     loadProfile(false)
       .then((result) => {
         if (!active) return;
+        fresh = true;
         setData(result.data);
         setError(result.error);
       })

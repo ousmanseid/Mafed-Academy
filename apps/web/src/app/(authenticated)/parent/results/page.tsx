@@ -28,6 +28,7 @@ export default function ParentResultsPage() {
   const [inquiryModalOpen, setInquiryModalOpen] = useState(false);
   const [inquiryNotes, setInquiryNotes] = useState('');
   const [inquirySuccess, setInquirySuccess] = useState<string | null>(null);
+  const [submittingInquiry, setSubmittingInquiry] = useState(false);
 
   if (!isAcademicAccessAllowed) {
     return (
@@ -48,20 +49,25 @@ export default function ParentResultsPage() {
 
   const handleInquirySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!inquiryNotes.trim()) return;
-    const ticketNo = await createParentRequest(
-      activeWard.studentCode,
-      'Academic Inquiry',
-      'MEDIUM',
-      `Academic Review Inquiry for ${activeWard.fullName}`,
-      inquiryNotes.trim(),
-    );
-    setInquirySuccess(ticketNo);
-    setTimeout(() => {
-      setInquirySuccess(null);
-      setInquiryModalOpen(false);
-      setInquiryNotes('');
-    }, 1500);
+    if (!inquiryNotes.trim() || submittingInquiry) return;
+    setSubmittingInquiry(true);
+    try {
+      const ticketNo = await createParentRequest(
+        activeWard.studentCode,
+        'Academic Inquiry',
+        'MEDIUM',
+        `Academic Review Inquiry for ${activeWard.fullName}`,
+        inquiryNotes.trim(),
+      );
+      setInquirySuccess(ticketNo);
+      setTimeout(() => {
+        setInquirySuccess(null);
+        setInquiryModalOpen(false);
+        setInquiryNotes('');
+      }, 1500);
+    } finally {
+      setSubmittingInquiry(false);
+    }
   };
 
   return (
@@ -131,7 +137,9 @@ export default function ParentResultsPage() {
                 />
                 <div className="flex justify-end gap-2">
                   <Button type="button" variant="outline" onClick={() => setInquiryModalOpen(false)}>Cancel</Button>
-                  <Button type="submit" className="bg-stitch-primary text-white font-bold">Submit Inquiry</Button>
+                  <Button type="submit" disabled={submittingInquiry} className="bg-stitch-primary text-white font-bold">
+                    {submittingInquiry ? 'Submitting...' : 'Submit Inquiry'}
+                  </Button>
                 </div>
               </form>
             )}

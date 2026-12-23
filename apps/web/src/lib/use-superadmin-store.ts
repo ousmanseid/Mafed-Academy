@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { fetchAuthMe } from './auth-me';
-import { invalidateClientCache } from './client-cache';
+import { expireClientCache } from './client-cache';
 import { cachedSectionJson, useOptionalPathname } from './route-scope';
 import { createSharedRoleStore } from './shared-role-store';
 
@@ -104,7 +104,10 @@ function getSuperAdminSlices(pathname: string | null): string[] {
   if (pathname.startsWith('/admin/super/roles')) return ['roles'];
   if (pathname.startsWith('/admin/super/sessions')) return ['lockouts', 'sessions'];
   if (pathname.startsWith('/admin/super/profile')) return ['profile'];
-  return ['telemetry'];
+  if (pathname.startsWith('/admin/super/telemetry') || pathname.startsWith('/admin/super/integrations')) {
+    return ['telemetry'];
+  }
+  return [];
 }
 
 function useSuperAdminStoreState(enabled = true) {
@@ -117,21 +120,23 @@ function useSuperAdminStoreState(enabled = true) {
   const [recentFailures, setRecentFailures] = useState<any[]>([]);
   const [sessions, setSessions] = useState<ActiveSessionEntry[]>([]);
   const [profile, setProfile] = useState<SuperAdminProfileEntry | null>(null);
-  const [isLoaded, setIsLoaded] = useState(false);
+  // Pages whose first load has finished. Tracked per page, so a page that is still loading never says it is empty.
+  const [settledPages, setSettledPages] = useState<ReadonlySet<string>>(new Set());
+  const isLoaded = settledPages.has(pathname ?? '');
   const loadedSlicesRef = useRef<Set<string>>(new Set());
 
   const refresh = useCallback(
-    async (force = false, _quiet = false) => {
+    async (force = false, _quiet = false, prefetchPath: string | null = null) => {
       if (!enabled) return;
       if (force) {
         loadedSlicesRef.current.clear();
-        invalidateClientCache('/api/v1/superadmin/');
+        expireClientCache('/api/v1/superadmin/');
       }
-      const needed = getSuperAdminSlices(pathname).filter(
+      const needed = getSuperAdminSlices(prefetchPath ?? pathname).filter(
         (slice) => force || !loadedSlicesRef.current.has(slice),
       );
       if (needed.length === 0) {
-        setIsLoaded(true);
+        if (!prefetchPath) setSettledPages((prev) => (prev.has(pathname ?? '') ? prev : new Set(prev).add(pathname ?? '')));
         return;
       }
 
@@ -228,7 +233,7 @@ function useSuperAdminStoreState(enabled = true) {
         }
         await Promise.all(jobs);
       } finally {
-        setIsLoaded(true);
+        if (!prefetchPath) setSettledPages((prev) => (prev.has(pathname ?? '') ? prev : new Set(prev).add(pathname ?? '')));
       }
     },
     [enabled, pathname],
@@ -243,7 +248,7 @@ function useSuperAdminStoreState(enabled = true) {
     const res = await fetch('/api/v1/superadmin/backups', { method: 'POST', credentials: 'include' });
     const data = await res.json().catch(() => ({}));
     if (res.ok && data?.success) {
-      await refresh(true);
+      void refresh(true, true); // confirmed by the server: reload in the background
     }
     return data;
   };
@@ -283,7 +288,7 @@ function useSuperAdminStoreState(enabled = true) {
     });
     const data = await res.json().catch(() => ({}));
     if (res.ok && data?.success !== false) {
-      await refresh(true);
+      void refresh(true, true); // confirmed by the server: reload in the background
     }
     return data;
   };
@@ -308,8 +313,9 @@ function useSuperAdminStoreState(enabled = true) {
 
 const sharedSuperAdminStore = createSharedRoleStore(
   useSuperAdminStoreState,
-  (store) => void store.refresh(true),
+  (store) => void store.refresh(true, true),
   { domains: ['admin', 'hr', 'notifications'], refresh: (store) => void store.refresh(true, true) },
+  '/admin/super',
 );
 
 export const SuperAdminStoreProvider = sharedSuperAdminStore.Provider;

@@ -74,11 +74,15 @@ export default function DirectorAppointmentsPage() {
   };
 
   const handleActivate = async (id: string) => {
+    if (submitting) return;
+    setSubmitting(true);
     try {
       await activateAppointment(id);
       toast.success('Leadership appointment activated under Director authority.');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to activate appointment.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -261,11 +265,10 @@ export default function DirectorAppointmentsPage() {
                     {apt.appointmentType}
                   </span>
                   <span
-                    className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                      apt.status === 'Active'
-                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                        : 'bg-slate-100 text-slate-600'
-                    }`}
+                    className={`text-[10px] font-bold px-2 py-0.5 rounded ${apt.status === 'Active'
+                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                      : 'bg-slate-100 text-slate-600'
+                      }`}
                   >
                     {apt.status}
                   </span>
@@ -280,7 +283,7 @@ export default function DirectorAppointmentsPage() {
 
               <div className="flex gap-2 shrink-0">
                 {apt.status === 'Draft' && (
-                  <Button size="sm" onClick={() => handleActivate(apt.id)} className="bg-emerald-600 text-white text-xs font-bold cursor-pointer">
+                  <Button size="sm" disabled={submitting} onClick={() => handleActivate(apt.id)} className="bg-emerald-600 text-white text-xs font-bold cursor-pointer">
                     <CheckCircle2 className="w-4 h-4 mr-1" /> Activate
                   </Button>
                 )}

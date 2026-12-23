@@ -8,7 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import {
-  billingGet,
+  billingGet, billingReference,
   billingPost,
   ETB,
   INVOICE_STATUS_LABEL,
@@ -290,8 +290,8 @@ function InvoicePanel({ invoiceId, onClose, onChanged }: { invoiceId: string; on
     try {
       await fn();
       setMsg({ tone: 'ok', text: ok });
-      await load();
       onChanged();
+      await load();
     } catch (e: any) {
       setMsg({ tone: 'error', text: e.message });
     } finally {
@@ -534,7 +534,7 @@ export default function StudentInvoicesPage() {
   // ref/yearId itself, which re-triggered the effect and fetched both lists twice on every visit.
   useEffect(() => {
     let cancelled = false;
-    billingGet<BillingReference>('reference')
+    billingReference()
       .then((r) => {
         if (cancelled) return;
         setRef(r);

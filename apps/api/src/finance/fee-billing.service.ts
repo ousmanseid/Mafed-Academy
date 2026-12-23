@@ -73,7 +73,7 @@ export class FeeBillingService {
     private readonly feeVersions: FeeVersionService,
     private readonly feeItems: FeeItemService,
     private readonly obligations: MonthlyObligationService,
-  ) {}
+  ) { }
 
   /**
    * Finance posts one fee (for example "Registration fee 800 ETB, all grades") for the School Director's
@@ -217,19 +217,21 @@ export class FeeBillingService {
       published: Awaited<ReturnType<typeof loadEffectiveFeeVersion>>,
     ) => Promise<R>,
   ) {
-    const pending = await this.prisma.feeVersion.findFirst({
-      where: { academicYearId: yearId, status: 'Proposed' },
-      select: { name: true, versionNo: true },
-    });
+    const [pending, year, published] = await Promise.all([
+      this.prisma.feeVersion.findFirst({
+        where: { academicYearId: yearId, status: 'Proposed' },
+        select: { name: true, versionNo: true },
+      }),
+      this.prisma.academicYear.findUnique({ where: { id: yearId }, select: { name: true } }),
+      loadEffectiveFeeVersion(this.prisma, yearId),
+    ]);
     if (pending) {
       throw Errors.conflict(
         `"${pending.name}" (v${pending.versionNo}) is waiting for the School Director's decision. Make this change once it is approved or rejected, so neither change replaces the other.`,
         'TARIFF_AWAITING_APPROVAL',
       );
     }
-    const year = await this.prisma.academicYear.findUnique({ where: { id: yearId }, select: { name: true } });
     if (!year) throw Errors.notFound('Academic year not found.');
-    const published = await loadEffectiveFeeVersion(this.prisma, yearId);
     const draft = await this.feeVersions.proposeFeeVersion(
       {
         academicYearId: yearId,
@@ -307,30 +309,123 @@ export class FeeBillingService {
     for (const yid of new Set(versions.map((v) => v.academicYearId))) {
       effectiveByYear.set(yid, pickEffectiveFeeVersion(versions.filter((v) => v.academicYearId === yid))?.id);
     }
-    const steps = versions.length
-      ? await this.prisma.auditLog.findMany({
-          where: {
-            targetEntity: 'FeeVersion',
-            targetId: { in: versions.map((v) => v.id) },
-            action: { in: ['FEE_VERSION_SUBMITTED', 'FEE_VERSION_REJECTED', 'FEE_VERSION_APPROVED'] },
-          },
+    const versionIds = versions.map((v) => v.id);
+    const stepActions = ['FEE_VERSION_SUBMITTED', 'FEE_VERSION_REJECTED', 'FEE_VERSION_APPROVED'];
+    const versionUserIds = [
+      ...new Set(versions.flatMap((v) => [v.proposedByUserId, v.approvedByUserId, v.deactivatedByUserId].filter(Boolean) as string[])),
+    ];
+    // Workflow steps, money and the people named by either are read together (names of step actors are resolved in SQL).
+    const [steps, moneyRows, users] = versions.length
+      ? await Promise.all([
+        this.prisma.auditLog.findMany({
+          where: { targetEntity: 'FeeVersion', targetId: { in: versionIds }, action: { in: stepActions } },
           select: { targetId: true, action: true, actorUserId: true, reason: true, createdAt: true },
           orderBy: { createdAt: 'desc' },
           take: 1000,
-        })
-      : [];
+        }),
+        this.tariffMoney(versionIds),
+        this.prisma.$queryRaw<Array<{ id: string; username: string; firstName: string | null; lastName: string | null }>>`
+          SELECT ua.id::text AS id, ua.username, p.first_name AS "firstName", p.last_name AS "lastName"
+            FROM user_account ua LEFT JOIN person p ON p.id = ua.person_id
+           WHERE ua.id = ANY(${versionUserIds}::uuid[])
+              OR ua.id IN (SELECT al.actor_user_id FROM audit_log al
+                            WHERE al.target_entity = 'FeeVersion' AND al.target_id = ANY(${versionIds}::text[])
+                              AND al.action = ANY(${stepActions}::text[]))`,
+      ])
+      : [[], [], []];
     const lastStep = (id: string, action: string) => steps.find((st) => st.targetId === id && st.action === action);
     // Money per tariff from its live (not cancelled) invoices, computed as the invoice screens compute it.
     const money = new Map<string, { liveInvoices: number; billedEtb: number; paidEtb: number; outstandingEtb: number }>();
-    if (versions.length) {
-      const settled = Prisma.join([...SETTLED_PAYMENT_STATUSES]);
-      const rows = await this.prisma.$queryRaw<
-        Array<{ fee_version_id: string; live: number; billed: number; paid: number; outstanding: number }>
-      >`
+    for (const r of moneyRows) {
+      money.set(r.fee_version_id, {
+        liveInvoices: Number(r.live),
+        billedEtb: round2(Number(r.billed)),
+        paidEtb: round2(Number(r.paid)),
+        outstandingEtb: round2(Number(r.outstanding)),
+      });
+    }
+    const userName = new Map(users.map((u) => [u.id, personName(u) || u.username]));
+    const today = new Date();
+    return versions.map((v) => {
+      const submitted = lastStep(v.id, 'FEE_VERSION_SUBMITTED');
+      const rejected = v.status === 'Rejected' ? lastStep(v.id, 'FEE_VERSION_REJECTED') : undefined;
+      const approved = lastStep(v.id, 'FEE_VERSION_APPROVED');
+      const isApproved = BILLABLE_FEE_VERSION_STATUSES.includes(v.status);
+      const billable = isApproved && effectiveByYear.get(v.academicYearId) === v.id;
+      const effectiveState = !isApproved
+        ? null
+        : billable
+          ? new Date(v.effectiveFrom) > today
+            ? 'Scheduled'
+            : 'InForce'
+          : new Date(v.effectiveFrom) > today
+            ? 'Scheduled'
+            : 'Ended';
+      return {
+        id: v.id,
+        name: v.name,
+        versionNo: v.versionNo,
+        status: v.status,
+        billable,
+        effectiveState,
+        editable: ['Draft', 'Rejected'].includes(v.status),
+        /** Published = approved by the School Director; billed to every eligible applicant and student. */
+        published: isApproved,
+        deactivatable: isApproved,
+        deactivatedAt: v.deactivatedAt,
+        deactivatedBy: v.deactivatedByUserId ? userName.get(v.deactivatedByUserId) ?? null : null,
+        deactivationReason: v.deactivationReason,
+        academicYearId: v.academicYearId,
+        academicYear: yearById.get(v.academicYearId)?.name ?? null,
+        periodCount: v.periodCount,
+        effectiveFrom: v.effectiveFrom,
+        effectiveTo: v.effectiveTo,
+        proposedBy: userName.get(v.proposedByUserId) ?? null,
+        proposedByUserId: v.proposedByUserId,
+        approvedBy: v.approvedByUserId ? userName.get(v.approvedByUserId) ?? null : null,
+        approvedAt: approved?.createdAt ?? null,
+        submittedBy: submitted?.actorUserId ? userName.get(submitted.actorUserId) ?? null : null,
+        submittedAt: submitted?.createdAt ?? null,
+        rejectedBy: rejected?.actorUserId ? userName.get(rejected.actorUserId) ?? null : null,
+        rejectedAt: rejected?.createdAt ?? null,
+        rejectionReason: rejected?.reason ?? null,
+        createdAt: v.createdAt,
+        invoiceCount: v._count.invoices,
+        /** Any tariff never used for an invoice and not billing now can be deleted permanently. */
+        deletable: tariffDeleteBlocker(v.status, v._count.invoices) === null,
+        deleteBlockedReason: tariffDeleteBlocker(v.status, v._count.invoices),
+        /** Replaced or withdrawn: shown under Archive, never billed again. */
+        archived: ['Superseded', 'Deactivated'].includes(v.status),
+        money: money.get(v.id) ?? { liveInvoices: 0, billedEtb: 0, paidEtb: 0, outstandingEtb: 0 },
+        /** Lines that repeat another fee of this tariff (older tariffs): never billed; a revision merges them. */
+        duplicateFeeItemIds: dedupeFeeItems(v.feeItems).duplicates.map((d) => d.id),
+        feeItems: v.feeItems.map((i) => ({
+          id: i.id,
+          category: i.category,
+          description: i.description,
+          label: feeItemLabel(i),
+          gradeId: i.gradeId,
+          grade: i.gradeId ? gradeById.get(i.gradeId) ?? null : null,
+          amountEtb: round2(Number(i.amountEtb)),
+          isRecurringPeriodized: i.isRecurringPeriodized,
+          annualAmountEtb: round2(Number(i.amountEtb) * (i.isRecurringPeriodized ? v.periodCount : 1)),
+          admissionOnly: ADMISSION_ONLY_CATEGORIES.has(i.category.toLowerCase()),
+          dueDate: i.dueDate ? i.dueDate.toISOString().slice(0, 10) : null,
+        })),
+      };
+    });
+  }
+
+  /** Billed, paid and outstanding per tariff from its live (not cancelled) invoices. */
+  private tariffMoney(versionIds: string[]) {
+    const settled = Prisma.join([...SETTLED_PAYMENT_STATUSES]);
+    return this.prisma.$queryRaw<
+      Array<{ fee_version_id: string; live: number; billed: number; paid: number; outstanding: number }>
+    >`
         WITH inv AS (
           SELECT i.id, i.fee_version_id, i.status, i.total_amount_etb
             FROM invoice i
-           WHERE i.fee_version_id IN (${Prisma.join(versions.map((v) => Prisma.sql`${v.id}::uuid`))})
+           WHERE i.fee_version_id = ANY(${versionIds}::uuid[])
              AND i.status <> 'Cancelled'
         ), ob AS (
           SELECT mo.invoice_id, COUNT(*)::int AS n, SUM(mo.amount_allocated) AS paid,
@@ -352,122 +447,32 @@ export class FeeBillingService {
                                  ELSE GREATEST(0, inv.total_amount_etb - COALESCE(pay.paid, 0)) END), 0)::float AS outstanding
           FROM inv LEFT JOIN ob ON ob.invoice_id = inv.id LEFT JOIN pay ON pay.invoice_id = inv.id
          GROUP BY inv.fee_version_id`;
-      for (const r of rows) {
-        money.set(r.fee_version_id, {
-          liveInvoices: Number(r.live),
-          billedEtb: round2(Number(r.billed)),
-          paidEtb: round2(Number(r.paid)),
-          outstandingEtb: round2(Number(r.outstanding)),
-        });
-      }
-    }
-    const userIds = [
-      ...new Set([
-        ...versions.flatMap((v) => [v.proposedByUserId, v.approvedByUserId, v.deactivatedByUserId].filter(Boolean) as string[]),
-        ...(steps.map((st) => st.actorUserId).filter(Boolean) as string[]),
-      ]),
-    ];
-    const users = userIds.length
-      ? await this.prisma.userAccount.findMany({
-          where: { id: { in: userIds } },
-          select: { id: true, username: true, person: { select: { firstName: true, lastName: true } } },
-          take: userIds.length,
-        })
-      : [];
-    const userName = new Map(users.map((u) => [u.id, personName(u.person) || u.username]));
-    const today = new Date();
-    return versions.map((v) => {
-      const submitted = lastStep(v.id, 'FEE_VERSION_SUBMITTED');
-      const rejected = v.status === 'Rejected' ? lastStep(v.id, 'FEE_VERSION_REJECTED') : undefined;
-      const approved = lastStep(v.id, 'FEE_VERSION_APPROVED');
-      const isApproved = BILLABLE_FEE_VERSION_STATUSES.includes(v.status);
-      const billable = isApproved && effectiveByYear.get(v.academicYearId) === v.id;
-      const effectiveState = !isApproved
-        ? null
-        : billable
-          ? new Date(v.effectiveFrom) > today
-            ? 'Scheduled'
-            : 'InForce'
-          : new Date(v.effectiveFrom) > today
-            ? 'Scheduled'
-            : 'Ended';
-      return {
-      id: v.id,
-      name: v.name,
-      versionNo: v.versionNo,
-      status: v.status,
-      billable,
-      effectiveState,
-      editable: ['Draft', 'Rejected'].includes(v.status),
-      /** Published = approved by the School Director; billed to every eligible applicant and student. */
-      published: isApproved,
-      deactivatable: isApproved,
-      deactivatedAt: v.deactivatedAt,
-      deactivatedBy: v.deactivatedByUserId ? userName.get(v.deactivatedByUserId) ?? null : null,
-      deactivationReason: v.deactivationReason,
-      academicYearId: v.academicYearId,
-      academicYear: yearById.get(v.academicYearId)?.name ?? null,
-      periodCount: v.periodCount,
-      effectiveFrom: v.effectiveFrom,
-      effectiveTo: v.effectiveTo,
-      proposedBy: userName.get(v.proposedByUserId) ?? null,
-      proposedByUserId: v.proposedByUserId,
-      approvedBy: v.approvedByUserId ? userName.get(v.approvedByUserId) ?? null : null,
-      approvedAt: approved?.createdAt ?? null,
-      submittedBy: submitted?.actorUserId ? userName.get(submitted.actorUserId) ?? null : null,
-      submittedAt: submitted?.createdAt ?? null,
-      rejectedBy: rejected?.actorUserId ? userName.get(rejected.actorUserId) ?? null : null,
-      rejectedAt: rejected?.createdAt ?? null,
-      rejectionReason: rejected?.reason ?? null,
-      createdAt: v.createdAt,
-      invoiceCount: v._count.invoices,
-      /** Any tariff never used for an invoice and not billing now can be deleted permanently. */
-      deletable: tariffDeleteBlocker(v.status, v._count.invoices) === null,
-      deleteBlockedReason: tariffDeleteBlocker(v.status, v._count.invoices),
-      /** Replaced or withdrawn: shown under Archive, never billed again. */
-      archived: ['Superseded', 'Deactivated'].includes(v.status),
-      money: money.get(v.id) ?? { liveInvoices: 0, billedEtb: 0, paidEtb: 0, outstandingEtb: 0 },
-      /** Lines that repeat another fee of this tariff (older tariffs): never billed; a revision merges them. */
-      duplicateFeeItemIds: dedupeFeeItems(v.feeItems).duplicates.map((d) => d.id),
-      feeItems: v.feeItems.map((i) => ({
-        id: i.id,
-        category: i.category,
-        description: i.description,
-        label: feeItemLabel(i),
-        gradeId: i.gradeId,
-        grade: i.gradeId ? gradeById.get(i.gradeId) ?? null : null,
-        amountEtb: round2(Number(i.amountEtb)),
-        isRecurringPeriodized: i.isRecurringPeriodized,
-        annualAmountEtb: round2(Number(i.amountEtb) * (i.isRecurringPeriodized ? v.periodCount : 1)),
-        admissionOnly: ADMISSION_ONLY_CATEGORIES.has(i.category.toLowerCase()),
-        dueDate: i.dueDate ? i.dueDate.toISOString().slice(0, 10) : null,
-      })),
-      };
-    });
   }
 
   /** Who did what to a tariff, oldest first: created, fees added/removed, submitted, approved, rejected. */
   async tariffHistory(feeVersionId: string) {
-    const version = await this.prisma.feeVersion.findUnique({ where: { id: feeVersionId }, select: { id: true } });
+    const [version, rows] = await Promise.all([
+      this.prisma.feeVersion.findUnique({ where: { id: feeVersionId }, select: { id: true } }),
+      this.prisma.auditLog.findMany({
+        where: {
+          OR: [
+            { targetEntity: 'FeeVersion', targetId: feeVersionId },
+            { targetEntity: 'FeeItem', afterRedacted: { path: ['feeVersionId'], equals: feeVersionId } },
+          ],
+        },
+        select: { id: true, action: true, actorUserId: true, reason: true, afterRedacted: true, createdAt: true },
+        orderBy: { createdAt: 'asc' },
+        take: 500,
+      }),
+    ]);
     if (!version) throw Errors.notFound('Tariff not found.');
-    const rows = await this.prisma.auditLog.findMany({
-      where: {
-        OR: [
-          { targetEntity: 'FeeVersion', targetId: feeVersionId },
-          { targetEntity: 'FeeItem', afterRedacted: { path: ['feeVersionId'], equals: feeVersionId } },
-        ],
-      },
-      select: { id: true, action: true, actorUserId: true, reason: true, afterRedacted: true, createdAt: true },
-      orderBy: { createdAt: 'asc' },
-      take: 500,
-    });
     const ids = [...new Set(rows.map((r) => r.actorUserId).filter(Boolean) as string[])];
     const users = ids.length
       ? await this.prisma.userAccount.findMany({
-          where: { id: { in: ids } },
-          select: { id: true, username: true, person: { select: { firstName: true, lastName: true } } },
-          take: ids.length,
-        })
+        where: { id: { in: ids } },
+        select: { id: true, username: true, person: { select: { firstName: true, lastName: true } } },
+        take: ids.length,
+      })
       : [];
     const name = new Map(users.map((u) => [u.id, personName(u.person) || u.username]));
     return rows.map((r) => {
@@ -498,14 +503,14 @@ export class FeeBillingService {
       status: { in: BILLABLE_ENROLLMENT_STATUSES },
       ...(q
         ? {
-            student: {
-              OR: [
-                { studentCode: { contains: q, mode: 'insensitive' } },
-                { person: { firstName: { contains: q, mode: 'insensitive' } } },
-                { person: { lastName: { contains: q, mode: 'insensitive' } } },
-              ],
-            },
-          }
+          student: {
+            OR: [
+              { studentCode: { contains: q, mode: 'insensitive' } },
+              { person: { firstName: { contains: q, mode: 'insensitive' } } },
+              { person: { lastName: { contains: q, mode: 'insensitive' } } },
+            ],
+          },
+        }
         : {}),
     };
     const enrollments = await this.prisma.studentEnrollment.findMany({
@@ -525,17 +530,17 @@ export class FeeBillingService {
       this.prisma.grade.findMany({ select: { id: true, name: true }, take: 100 }),
       ids.length
         ? this.prisma.invoice.findMany({
-            where: { studentEnrollmentId: { in: ids }, status: { not: 'Cancelled' } },
-            select: {
-              studentEnrollmentId: true,
-              totalAmountEtb: true,
-              status: true,
-              monthlyObligations: { select: { amountDue: true, amountAllocated: true, status: true } },
-              adjustments: { select: { adjustmentType: true, amountEtb: true } },
-              payments: { where: { status: { in: SETTLED_PAYMENT_STATUSES } }, select: PAYMENT_FIGURE_SELECT, take: 200 },
-            },
-            take: 2000,
-          })
+          where: { studentEnrollmentId: { in: ids }, status: { not: 'Cancelled' } },
+          select: {
+            studentEnrollmentId: true,
+            totalAmountEtb: true,
+            status: true,
+            monthlyObligations: { select: { amountDue: true, amountAllocated: true, status: true } },
+            adjustments: { select: { adjustmentType: true, amountEtb: true } },
+            payments: { where: { status: { in: SETTLED_PAYMENT_STATUSES } }, select: PAYMENT_FIGURE_SELECT, take: 200 },
+          },
+          take: 2000,
+        })
         : Promise.resolve([]),
     ]);
     const gradeById = new Map(grades.map((g) => [g.id, g.name]));
@@ -562,23 +567,29 @@ export class FeeBillingService {
   /** Fees of the approved tariff that apply to an enrollment, and whether each is already billed. */
   async assignableFees(studentEnrollmentId: string) {
     if (!UUID_RE.test(studentEnrollmentId ?? '')) throw Errors.validation('studentEnrollmentId must be a UUID.');
-    const enrollment = await this.prisma.studentEnrollment.findUnique({
-      where: { id: studentEnrollmentId },
-      select: {
-        id: true,
-        academicYearId: true,
-        gradeId: true,
-        status: true,
-        student: { select: { studentCode: true, person: { select: { firstName: true, middleName: true, lastName: true } } } },
-      },
-    });
+    const [enrollment, billed] = await Promise.all([
+      this.prisma.studentEnrollment.findUnique({
+        where: { id: studentEnrollmentId },
+        select: {
+          id: true,
+          academicYearId: true,
+          gradeId: true,
+          status: true,
+          student: { select: { studentCode: true, person: { select: { firstName: true, middleName: true, lastName: true } } } },
+        },
+      }),
+      this.prisma.invoiceItem.findMany({
+        where: { invoice: { studentEnrollmentId, status: { not: 'Cancelled' } } },
+        select: { feeItemId: true, invoice: { select: { invoiceNumber: true } }, feeItem: { select: { category: true, description: true, gradeId: true } } },
+        take: 500,
+      }),
+    ]);
     if (!enrollment) throw Errors.notFound('Enrollment not found.');
-    const version = await loadEffectiveFeeVersion(this.prisma, enrollment.academicYearId);
-    const billed = await this.prisma.invoiceItem.findMany({
-      where: { invoice: { studentEnrollmentId, status: { not: 'Cancelled' } } },
-      select: { feeItemId: true, invoice: { select: { invoiceNumber: true } }, feeItem: { select: { category: true, description: true, gradeId: true } } },
-      take: 500,
-    });
+    const [version, grade, year] = await Promise.all([
+      loadEffectiveFeeVersion(this.prisma, enrollment.academicYearId),
+      this.prisma.grade.findUnique({ where: { id: enrollment.gradeId }, select: { name: true } }),
+      this.prisma.academicYear.findUnique({ where: { id: enrollment.academicYearId }, select: { name: true } }),
+    ]);
     const key = (i: { category: string; description?: string | null; gradeId?: string | null }) =>
       `${i.category.toLowerCase()}|${(i.description ?? '').trim().toLowerCase()}|${i.gradeId ?? ''}`;
     const billedBy = new Map<string, string>();
@@ -586,10 +597,6 @@ export class FeeBillingService {
       billedBy.set(b.feeItemId, b.invoice.invoiceNumber);
       billedBy.set(key(b.feeItem), b.invoice.invoiceNumber);
     }
-    const [grade, year] = await Promise.all([
-      this.prisma.grade.findUnique({ where: { id: enrollment.gradeId }, select: { name: true } }),
-      this.prisma.academicYear.findUnique({ where: { id: enrollment.academicYearId }, select: { name: true } }),
-    ]);
     const items = (version?.feeItems ?? []).filter(
       (i) => (!i.gradeId || i.gradeId === enrollment.gradeId) && !ADMISSION_ONLY_CATEGORIES.has(i.category.toLowerCase()),
     );
@@ -628,20 +635,20 @@ export class FeeBillingService {
     const where: Prisma.InvoiceWhereInput = { OR: [...BILLED_TARGETS], ...(query.feeVersionId ? { feeVersionId: query.feeVersionId } : {}) };
     const q = (query.q ?? '').trim();
     if (query.academicYearId || query.gradeId || q) {
-      const enrollments = await this.prisma.studentEnrollment.findMany({
+      const enrollmentsRead = this.prisma.studentEnrollment.findMany({
         where: {
           ...(query.academicYearId ? { academicYearId: query.academicYearId } : {}),
           ...(query.gradeId ? { gradeId: query.gradeId } : {}),
           ...(q && !/^INV-/i.test(q)
             ? {
-                student: {
-                  OR: [
-                    { studentCode: { contains: q, mode: 'insensitive' } },
-                    { person: { firstName: { contains: q, mode: 'insensitive' } } },
-                    { person: { lastName: { contains: q, mode: 'insensitive' } } },
-                  ],
-                },
-              }
+              student: {
+                OR: [
+                  { studentCode: { contains: q, mode: 'insensitive' } },
+                  { person: { firstName: { contains: q, mode: 'insensitive' } } },
+                  { person: { lastName: { contains: q, mode: 'insensitive' } } },
+                ],
+              },
+            }
             : {}),
         },
         select: { id: true },
@@ -651,39 +658,40 @@ export class FeeBillingService {
         applicationId: { not: null },
         ...(query.academicYearId ? { feeVersion: { academicYearId: query.academicYearId } } : {}),
       };
-      if (query.gradeId || (q && !/^INV-/i.test(q))) {
-        const apps = await this.prisma.application.findMany({
+      const appsRead = query.gradeId || (q && !/^INV-/i.test(q))
+        ? this.prisma.application.findMany({
           where: {
             ...(query.gradeId ? { targetGradeId: query.gradeId } : {}),
             ...(q && !/^INV-/i.test(q)
               ? {
-                  OR: [
-                    { applicationNumber: { contains: q, mode: 'insensitive' } },
-                    { studentName: { contains: q, mode: 'insensitive' } },
-                  ],
-                }
+                OR: [
+                  { applicationNumber: { contains: q, mode: 'insensitive' } },
+                  { studentName: { contains: q, mode: 'insensitive' } },
+                ],
+              }
               : {}),
           },
           select: { id: true },
           take: 5000,
-        });
-        appWhere.applicationId = { in: apps.map((a) => a.id) };
-      }
+        })
+        : null;
+      const [enrollments, apps] = await Promise.all([enrollmentsRead, appsRead]);
+      if (apps) appWhere.applicationId = { in: apps.map((a) => a.id) };
       const returningWhere: Prisma.InvoiceWhereInput = {
         studentEnrollmentId: null,
         returningCaseId: { not: null },
         ...(query.academicYearId ? { feeVersion: { academicYearId: query.academicYearId } } : {}),
         ...(q && !/^INV-/i.test(q)
           ? {
-              returningCase: {
-                OR: [
-                  { caseCode: { contains: q, mode: 'insensitive' } },
-                  { student: { studentCode: { contains: q, mode: 'insensitive' } } },
-                  { student: { person: { firstName: { contains: q, mode: 'insensitive' } } } },
-                  { student: { person: { lastName: { contains: q, mode: 'insensitive' } } } },
-                ],
-              },
-            }
+            returningCase: {
+              OR: [
+                { caseCode: { contains: q, mode: 'insensitive' } },
+                { student: { studentCode: { contains: q, mode: 'insensitive' } } },
+                { student: { person: { firstName: { contains: q, mode: 'insensitive' } } } },
+                { student: { person: { lastName: { contains: q, mode: 'insensitive' } } } },
+              ],
+            },
+          }
           : {}),
       };
       where.OR = [
@@ -739,8 +747,10 @@ export class FeeBillingService {
 
   private async mapInvoices(rows: Array<Prisma.InvoiceGetPayload<{ select: ReturnType<FeeBillingService['invoiceSelect']> }>>) {
     const enrollmentIds = [...new Set(rows.map((r) => r.studentEnrollmentId!).filter(Boolean))];
-    const enrollments = enrollmentIds.length
-      ? await this.prisma.studentEnrollment.findMany({
+    const applicationIds = [...new Set(rows.map((r) => r.applicationId).filter(Boolean) as string[])];
+    const [enrollments, grades, years, applications] = await Promise.all([
+      enrollmentIds.length
+        ? this.prisma.studentEnrollment.findMany({
           where: { id: { in: enrollmentIds } },
           select: {
             id: true,
@@ -750,17 +760,15 @@ export class FeeBillingService {
           },
           take: enrollmentIds.length,
         })
-      : [];
-    const applicationIds = [...new Set(rows.map((r) => r.applicationId).filter(Boolean) as string[])];
-    const [grades, years, applications] = await Promise.all([
+        : Promise.resolve([]),
       this.prisma.grade.findMany({ select: { id: true, name: true }, take: 100 }),
       this.prisma.academicYear.findMany({ select: { id: true, name: true }, take: 100 }),
       applicationIds.length
         ? this.prisma.application.findMany({
-            where: { id: { in: applicationIds } },
-            select: { id: true, applicationNumber: true, studentName: true, targetGradeId: true, status: true },
-            take: applicationIds.length,
-          })
+          where: { id: { in: applicationIds } },
+          select: { id: true, applicationNumber: true, studentName: true, targetGradeId: true, status: true },
+          take: applicationIds.length,
+        })
         : Promise.resolve([]),
     ]);
     const eById = new Map(enrollments.map((e) => [e.id, e]));
@@ -809,6 +817,29 @@ export class FeeBillingService {
 
   async invoiceDetail(invoiceId: string) {
     if (!UUID_RE.test(invoiceId ?? '')) throw Errors.notFound('Invoice not found.');
+    // Payments recorded against the obligations by Finance (bank, cash) are linked through allocations.
+    const allocations = this.prisma.paymentAllocation.findMany({
+      where: { obligation: { invoiceId } },
+      select: {
+        amount: true,
+        payment: {
+          select: {
+            id: true,
+            provider: true,
+            providerReference: true,
+            paymentMethod: true,
+            amount: true,
+            status: true,
+            createdAt: true,
+            verifiedAt: true,
+            rejectedReason: true,
+            receipt: { select: { id: true, receiptNumber: true, issuedAt: true } },
+          },
+        },
+      },
+      take: 200,
+    });
+    allocations.catch(() => undefined);
     const inv = await this.prisma.invoice.findUnique({
       where: { id: invoiceId },
       select: {
@@ -839,29 +870,7 @@ export class FeeBillingService {
       },
     });
     if (!inv) throw Errors.notFound('Invoice not found.');
-    const [summary] = await this.mapInvoices([inv as any]);
-    // Payments recorded against the obligations by Finance (bank, cash) are linked through allocations.
-    const allocated = await this.prisma.paymentAllocation.findMany({
-      where: { obligation: { invoiceId } },
-      select: {
-        amount: true,
-        payment: {
-          select: {
-            id: true,
-            provider: true,
-            providerReference: true,
-            paymentMethod: true,
-            amount: true,
-            status: true,
-            createdAt: true,
-            verifiedAt: true,
-            rejectedReason: true,
-            receipt: { select: { id: true, receiptNumber: true, issuedAt: true } },
-          },
-        },
-      },
-      take: 200,
-    });
+    const [[summary], allocated] = await Promise.all([this.mapInvoices([inv as any]), allocations]);
     const payments = new Map<string, any>();
     for (const p of inv.payments) payments.set(p.id, p);
     for (const a of allocated) if (!payments.has(a.payment.id)) payments.set(a.payment.id, a.payment);
@@ -951,7 +960,7 @@ export class FeeBillingService {
       academicYearId ?? (await this.prisma.academicYear.findFirst({ where: { isCurrent: true }, select: { id: true } }))?.id ?? null;
     // Per-invoice sums come from SQL: loading every invoice with all its period obligations (36k rows for 3.6k
     // invoices) took over a second. Invoices without obligations (older ones) still need their payments.
-    const [versions, feeItemCount, invoiceRows, payments, receiptCount, chapaGroups, refunded] = await Promise.all([
+    const [versions, feeItemCount, invoiceRows, payments, receiptCount, chapaGroups, refunded, directPayments] = await Promise.all([
       this.prisma.feeVersion.groupBy({ by: ['status'], where: yearId ? { academicYearId: yearId } : {}, _count: { _all: true } }),
       this.prisma.feeItem.count({ where: { feeVersion: { ...(yearId ? { academicYearId: yearId } : {}), status: { in: BILLABLE_FEE_VERSION_STATUSES } } } }),
       this.prisma.$queryRaw<Array<{
@@ -979,21 +988,29 @@ export class FeeBillingService {
       this.prisma.receipt.count(),
       this.prisma.payment.groupBy({ by: ['status'], where: { provider: 'chapa' }, _sum: { amount: true }, _count: { _all: true } }),
       this.prisma.refund.aggregate({ where: { status: { in: ['Approved', 'Processed'] } }, _sum: { amountEtb: true } }),
-    ]);
-    const refundedEtb = round2(Number(refunded._sum.amountEtb ?? 0));
-    const withoutObligations = invoiceRows.filter((r) => r.obligations === 0 && r.status !== 'Cancelled').map((r) => r.id);
-    const paymentsByInvoice = new Map<string, PaymentFigure[]>();
-    if (withoutObligations.length > 0) {
-      const rows = await this.prisma.payment.findMany({
-        where: { invoiceId: { in: withoutObligations }, status: { in: SETTLED_PAYMENT_STATUSES } },
+      // Settled payments of the invoices without period obligations (older ones): what was paid on them.
+      this.prisma.payment.findMany({
+        where: {
+          status: { in: SETTLED_PAYMENT_STATUSES },
+          invoice: {
+            is: {
+              status: { not: 'Cancelled' },
+              monthlyObligations: { none: {} },
+              OR: [...BILLED_TARGETS],
+              ...(yearId ? { feeVersion: { academicYearId: yearId } } : {}),
+            },
+          },
+        },
         select: { invoiceId: true, ...PAYMENT_FIGURE_SELECT },
         take: 50_000,
-      });
-      for (const { invoiceId, ...p } of rows) {
-        if (!invoiceId) continue;
-        if (!paymentsByInvoice.has(invoiceId)) paymentsByInvoice.set(invoiceId, []);
-        paymentsByInvoice.get(invoiceId)!.push(p as PaymentFigure);
-      }
+      }),
+    ]);
+    const refundedEtb = round2(Number(refunded._sum.amountEtb ?? 0));
+    const paymentsByInvoice = new Map<string, PaymentFigure[]>();
+    for (const { invoiceId, ...p } of directPayments) {
+      if (!invoiceId) continue;
+      if (!paymentsByInvoice.has(invoiceId)) paymentsByInvoice.set(invoiceId, []);
+      paymentsByInvoice.get(invoiceId)!.push(p as PaymentFigure);
     }
     // The same figures invoiceFigures() gives for the full rows: one obligation carrying the invoice's sums
     // (paid = allocated, outstanding = sum of unpaid parts) and one adjustment per direction.
@@ -1095,14 +1112,270 @@ export class FeeBillingService {
     );
   }
 
+  private readonly reportCache = new EpochCache<Awaited<ReturnType<FeeBillingService['computeReport']>>>(
+    ['finance', 'admissions', 'parents', 'students', 'registrar', 'director'],
+    15_000,
+    16,
+  );
+
   /**
    * Financial report for one academic year, from the ledger: billed, discounts, collected and outstanding by
    * invoice kind, fee category and grade; verified collections by channel and month; online payment states;
    * refunds. Revenue is verified money only.
    */
-  async report(academicYearId?: string) {
+  report(academicYearId?: string) {
+    return this.reportCache.get(academicYearId ?? '', () => this.computeReport(academicYearId));
+  }
+
+  private async computeReport(academicYearId?: string) {
     const yearId =
       academicYearId ?? (await this.prisma.academicYear.findFirst({ where: { isCurrent: true }, select: { id: true } }))?.id ?? null;
+
+    if (typeof (this.prisma as any).$queryRaw === 'function') {
+      const admissionCats = [...ADMISSION_ONLY_CATEGORIES];
+      const settledStatuses = [...SETTLED_PAYMENT_STATUSES];
+      const settledWithRefunded = [...SETTLED_PAYMENT_STATUSES, 'Refunded'];
+
+      const [invSummaryRows, categoryRows, channelRows, monthRows, states, refunds] = await Promise.all([
+        this.prisma.$queryRaw<
+          Array<{
+            kind: string;
+            grade: string;
+            status: string;
+            invoices: number;
+            billed_etb: number;
+            discounts_etb: number;
+            collected_etb: number;
+            outstanding_etb: number;
+          }>
+        >`
+          WITH scoped AS (
+            SELECT
+              inv.id,
+              inv.status AS raw_status,
+              inv.total_amount_etb::double precision AS original,
+              inv.application_id,
+              inv.student_enrollment_id,
+              inv.returning_case_id,
+              COALESCE(mo.cnt, 0)::int AS mo_cnt,
+              COALESCE(mo.allocated, 0)::double precision AS mo_allocated,
+              COALESCE(mo.outstanding, 0)::double precision AS mo_outstanding,
+              COALESCE(adj.reductions, 0)::double precision AS reductions,
+              COALESCE(adj.charges, 0)::double precision AS charges,
+              COALESCE(pay.paid_net, 0)::double precision AS pay_paid,
+              CASE
+                WHEN inv.application_id IS NOT NULL THEN
+                  CASE WHEN EXISTS (
+                    SELECT 1 FROM invoice_item ii
+                    LEFT JOIN fee_item fi ON fi.id = ii.fee_item_id
+                    WHERE ii.invoice_id = inv.id
+                      AND LOWER(COALESCE(fi.category, '')) = ANY(${admissionCats}::text[])
+                      AND LOWER(COALESCE(fi.category, '')) = 'application'
+                  ) THEN 'Admission' ELSE 'Registration' END
+                WHEN inv.returning_case_id IS NOT NULL THEN 'Re-enrollment'
+                ELSE 'Student'
+              END AS kind,
+              COALESCE(ge.name, ga.name, rc.target_grade, 'Unassigned') AS grade
+            FROM invoice inv
+            JOIN fee_version fv ON fv.id = inv.fee_version_id
+            LEFT JOIN student_enrollment se ON se.id = inv.student_enrollment_id
+            LEFT JOIN grade ge ON ge.id = se.grade_id
+            LEFT JOIN application a ON a.id = inv.application_id
+            LEFT JOIN grade ga ON ga.id = a.target_grade_id
+            LEFT JOIN returning_reenrollment_case rc ON rc.id = inv.returning_case_id
+            LEFT JOIN LATERAL (
+              SELECT COUNT(*) AS cnt,
+                     SUM(m.amount_allocated) AS allocated,
+                     COALESCE(SUM(GREATEST(0, m.amount_due - m.amount_allocated)) FILTER (WHERE m.status <> 'Adjusted'), 0) AS outstanding
+              FROM monthly_obligation m WHERE m.invoice_id = inv.id
+            ) mo ON TRUE
+            LEFT JOIN LATERAL (
+              SELECT SUM(ad.amount_etb) FILTER (WHERE ad.adjustment_type <> 'Debit') AS reductions,
+                     SUM(ad.amount_etb) FILTER (WHERE ad.adjustment_type = 'Debit') AS charges
+              FROM adjustment ad WHERE ad.invoice_id = inv.id
+            ) adj ON TRUE
+            LEFT JOIN LATERAL (
+              SELECT COALESCE(SUM(
+                GREATEST(0, p.amount - COALESCE((
+                  SELECT SUM(r.amount_etb) FROM refund r
+                  WHERE r.payment_id = p.id AND r.status IN ('Approved', 'Processed')
+                ), 0))
+              ), 0) AS paid_net
+              FROM payment p
+              WHERE p.invoice_id = inv.id AND p.status = ANY(${settledStatuses}::text[])
+            ) pay ON mo.cnt = 0
+            WHERE (${yearId}::uuid IS NULL OR fv.academic_year_id = ${yearId}::uuid)
+              AND (inv.student_enrollment_id IS NOT NULL OR inv.application_id IS NOT NULL OR inv.returning_case_id IS NOT NULL)
+          ),
+          computed AS (
+            SELECT
+              kind,
+              grade,
+              raw_status,
+              original,
+              reductions,
+              charges,
+              CASE WHEN mo_cnt > 0 THEN mo_allocated ELSE LEAST(GREATEST(0, original + charges - reductions), pay_paid) END AS paid,
+              CASE WHEN mo_cnt > 0 THEN mo_outstanding ELSE GREATEST(0, original + charges - reductions - pay_paid) END AS raw_outstanding,
+              CASE
+                WHEN raw_status = 'Cancelled' THEN 'Cancelled'
+                WHEN mo_cnt = 0 THEN raw_status
+                WHEN mo_outstanding <= 0 THEN
+                  CASE WHEN mo_allocated > 0 THEN 'Paid' WHEN reductions > 0 THEN 'Waived' ELSE 'Paid' END
+                WHEN mo_allocated > 0 THEN 'PartiallyPaid'
+                ELSE 'Issued'
+              END AS derived_status
+            FROM scoped
+          )
+          SELECT
+            kind,
+            grade,
+            derived_status AS status,
+            COUNT(*)::int AS invoices,
+            COALESCE(SUM(CASE WHEN derived_status = 'Cancelled' THEN 0 ELSE original + charges END), 0)::double precision AS billed_etb,
+            COALESCE(SUM(CASE WHEN derived_status = 'Cancelled' THEN 0 ELSE reductions END), 0)::double precision AS discounts_etb,
+            COALESCE(SUM(CASE WHEN derived_status = 'Cancelled' THEN 0 ELSE paid END), 0)::double precision AS collected_etb,
+            COALESCE(SUM(CASE WHEN derived_status = 'Cancelled' THEN 0 ELSE raw_outstanding END), 0)::double precision AS outstanding_etb
+          FROM computed
+          GROUP BY kind, grade, derived_status
+        `,
+        this.prisma.$queryRaw<Array<{ category: string; billed_etb: number }>>`
+          SELECT
+            COALESCE(NULLIF(fi.category, ''), 'Other') AS category,
+            COALESCE(SUM(
+              ii.amount_etb::double precision *
+              CASE WHEN fi.is_recurring_periodized THEN GREATEST(1, COALESCE(mo.cnt, 1)) ELSE 1 END
+            ), 0)::double precision AS billed_etb
+          FROM invoice_item ii
+          JOIN invoice inv ON inv.id = ii.invoice_id
+          JOIN fee_version fv ON fv.id = inv.fee_version_id
+          JOIN fee_item fi ON fi.id = ii.fee_item_id
+          LEFT JOIN LATERAL (
+            SELECT COUNT(*)::int AS cnt FROM monthly_obligation m WHERE m.invoice_id = inv.id
+          ) mo ON fi.is_recurring_periodized
+          WHERE inv.status <> 'Cancelled'
+            AND (${yearId}::uuid IS NULL OR fv.academic_year_id = ${yearId}::uuid)
+            AND (inv.student_enrollment_id IS NOT NULL OR inv.application_id IS NOT NULL OR inv.returning_case_id IS NOT NULL)
+          GROUP BY COALESCE(NULLIF(fi.category, ''), 'Other')
+          ORDER BY category ASC
+        `,
+        this.prisma.$queryRaw<Array<{ channel: string; cnt: number; amount_etb: number }>>`
+          SELECT
+            CASE
+              WHEN LOWER(REPLACE(REPLACE(TRIM(COALESCE(p.provider, 'unknown')), ' ', '_'), '-', '_')) = 'bank'
+                OR LOWER(REPLACE(REPLACE(TRIM(COALESCE(p.provider, 'unknown')), ' ', '_'), '-', '_')) LIKE 'bank_%' THEN 'bank'
+              WHEN LOWER(REPLACE(REPLACE(TRIM(COALESCE(p.provider, 'unknown')), ' ', '_'), '-', '_')) IN ('cbe_birr', 'cbebirr') THEN 'cbebirr'
+              ELSE LOWER(REPLACE(REPLACE(TRIM(COALESCE(p.provider, 'unknown')), ' ', '_'), '-', '_'))
+            END AS channel,
+            COUNT(*)::int AS cnt,
+            COALESCE(SUM(p.amount::double precision), 0)::double precision AS amount_etb
+          FROM payment p
+          JOIN invoice inv ON inv.id = p.invoice_id
+          JOIN fee_version fv ON fv.id = inv.fee_version_id
+          WHERE p.status = ANY(${settledWithRefunded}::text[])
+            AND (${yearId}::uuid IS NULL OR fv.academic_year_id = ${yearId}::uuid)
+            AND (inv.student_enrollment_id IS NOT NULL OR inv.application_id IS NOT NULL OR inv.returning_case_id IS NOT NULL)
+          GROUP BY 1
+        `,
+        this.prisma.$queryRaw<Array<{ month: string; amount_etb: number }>>`
+          SELECT
+            TO_CHAR(COALESCE(p.verified_at, p.created_at) AT TIME ZONE 'UTC', 'YYYY-MM') AS month,
+            COALESCE(SUM(p.amount::double precision), 0)::double precision AS amount_etb
+          FROM payment p
+          JOIN invoice inv ON inv.id = p.invoice_id
+          JOIN fee_version fv ON fv.id = inv.fee_version_id
+          WHERE p.status = ANY(${settledWithRefunded}::text[])
+            AND (${yearId}::uuid IS NULL OR fv.academic_year_id = ${yearId}::uuid)
+            AND (inv.student_enrollment_id IS NOT NULL OR inv.application_id IS NOT NULL OR inv.returning_case_id IS NOT NULL)
+          GROUP BY 1
+          ORDER BY 1 ASC
+        `,
+        this.prisma.payment.groupBy({
+          by: ['provider', 'status'],
+          where: { invoice: { ...(yearId ? { feeVersion: { academicYearId: yearId } } : {}), OR: [...BILLED_TARGETS] } },
+          _sum: { amount: true },
+          _count: { _all: true },
+        }),
+        this.prisma.refund.groupBy({
+          by: ['status'],
+          where: { payment: { invoice: { ...(yearId ? { feeVersion: { academicYearId: yearId } } : {}), OR: [...BILLED_TARGETS] } } },
+          _sum: { amountEtb: true },
+          _count: { _all: true },
+        }),
+      ]);
+
+      const bucket = () => ({ invoices: 0, billedEtb: 0, discountsEtb: 0, collectedEtb: 0, outstandingEtb: 0 });
+      const byKind = new Map<string, ReturnType<typeof bucket>>();
+      const byGrade = new Map<string, ReturnType<typeof bucket>>();
+      const byStatus = new Map<string, number>();
+      let liveCount = 0;
+      let cancelledCount = 0;
+      let billedEtb = 0;
+      let discountsEtb = 0;
+      let collectedEtb = 0;
+      let outstandingEtb = 0;
+
+      for (const r of invSummaryRows) {
+        if (r.status === 'Cancelled') {
+          cancelledCount += r.invoices;
+          continue;
+        }
+        liveCount += r.invoices;
+        billedEtb = round2(billedEtb + Number(r.billed_etb));
+        discountsEtb = round2(discountsEtb + Number(r.discounts_etb));
+        collectedEtb = round2(collectedEtb + Number(r.collected_etb));
+        outstandingEtb = round2(outstandingEtb + Number(r.outstanding_etb));
+        byStatus.set(r.status, (byStatus.get(r.status) ?? 0) + r.invoices);
+
+        const kb = byKind.get(r.kind) ?? bucket();
+        kb.invoices += r.invoices;
+        kb.billedEtb = round2(kb.billedEtb + Number(r.billed_etb));
+        kb.discountsEtb = round2(kb.discountsEtb + Number(r.discounts_etb));
+        kb.collectedEtb = round2(kb.collectedEtb + Number(r.collected_etb));
+        kb.outstandingEtb = round2(kb.outstandingEtb + Number(r.outstanding_etb));
+        byKind.set(r.kind, kb);
+
+        const gb = byGrade.get(r.grade) ?? bucket();
+        gb.invoices += r.invoices;
+        gb.billedEtb = round2(gb.billedEtb + Number(r.billed_etb));
+        gb.discountsEtb = round2(gb.discountsEtb + Number(r.discounts_etb));
+        gb.collectedEtb = round2(gb.collectedEtb + Number(r.collected_etb));
+        gb.outstandingEtb = round2(gb.outstandingEtb + Number(r.outstanding_etb));
+        byGrade.set(r.grade, gb);
+      }
+
+      const verifiedEtb = round2(channelRows.reduce((s, r) => s + Number(r.amount_etb), 0));
+      const refundedEtb = round2(
+        refunds.filter((r) => r.status === 'Approved' || r.status === 'Processed').reduce((sum, r) => sum + Number(r._sum.amountEtb ?? 0), 0),
+      );
+      const toRows = (m: Map<string, ReturnType<typeof bucket>>) =>
+        [...m.entries()].map(([key, v]) => ({ key, ...v })).sort((x, y) => x.key.localeCompare(y.key));
+
+      return {
+        academicYearId: yearId,
+        generatedAt: new Date().toISOString(),
+        totals: {
+          billedEtb,
+          discountsEtb,
+          collectedEtb,
+          outstandingEtb,
+          invoices: liveCount,
+          cancelledInvoices: cancelledCount,
+          verifiedRevenueEtb: verifiedEtb,
+          refundedEtb,
+          netRevenueEtb: round2(verifiedEtb - refundedEtb),
+        },
+        byKind: toRows(byKind),
+        byGrade: toRows(byGrade),
+        byInvoiceStatus: [...byStatus.entries()].map(([status, count]) => ({ status, count })),
+        billedByCategory: categoryRows.map((c) => ({ category: c.category, billedEtb: round2(Number(c.billed_etb)) })),
+        collectionsByChannel: channelRows.map((c) => ({ provider: c.channel, count: c.cnt, amountEtb: round2(Number(c.amount_etb)) })),
+        collectionsByMonth: monthRows.map((m) => ({ month: m.month, amountEtb: round2(Number(m.amount_etb)) })),
+        paymentStates: states.map((g) => ({ provider: g.provider, status: g.status, count: g._count._all, amountEtb: round2(Number(g._sum.amount ?? 0)) })),
+        refunds: refunds.map((r) => ({ status: r.status, count: r._count._all, amountEtb: round2(Number(r._sum.amountEtb ?? 0)) })),
+      };
+    }
+
     const yearFilter: Prisma.InvoiceWhereInput = yearId ? { feeVersion: { academicYearId: yearId } } : {};
     const rows = await this.prisma.invoice.findMany({
       where: { ...yearFilter, OR: [...BILLED_TARGETS] },

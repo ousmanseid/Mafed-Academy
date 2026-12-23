@@ -19,7 +19,7 @@ import type { DisciplinaryStatus } from '../governance/disciplinary-case.service
 @UseGuards(SmisAuthzGuard)
 @RequireActor(ActorCode.ACT_03)
 export class DirectorOpsController {
-  constructor(private readonly directorOps: DirectorOpsService) {}
+  constructor(private readonly directorOps: DirectorOpsService) { }
 
   @Get('overview')
   getOverview(

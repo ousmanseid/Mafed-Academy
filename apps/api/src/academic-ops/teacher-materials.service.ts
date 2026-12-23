@@ -16,6 +16,7 @@ import { parseStringList } from '../staff/recruitment-helpers.js';
 import { bumpSyncEpoch } from '../common/sync-epoch.js';
 import { RealtimeService } from '../events/realtime.service.js';
 import { TeacherOpsService } from './teacher-ops.service.js';
+import { eager } from './eager.js';
 
 const ASN_PREFIX_REGEX = /^\[ASN:([0-9a-f-]+)\]\s*/i;
 
@@ -71,7 +72,7 @@ export class TeacherMaterialsService {
    * Single round trip for the teacher's assignment scope (was 7–8 queries in 3 round trips, one of
    * which pulled every enrollment row of the teacher's sections only to count them).
    */
-  private async getActiveAssignmentsEnrichedSql(employeeId: string) {
+  private async getActiveAssignmentsEnrichedSql(personId: string) {
     const rows = await this.prisma.$queryRaw<Array<{
       id: string; employee_id: string; academic_year_id: string; section_id: string; subject_id: string;
       assignment_role: string; year_name: string | null; year_code: string | null; section_name: string | null;
@@ -106,7 +107,7 @@ export class TeacherMaterialsService {
            WHERE se.section_id = ta.section_id AND se.academic_year_id = ta.academic_year_id
              AND se.status IN ('Active', 'Repeating')
         ) ec ON TRUE
-       WHERE ta.employee_id = ${employeeId}::uuid AND ta.is_active = TRUE
+       WHERE ta.employee_id = (SELECT e.id FROM employee e WHERE e.person_id = ${personId}::uuid) AND ta.is_active = TRUE
        ORDER BY ta.created_at ASC`;
     return rows.map((r) => {
       const room = r.slot_room || r.section_room || null;
@@ -133,8 +134,15 @@ export class TeacherMaterialsService {
     });
   }
 
+  /** The signed-in teacher's employee profile and active assignments, loaded together in one round trip. */
+  private async loadTeacherScope(personId: string) {
+    const assignments$ =
+      typeof (this.prisma as any).$queryRaw === 'function' ? eager(() => this.getActiveAssignmentsEnrichedSql(personId)) : null;
+    const employee = await this.getEmployeeOrThrow(personId);
+    return { employee, assignments: await (assignments$ ?? this.getActiveAssignmentsEnriched(employee.id)) };
+  }
+
   private async getActiveAssignmentsEnriched(employeeId: string) {
-    if (typeof (this.prisma as any).$queryRaw === 'function') return this.getActiveAssignmentsEnrichedSql(employeeId);
     const assignments = await this.prisma.teacherAssignment.findMany({
       where: { employeeId, isActive: true },
       orderBy: { createdAt: 'asc' },
@@ -211,11 +219,15 @@ export class TeacherMaterialsService {
     });
   }
 
-  private async saveValidatedDocument(
-    dto: { originalFilename: string; mimeType: string; contentBase64: string },
-    userId: string,
-    tx: Prisma.TransactionClient,
-  ) {
+  /**
+   * Validates, scans with ClamAV, and persists file bytes to disk BEFORE opening a DB transaction,
+   * preventing slow AV/disk I/O from holding PostgreSQL pool connections open.
+   */
+  private async prepareValidatedDocument(dto: {
+    originalFilename: string;
+    mimeType: string;
+    contentBase64: string;
+  }) {
     if (!dto?.contentBase64 || !dto?.originalFilename || !dto?.mimeType) {
       throw Errors.validation('Document file name, MIME type, and file content are required.');
     }
@@ -228,20 +240,26 @@ export class TeacherMaterialsService {
     const validated = this.fileValidation.validate(buffer, dto.mimeType, dto.originalFilename);
     await this.clamav.scan(validated.buffer);
     const stored = await this.storage.save(validated.buffer, validated.originalName);
+    return { validated, stored };
+  }
 
+  private async persistPreparedDocument(
+    prepared: Awaited<ReturnType<TeacherMaterialsService['prepareValidatedDocument']>>,
+    userId: string,
+    tx: Prisma.TransactionClient,
+  ) {
     const doc = await tx.documentFile.create({
       data: {
-        storageKey: stored.storageKey,
-        originalFilename: validated.originalName,
-        mimeType: validated.mimeType,
-        byteSize: BigInt(stored.sizeBytes),
-        sha256Hex: stored.sha256Checksum,
+        storageKey: prepared.stored.storageKey,
+        originalFilename: prepared.validated.originalName,
+        mimeType: prepared.validated.mimeType,
+        byteSize: BigInt(prepared.stored.sizeBytes),
+        sha256Hex: prepared.stored.sha256Checksum,
         scanStatus: 'Clean',
         uploadedByUserId: userId,
       },
     });
-
-    return { doc, sizeBytes: stored.sizeBytes };
+    return { doc, sizeBytes: prepared.stored.sizeBytes };
   }
 
   // =========================================================================
@@ -249,15 +267,17 @@ export class TeacherMaterialsService {
   // =========================================================================
 
   async listMaterials(session: SmisSession) {
-    const employee = await this.getEmployeeOrThrow(session.personId);
-    const assignments = await this.getActiveAssignmentsEnriched(employee.id);
+    const materials$ = eager(() =>
+      this.prisma.teachingMaterial.findMany({
+        where: { teacherAssignment: { employee: { personId: session.personId }, isActive: true } },
+        orderBy: { publishedAt: 'desc' },
+      }),
+    );
+    const { assignments } = await this.loadTeacherScope(session.personId);
     if (assignments.length === 0) return [];
 
     const taMap = new Map(assignments.map((a) => [a.id, a]));
-    const materials = await this.prisma.teachingMaterial.findMany({
-      where: { teacherAssignmentId: { in: assignments.map((a) => a.id) } },
-      orderBy: { publishedAt: 'desc' },
-    });
+    const materials = await materials$;
 
     const docIds = [...new Set(materials.map((m) => m.documentFileId))];
     const docs =
@@ -305,12 +325,11 @@ export class TeacherMaterialsService {
     },
     session: SmisSession,
   ) {
-    const employee = await this.getEmployeeOrThrow(session.personId);
+    const { assignments } = await this.loadTeacherScope(session.personId);
     if (!dto.title?.trim() || dto.title.trim().length < 2) {
       throw Errors.validation('Material title must be at least 2 characters.');
     }
 
-    const assignments = await this.getActiveAssignmentsEnriched(employee.id);
     const targetAssignment = assignments.find((a) => a.id === dto.teacherAssignmentId);
     if (!targetAssignment) {
       throw Errors.forbidden(
@@ -318,8 +337,11 @@ export class TeacherMaterialsService {
       );
     }
 
+    // Validate, AV-scan, and write bytes outside the transaction so DB pool connections stay free.
+    const prepared = await this.prepareValidatedDocument(dto);
+
     const result = await this.prisma.$transaction(async (tx) => {
-      const { doc, sizeBytes } = await this.saveValidatedDocument(dto, session.userId, tx);
+      const { doc, sizeBytes } = await this.persistPreparedDocument(prepared, session.userId, tx);
 
       const material = await tx.teachingMaterial.create({
         data: {
@@ -386,11 +408,14 @@ export class TeacherMaterialsService {
     },
     session: SmisSession,
   ) {
-    const employee = await this.getEmployeeOrThrow(session.personId);
-    const existing = await this.prisma.teachingMaterial.findUnique({
-      where: { id: materialId },
-      include: { teacherAssignment: true },
-    });
+    const existing$ = eager(() =>
+      this.prisma.teachingMaterial.findUnique({
+        where: { id: materialId },
+        include: { teacherAssignment: true },
+      }),
+    );
+    const { employee, assignments } = await this.loadTeacherScope(session.personId);
+    const existing = await existing$;
     if (!existing) {
       throw Errors.notFound(`Teaching material ${materialId} not found.`);
     }
@@ -399,26 +424,27 @@ export class TeacherMaterialsService {
     }
 
     const targetTaId = dto.teacherAssignmentId?.trim() || existing.teacherAssignmentId;
-    const assignments = await this.getActiveAssignmentsEnriched(employee.id);
     const targetAssignment = assignments.find((a) => a.id === targetTaId);
     if (!targetAssignment) {
       throw Errors.forbidden('Target teaching assignment is not actively assigned to you (BR-017).');
     }
 
-    const result = await this.prisma.$transaction(async (tx) => {
-      let documentFileId = existing.documentFileId;
-      if (dto.contentBase64 && dto.originalFilename && dto.mimeType) {
-        const uploaded = await this.saveValidatedDocument(
-          {
+    const prepared =
+      dto.contentBase64 && dto.originalFilename && dto.mimeType
+        ? await this.prepareValidatedDocument({
             originalFilename: dto.originalFilename,
             mimeType: dto.mimeType,
             contentBase64: dto.contentBase64,
-          },
-          session.userId,
-          tx,
-        );
-        documentFileId = uploaded.doc.id;
-      }
+          })
+        : null;
+
+    // A document that is kept is read alongside the update; a new one is already known from its insert.
+    const keptDocument$ = prepared
+      ? null
+      : eager(() => this.prisma.documentFile.findUnique({ where: { id: existing.documentFileId } }));
+    const { updated: result, uploadedDocument } = await this.prisma.$transaction(async (tx) => {
+      const uploadedDocument = prepared ? (await this.persistPreparedDocument(prepared, session.userId, tx)).doc : null;
+      const documentFileId = uploadedDocument?.id ?? existing.documentFileId;
 
       const updated = await tx.teachingMaterial.update({
         where: { id: materialId },
@@ -448,10 +474,10 @@ export class TeacherMaterialsService {
         tx,
       );
 
-      return updated;
+      return { updated, uploadedDocument };
     });
 
-    const doc = await this.prisma.documentFile.findUnique({ where: { id: result.documentFileId } });
+    const doc = uploadedDocument ?? (await keptDocument$);
     return {
       id: result.id,
       teacherAssignmentId: result.teacherAssignmentId,
@@ -483,11 +509,14 @@ export class TeacherMaterialsService {
     dto: { title?: string; originalFilename: string; mimeType: string; contentBase64: string },
     session: SmisSession,
   ) {
+    const assignment$ = eager(() =>
+      this.prisma.assignment.findUnique({
+        where: { id: assignmentId },
+        include: { teacherAssignment: true },
+      }),
+    );
     const employee = await this.getEmployeeOrThrow(session.personId);
-    const assignment = await this.prisma.assignment.findUnique({
-      where: { id: assignmentId },
-      include: { teacherAssignment: true },
-    });
+    const assignment = await assignment$;
     if (!assignment) {
       throw Errors.notFound(`Assignment ${assignmentId} not found.`);
     }
@@ -513,11 +542,14 @@ export class TeacherMaterialsService {
     status: 'Draft' | 'Published' | 'Closed',
     session: SmisSession,
   ) {
+    const assignment$ = eager(() =>
+      this.prisma.assignment.findUnique({
+        where: { id: assignmentId },
+        include: { teacherAssignment: true },
+      }),
+    );
     const employee = await this.getEmployeeOrThrow(session.personId);
-    const assignment = await this.prisma.assignment.findUnique({
-      where: { id: assignmentId },
-      include: { teacherAssignment: true },
-    });
+    const assignment = await assignment$;
     if (!assignment) {
       throw Errors.notFound(`Assignment ${assignmentId} not found.`);
     }
@@ -554,16 +586,10 @@ export class TeacherMaterialsService {
   }
 
   async listEnrichedAssignments(session: SmisSession) {
-    const employee = await this.getEmployeeOrThrow(session.personId);
-    const assignments = await this.getActiveAssignmentsEnriched(employee.id);
-    if (assignments.length === 0) return { teacherAssignments: [], coursework: [] };
-
-    const taMap = new Map(assignments.map((a) => [a.id, a]));
-    const taIds = assignments.map((a) => a.id);
-
-    const [coursework, materials] = await Promise.all([
+    const ownAssignments = { teacherAssignment: { employee: { personId: session.personId }, isActive: true } };
+    const coursework$ = eager(() =>
       this.prisma.assignment.findMany({
-        where: { teacherAssignmentId: { in: taIds } },
+        where: ownAssignments,
         include: {
           assignmentSubmissions: {
             include: { feedbacks: { orderBy: { createdAt: 'desc' }, take: 1 } },
@@ -572,24 +598,26 @@ export class TeacherMaterialsService {
         },
         orderBy: { dueAt: 'desc' },
       }),
+    );
+    const materials$ = eager(() =>
       this.prisma.teachingMaterial.findMany({
-        where: { teacherAssignmentId: { in: taIds } },
+        where: ownAssignments,
         orderBy: { publishedAt: 'desc' },
       }),
-    ]);
+    );
+    const { assignments } = await this.loadTeacherScope(session.personId);
+    if (assignments.length === 0) return { teacherAssignments: [], coursework: [] };
+
+    const taMap = new Map(assignments.map((a) => [a.id, a]));
+    const [coursework, materials] = await Promise.all([coursework$, materials$]);
 
     const termIds = [...new Set(coursework.map((a) => a.termId))];
-    const terms =
-      termIds.length > 0
-        ? await this.prisma.term.findMany({ where: { id: { in: termIds } } })
-        : [];
-    const termMap = new Map(terms.map((t) => [t.id, t.name]));
-
     const docIds = [...new Set(materials.map((m) => m.documentFileId))];
-    const docs =
-      docIds.length > 0
-        ? await this.prisma.documentFile.findMany({ where: { id: { in: docIds } } })
-        : [];
+    const [terms, docs] = await Promise.all([
+      termIds.length > 0 ? this.prisma.term.findMany({ where: { id: { in: termIds } } }) : [],
+      docIds.length > 0 ? this.prisma.documentFile.findMany({ where: { id: { in: docIds } } }) : [],
+    ]);
+    const termMap = new Map(terms.map((t) => [t.id, t.name]));
     const docMap = new Map(docs.map((d) => [d.id, d]));
 
     return {
@@ -649,26 +677,61 @@ export class TeacherMaterialsService {
   }
 
   async listEnrichedSubmissions(session: SmisSession, assignmentId?: string, includeMissing = false) {
-    const employee = await this.getEmployeeOrThrow(session.personId);
-    const assignments = await this.getActiveAssignmentsEnriched(employee.id);
+    const ownAssignments = { teacherAssignment: { employee: { personId: session.personId }, isActive: true } };
+    const rows$ = eager(() =>
+      this.prisma.assignmentSubmission.findMany({
+        where: {
+          assignment: {
+            ...ownAssignments,
+            ...(assignmentId ? { id: assignmentId } : {}),
+          },
+        },
+        include: {
+          assignment: true,
+          studentEnrollment: { include: { student: { include: { person: true } } } },
+          submissionFiles: true,
+          feedbacks: { orderBy: { createdAt: 'desc' } },
+        },
+        orderBy: [{ versionNo: 'desc' }, { submittedAt: 'desc' }],
+      }),
+    );
+    const listsMissing = includeMissing && typeof (this.prisma as any).assignment?.findMany === 'function';
+    const publishedAssignments$ = eager(() =>
+      listsMissing
+        ? this.prisma.assignment.findMany({
+            where: {
+              ...ownAssignments,
+              status: { in: ['Published', 'Closed'] },
+              ...(assignmentId ? { id: assignmentId } : {}),
+            },
+            orderBy: { dueAt: 'desc' },
+            take: 200,
+          })
+        : [],
+    );
+    const { assignments } = await this.loadTeacherScope(session.personId);
     if (assignments.length === 0) return [];
 
     const taMap = new Map(assignments.map((a) => [a.id, a]));
-    const rows = await this.prisma.assignmentSubmission.findMany({
-      where: {
-        assignment: {
-          teacherAssignmentId: { in: assignments.map((a) => a.id) },
-          ...(assignmentId ? { id: assignmentId } : {}),
-        },
-      },
-      include: {
-        assignment: true,
-        studentEnrollment: { include: { student: { include: { person: true } } } },
-        submissionFiles: true,
-        feedbacks: { orderBy: { createdAt: 'desc' } },
-      },
-      orderBy: [{ versionNo: 'desc' }, { submittedAt: 'desc' }],
-    });
+    const [rows, publishedAssignments] = await Promise.all([rows$, publishedAssignments$]);
+    const sectionEnrollments$ = eager(() =>
+      publishedAssignments.length > 0
+        ? this.prisma.studentEnrollment.findMany({
+            where: {
+              OR: assignments.map((a) => ({ academicYearId: a.academicYearId, sectionId: a.sectionId })),
+              status: { in: ['Active', 'Repeating'] },
+            },
+            select: {
+              id: true,
+              academicYearId: true,
+              sectionId: true,
+              student: { select: { studentCode: true, person: { select: { firstName: true, lastName: true } } } },
+              courseRegistrations: { where: { status: 'Registered' }, select: { subjectId: true } },
+            },
+            take: 1500,
+          })
+        : [],
+    );
 
     // Keep latest version per (assignmentId, studentEnrollmentId) so resubmissions don't duplicate/inflate pending queue
     const latestMap = new Map<string, { sub: (typeof rows)[number]; versionsCount: number }>();
@@ -741,35 +804,9 @@ export class TeacherMaterialsService {
       };
     });
 
-    if (!includeMissing || typeof (this.prisma as any).assignment?.findMany !== 'function') {
-      return submittedRows;
-    }
-
-    const publishedAssignments = await this.prisma.assignment.findMany({
-      where: {
-        teacherAssignmentId: { in: assignments.map((a) => a.id) },
-        status: { in: ['Published', 'Closed'] },
-        ...(assignmentId ? { id: assignmentId } : {}),
-      },
-      orderBy: { dueAt: 'desc' },
-      take: 200,
-    });
     if (publishedAssignments.length === 0) return submittedRows;
 
-    const sectionEnrollments = await this.prisma.studentEnrollment.findMany({
-      where: {
-        OR: assignments.map((a) => ({ academicYearId: a.academicYearId, sectionId: a.sectionId })),
-        status: { in: ['Active', 'Repeating'] },
-      },
-      select: {
-        id: true,
-        academicYearId: true,
-        sectionId: true,
-        student: { select: { studentCode: true, person: { select: { firstName: true, lastName: true } } } },
-        courseRegistrations: { where: { status: 'Registered' }, select: { subjectId: true } },
-      },
-      take: 1500,
-    });
+    const sectionEnrollments = await sectionEnrollments$;
 
     const missingRows: typeof submittedRows = [];
     for (const asn of publishedAssignments) {
@@ -819,21 +856,26 @@ export class TeacherMaterialsService {
     sectionId: string,
     subjectId?: string | null,
   ) {
+    const activeAssignments$ = eager(() =>
+      this.prisma.teacherAssignment.findMany({
+        where: {
+          employee: { personId: session.personId },
+          sectionId,
+          isActive: true,
+          ...(subjectId ? { subjectId } : {}),
+        },
+      }),
+    );
+    const section$ = eager(() =>
+      this.prisma.section.findUnique({
+        where: { id: sectionId },
+        select: { gradeId: true },
+      }),
+    );
     const employee = await this.getEmployeeOrThrow(session.personId);
-    const activeAssignments = await this.prisma.teacherAssignment.findMany({
-      where: {
-        employeeId: employee.id,
-        sectionId,
-        isActive: true,
-        ...(subjectId ? { subjectId } : {}),
-      },
-    });
-    if (activeAssignments.length > 0) return employee;
+    if ((await activeAssignments$).length > 0) return employee;
 
-    const section = await this.prisma.section.findUnique({
-      where: { id: sectionId },
-      select: { gradeId: true },
-    });
+    const section = await section$;
     if (section) {
       const now = new Date();
       const activeGradeApt = await this.prisma.appointment.findFirst({
@@ -862,7 +904,7 @@ export class TeacherMaterialsService {
     if (!query.sectionId) {
       throw Errors.validation('sectionId is required.');
     }
-    await this.verifyAttendanceScope(session, query.sectionId, query.subjectId || undefined);
+    const scope$ = eager(() => this.verifyAttendanceScope(session, query.sectionId, query.subjectId || undefined));
 
     const where: Prisma.AttendanceRecordWhereInput = {
       sectionId: query.sectionId,
@@ -871,24 +913,28 @@ export class TeacherMaterialsService {
     if (query.periodNo) where.periodNo = Number(query.periodNo);
     if (query.date) where.attendanceDate = new Date(query.date);
 
-    const records = await this.prisma.attendanceRecord.findMany({
-      where,
-      include: {
-        studentEnrollment: {
-          include: {
-            student: { include: { person: true } },
+    const records$ = eager(() =>
+      this.prisma.attendanceRecord.findMany({
+        where,
+        include: {
+          studentEnrollment: {
+            include: {
+              student: { include: { person: true } },
+            },
+          },
+          attendanceCorrections: {
+            orderBy: { createdAt: 'desc' },
+          },
+          absenceExplanations: {
+            orderBy: { createdAt: 'desc' },
           },
         },
-        attendanceCorrections: {
-          orderBy: { createdAt: 'desc' },
-        },
-        absenceExplanations: {
-          orderBy: { createdAt: 'desc' },
-        },
-      },
-      orderBy: [{ attendanceDate: 'desc' }, { periodNo: 'asc' }, { createdAt: 'desc' }],
-      take: 150,
-    });
+        orderBy: [{ attendanceDate: 'desc' }, { periodNo: 'asc' }, { createdAt: 'desc' }],
+        take: 150,
+      }),
+    );
+    await scope$;
+    const records = await records$;
 
     const userIds = [
       ...new Set([
@@ -900,13 +946,18 @@ export class TeacherMaterialsService {
         ),
       ]),
     ];
-    const users =
+    const subjectIds = [
+      ...new Set(records.map((r) => r.subjectId).filter((s): s is string => Boolean(s))),
+    ];
+    const [users, subjects] = await Promise.all([
       userIds.length > 0
-        ? await this.prisma.userAccount.findMany({
+        ? this.prisma.userAccount.findMany({
             where: { id: { in: userIds } },
             include: { person: true },
           })
-        : [];
+        : [],
+      subjectIds.length > 0 ? this.prisma.subject.findMany({ where: { id: { in: subjectIds } } }) : [],
+    ]);
     const userMap = new Map(
       users.map((u) => [
         u.id,
@@ -914,13 +965,6 @@ export class TeacherMaterialsService {
       ]),
     );
 
-    const subjectIds = [
-      ...new Set(records.map((r) => r.subjectId).filter((s): s is string => Boolean(s))),
-    ];
-    const subjects =
-      subjectIds.length > 0
-        ? await this.prisma.subject.findMany({ where: { id: { in: subjectIds } } })
-        : [];
     const subjectMap = new Map(subjects.map((s) => [s.id, s.name]));
 
     return records.map((r) => {
@@ -958,24 +1002,27 @@ export class TeacherMaterialsService {
   }
 
   async listTeacherAbsenceExplanations(session: SmisSession) {
-    const employee = await this.getEmployeeOrThrow(session.personId);
     const now = new Date();
-    const [assignments, gradeHeadApts] = await Promise.all([
-      this.prisma.teacherAssignment.findMany({
-        where: { employeeId: employee.id, isActive: true },
-        select: { sectionId: true, subjectId: true },
-      }),
-      this.prisma.appointment.findMany({
-        where: {
-          employeeId: employee.id,
-          appointmentType: 'HeadOfGrade',
-          status: 'Active',
-          startDate: { lte: now },
-          endDate: { gte: now },
-        },
-        select: { gradeId: true },
-      }),
-    ]);
+    const scope$ = eager(() =>
+      Promise.all([
+        this.prisma.teacherAssignment.findMany({
+          where: { employee: { personId: session.personId }, isActive: true },
+          select: { sectionId: true, subjectId: true },
+        }),
+        this.prisma.appointment.findMany({
+          where: {
+            employee: { personId: session.personId },
+            appointmentType: 'HeadOfGrade',
+            status: 'Active',
+            startDate: { lte: now },
+            endDate: { gte: now },
+          },
+          select: { gradeId: true },
+        }),
+      ]),
+    );
+    await this.getEmployeeOrThrow(session.personId);
+    const [assignments, gradeHeadApts] = await scope$;
 
     const gradeIds = gradeHeadApts.map((a) => a.gradeId).filter((id): id is string => Boolean(id));
     const gradeSections =
@@ -994,6 +1041,12 @@ export class TeacherMaterialsService {
     ];
     if (allowedSectionIds.length === 0) return [];
 
+    const sections$ = eager(() =>
+      this.prisma.section.findMany({
+        where: { id: { in: allowedSectionIds } },
+        include: { grade: true },
+      }),
+    );
     const explanations = await this.prisma.absenceExplanation.findMany({
       where: {
         attendanceRecord: {
@@ -1023,10 +1076,7 @@ export class TeacherMaterialsService {
       );
     });
 
-    const sections = await this.prisma.section.findMany({
-      where: { id: { in: allowedSectionIds } },
-      include: { grade: true },
-    });
+    const sections = await sections$;
     const sectionMap = new Map(sections.map((s) => [s.id, `${s.grade.name}-${s.name}`]));
 
     return filtered.map((e) => {
@@ -1365,11 +1415,97 @@ export class TeacherMaterialsService {
   // GRADEBOOK DETAILS, VERSIONS & POST-PUBLICATION CORRECTIONS (REQ G)
   // =========================================================================
 
+  /** Every submitted version of a mark sheet with its reviewers' names, and its current published results. */
+  private async loadSheetVersions(sheet: {
+    examinationId: string;
+    academicYearId: string;
+    sectionId: string;
+    subjectId: string;
+    gradeId: string | null;
+  }) {
+    const { examinationId, sectionId, subjectId } = sheet;
+    const loadPublication = async () => {
+      const gradeId =
+        sheet.gradeId ??
+        (await this.prisma.section.findUnique({ where: { id: sectionId }, select: { gradeId: true } }))?.gradeId;
+      if (!gradeId) return null;
+      return await this.prisma.resultPublication.findFirst({
+        where: {
+          examinationId,
+          gradeId,
+          isCurrent: true,
+          OR: [{ sectionId }, { sectionId: null }],
+        },
+        orderBy: { versionNo: 'desc' },
+        include: {
+          publishedResults: {
+            where: { subjectId, studentEnrollment: { academicYearId: sheet.academicYearId, sectionId } },
+          },
+          correctionRequests: {
+            where: { subjectId },
+            orderBy: { createdAt: 'desc' },
+          },
+        },
+      });
+    };
+    type NamedUser = { id: string; username: string; person: { firstName: string; lastName: string } };
+    // The submitters and approvers of this sheet, found from the sheet itself instead of from the loaded rows.
+    const peopleSql$: Promise<NamedUser[]> | null =
+      typeof (this.prisma as any).$queryRaw === 'function'
+        ? eager(async () =>
+            (
+              await this.prisma.$queryRaw<Array<{ id: string; username: string; first_name: string; last_name: string }>>`
+                WITH sheet AS (
+                  SELECT id, submitted_by_user_id FROM mark_submission
+                   WHERE examination_id = ${examinationId}::uuid AND section_id = ${sectionId}::uuid AND subject_id = ${subjectId}::uuid
+                )
+                SELECT u.id::text AS id, u.username, p.first_name, p.last_name
+                  FROM user_account u JOIN person p ON p.id = u.person_id
+                 WHERE u.id IN (SELECT submitted_by_user_id FROM sheet
+                                UNION SELECT ma.approver_user_id FROM mark_approval ma JOIN sheet ON sheet.id = ma.mark_submission_id)`
+            ).map((u) => ({ id: u.id, username: u.username, person: { firstName: u.first_name, lastName: u.last_name } })),
+          )
+        : null;
+    const [submissions, currentPublication] = await Promise.all([
+      this.prisma.markSubmission.findMany({
+        where: { examinationId, sectionId, subjectId },
+        include: {
+          markApprovals: { orderBy: { createdAt: 'asc' } },
+        },
+        orderBy: { createdAt: 'asc' },
+      }),
+      loadPublication(),
+    ]);
+    if (peopleSql$) return { submissions, users: await peopleSql$, currentPublication };
+
+    const userIds = [
+      ...new Set([
+        ...submissions.map((s) => s.submittedByUserId),
+        ...submissions.flatMap((s) => s.markApprovals.map((a) => a.approverUserId)),
+      ]),
+    ];
+    const users: NamedUser[] =
+      userIds.length > 0
+        ? await this.prisma.userAccount.findMany({
+            where: { id: { in: userIds } },
+            select: {
+              id: true,
+              username: true,
+              person: { select: { firstName: true, lastName: true } },
+            },
+          })
+        : [];
+    return { submissions, users, currentPublication };
+  }
+
   async getGradebookDetails(
     query: { examinationId?: string; sectionId?: string; subjectId?: string; academicYearId?: string },
     session: SmisSession,
   ) {
-    const base = await this.teacherOps.getGradebookWorkbench(session, query);
+    let versions$: ReturnType<TeacherMaterialsService['loadSheetVersions']> | undefined;
+    const base = await this.teacherOps.getGradebookWorkbench(session, query, (sheet) => {
+      versions$ = eager(() => this.loadSheetVersions(sheet));
+    });
     const activeSectionId = base.activeAssignment?.sectionId;
     const activeSubjectId = base.activeAssignment?.subjectId;
     const activeExamId = base.activeExaminationId;
@@ -1385,31 +1521,16 @@ export class TeacherMaterialsService {
       };
     }
 
-    const submissions = await this.prisma.markSubmission.findMany({
-      where: {
+    // Mark submissions, the people named on them and the current publication load alongside the marks above.
+    const { submissions, users, currentPublication } = await (versions$ ??
+      this.loadSheetVersions({
         examinationId: activeExamId,
+        academicYearId: base.activeAssignment!.academicYearId,
         sectionId: activeSectionId,
         subjectId: activeSubjectId,
-      },
-      include: {
-        markApprovals: { orderBy: { createdAt: 'asc' } },
-      },
-      orderBy: { createdAt: 'asc' },
-    });
-
-    const userIds = [
-      ...new Set([
-        ...submissions.map((s) => s.submittedByUserId),
-        ...submissions.flatMap((s) => s.markApprovals.map((a) => a.approverUserId)),
-      ]),
-    ];
-    const users =
-      userIds.length > 0
-        ? await this.prisma.userAccount.findMany({
-            where: { id: { in: userIds } },
-            include: { person: true },
-          })
-        : [];
+        gradeId: (base.activeAssignment as { gradeId?: string | null }).gradeId ?? null,
+      }));
+    const rosterIds = new Set(base.roster.map((r) => r.studentEnrollmentId));
     const userMap = new Map(
       users.map((u) => [
         u.id,
@@ -1447,35 +1568,6 @@ export class TeacherMaterialsService {
       'Published',
     ].includes(latestStatus);
 
-    const section = await this.prisma.section.findUnique({
-      where: { id: activeSectionId },
-      select: { gradeId: true },
-    });
-
-    const currentPublication = section
-      ? await this.prisma.resultPublication.findFirst({
-          where: {
-            examinationId: activeExamId,
-            gradeId: section.gradeId,
-            isCurrent: true,
-            OR: [{ sectionId: activeSectionId }, { sectionId: null }],
-          },
-          orderBy: { versionNo: 'desc' },
-          include: {
-            publishedResults: {
-              where: {
-                subjectId: activeSubjectId,
-                studentEnrollmentId: { in: base.roster.map((r) => r.studentEnrollmentId) },
-              },
-            },
-            correctionRequests: {
-              where: { subjectId: activeSubjectId },
-              orderBy: { createdAt: 'desc' },
-            },
-          },
-        })
-      : null;
-
     return {
       ...base,
       submissions: versionedSubmissions,
@@ -1487,7 +1579,7 @@ export class TeacherMaterialsService {
             versionNo: currentPublication.versionNo,
             publishedAt: currentPublication.publishedAt.toISOString(),
             resultsByEnrollment: Object.fromEntries(
-              currentPublication.publishedResults.map((pr) => [
+              currentPublication.publishedResults.filter((pr) => rosterIds.has(pr.studentEnrollmentId)).map((pr) => [
                 pr.studentEnrollmentId,
                 {
                   finalScore: Number(pr.finalScore),
@@ -1520,20 +1612,24 @@ export class TeacherMaterialsService {
     },
     session: SmisSession,
   ) {
-    const latest = await this.prisma.markSubmission.findFirst({
-      where: {
-        examinationId: dto.examinationId,
-        sectionId: dto.sectionId,
-        subjectId: dto.subjectId,
-      },
-      orderBy: { createdAt: 'desc' },
+    const editable = eager(async () => {
+      const latest = await this.prisma.markSubmission.findFirst({
+        where: {
+          examinationId: dto.examinationId,
+          sectionId: dto.sectionId,
+          subjectId: dto.subjectId,
+        },
+        orderBy: { createdAt: 'desc' },
+      });
+      if (latest && !['Draft', 'ReturnedToTeacher'].includes(latest.status)) {
+        throw Errors.conflict(
+          `Cannot edit marks while submission status is '${latest.status}'. Locked until returned or requested via post-publication correction.`,
+        );
+      }
     });
-    if (latest && !['Draft', 'ReturnedToTeacher'].includes(latest.status)) {
-      throw Errors.conflict(
-        `Cannot edit marks while submission status is '${latest.status}'. Locked until returned or requested via post-publication correction.`,
-      );
-    }
-    return await this.teacherOps.saveDraftMarksForTeacher(dto, session);
+    // Nothing is written before this check passes; the read-only lookups of the save run alongside it.
+    const [saved] = await Promise.all([this.teacherOps.saveDraftMarksForTeacher(dto, session, editable), editable]);
+    return saved;
   }
 
   async requestPostPublicationCorrection(
@@ -1546,11 +1642,14 @@ export class TeacherMaterialsService {
     },
     session: SmisSession,
   ) {
+    const enrollment$ = eager(() =>
+      this.prisma.studentEnrollment.findUnique({
+        where: { id: dto.studentEnrollmentId },
+        select: { sectionId: true, academicYearId: true },
+      }),
+    );
     const employee = await this.getEmployeeOrThrow(session.personId);
-    const enrollment = await this.prisma.studentEnrollment.findUnique({
-      where: { id: dto.studentEnrollmentId },
-      select: { sectionId: true, academicYearId: true },
-    });
+    const enrollment = await enrollment$;
     if (!enrollment) {
       throw Errors.notFound(`Student enrollment ${dto.studentEnrollmentId} not found.`);
     }
@@ -1584,27 +1683,26 @@ export class TeacherMaterialsService {
   // =========================================================================
 
   async getProfileDetails(session: SmisSession) {
-    const employee = await this.getEmployeeOrThrow(session.personId);
     const now = new Date();
-    const [assignments, department, activeAppointments, userAccount] = await Promise.all([
-      this.getActiveAssignmentsEnriched(employee.id),
-      employee.departmentId
-        ? this.prisma.department.findUnique({ where: { id: employee.departmentId } })
-        : Promise.resolve(null),
+    const activeAppointments$ = eager(() =>
       this.prisma.appointment.findMany({
         where: {
-          employeeId: employee.id,
+          employee: { personId: session.personId },
           status: 'Active',
           startDate: { lte: now },
           endDate: { gte: now },
         },
         orderBy: { startDate: 'desc' },
       }),
+    );
+    const userAccount$ = eager(() =>
       this.prisma.userAccount.findUnique({
         where: { id: session.userId },
         select: { username: true, email: true, phone: true },
       }),
-    ]);
+    );
+    const { employee, assignments } = await this.loadTeacherScope(session.personId);
+    const [activeAppointments, userAccount] = await Promise.all([activeAppointments$, userAccount$]);
 
     const qualifiedIds = parseStringList((employee as any).qualifiedSubjectIdsJson);
     const aptDeptIds = activeAppointments
@@ -1614,7 +1712,10 @@ export class TeacherMaterialsService {
       .map((a) => a.gradeId)
       .filter((x): x is string => Boolean(x));
 
-    const [qualifiedSubjects, aptDepts, aptGrades] = await Promise.all([
+    const [department, qualifiedSubjects, aptDepts, aptGrades] = await Promise.all([
+      employee.departmentId
+        ? this.prisma.department.findUnique({ where: { id: employee.departmentId } })
+        : Promise.resolve(null),
       qualifiedIds.length > 0
         ? this.prisma.subject.findMany({ where: { id: { in: qualifiedIds } } })
         : Promise.resolve([]),

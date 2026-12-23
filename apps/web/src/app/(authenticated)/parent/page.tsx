@@ -19,6 +19,7 @@ import {
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
+import { StudentProgressionSummaryWidget } from '@/components/academics/year-results-table';
 import { useParentStore } from '@/lib/use-parent-store';
 
 export default function ParentPortalPage() {
@@ -33,7 +34,7 @@ export default function ParentPortalPage() {
     isAcademicAccessAllowed,
     isFinancialAccessAllowed,
     selectChild,
-    refreshPortal,
+    revalidatePortal,
     submitAbsenceExplanation,
     createParentRequest,
   } = useParentStore();
@@ -42,51 +43,56 @@ export default function ParentPortalPage() {
   const [absenceDate, setAbsenceDate] = useState(new Date().toISOString().slice(0, 10));
   const [absenceReason, setAbsenceReason] = useState('');
   const [absenceSuccess, setAbsenceSuccess] = useState(false);
+  const [submittingAbsence, setSubmittingAbsence] = useState(false);
 
   const [conferenceModalOpen, setConferenceModalOpen] = useState(false);
   const [conferenceSubject, setConferenceSubject] = useState('Parent-Teacher Academic Review');
   const [conferenceNotes, setConferenceNotes] = useState('');
   const [conferenceSuccess, setConferenceSuccess] = useState<string | null>(null);
+  const [submittingConference, setSubmittingConference] = useState(false);
 
   const handleAbsenceSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!absenceReason.trim()) return;
+    if (!absenceReason.trim() || submittingAbsence) return;
+    setSubmittingAbsence(true);
     try {
       await submitAbsenceExplanation(activeWard.studentCode, absenceDate, absenceReason.trim());
+      setAbsenceSuccess(true);
+      setTimeout(() => {
+        setAbsenceSuccess(false);
+        setAbsenceModalOpen(false);
+        setAbsenceReason('');
+      }, 1500);
     } catch (err: any) {
       window.alert(err?.message || 'Unable to submit the absence note.');
-      return;
+    } finally {
+      setSubmittingAbsence(false);
     }
-    setAbsenceSuccess(true);
-    setTimeout(() => {
-      setAbsenceSuccess(false);
-      setAbsenceModalOpen(false);
-      setAbsenceReason('');
-    }, 1500);
   };
 
   const handleConferenceSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!conferenceNotes.trim()) return;
-    let ticket: string;
+    if (!conferenceNotes.trim() || submittingConference) return;
+    setSubmittingConference(true);
     try {
-      ticket = await createParentRequest(
+      const ticket = await createParentRequest(
         activeWard.studentCode,
         'Teacher Conference',
         'MEDIUM',
         conferenceSubject,
         conferenceNotes.trim(),
       );
+      setConferenceSuccess(ticket);
+      setTimeout(() => {
+        setConferenceSuccess(null);
+        setConferenceModalOpen(false);
+        setConferenceNotes('');
+      }, 1500);
     } catch (err: any) {
       window.alert(err?.message || 'Unable to submit the conference request.');
-      return;
+    } finally {
+      setSubmittingConference(false);
     }
-    setConferenceSuccess(ticket);
-    setTimeout(() => {
-      setConferenceSuccess(null);
-      setConferenceModalOpen(false);
-      setConferenceNotes('');
-    }, 1500);
   };
 
   const latestHistory = activeResults[0] || null;
@@ -98,7 +104,7 @@ export default function ParentPortalPage() {
         meta={<span>{wards.length} linked student{wards.length === 1 ? '' : 's'}</span>}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" size="sm" onClick={() => void refreshPortal()} className="text-xs">
+            <Button variant="outline" size="sm" onClick={() => void revalidatePortal()} className="text-xs">
               <RefreshCw className={`w-3.5 h-3.5 mr-1 ${isLoading ? 'animate-spin' : ''}`} /> Refresh
             </Button>
             <Link
@@ -184,17 +190,15 @@ export default function ParentPortalPage() {
                   key={ward.linkId || ward.studentCode}
                   type="button"
                   onClick={() => selectChild(ward.studentCode)}
-                  className={`p-3.5 rounded-xl border text-left transition-all flex items-center justify-between cursor-pointer ${
-                    isSelected
-                      ? 'border-stitch-primary bg-stitch-surface/70 ring-2 ring-stitch-primary/20 shadow-xs'
-                      : 'border-slate-200 bg-white hover:bg-slate-50'
-                  }`}
+                  className={`p-3.5 rounded-xl border text-left transition-all flex items-center justify-between cursor-pointer ${isSelected
+                    ? 'border-stitch-primary bg-stitch-surface/70 ring-2 ring-stitch-primary/20 shadow-xs'
+                    : 'border-slate-200 bg-white hover:bg-slate-50'
+                    }`}
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <div
-                      className={`w-10 h-10 rounded-full flex items-center justify-center font-bold text-xs shrink-0 ${
-                        isSelected ? 'bg-stitch-primary text-white' : 'bg-slate-100 text-slate-700'
-                      }`}
+                      className={`w-10 h-10 rounded-full flex items-center justify-center font-bold text-xs shrink-0 ${isSelected ? 'bg-stitch-primary text-white' : 'bg-slate-100 text-slate-700'
+                        }`}
                     >
                       {(ward.firstName || ward.fullName)[0] || 'S'}
                       {(ward.lastName || '')[0] || ''}
@@ -208,11 +212,10 @@ export default function ParentPortalPage() {
                     </div>
                   </div>
                   <span
-                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 border ${
-                      isVerified
-                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                        : 'bg-amber-50 text-amber-800 border-amber-200'
-                    }`}
+                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 border ${isVerified
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : 'bg-amber-50 text-amber-800 border-amber-200'
+                      }`}
                   >
                     {ward.verificationStatus}
                   </span>
@@ -375,6 +378,10 @@ export default function ParentPortalPage() {
               </Card>
 
               {/* Numerical Academic Progress */}
+              {activeWard.studentId && (
+                <StudentProgressionSummaryWidget key={activeWard.studentId} studentId={activeWard.studentId} />
+              )}
+
               <Card className="p-6 bg-white border-stitch-border space-y-4">
                 <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                   <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
@@ -481,7 +488,9 @@ export default function ParentPortalPage() {
                 <textarea rows={3} required value={absenceReason} onChange={(e) => setAbsenceReason(e.target.value)} placeholder="Provide reason for absence..." className="w-full p-2 border rounded-lg" />
                 <div className="flex justify-end gap-2">
                   <Button type="button" variant="outline" onClick={() => setAbsenceModalOpen(false)}>Cancel</Button>
-                  <Button type="submit" className="bg-[#0B1843] text-white font-bold">Submit Note</Button>
+                  <Button type="submit" disabled={submittingAbsence} className="bg-[#0B1843] text-white font-bold">
+                    {submittingAbsence ? 'Submitting...' : 'Submit Note'}
+                  </Button>
                 </div>
               </form>
             )}
@@ -505,7 +514,9 @@ export default function ParentPortalPage() {
                 <textarea rows={3} required value={conferenceNotes} onChange={(e) => setConferenceNotes(e.target.value)} placeholder="Questions or preferred times..." className="w-full p-2 border rounded-lg" />
                 <div className="flex justify-end gap-2">
                   <Button type="button" variant="outline" onClick={() => setConferenceModalOpen(false)}>Cancel</Button>
-                  <Button type="submit" className="bg-[#0B1843] text-white font-bold">Send Request</Button>
+                  <Button type="submit" disabled={submittingConference} className="bg-[#0B1843] text-white font-bold">
+                    {submittingConference ? 'Sending...' : 'Send Request'}
+                  </Button>
                 </div>
               </form>
             )}

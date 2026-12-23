@@ -86,7 +86,7 @@ export interface ExecutiveOverviewMetrics {
 export class InstitutionalMetricsService {
   private readonly logger = new Logger(InstitutionalMetricsService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService) { }
 
   /**
    * Concurrent identical requests (the Director dashboard loads /director/overview and
@@ -278,111 +278,129 @@ export class InstitutionalMetricsService {
           ) AS "subjects",
           (
             SELECT json_build_object(
-              'prCount', (SELECT COUNT(*)::int FROM published_result pr JOIN result_publication rp ON rp.id = pr.result_publication_id JOIN examination ex ON ex.id = rp.examination_id WHERE rp.is_current = TRUE AND ((SELECT id FROM resolved_ay) IS NULL OR ex.academic_year_id = (SELECT id FROM resolved_ay))),
-              'prPass', (SELECT COUNT(*) FILTER (WHERE pr.final_score >= 50)::int FROM published_result pr JOIN result_publication rp ON rp.id = pr.result_publication_id JOIN examination ex ON ex.id = rp.examination_id WHERE rp.is_current = TRUE AND ((SELECT id FROM resolved_ay) IS NULL OR ex.academic_year_id = (SELECT id FROM resolved_ay))),
-              'prSum', (SELECT COALESCE(SUM(pr.final_score), 0)::double precision FROM published_result pr JOIN result_publication rp ON rp.id = pr.result_publication_id JOIN examination ex ON ex.id = rp.examination_id WHERE rp.is_current = TRUE AND ((SELECT id FROM resolved_ay) IS NULL OR ex.academic_year_id = (SELECT id FROM resolved_ay))),
-              'sarCount', (SELECT COUNT(*)::int FROM student_academic_record sr WHERE ((SELECT id FROM resolved_ay) IS NULL OR sr.academic_year_id = (SELECT id FROM resolved_ay)) AND sr.average_marks > 0),
-              'sarPass', (SELECT COUNT(*) FILTER (WHERE sr.average_marks >= 50)::int FROM student_academic_record sr WHERE ((SELECT id FROM resolved_ay) IS NULL OR sr.academic_year_id = (SELECT id FROM resolved_ay)) AND sr.average_marks > 0),
-              'sarSum', (SELECT COALESCE(SUM(sr.average_marks), 0)::double precision FROM student_academic_record sr WHERE ((SELECT id FROM resolved_ay) IS NULL OR sr.academic_year_id = (SELECT id FROM resolved_ay)) AND sr.average_marks > 0)
+              'prCount', pr_agg.cnt,
+              'prPass', pr_agg.pass_cnt,
+              'prSum', pr_agg.score_sum,
+              'sarCount', sar_agg.cnt,
+              'sarPass', sar_agg.pass_cnt,
+              'sarSum', sar_agg.score_sum
             )
+            FROM (
+              SELECT COUNT(*)::int AS cnt,
+                     COUNT(*) FILTER (WHERE pr.final_score >= 50)::int AS pass_cnt,
+                     COALESCE(SUM(pr.final_score), 0)::double precision AS score_sum
+                FROM published_result pr
+                JOIN result_publication rp ON rp.id = pr.result_publication_id
+                JOIN examination ex ON ex.id = rp.examination_id
+               WHERE rp.is_current = TRUE
+                 AND ((SELECT id FROM resolved_ay) IS NULL OR ex.academic_year_id = (SELECT id FROM resolved_ay))
+            ) pr_agg,
+            (
+              SELECT COUNT(*)::int AS cnt,
+                     COUNT(*) FILTER (WHERE sr.average_marks >= 50)::int AS pass_cnt,
+                     COALESCE(SUM(sr.average_marks), 0)::double precision AS score_sum
+                FROM student_academic_record sr
+               WHERE ((SELECT id FROM resolved_ay) IS NULL OR sr.academic_year_id = (SELECT id FROM resolved_ay))
+                 AND sr.average_marks > 0
+            ) sar_agg
           ) AS "resultsRaw"
       `;
 
       if (row && 'enrollmentStats' in row) {
         const enrStats = row.enrollmentStats || {};
-      const gradeCounts: Array<any> = Array.isArray(row?.gradeCounts) ? row.gradeCounts : [];
-      const sectionCounts: Array<any> = Array.isArray(row?.sectionCounts) ? row.sectionCounts : [];
-      const activeBySection = new Map<string, number>(sectionCounts.map((s) => [s.sectionId, Number(s.occupied || 0)]));
-      const enrolledByGrade = new Map<string, number>(gradeCounts.map((g) => [g.gradeId, Number(g.totalCount || 0)]));
-      const att = row?.attendanceStats || {};
-      const totalAttendanceCount = Number(att.total ?? 0);
-      const presentCount = Number(att.present ?? 0);
-      const averageAttendanceRate =
-        totalAttendanceCount > 0 ? Math.round((presentCount / totalAttendanceCount) * 1000) / 10 : 0;
-      const totalInvoicedEtb = Number(row?.totalInvoicedEtb ?? 0);
-      const totalCollectedEtb = Number(row?.totalCollectedEtb ?? 0);
-      const totalOutstandingEtb = Math.max(0, totalInvoicedEtb - totalCollectedEtb);
-      const collectionRatePercent =
-        totalInvoicedEtb > 0 ? Math.round((totalCollectedEtb / totalInvoicedEtb) * 1000) / 10 : 0;
+        const gradeCounts: Array<any> = Array.isArray(row?.gradeCounts) ? row.gradeCounts : [];
+        const sectionCounts: Array<any> = Array.isArray(row?.sectionCounts) ? row.sectionCounts : [];
+        const activeBySection = new Map<string, number>(sectionCounts.map((s) => [s.sectionId, Number(s.occupied || 0)]));
+        const enrolledByGrade = new Map<string, number>(gradeCounts.map((g) => [g.gradeId, Number(g.totalCount || 0)]));
+        const att = row?.attendanceStats || {};
+        const totalAttendanceCount = Number(att.total ?? 0);
+        const presentCount = Number(att.present ?? 0);
+        const averageAttendanceRate =
+          totalAttendanceCount > 0 ? Math.round((presentCount / totalAttendanceCount) * 1000) / 10 : 0;
+        const totalInvoicedEtb = Number(row?.totalInvoicedEtb ?? 0);
+        const totalCollectedEtb = Number(row?.totalCollectedEtb ?? 0);
+        const totalOutstandingEtb = Math.max(0, totalInvoicedEtb - totalCollectedEtb);
+        const collectionRatePercent =
+          totalInvoicedEtb > 0 ? Math.round((totalCollectedEtb / totalInvoicedEtb) * 1000) / 10 : 0;
 
-      const rr = row?.resultsRaw || {};
-      const totalEvalCount = Number(rr.prCount ?? 0) + Number(rr.sarCount ?? 0);
-      const passedEvalCount = Number(rr.prPass ?? 0) + Number(rr.sarPass ?? 0);
-      const sumEvalScore = Number(rr.prSum ?? 0) + Number(rr.sarSum ?? 0);
-      const avgNumericalPct = totalEvalCount > 0 ? Math.round((sumEvalScore / totalEvalCount) * 100) / 100 : 0;
-      const passRatePct = totalEvalCount > 0 ? Math.round((passedEvalCount / totalEvalCount) * 1000) / 10 : 0;
+        const rr = row?.resultsRaw || {};
+        const totalEvalCount = Number(rr.prCount ?? 0) + Number(rr.sarCount ?? 0);
+        const passedEvalCount = Number(rr.prPass ?? 0) + Number(rr.sarPass ?? 0);
+        const sumEvalScore = Number(rr.prSum ?? 0) + Number(rr.sarSum ?? 0);
+        const avgNumericalPct = totalEvalCount > 0 ? Math.round((sumEvalScore / totalEvalCount) * 100) / 100 : 0;
+        const passRatePct = totalEvalCount > 0 ? Math.round((passedEvalCount / totalEvalCount) * 1000) / 10 : 0;
 
-      const allSections: Array<any> = Array.isArray(row?.sections) ? row.sections : [];
-      const allGrades: Array<any> = Array.isArray(row?.grades) ? row.grades : [];
-      const targetYear = row?.targetYear || {};
+        const allSections: Array<any> = Array.isArray(row?.sections) ? row.sections : [];
+        const allGrades: Array<any> = Array.isArray(row?.grades) ? row.grades : [];
+        const targetYear = row?.targetYear || {};
 
-      return {
-        students: {
-          totalEnrolled: Number(enrStats.totalEnrolled ?? 0),
-          activeCount: Number(enrStats.activeCount ?? 0),
-          genderDistribution: {
-            male: Number(enrStats.maleCount ?? 0),
-            female: Number(enrStats.femaleCount ?? 0),
-            unspecified: Number(enrStats.unspecifiedGender ?? 0),
+        return {
+          students: {
+            totalEnrolled: Number(enrStats.totalEnrolled ?? 0),
+            activeCount: Number(enrStats.activeCount ?? 0),
+            genderDistribution: {
+              male: Number(enrStats.maleCount ?? 0),
+              female: Number(enrStats.femaleCount ?? 0),
+              unspecified: Number(enrStats.unspecifiedGender ?? 0),
+            },
+            gradeDistribution: gradeCounts.map((g) => ({
+              gradeName: g.gradeName,
+              count: Number(g.totalCount ?? 0),
+            })),
           },
-          gradeDistribution: gradeCounts.map((g) => ({
-            gradeName: g.gradeName,
-            count: Number(g.totalCount ?? 0),
+          staffing: {
+            totalEmployees: Number(row?.totalEmployees ?? 0),
+            activeContractsCount: Number(row?.activeContracts ?? 0),
+            teachersCount: Number(row?.teachersCount ?? 0),
+          },
+          attendance: {
+            averageAttendanceRatePercent: averageAttendanceRate,
+            totalRecordsEvaluated: totalAttendanceCount,
+          },
+          finance: {
+            totalInvoicedEtb: Math.round(totalInvoicedEtb * 100) / 100,
+            totalCollectedEtb: Math.round(totalCollectedEtb * 100) / 100,
+            totalOutstandingEtb: Math.round(totalOutstandingEtb * 100) / 100,
+            collectionRatePercent,
+          },
+          academicYear: {
+            id: targetYear.id,
+            code: targetYear.code,
+            name: targetYear.name,
+          },
+          academicYears: Array.isArray(row?.academicYears) ? row.academicYears : [],
+          grades: allGrades.map((g) => ({
+            id: g.id,
+            gradeNumber: g.gradeNumber,
+            name: g.name,
+            requiresStream: Boolean(g.requiresStream),
+            isActive: g.isActive !== false,
+            enrolledCount: enrolledByGrade.get(g.id) ?? 0,
           })),
-        },
-        staffing: {
-          totalEmployees: Number(row?.totalEmployees ?? 0),
-          activeContractsCount: Number(row?.activeContracts ?? 0),
-          teachersCount: Number(row?.teachersCount ?? 0),
-        },
-        attendance: {
-          averageAttendanceRatePercent: averageAttendanceRate,
-          totalRecordsEvaluated: totalAttendanceCount,
-        },
-        finance: {
-          totalInvoicedEtb: Math.round(totalInvoicedEtb * 100) / 100,
-          totalCollectedEtb: Math.round(totalCollectedEtb * 100) / 100,
-          totalOutstandingEtb: Math.round(totalOutstandingEtb * 100) / 100,
-          collectionRatePercent,
-        },
-        academicYear: {
-          id: targetYear.id,
-          code: targetYear.code,
-          name: targetYear.name,
-        },
-        academicYears: Array.isArray(row?.academicYears) ? row.academicYears : [],
-        grades: allGrades.map((g) => ({
-          id: g.id,
-          gradeNumber: g.gradeNumber,
-          name: g.name,
-          requiresStream: Boolean(g.requiresStream),
-          isActive: g.isActive !== false,
-          enrolledCount: enrolledByGrade.get(g.id) ?? 0,
-        })),
-        sections: allSections.map((s) => ({
-          id: s.id,
-          name: s.name,
-          gradeId: s.gradeId,
-          gradeName: s.gradeName || '',
-          academicYearId: s.academicYearId,
-          streamName: s.streamName || null,
-          capacity: s.capacity,
-          occupied: activeBySection.get(s.id) ?? 0,
-          isActive: s.isActive !== false,
-        })),
-        subjects: Array.isArray(row?.subjects) ? row.subjects : [],
-        sectionDistribution: allSections.map((s) => ({
-          sectionName: s.name,
-          gradeName: s.gradeName || '',
-          occupied: activeBySection.get(s.id) ?? 0,
-          capacity: s.capacity,
-        })),
-        resultsSummary: {
-          totalEvaluations: totalEvalCount,
-          averageNumericalPercentage: avgNumericalPct,
-          passRatePercent: passRatePct,
-        },
-      };
+          sections: allSections.map((s) => ({
+            id: s.id,
+            name: s.name,
+            gradeId: s.gradeId,
+            gradeName: s.gradeName || '',
+            academicYearId: s.academicYearId,
+            streamName: s.streamName || null,
+            capacity: s.capacity,
+            occupied: activeBySection.get(s.id) ?? 0,
+            isActive: s.isActive !== false,
+          })),
+          subjects: Array.isArray(row?.subjects) ? row.subjects : [],
+          sectionDistribution: allSections.map((s) => ({
+            sectionName: s.name,
+            gradeName: s.gradeName || '',
+            occupied: activeBySection.get(s.id) ?? 0,
+            capacity: s.capacity,
+          })),
+          resultsSummary: {
+            totalEvaluations: totalEvalCount,
+            averageNumericalPercentage: avgNumericalPct,
+            passRatePercent: passRatePct,
+          },
+        };
       }
     }
 

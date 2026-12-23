@@ -878,7 +878,12 @@ export class OperationsPortalService {
     const rows = await this.prisma.student.findMany({
       orderBy: { createdAt: 'desc' },
       take: 200,
-      include: { person: true, enrollments: { orderBy: { enrolledAt: 'desc' }, take: 1 } },
+      select: {
+        id: true,
+        studentCode: true,
+        currentLifecycleStatus: true,
+        person: { select: { firstName: true, lastName: true, primaryEmail: true } },
+      },
     });
     return {
       success: true,

@@ -271,6 +271,74 @@ export function fitColumnText(value: string | null | undefined, max: number): st
   return (lastSpace >= Math.floor(max * 0.6) ? cut.slice(0, lastSpace) : cut).trim();
 }
 
+/**
+ * First free value of a numbered series, starting at `start`. `findTaken` answers for a whole block of
+ * candidates at once, so a gap in the numbering costs one query per 25 numbers, not one per number.
+ */
+export async function firstFreeInSeries(
+  start: number,
+  format: (n: number) => string,
+  findTaken: (candidates: string[]) => Promise<string[]>,
+): Promise<string> {
+  for (let from = start; ; from += 25) {
+    const candidates = Array.from({ length: 25 }, (_, i) => format(from + i));
+    const taken = new Set(await findTaken(candidates));
+    const free = candidates.find((c) => !taken.has(c));
+    if (free) return free;
+  }
+}
+
+/** Next free employee code (EMP-<year>-<number>), counted from the number of employees. */
+export async function nextEmployeeCode(tx: {
+  employee: { count: () => Promise<number>; findMany: (args: any) => Promise<any[]> };
+}): Promise<string> {
+  const year = new Date().getFullYear();
+  const count = await tx.employee.count();
+  return firstFreeInSeries(
+    count + 1,
+    (n) => `EMP-${year}-${String(n).padStart(4, '0')}`,
+    async (codes) =>
+      (await tx.employee.findMany({ where: { employeeCode: { in: codes } }, select: { employeeCode: true }, take: codes.length })).map(
+        (e) => e.employeeCode,
+      ),
+  );
+}
+
+/** `slug`, or the first free of `slug.1`, `slug.2`, … */
+export async function nextFreeUsername(
+  tx: { userAccount: { findMany: (args: any) => Promise<any[]> } },
+  slug: string,
+): Promise<string> {
+  return firstFreeInSeries(
+    0,
+    (n) => (n === 0 ? slug : `${slug}.${n}`),
+    async (names) =>
+      (await tx.userAccount.findMany({ where: { username: { in: names } }, select: { username: true }, take: names.length })).map(
+        (u) => u.username,
+      ),
+  );
+}
+
+/** Next free application code (REC-<year>-<number>), counted from the number of applications. */
+export async function nextApplicationCode(prisma: {
+  recruitmentApplication: { count: () => Promise<number>; findMany: (args: any) => Promise<any[]> };
+}): Promise<string> {
+  const year = new Date().getFullYear();
+  const count = await prisma.recruitmentApplication.count();
+  return firstFreeInSeries(
+    count + 1,
+    (n) => `REC-${year}-${String(n).padStart(4, '0')}`,
+    async (codes) =>
+      (
+        await prisma.recruitmentApplication.findMany({
+          where: { applicationCode: { in: codes } },
+          select: { applicationCode: true },
+          take: codes.length,
+        })
+      ).map((a) => a.applicationCode),
+  );
+}
+
 /** employee.job_title column width (prisma/schema.prisma Employee.jobTitle). */
 export const EMPLOYEE_JOB_TITLE_MAX = 100;
 /** employee_credential.qualification_name column width. */

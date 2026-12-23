@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { useProgressiveRows } from '@/lib/use-progressive-rows';
 import { useTeacherStore } from '@/lib/use-teacher-store';
 import {
   Users,
@@ -38,6 +39,7 @@ export default function TeacherStudentsPage() {
       s.sectionName.toLowerCase().includes(search.toLowerCase())
     );
   });
+  const drawnStudents = useProgressiveRows(filtered);
 
   const handleSaveNote = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -155,7 +157,7 @@ export default function TeacherStudentsPage() {
         </Card>
       ) : (
         <div className="grid grid-cols-1 gap-4">
-          {filtered.map((stu) => (
+          {drawnStudents.map((stu) => (
             <Card key={stu.studentEnrollmentId} className="p-5 bg-white border-slate-200 shadow-sm space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>

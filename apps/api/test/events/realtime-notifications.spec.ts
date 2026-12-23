@@ -96,7 +96,7 @@ describe('Notifications are pushed only after they are saved', () => {
       notification: {
         create: vi.fn(async ({ data }: any) => ({ id: 'n1', ...data })),
       },
-      notificationDelivery: { create: vi.fn(async ({ data }: any) => ({ id: 'd1', status: 'Pending', ...data })) },
+      notificationDelivery: { createMany: vi.fn(async ({ data }: any) => ({ count: data.length })) },
     };
     let fail = false;
     const prisma: any = {

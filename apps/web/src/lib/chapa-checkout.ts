@@ -161,10 +161,20 @@ export function announceChapaStatus(txRef: string, status: string) {
   }
 }
 
+export interface ChapaAttemptSnapshot {
+  status: string;
+  verified: boolean;
+  receiptNumber: string | null;
+  applicationFinanceStatus: string | null;
+  workflowSynced: boolean;
+}
+
 export interface ChapaWatchOptions {
   headers?: Record<string, string>;
+  /** Subscribe to authenticated SSE /realtime/stream updates. Keep false on public applicant pages. */
+  useRealtime?: boolean;
   /** Called with every status the server reports (deduplicated). */
-  onStatus: (status: string) => void;
+  onStatus: (status: string, snapshot?: ChapaAttemptSnapshot) => void;
   /** Called when the watcher stops checking on its own (outcome known, or it timed out). */
   onStop?: (reason: 'final' | 'timeout') => void;
   /** Total time to keep checking. Default 20 minutes. */
@@ -175,7 +185,8 @@ export interface ChapaWatchOptions {
 const WATCH_SCHEDULE_MS = [4000, 4000, 5000, 5000, 6000, 8000, 10000, 15000];
 
 /**
- * Watches one payment until it is final. Never blocks the page; returns a function that stops watching.
+ * Watches one payment until it is final (and, when linked to an application or returning case, until
+ * its workflow flag is synced and receipted). Never blocks the page; returns a function that stops watching.
  */
 export function watchChapaPayment(statusUrl: string, txRef: string, opts: ChapaWatchOptions): () => void {
   const maxMs = opts.maxMs ?? 20 * 60_000;
@@ -184,7 +195,8 @@ export function watchChapaPayment(statusUrl: string, txRef: string, opts: ChapaW
   let timer: ReturnType<typeof setTimeout> | null = null;
   let inFlight = false;
   let attempt = 0;
-  let last: string | null = null;
+  let lastKey: string | null = null;
+  let settlingPolls = 0;
   const cleanups: Array<() => void> = [];
 
   const stop = (reason?: 'final' | 'timeout') => {
@@ -195,12 +207,26 @@ export function watchChapaPayment(statusUrl: string, txRef: string, opts: ChapaW
     if (reason) opts.onStop?.(reason);
   };
 
-  const report = (status: string) => {
-    if (status !== last) {
-      last = status;
-      opts.onStatus(status);
+  const report = (snap: ChapaAttemptSnapshot) => {
+    const key = `${snap.status}|${snap.receiptNumber ?? ''}|${snap.workflowSynced ? '1' : '0'}`;
+    if (key !== lastKey) {
+      lastKey = key;
+      opts.onStatus(snap.status, snap);
     }
-    if (!OPEN_PAYMENT_STATUSES.includes(status)) stop('final');
+    const isOpen = OPEN_PAYMENT_STATUSES.includes(snap.status);
+    const isFailed = !isOpen && !PAID_PAYMENT_STATUSES.includes(snap.status);
+    if (isFailed) {
+      stop('final');
+      return;
+    }
+    if (PAID_PAYMENT_STATUSES.includes(snap.status)) {
+      const fullySynced = Boolean(snap.receiptNumber) && snap.workflowSynced;
+      if (fullySynced || settlingPolls >= 10) {
+        stop('final');
+      } else {
+        settlingPolls += 1;
+      }
+    }
   };
 
   const schedule = () => {
@@ -210,7 +236,7 @@ export function watchChapaPayment(statusUrl: string, txRef: string, opts: ChapaW
       return;
     }
     if (timer) clearTimeout(timer);
-    const delay = WATCH_SCHEDULE_MS[Math.min(attempt, WATCH_SCHEDULE_MS.length - 1)];
+    const delay = settlingPolls > 0 ? 2500 : WATCH_SCHEDULE_MS[Math.min(attempt, WATCH_SCHEDULE_MS.length - 1)];
     attempt++;
     timer = setTimeout(() => void check(), delay);
   };
@@ -219,8 +245,8 @@ export function watchChapaPayment(statusUrl: string, txRef: string, opts: ChapaW
     if (stopped || inFlight) return;
     inFlight = true;
     try {
-      const status = await checkChapaPayment(statusUrl, opts.headers);
-      if (status) report(status);
+      const snap = await checkChapaAttempt(statusUrl, opts.headers);
+      if (snap) report(snap);
     } finally {
       inFlight = false;
       schedule();
@@ -249,26 +275,28 @@ export function watchChapaPayment(statusUrl: string, txRef: string, opts: ChapaW
     // not supported
   }
 
-  // A finance update from the server (the webhook or the sweep verified a payment).
-  void import('@/hooks/use-realtime-sync')
-    .then(({ subscribeRealtime }) => {
-      if (stopped) return;
-      const off = subscribeRealtime((domain) => {
-        if (domain === 'finance' || domain === null) void check();
-      });
-      cleanups.push(off);
-    })
-    .catch(() => undefined);
+  // Only authenticated screens subscribe to the server's SSE stream; public applicants poll + use BroadcastChannel
+  // so a 401 from /realtime/stream never kicks them to /login.
+  if (opts.useRealtime !== false) {
+    void import('@/hooks/use-realtime-sync')
+      .then(({ subscribeRealtime }) => {
+        if (stopped) return;
+        const off = subscribeRealtime((domain) => {
+          if (domain === 'finance' || domain === null) void check();
+        });
+        cleanups.push(off);
+      })
+      .catch(() => undefined);
+  }
 
   schedule();
   return () => stop();
 }
 
 /**
- * Asks the server to check an open payment with Chapa (the payer came back without Chapa's redirect).
- * Resolves with the payment's status, or null when it could not be checked; never throws.
+ * Fetches the payment attempt snapshot from the server (never throws).
  */
-export async function checkChapaPayment(statusUrl: string, headers: Record<string, string> = {}): Promise<string | null> {
+export async function checkChapaAttempt(statusUrl: string, headers: Record<string, string> = {}): Promise<ChapaAttemptSnapshot | null> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 20_000);
   try {
@@ -276,12 +304,29 @@ export async function checkChapaPayment(statusUrl: string, headers: Record<strin
     if (!res.ok) return null;
     const body = await res.json().catch(() => null);
     const out = unwrap(body);
-    return typeof out?.status === 'string' ? out.status : null;
+    if (typeof out?.status !== 'string') return null;
+    return {
+      status: out.status,
+      verified: Boolean(out.verified ?? PAID_PAYMENT_STATUSES.includes(out.status)),
+      receiptNumber: typeof out.receiptNumber === 'string' ? out.receiptNumber : null,
+      applicationFinanceStatus: typeof out.applicationFinanceStatus === 'string' ? out.applicationFinanceStatus : null,
+      // Older API responses omit workflowSynced; default true unless an explicit false is returned.
+      workflowSynced: out.workflowSynced !== false,
+    };
   } catch {
     return null;
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * Asks the server to check an open payment with Chapa (the payer came back without Chapa's redirect).
+ * Resolves with the payment's status, or null when it could not be checked; never throws.
+ */
+export async function checkChapaPayment(statusUrl: string, headers: Record<string, string> = {}): Promise<string | null> {
+  const snap = await checkChapaAttempt(statusUrl, headers);
+  return snap?.status ?? null;
 }
 
 /** The checkout link remembered for an attempt that cannot return to this site (only http(s) links). */

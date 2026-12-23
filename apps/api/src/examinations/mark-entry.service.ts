@@ -11,6 +11,7 @@ import { bumpSyncEpoch } from '../common/sync-epoch.js';
 import { semesterForTerm, type AcademicSemester } from '../academics/course-enrollment.js';
 import { weightedCourseTotal } from './academic-calculation.js';
 import { componentCategory, examAssessments, presetComponents } from './assessment-structure.js';
+import { eager } from '../academic-ops/eager.js';
 import { assertComponentOpen, closedReason, entryCategory, loadEntryWindows } from './assessment-entry-windows.js';
 
 export interface StudentScoreEntry {
@@ -48,6 +49,17 @@ export interface SubmitMarksForReviewDto {
   subjectId: string;
   employeeId: string;
 }
+
+type CourseSection = {
+  id: string;
+  academicYearId: string;
+  gradeId: string;
+  academicYear?: { terms: CourseTerm[] } | null;
+};
+type CourseTerm = { id: string; name: string; sequenceNo: number; academicYearId: string };
+
+/** The examination and section of a mark sheet, already being loaded (see `prefetchSheet`). */
+export type PrefetchedSheet = ReturnType<MarkEntryService['prefetchSheet']>;
 
 /**
  * Enterprise Teacher Mark Entry & Draft Management Service
@@ -132,25 +144,47 @@ export class MarkEntryService {
   }
 
   /**
+   * Starts loading the examination and the section (with its year's terms) of a mark sheet, so a caller can run
+   * them in the same round trip as its own lookups. Results are only used after the caller's checks passed.
+   */
+  prefetchSheet(dto: { examinationId: string; sectionId: string }) {
+    return {
+      exam: eager(() => this.prisma.examination.findUnique({ where: { id: dto.examinationId } })),
+      section: eager<CourseSection | null>(() =>
+        this.prisma.section.findUnique({
+          where: { id: dto.sectionId },
+          select: {
+            id: true,
+            academicYearId: true,
+            gradeId: true,
+            academicYear: { select: { terms: { select: { id: true, name: true, sequenceNo: true, academicYearId: true } } } },
+          },
+        }),
+      ),
+    };
+  }
+
+  /**
    * Validates that the section belongs to the examination's academic year and grade, and resolves
    * the course semester assessed by the examination's term (null when the term is unmappable).
    */
   private async resolveExamCourseContext(
     exam: { id: string; academicYearId: string; gradeId?: string | null; termId?: string | null },
     sectionId: string,
+    loaded: { section: CourseSection | null | Promise<CourseSection | null>; term?: Omit<CourseTerm, 'id'> | null },
   ): Promise<{ semester: AcademicSemester | null }> {
-    const [section, term] = await Promise.all([
-      this.prisma.section.findUnique({
-        where: { id: sectionId },
-        select: { id: true, academicYearId: true, gradeId: true },
-      }),
-      exam.termId
-        ? this.prisma.term.findUnique({
-            where: { id: exam.termId },
-            select: { name: true, sequenceNo: true, academicYearId: true },
-          })
-        : Promise.resolve(null),
-    ]);
+    const section = await loaded.section;
+    let term = loaded.term;
+    if (term === undefined) {
+      term =
+        section?.academicYear?.terms?.find((t) => t.id === exam.termId) ??
+        (section && exam.termId
+          ? await this.prisma.term.findUnique({
+              where: { id: exam.termId },
+              select: { name: true, sequenceNo: true, academicYearId: true },
+            })
+          : null);
+    }
     if (!section) {
       throw Errors.notFound(`Section ${sectionId} not found.`);
     }
@@ -177,6 +211,8 @@ export class MarkEntryService {
       academicYearId: exam.academicYearId,
       sectionId,
       status: { in: ['Active', 'Repeating'] },
+      // Students admitted in Semester 2 complete Semester 1 at their previous school and never sit MAFED S1 exams.
+      ...(semester === 'Semester 1' ? { OR: [{ admissionSemester: null }, { admissionSemester: { lt: 2 } }] } : {}),
       courseRegistrations: {
         some: { subjectId, status: 'Registered', ...(semester ? { semester } : {}) },
       },
@@ -191,8 +227,9 @@ export class MarkEntryService {
     exam: { id: string; academicYearId: string; gradeId?: string | null; termId?: string | null },
     sectionId: string,
     subjectId: string,
+    loaded: { section: CourseSection | null; term: Omit<CourseTerm, 'id'> | null },
   ) {
-    const { semester } = await this.resolveExamCourseContext(exam, sectionId);
+    const { semester } = await this.resolveExamCourseContext(exam, sectionId, loaded);
     return { semester, where: this.courseEligibilityWhere(exam, sectionId, subjectId, semester) };
   }
 
@@ -240,16 +277,32 @@ export class MarkEntryService {
   /**
    * Save draft marks for a component (TC-032, TC-034)
    */
-  async saveDraftMarks(dto: SaveDraftMarksDto, userId: string) {
-    const exam = await this.prisma.examination.findUnique({
-      where: { id: dto.examinationId },
-    });
+  async saveDraftMarks(dto: SaveDraftMarksDto, userId: string, sheet: PrefetchedSheet = this.prefetchSheet(dto)) {
+    const component$ = eager(() =>
+      this.prisma.assessmentComponent.findUnique({
+        where: { id: dto.assessmentComponentId },
+      }),
+    );
+    const windows$ = eager(() => loadEntryWindows(this.prisma, [dto.examinationId]));
+    const exam = await sheet.exam;
 
     if (!exam) {
       throw Errors.notFound(`Examination ${dto.examinationId} not found.`);
     }
 
     this.assertMarksOpen(exam, 'enter');
+
+    // The remaining reads run together; each one is judged below in the order the checks are made.
+    const context$ = eager(() => this.resolveExamCourseContext(exam, dto.sectionId, sheet));
+    const eligible$ = eager(async () =>
+      this.prisma.studentEnrollment.findMany({
+        where: {
+          id: { in: Array.from(new Set(dto.scores.map((s) => s.studentEnrollmentId))) },
+          ...this.courseEligibilityWhere(exam, dto.sectionId, dto.subjectId, (await context$).semester),
+        },
+        select: { id: true },
+      }),
+    );
 
     // Verify teacher assignment (BR-017)
     const isAssigned = await this.teacherAssignment.isTeacherAssigned(
@@ -263,9 +316,7 @@ export class MarkEntryService {
       throw Errors.forbidden('You are not assigned to teach this subject in this section.');
     }
 
-    const component = await this.prisma.assessmentComponent.findUnique({
-      where: { id: dto.assessmentComponentId },
-    });
+    const component = await component$;
 
     if (!component) {
       throw Errors.notFound(`Assessment component ${dto.assessmentComponentId} not found.`);
@@ -294,19 +345,13 @@ export class MarkEntryService {
     // Integrity: the section must belong to the exam's year/grade, and marks may only be recorded
     // for students actively enrolled in this section for that year AND registered in this course
     // for the semester the examination term assesses (BR-017 / course enrollment).
-    const { semester } = await this.resolveExamCourseContext(exam, dto.sectionId);
+    const { semester } = await context$;
     const enrollmentIds = Array.from(new Set(dto.scores.map((s) => s.studentEnrollmentId)));
     if (enrollmentIds.length !== dto.scores.length) {
       throw Errors.validation('Each student may appear only once per mark entry submission.');
     }
     if (enrollmentIds.length > 0) {
-      const eligible = await this.prisma.studentEnrollment.findMany({
-        where: {
-          id: { in: enrollmentIds },
-          ...this.courseEligibilityWhere(exam, dto.sectionId, dto.subjectId, semester),
-        },
-        select: { id: true },
-      });
+      const eligible = await eligible$;
       const eligibleSet = new Set(eligible.map((e) => e.id));
       const rejected = enrollmentIds.filter((id) => !eligibleSet.has(id));
       if (rejected.length > 0) {
@@ -318,7 +363,7 @@ export class MarkEntryService {
     }
 
     // The Registrar's mark-entry period for this assessment type (Test / Assignment / Final) must be open now.
-    assertComponentOpen(component.name, (await loadEntryWindows(this.prisma, [exam.id])).get(exam.id));
+    assertComponentOpen(component.name, (await windows$).get(exam.id));
 
     return await this.prisma.$transaction(async (tx) => {
       await this.lockSheet(tx, dto.examinationId, dto.sectionId, dto.subjectId);
@@ -410,26 +455,52 @@ export class MarkEntryService {
    * (null) is "not entered": it clears a draft mark instead of recording 0. All cells are validated first and
    * the errors name the students; nothing is saved unless every cell is valid. One transaction.
    */
-  async saveDraftMarksBulk(dto: SaveAllDraftMarksDto, userId: string) {
+  async saveDraftMarksBulk(dto: SaveAllDraftMarksDto, userId: string, prefetched?: PrefetchedSheet) {
     const entries = Array.isArray(dto.entries) ? dto.entries : [];
     if (entries.length === 0) throw Errors.validation('There are no marks to save.');
     if (entries.length > 5000) throw Errors.validation('Too many marks in one save.');
 
-    const exam = await this.prisma.examination.findUnique({ where: { id: dto.examinationId } });
-    if (!exam) throw Errors.notFound('Examination not found.');
-    this.assertMarksOpen(exam, 'enter');
-
-    const [isAssigned, components, { semester }] = await Promise.all([
-      this.teacherAssignment.isTeacherAssigned(dto.employeeId, dto.sectionId, dto.subjectId, exam.academicYearId),
+    const sheet = prefetched ?? this.prefetchSheet(dto);
+    const components$ = eager(() =>
       this.prisma.assessmentComponent.findMany({
         where: { examinationId: dto.examinationId, subjectId: dto.subjectId },
         select: { id: true, name: true, maxScore: true },
       }),
-      this.resolveExamCourseContext(exam, dto.sectionId),
+    );
+    const windows$ = eager(() => loadEntryWindows(this.prisma, [dto.examinationId]));
+    const editable$ = eager(() => this.assertSheetEditable(this.prisma, dto.examinationId, dto.sectionId, dto.subjectId));
+    const exam = await sheet.exam;
+    if (!exam) throw Errors.notFound('Examination not found.');
+    this.assertMarksOpen(exam, 'enter');
+
+    // The remaining reads run together; each one is judged below in the order the checks are made.
+    const context$ = eager(() => this.resolveExamCourseContext(exam, dto.sectionId, sheet));
+    const enrollmentIds = [...new Set(entries.map((e) => e?.studentEnrollmentId))];
+    const eligible$ = eager(async () =>
+      this.prisma.studentEnrollment.findMany({
+        where: {
+          id: { in: enrollmentIds },
+          ...this.courseEligibilityWhere(exam, dto.sectionId, dto.subjectId, (await context$).semester),
+        },
+        select: { id: true },
+      }),
+    );
+    const sentComponentIds = [...new Set(entries.map((e) => e?.assessmentComponentId))];
+    const stored$ = eager(() =>
+      this.prisma.studentMark.findMany({
+        where: { assessmentComponentId: { in: sentComponentIds }, studentEnrollmentId: { in: enrollmentIds } },
+        select: { assessmentComponentId: true, studentEnrollmentId: true, rawScore: true },
+        take: sentComponentIds.length * enrollmentIds.length,
+      }),
+    );
+    const [isAssigned, components, { semester }] = await Promise.all([
+      this.teacherAssignment.isTeacherAssigned(dto.employeeId, dto.sectionId, dto.subjectId, exam.academicYearId),
+      components$,
+      context$,
     ]);
     if (!isAssigned) throw Errors.forbidden('You are not assigned to teach this subject in this section.');
     // Fails fast before validation; re-checked under the sheet lock inside the transaction.
-    await this.assertSheetEditable(this.prisma, dto.examinationId, dto.sectionId, dto.subjectId);
+    await editable$;
     const componentById = new Map(components.map((c) => [c.id, { name: c.name, max: Number(c.maxScore) }]));
 
     // Every cell once, for a component of this examination and subject, within 0..max (half marks allowed).
@@ -448,11 +519,7 @@ export class MarkEntryService {
       }
     }
 
-    const enrollmentIds = [...new Set(entries.map((e) => e.studentEnrollmentId))];
-    const eligible = await this.prisma.studentEnrollment.findMany({
-      where: { id: { in: enrollmentIds }, ...this.courseEligibilityWhere(exam, dto.sectionId, dto.subjectId, semester) },
-      select: { id: true },
-    });
+    const eligible = await eligible$;
     const eligibleSet = new Set(eligible.map((e) => e.id));
     const notRegistered = enrollmentIds.filter((id) => !eligibleSet.has(id));
 
@@ -473,7 +540,7 @@ export class MarkEntryService {
 
     // Mark-entry periods: cells of an assessment type whose period is not open may be sent back unchanged (the
     // grid always sends every column) but never changed. A changed cell there rejects the whole save.
-    const windows = (await loadEntryWindows(this.prisma, [exam.id])).get(exam.id);
+    const windows = (await windows$).get(exam.id);
     const now = new Date();
     const closedComponents = new Map<string, string>();
     for (const c of components) {
@@ -485,11 +552,7 @@ export class MarkEntryService {
     if (closedComponents.size > 0) {
       const closedEntries = entries.filter((e) => closedComponents.has(e.assessmentComponentId));
       if (closedEntries.length > 0) {
-        const stored = await this.prisma.studentMark.findMany({
-          where: { assessmentComponentId: { in: [...closedComponents.keys()] }, studentEnrollmentId: { in: enrollmentIds } },
-          select: { assessmentComponentId: true, studentEnrollmentId: true, rawScore: true },
-          take: closedComponents.size * enrollmentIds.length,
-        });
+        const stored = await stored$;
         const storedValue = new Map(stored.map((m) => [`${m.studentEnrollmentId}:${m.assessmentComponentId}`, Number(m.rawScore)]));
         const changed = closedEntries.find((e) => {
           const before = storedValue.get(`${e.studentEnrollmentId}:${e.assessmentComponentId}`);
@@ -550,16 +613,33 @@ export class MarkEntryService {
   /**
    * Submit marks for Department Head review (WF-07, EV-05)
    */
-  async submitMarksForReview(dto: SubmitMarksForReviewDto, userId: string) {
-    const exam = await this.prisma.examination.findUnique({
-      where: { id: dto.examinationId },
-    });
+  async submitMarksForReview(dto: SubmitMarksForReviewDto, userId: string, sheet: PrefetchedSheet = this.prefetchSheet(dto)) {
+    // Fetch all components for this exam/subject
+    const components$ = eager(() =>
+      this.prisma.assessmentComponent.findMany({
+        where: { examinationId: dto.examinationId, subjectId: dto.subjectId },
+      }),
+    );
+    const exam = await sheet.exam;
 
     if (!exam) {
       throw Errors.notFound(`Examination ${dto.examinationId} not found.`);
     }
 
     this.assertMarksOpen(exam, 'submit');
+
+    // The remaining reads run together; each one is judged below in the order the checks are made.
+    const isAssigned$ = eager(() =>
+      this.teacherAssignment.isTeacherAssigned(dto.employeeId, dto.sectionId, dto.subjectId, exam.academicYearId),
+    );
+    // Students registered in this course (and semester) for the exam year in this section
+    const enrollments$ = eager(async () => {
+      const { semester } = await this.resolveExamCourseContext(exam, dto.sectionId, sheet);
+      return this.prisma.studentEnrollment.findMany({
+        where: this.courseEligibilityWhere(exam, dto.sectionId, dto.subjectId, semester),
+        select: { id: true },
+      });
+    });
 
     // The course must be set up as Test + Assignment + Final Examination = 100 marks (BR-004).
     const weightingCheck = await this.assessmentWeighting.validateSubjectWeighting(
@@ -572,32 +652,19 @@ export class MarkEntryService {
     }
 
     // Verify teacher assignment (BR-017)
-    const isAssigned = await this.teacherAssignment.isTeacherAssigned(
-      dto.employeeId,
-      dto.sectionId,
-      dto.subjectId,
-      exam.academicYearId,
-    );
+    const isAssigned = await isAssigned$;
 
     if (!isAssigned) {
       throw Errors.forbidden('Only the assigned subject teacher can submit marks for review.');
     }
 
-    // Students registered in this course (and semester) for the exam year in this section
-    const { semester } = await this.resolveExamCourseContext(exam, dto.sectionId);
-    const enrollments = await this.prisma.studentEnrollment.findMany({
-      where: this.courseEligibilityWhere(exam, dto.sectionId, dto.subjectId, semester),
-      select: { id: true },
-    });
+    const enrollments = await enrollments$;
 
     if (enrollments.length === 0) {
       throw Errors.validation('No active students are registered in this course for the section.');
     }
 
-    // Fetch all components for this exam/subject
-    const components = await this.prisma.assessmentComponent.findMany({
-      where: { examinationId: dto.examinationId, subjectId: dto.subjectId },
-    });
+    const components = await components$;
 
     if (components.length === 0) {
       throw Errors.validation('No assessment components are configured for this subject and examination.');
@@ -755,7 +822,8 @@ export class MarkEntryService {
         totalLines: submissionLines.length,
       };
     });
-    await this.notifier?.notifyStep(result.submission.id, 'Submitted');
+    // Best effort by design (the notifier never fails the decision): the teacher does not wait for it.
+    void eager(() => this.notifier?.notifyStep(result.submission.id, 'Submitted'));
     bumpSyncEpoch('academics');
     bumpSyncEpoch('results');
     return result;

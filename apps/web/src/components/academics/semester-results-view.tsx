@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
-import { cachedJsonFetch, invalidateClientCache } from '@/lib/client-cache';
+import { showThenRefresh, expireClientCache } from '@/lib/client-cache';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 
 export interface SemesterResultCourse {
@@ -11,6 +11,8 @@ export interface SemesterResultCourse {
   courseCode: string;
   subjectName: string;
   published: boolean;
+  previousSchool?: boolean;
+  schoolName?: string | null;
   test: number | null;
   assignment: number | null;
   finalExam: number | null;
@@ -29,14 +31,15 @@ export interface SemesterResultsData {
     gradeName: string | null;
     sectionName?: string | null;
     semester: 'Semester 1' | 'Semester 2';
-    semesters: Array<{ semester: 'Semester 1' | 'Semester 2'; hasPublishedResults: boolean }>;
+    semesters: Array<{ semester: 'Semester 1' | 'Semester 2'; hasPublishedResults: boolean; hasPreviousSchool?: boolean }>;
   } | null;
   summary: {
     academicYear: string;
     semester: string;
     totalSubjects: number;
     publishedSubjects: number;
-    publicationStatus?: 'Published' | 'PartlyPublished' | 'NotPublished';
+    publicationStatus?: 'Published' | 'PartlyPublished' | 'PreviousSchool' | 'NotPublished';
+    schoolName?: string | null;
     totalMarksObtained: number | null;
     maximumPossibleMarks: number | null;
     semesterAverage: number | null;
@@ -78,15 +81,18 @@ export function useSemesterResults(studentId?: string) {
     async (force = false) => {
       const ticket = ++latest.current;
       setIsLoading(true);
-      const res = await cachedJsonFetch<{ data: SemesterResultsData }>(
+      const res = await showThenRefresh<{ data: SemesterResultsData }>(
         urlFor(studentId, selection.academicYearId, selection.semester),
+        (body) => {
+          if (ticket !== latest.current || !body?.data) return; // a newer selection superseded this request
+          setData(body.data);
+          setError(null);
+          setIsLoading(false);
+        },
         { ttlMs: TTL_MS, force, fallbackError: 'Results could not be loaded.' },
       );
-      if (ticket !== latest.current) return; // a newer selection superseded this request
-      if (res.ok && res.data?.data) {
-        setData(res.data.data);
-        setError(null);
-      } else if (!res.ok) {
+      if (ticket !== latest.current) return;
+      if (!res.ok) {
         setError(res.error);
       }
       setIsLoading(false);
@@ -98,8 +104,8 @@ export function useSemesterResults(studentId?: string) {
     void load();
   }, [load]);
 
-  useRealtimeSync(['results'], () => {
-    invalidateClientCache(ENDPOINT);
+  useRealtimeSync(['results', 'academics', 'students'], () => {
+    expireClientCache(ENDPOINT);
     void load(true);
   });
 
@@ -212,13 +218,23 @@ export function SemesterResultsView({ studentId }: { studentId?: string }) {
             {sel.gradeName ?? 'Grade'}
             {sel.sectionName ? ` · Section ${sel.sectionName}` : ''} ·{' '}
             <span
-              className={`font-bold ${summary.publicationStatus === 'Published' ? 'text-emerald-700' : summary.publicationStatus === 'PartlyPublished' ? 'text-amber-700' : 'text-slate-500'}`}
+              className={`font-bold ${
+                summary.publicationStatus === 'Published'
+                  ? 'text-emerald-700'
+                  : summary.publicationStatus === 'PreviousSchool'
+                    ? 'text-amber-800'
+                    : summary.publicationStatus === 'PartlyPublished'
+                      ? 'text-amber-700'
+                      : 'text-slate-500'
+              }`}
             >
               {summary.publicationStatus === 'Published'
                 ? 'Published'
-                : summary.publicationStatus === 'PartlyPublished'
-                  ? `Published for ${summary.publishedSubjects} of ${summary.totalSubjects} subjects`
-                  : 'Not published yet'}
+                : summary.publicationStatus === 'PreviousSchool'
+                  ? `Previous School${summary.schoolName ? ` · ${summary.schoolName}` : ''}`
+                  : summary.publicationStatus === 'PartlyPublished'
+                    ? `Published for ${summary.publishedSubjects} of ${summary.totalSubjects} subjects`
+                    : 'Not published yet'}
             </span>
           </p>
         )}
@@ -265,11 +281,16 @@ export function SemesterResultsView({ studentId }: { studentId?: string }) {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {data.courses.map((c) => (
-                  <tr key={c.subjectId} className="hover:bg-slate-50/70">
+                  <tr key={c.subjectId} className={c.previousSchool ? 'bg-amber-50/30 hover:bg-amber-50/60' : 'hover:bg-slate-50/70'}>
                     <td className="px-3 py-2 text-slate-500">{c.no}</td>
                     <td className="px-3 py-2">
                       <span className="font-semibold text-slate-900">{c.subjectName}</span>
                       {c.courseCode && <span className="ml-2 font-mono text-[10px] text-slate-400">{c.courseCode}</span>}
+                      {c.previousSchool && (
+                        <span className="ml-2 text-[9px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-bold uppercase tracking-wide">
+                          PREVIOUS SCHOOL{c.schoolName ? ` · ${c.schoolName}` : ''}
+                        </span>
+                      )}
                       {c.published && !c.componentsMatchTotal && (
                         <span className="block text-[10px] text-amber-700">
                           Includes an earlier examination marked before Test and Assignment were used, so the parts do not add up to the total.

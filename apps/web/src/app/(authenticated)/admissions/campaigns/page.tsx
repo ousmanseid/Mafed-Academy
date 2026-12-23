@@ -14,7 +14,7 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { useAdmissionStatus } from '@/lib/admissions';
-import { cachedJsonFetch, invalidateClientCache } from '@/lib/client-cache';
+import { getCachedSnapshot, invalidateClientCache, showThenRefresh, expireClientCache } from '@/lib/client-cache';
 import { toast } from '@/lib/toast';
 
 interface LiveCampaign {
@@ -59,44 +59,35 @@ export default function AdmissionsCampaignsPage() {
   const [activateOnCreate, setActivateOnCreate] = useState(true);
 
   const loadCampaigns = useCallback(async (silent = false, force = false) => {
-    if (!silent) setIsLoading(true);
+    if (!silent) setIsLoading(!getCachedSnapshot('/api/v1/admissions/campaigns'));
     try {
-      if (force) invalidateClientCache('/api/v1/admissions/');
-      const [campOut, appsOut, yearsOut] = await Promise.all([
-        cachedJsonFetch<any>('/api/v1/admissions/campaigns', { ttlMs: 15_000, force }).catch(() => null),
-        cachedJsonFetch<any>('/api/v1/admissions/applications', { ttlMs: 15_000, force }).catch(() => null),
-        cachedJsonFetch<any>('/api/v1/academics/years', { ttlMs: 60_000, force }).catch(() => null),
+      if (force) expireClientCache('/api/v1/admissions/');
+      const showCampaigns = (res: any) =>
+        setCampaigns(Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : []);
+      const showYears = (res: any) => {
+        const yearsList: AcademicYearOption[] = Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : [];
+        setAcademicYears(yearsList);
+        setNewYearId((prev) => {
+          if (prev && yearsList.some((y) => y.id === prev)) return prev;
+          const curr = yearsList.find((y) => y.isCurrent) || yearsList[0];
+          return curr?.id || '';
+        });
+      };
+      const showCounts = (res: any) => {
+        const apps = Array.isArray(res?.data) ? res.data : [];
+        setAppCount(apps.length);
+        setApprovedCount(
+          apps.filter((a: any) =>
+            ['ApprovedByAdmissions', 'PaymentVerified', 'Enrolled'].includes(a.status),
+          ).length,
+        );
+      };
+      // The campaigns are the page; the application counters (the largest read) fill in when they arrive.
+      void showThenRefresh<any>('/api/v1/admissions/applications', showCounts, { ttlMs: 15_000, force });
+      await Promise.all([
+        showThenRefresh<any>('/api/v1/admissions/campaigns', showCampaigns, { ttlMs: 15_000, force }),
+        showThenRefresh<any>('/api/v1/academics/years', showYears, { ttlMs: 60_000, force }),
       ]);
-      const campRes = campOut?.ok ? campOut.data : null;
-      const appsRes = appsOut?.ok ? appsOut.data : null;
-      const yearsRes = yearsOut?.ok ? yearsOut.data : null;
-
-      const rawList = Array.isArray(campRes?.data)
-        ? campRes.data
-        : Array.isArray(campRes)
-          ? campRes
-          : [];
-      setCampaigns(rawList);
-
-      const yearsList: AcademicYearOption[] = Array.isArray(yearsRes?.data)
-        ? yearsRes.data
-        : Array.isArray(yearsRes)
-          ? yearsRes
-          : [];
-      setAcademicYears(yearsList);
-      setNewYearId((prev) => {
-        if (prev && yearsList.some((y) => y.id === prev)) return prev;
-        const curr = yearsList.find((y) => y.isCurrent) || yearsList[0];
-        return curr?.id || '';
-      });
-
-      const apps = Array.isArray(appsRes?.data) ? appsRes.data : [];
-      setAppCount(apps.length);
-      setApprovedCount(
-        apps.filter((a: any) =>
-          ['ApprovedByAdmissions', 'PaymentVerified', 'Enrolled'].includes(a.status),
-        ).length,
-      );
     } finally {
       setIsLoading(false);
     }

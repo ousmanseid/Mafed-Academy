@@ -157,28 +157,55 @@ export class KelemeRbacGuard implements CanActivate {
     // Hydrate verified student/guardian links & active leadership appointments from PostgreSQL
     if (this.prisma && identity.personId) {
       try {
-        if ((roles.includes(ActorCode.ACT_11) || actor === ActorCode.ACT_11) && !studentId && (this.prisma as any).student?.findUnique) {
-          const student = await this.prisma.student.findUnique({
-            where: { personId: identity.personId },
-            select: { id: true },
-          });
-          studentId = student?.id;
-        }
-        if ((roles.includes(ActorCode.ACT_12) || actor === ActorCode.ACT_12) && linkedChildIds.length === 0 && (this.prisma as any).guardian?.findUnique) {
-          const guardian = await this.prisma.guardian.findUnique({
-            where: { personId: identity.personId },
-            include: {
-              parentStudentLinks: {
-                where: { verificationStatus: 'Verified', isActive: true },
-                select: {
-                  studentId: true,
-                  academicAccess: true,
-                  financialAccess: true,
-                  notificationAccess: true,
+        const readsStudent =
+          (roles.includes(ActorCode.ACT_11) || actor === ActorCode.ACT_11) && !studentId && (this.prisma as any).student?.findUnique;
+        const readsGuardian =
+          (roles.includes(ActorCode.ACT_12) || actor === ActorCode.ACT_12) && linkedChildIds.length === 0 && (this.prisma as any).guardian?.findUnique;
+        const readsEmployee = (this.prisma as any).employee?.findUnique;
+        const now = new Date();
+        const [student, guardian, emp] = await Promise.all([
+          readsStudent
+            ? this.prisma.student.findUnique({
+                where: { personId: identity.personId },
+                select: { id: true },
+              })
+            : null,
+          readsGuardian
+            ? this.prisma.guardian.findUnique({
+                where: { personId: identity.personId },
+                include: {
+                  parentStudentLinks: {
+                    where: { verificationStatus: 'Verified', isActive: true },
+                    select: {
+                      studentId: true,
+                      academicAccess: true,
+                      financialAccess: true,
+                      notificationAccess: true,
+                    },
+                  },
                 },
-              },
-            },
-          });
+              })
+            : null,
+          readsEmployee
+            ? this.prisma.employee.findUnique({
+                where: { personId: identity.personId },
+                select: {
+                  id: true,
+                  departmentId: true,
+                  appointments: {
+                    where: {
+                      status: 'Active',
+                      startDate: { lte: now },
+                      endDate: { gte: now },
+                    },
+                    select: { appointmentType: true, departmentId: true, gradeId: true },
+                  },
+                },
+              })
+            : null,
+        ]);
+        if (readsStudent) studentId = student?.id;
+        if (readsGuardian) {
           const links = guardian?.parentStudentLinks ?? [];
           linkedChildIds = links.map((sg: any) => sg.studentId);
           linkedChildren = links.map((sg: any) => ({
@@ -188,23 +215,7 @@ export class KelemeRbacGuard implements CanActivate {
             notificationAccess: sg.notificationAccess !== false,
           }));
         }
-        if ((this.prisma as any).employee?.findUnique) {
-          const now = new Date();
-          const emp = await this.prisma.employee.findUnique({
-            where: { personId: identity.personId },
-            select: {
-              id: true,
-              departmentId: true,
-              appointments: {
-                where: {
-                  status: 'Active',
-                  startDate: { lte: now },
-                  endDate: { gte: now },
-                },
-                select: { appointmentType: true, departmentId: true, gradeId: true },
-              },
-            },
-          });
+        if (readsEmployee) {
           if (emp) {
             employeeId = emp.id;
             const hasDeptAppt = emp.appointments.find((a: any) => a.appointmentType === 'DepartmentHead');

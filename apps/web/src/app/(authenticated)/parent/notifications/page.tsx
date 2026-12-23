@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { showThenRefresh } from '@/lib/client-cache';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { notifyNotificationsChanged } from '@/lib/notification-badge';
 import Link from 'next/link';
@@ -74,11 +75,9 @@ export default function ParentNotificationsPage() {
 
   const load = useCallback(async () => {
     setError(null);
-    try {
-      const res = await fetch('/api/v1/notifications', { cache: 'no-store', credentials: 'include' });
-      const body = await res.json().catch(() => null);
+    const show = (body: any) => {
       const list = Array.isArray(body) ? body : Array.isArray(body?.notifications) ? body.notifications : null;
-      if (!res.ok || !list) {
+      if (!list) {
         setError('Your notifications could not be loaded.');
         return;
       }
@@ -93,11 +92,11 @@ export default function ParentNotificationsPage() {
           isRead: Boolean(n.readAt),
         })),
       );
-    } catch {
-      setError('Your notifications could not be loaded. Check your connection and try again.');
-    } finally {
       setLoading(false);
-    }
+    };
+    const res = await showThenRefresh<any>('/api/v1/notifications', show, { fresh: true });
+    if (!res.ok) setError('Your notifications could not be loaded. Check your connection and try again.');
+    setLoading(false);
   }, []);
 
   useEffect(() => {

@@ -34,6 +34,14 @@ function personName(p?: { firstName?: string | null; middleName?: string | null;
   return [p.firstName, p.middleName, p.lastName].filter(Boolean).join(' ');
 }
 
+/** The student's enrollments, newest first, read by the same query that authorizes the reader. */
+const TARGET_ENROLLMENTS = {
+  orderBy: { enrolledAt: 'desc' },
+  select: { id: true, academicYearId: true, gradeId: true, sectionId: true, status: true },
+  take: 20,
+} as const;
+type TargetEnrollment = { id: string; academicYearId: string; gradeId: string; sectionId: string | null; status: string };
+
 /**
  * Student & Verified-Guardian self-service reads (and student coursework writes) for the portal:
  * timetable, coursework with latest submission + teacher evaluation, assignment submission, and examination schedule.
@@ -55,19 +63,21 @@ export class StudentPortalService {
 
   /** Resolves current enrollment for the signed-in student, or a verified linked ward for ACT-12 guardians. */
   private async resolveTargetEnrollment(session: SmisSession, requestedStudentId?: string) {
-    let studentId: string | null = null;
+    let studentId: string;
+    let enrollments: TargetEnrollment[];
     const requested = requestedStudentId?.trim() || undefined;
 
     if (session.actorCode === ActorCode.ACT_11) {
       const student = await this.prisma.student.findFirst({
         where: { person: { userAccount: { id: session.userId } } },
-        select: { id: true, studentCode: true },
+        select: { id: true, studentCode: true, enrollments: TARGET_ENROLLMENTS },
       });
       if (!student) throw Errors.notFound('No student record is linked to this account.');
       if (requested && requested !== student.id && requested !== student.studentCode) {
         throw Errors.forbidden('Students may only access their own academic portal.');
       }
       studentId = student.id;
+      enrollments = student.enrollments;
     } else if (session.actorCode === ActorCode.ACT_12) {
       const links = await this.prisma.parentStudentLink.findMany({
         where: {
@@ -76,7 +86,7 @@ export class StudentPortalService {
           academicAccess: true,
           guardian: { person: { userAccount: { id: session.userId } } },
         },
-        select: { studentId: true, isPrimary: true, student: { select: { studentCode: true } } },
+        select: { studentId: true, isPrimary: true, student: { select: { studentCode: true, enrollments: TARGET_ENROLLMENTS } } },
         orderBy: { isPrimary: 'desc' },
         take: 50,
       });
@@ -87,16 +97,12 @@ export class StudentPortalService {
         throw Errors.forbidden('Parents may only view academic data of verified linked children with academic access.');
       }
       studentId = match.studentId;
+      enrollments = match.student.enrollments;
     } else {
       throw Errors.forbidden('Your role cannot access the student self-service portal.');
     }
 
-    const enrollments = await this.prisma.studentEnrollment.findMany({
-      where: { studentId },
-      orderBy: { enrolledAt: 'desc' },
-      select: { id: true, academicYearId: true, gradeId: true, sectionId: true, status: true },
-      take: 20,
-    });
+
     const enrollment = enrollments.find((e) => e.status === 'Active') || enrollments[0] || null;
     return { studentId, enrollment };
   }
@@ -112,35 +118,54 @@ export class StudentPortalService {
     return new Map(employees.map((e) => [e.id, personName(e.person)]));
   }
 
+  /** Teachers assigned to a class in a year, with their names. */
+  private classTeachers(sectionId: string, academicYearId: string) {
+    return this.prisma.teacherAssignment.findMany({
+      where: { sectionId, academicYearId, isActive: true },
+      select: {
+        id: true,
+        subjectId: true,
+        employeeId: true,
+        employee: { select: { person: { select: { firstName: true, middleName: true, lastName: true } } } },
+      },
+      take: 400,
+    });
+  }
+
+  private registeredSubjects(enrollmentId: string): Promise<Array<{ subjectId: string }>> {
+    return typeof (this.prisma as any).studentCourseRegistration?.findMany === 'function'
+      ? this.prisma.studentCourseRegistration.findMany({
+          where: { studentEnrollmentId: enrollmentId, status: 'Registered' },
+          select: { subjectId: true },
+          take: 100,
+        })
+      : Promise.resolve([]);
+  }
   async getMyTimetable(session: SmisSession, requestedStudentId?: string) {
     const { enrollment } = await this.resolveTargetEnrollment(session, requestedStudentId);
     if (!enrollment?.sectionId) return [];
 
-    const regs =
-      typeof (this.prisma as any).studentCourseRegistration?.findMany === 'function'
-        ? await this.prisma.studentCourseRegistration.findMany({
-            where: { studentEnrollmentId: enrollment.id, status: 'Registered' },
-            select: { subjectId: true },
-            take: 100,
-          })
-        : [];
-    const registeredSubjectIds = regs.map((r) => r.subjectId);
-
-    // The live published timetable of the student's grade for the current semester (one record for all).
-    const liveIds = await liveTimetableIds(this.prisma, enrollment.academicYearId, enrollment.gradeId ?? null);
-    if (liveIds.length === 0) return [];
-    const slots = await this.prisma.timetableSlot.findMany({
-      where: {
-        sectionId: enrollment.sectionId,
-        timetableId: { in: liveIds },
-        ...(registeredSubjectIds.length > 0 ? { subjectId: { in: registeredSubjectIds } } : {}),
-      },
-      include: { subject: true, classroom: true },
-      orderBy: [{ dayOfWeek: 'asc' }, { startTime: 'asc' }],
-      take: 300,
-    });
-    const teachers = await this.teacherNames(slots.map((s) => s.teacherEmployeeId));
-
+    // One round trip: every published slot of the class is read, then narrowed to the live timetable of the
+    // student's grade for the current semester (one record for all) and to the registered courses.
+    const [regs, liveIds, published, assigned] = await Promise.all([
+      this.registeredSubjects(enrollment.id),
+      liveTimetableIds(this.prisma, enrollment.academicYearId, enrollment.gradeId ?? null),
+      this.prisma.timetableSlot.findMany({
+        where: { sectionId: enrollment.sectionId, timetable: { academicYearId: enrollment.academicYearId, status: 'Published' } },
+        include: { subject: true, classroom: true },
+        orderBy: [{ dayOfWeek: 'asc' }, { startTime: 'asc' }],
+        take: 2000,
+      }),
+      this.classTeachers(enrollment.sectionId, enrollment.academicYearId),
+    ]);
+    const registered = new Set(regs.map((r) => r.subjectId));
+    const slots = published
+      .filter((s) => liveIds.includes(s.timetableId) && (registered.size === 0 || registered.has(s.subjectId)))
+      .slice(0, 300);
+    const teachers = new Map(assigned.map((t) => [t.employeeId, personName(t.employee?.person)]));
+    // A slot may still name a teacher whose assignment to the class has ended.
+    const unnamed = slots.map((s) => s.teacherEmployeeId).filter((id) => !teachers.has(id));
+    for (const [id, name] of await this.teacherNames(unnamed)) teachers.set(id, name);
     return slots.map((s) => ({
       id: s.id,
       periodNo: s.periodNo,
@@ -160,33 +185,13 @@ export class StudentPortalService {
     const { enrollment } = await this.resolveTargetEnrollment(session, requestedStudentId);
     if (!enrollment?.sectionId) return [];
 
-    const regs =
-      typeof (this.prisma as any).studentCourseRegistration?.findMany === 'function'
-        ? await this.prisma.studentCourseRegistration.findMany({
-            where: { studentEnrollmentId: enrollment.id, status: 'Registered' },
-            select: { subjectId: true },
-            take: 100,
-          })
-        : [];
-    const registeredSubjectIds = [...new Set(regs.map((r) => r.subjectId))];
-
-    const teacherAssignments = await this.prisma.teacherAssignment.findMany({
-      where: {
-        sectionId: enrollment.sectionId,
-        academicYearId: enrollment.academicYearId,
-        isActive: true,
-        ...(registeredSubjectIds.length > 0 ? { subjectId: { in: registeredSubjectIds } } : {}),
-      },
-      select: { id: true, subjectId: true, employeeId: true },
-      take: 200,
-    });
-    if (teacherAssignments.length === 0) return [];
-    const taMap = new Map(teacherAssignments.map((t) => [t.id, t]));
-    const taIds = teacherAssignments.map((t) => t.id);
-
-    const [items, subjects, teachers, materials] = await Promise.all([
+    // Everything of the class is read in one round trip, then narrowed to the registered courses.
+    const ofClass = { sectionId: enrollment.sectionId, academicYearId: enrollment.academicYearId, isActive: true };
+    const [regs, classAssignments, classItems, classMaterials] = await Promise.all([
+      this.registeredSubjects(enrollment.id),
+      this.classTeachers(enrollment.sectionId, enrollment.academicYearId),
       this.prisma.assignment.findMany({
-        where: { teacherAssignmentId: { in: taIds }, status: { in: ['Published', 'Closed'] } },
+        where: { teacherAssignment: ofClass, status: { in: ['Published', 'Closed'] } },
         include: {
           assignmentSubmissions: {
             where: { studentEnrollmentId: enrollment.id },
@@ -196,22 +201,22 @@ export class StudentPortalService {
           },
         },
         orderBy: { dueAt: 'asc' },
-        take: 500,
+        take: 2000,
       }),
-      this.prisma.subject.findMany({
-        where: { id: { in: [...new Set(teacherAssignments.map((t) => t.subjectId))] } },
-        select: { id: true, name: true, code: true },
-        take: teacherAssignments.length,
-      }),
-      this.teacherNames(teacherAssignments.map((t) => t.employeeId)),
       this.prisma.teachingMaterial.findMany({
-        where: { teacherAssignmentId: { in: taIds }, description: { contains: '[ASN:' } },
-        select: { id: true, title: true, description: true, documentFileId: true },
+        where: { teacherAssignment: ofClass, description: { contains: '[ASN:' } },
+        select: { id: true, title: true, description: true, documentFileId: true, teacherAssignmentId: true },
         orderBy: { publishedAt: 'desc' },
-        take: 500,
+        take: 2000,
       }),
     ]);
-    const subjectMap = new Map(subjects.map((s) => [s.id, s]));
+    const registered = new Set(regs.map((r) => r.subjectId));
+    const teacherAssignments = classAssignments.filter((t) => registered.size === 0 || registered.has(t.subjectId)).slice(0, 200);
+    if (teacherAssignments.length === 0) return [];
+    const taMap = new Map(teacherAssignments.map((t) => [t.id, t]));
+    const items = classItems.filter((a) => taMap.has(a.teacherAssignmentId)).slice(0, 500);
+    const materials = classMaterials.filter((m) => taMap.has(m.teacherAssignmentId)).slice(0, 500);
+    const teachers = new Map(teacherAssignments.map((t) => [t.employeeId, personName(t.employee?.person)]));
 
     const docIds = [
       ...new Set([
@@ -219,13 +224,23 @@ export class StudentPortalService {
         ...items.flatMap((a) => a.assignmentSubmissions.flatMap((s) => s.submissionFiles.map((f) => f.documentFileId))),
       ]),
     ];
-    const docs = docIds.length
-      ? await this.prisma.documentFile.findMany({
-          where: { id: { in: docIds } },
-          select: { id: true, originalFilename: true, byteSize: true, mimeType: true, scanStatus: true },
-          take: docIds.length,
-        })
-      : [];
+    const [subjects, docs] = await Promise.all([
+      items.length
+        ? this.prisma.subject.findMany({
+            where: { id: { in: [...new Set(teacherAssignments.map((t) => t.subjectId))] } },
+            select: { id: true, name: true, code: true },
+            take: teacherAssignments.length,
+          })
+        : Promise.resolve([]),
+      docIds.length
+        ? this.prisma.documentFile.findMany({
+            where: { id: { in: docIds } },
+            select: { id: true, originalFilename: true, byteSize: true, mimeType: true, scanStatus: true },
+            take: docIds.length,
+          })
+        : Promise.resolve([]),
+    ]);
+    const subjectMap = new Map(subjects.map((s) => [s.id, s]));
     const docMap = new Map(docs.map((d) => [d.id, d]));
     const fileView = (documentFileId: string) => {
       const doc = docMap.get(documentFileId);
@@ -311,21 +326,42 @@ export class StudentPortalService {
     }
     const notes = typeof dto?.notes === 'string' && dto.notes.trim() ? dto.notes.trim().slice(0, 2000) : null;
 
-    const assignment = await this.prisma.assignment.findUnique({
-      where: { id: assignmentId },
-      include: {
-        teacherAssignment: {
-          select: {
-            sectionId: true,
-            academicYearId: true,
-            subjectId: true,
-            isActive: true,
-            employeeId: true,
-            employee: { select: { person: { select: { userAccount: { select: { id: true, status: true } } } } } },
+    // Read together, checked below in the order the student sees the errors.
+    const docsRead = this.prisma.documentFile.findMany({
+      where: { id: { in: fileIds } },
+      select: { id: true, uploadedByUserId: true, scanStatus: true },
+      take: fileIds.length,
+    });
+    docsRead.catch(() => undefined); // a malformed file id is reported after the assignment checks
+    const [assignment, registered, latest] = await Promise.all([
+      this.prisma.assignment.findUnique({
+        where: { id: assignmentId },
+        include: {
+          teacherAssignment: {
+            select: {
+              sectionId: true,
+              academicYearId: true,
+              subjectId: true,
+              isActive: true,
+              employeeId: true,
+              employee: { select: { person: { select: { userAccount: { select: { id: true, status: true } } } } } },
+            },
           },
         },
-      },
-    });
+      }),
+      typeof (this.prisma as any).studentCourseRegistration?.findMany === 'function'
+        ? this.prisma.studentCourseRegistration.findMany({
+            where: { studentEnrollmentId: enrollment.id, status: 'Registered' },
+            select: { subjectId: true },
+            take: 500,
+          })
+        : Promise.resolve(null),
+      this.prisma.assignmentSubmission.findFirst({
+        where: { assignmentId, studentEnrollmentId: enrollment.id },
+        orderBy: { versionNo: 'desc' },
+        include: { feedbacks: { orderBy: { createdAt: 'desc' }, take: 1 } },
+      }),
+    ]);
     if (
       !assignment ||
       assignment.teacherAssignment.isActive === false ||
@@ -336,18 +372,8 @@ export class StudentPortalService {
       throw Errors.notFound('This assignment was not found for your class.');
     }
 
-    if (typeof (this.prisma as any).studentCourseRegistration?.findFirst === 'function') {
-      const reg = await this.prisma.studentCourseRegistration.findFirst({
-        where: {
-          studentEnrollmentId: enrollment.id,
-          subjectId: assignment.teacherAssignment.subjectId,
-          status: 'Registered',
-        },
-        select: { id: true },
-      });
-      if (!reg) {
-        throw Errors.forbidden('You are not actively registered in this course.');
-      }
+    if (registered && !registered.some((r) => r.subjectId === assignment.teacherAssignment.subjectId)) {
+      throw Errors.forbidden('You are not actively registered in this course.');
     }
 
     if (assignment.status !== 'Published') {
@@ -359,11 +385,7 @@ export class StudentPortalService {
       throw Errors.illegalState('The due date has passed and this assignment does not accept late submissions.');
     }
 
-    const docs = await this.prisma.documentFile.findMany({
-      where: { id: { in: fileIds } },
-      select: { id: true, uploadedByUserId: true, scanStatus: true },
-      take: fileIds.length,
-    });
+    const docs = await docsRead;
     if (docs.length !== fileIds.length || docs.some((d) => d.uploadedByUserId !== session.userId)) {
       throw Errors.forbidden('Only files you uploaded yourself can be attached to your submission.');
     }
@@ -371,16 +393,19 @@ export class StudentPortalService {
       throw Errors.fileValidation('One of the files did not pass the security scan.', 'FILE_NOT_CLEAN');
     }
 
-    const latest = await this.prisma.assignmentSubmission.findFirst({
-      where: { assignmentId, studentEnrollmentId: enrollment.id },
-      orderBy: { versionNo: 'desc' },
-      include: { feedbacks: { orderBy: { createdAt: 'desc' }, take: 1 } },
-    });
     const latestFeedback = latest?.feedbacks[0] || null;
     if (latest && latestFeedback && latestFeedback.score !== null) {
       throw Errors.illegalState('This assignment has already been graded; a new version cannot be submitted.');
     }
     const versionNo = (latest?.versionNo || 0) + 1;
+
+    const teacherUid =
+      (assignment.teacherAssignment as any).employee?.person?.userAccount?.status === 'Active'
+        ? (assignment.teacherAssignment as any).employee.person.userAccount.id
+        : null;
+    // The preference is read while the submission is saved; it only matters once the submission is committed.
+    const notifyTeacher = teacherUid ? allowsNotification(this.prisma, teacherUid, 'Academic') : Promise.resolve(false);
+    notifyTeacher.catch(() => undefined);
 
     try {
       const created = await this.prisma.$transaction(async (tx) => {
@@ -405,11 +430,7 @@ export class StudentPortalService {
         return submission;
       });
 
-      const teacherUid =
-        (assignment.teacherAssignment as any).employee?.person?.userAccount?.status === 'Active'
-          ? (assignment.teacherAssignment as any).employee.person.userAccount.id
-          : null;
-      if (teacherUid && (await allowsNotification(this.prisma, teacherUid, 'Academic'))) {
+      if (teacherUid && (await notifyTeacher)) {
         try {
           if (typeof (this.prisma as any).notification?.create === 'function') {
             await this.prisma.notification.create({

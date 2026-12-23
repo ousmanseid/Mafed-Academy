@@ -651,21 +651,21 @@ export class SessionService {
             include: parallel
               ? { person: true }
               : {
-                  person: true,
-                  userRoles: {
-                    where: { revokedAt: null },
-                    orderBy: { assignedAt: 'asc' },
-                    include: {
-                      role: {
-                        include: {
-                          rolePermissions: {
-                            include: { permission: true },
-                          },
+                person: true,
+                userRoles: {
+                  where: { revokedAt: null },
+                  orderBy: { assignedAt: 'asc' },
+                  include: {
+                    role: {
+                      include: {
+                        rolePermissions: {
+                          include: { permission: true },
                         },
                       },
                     },
                   },
                 },
+              },
           },
         },
       });
@@ -673,35 +673,35 @@ export class SessionService {
       this.withDbRetry(lookupSession),
       parallel
         ? this.withDbRetry(() =>
-            this.prisma.userRole.findMany({
-              where: { revokedAt: null, user: ownedBySession },
-              orderBy: { assignedAt: 'asc' },
-              include: { role: { select: { id: true, code: true, name: true } } },
-            }),
-          )
+          this.prisma.userRole.findMany({
+            where: { revokedAt: null, user: ownedBySession },
+            orderBy: { assignedAt: 'asc' },
+            include: { role: { select: { id: true, code: true, name: true } } },
+          }),
+        )
         : Promise.resolve(null),
       parallel
         ? this.withDbRetry(() =>
-            this.prisma.rolePermission.findMany({
-              where: {
-                role: {
-                  OR: [
-                    { userRoles: { some: { revokedAt: null, user: ownedBySession } } },
-                    { code: { in: [ActorCode.ACT_09, ActorCode.ACT_10] } },
-                  ],
-                },
+          this.prisma.rolePermission.findMany({
+            where: {
+              role: {
+                OR: [
+                  { userRoles: { some: { revokedAt: null, user: ownedBySession } } },
+                  { code: { in: [ActorCode.ACT_09, ActorCode.ACT_10] } },
+                ],
               },
-              select: { role: { select: { code: true } }, permission: { select: { code: true } } },
-            }),
-          )
+            },
+            select: { role: { select: { code: true } }, permission: { select: { code: true } } },
+          }),
+        )
         : Promise.resolve(null),
       parallel && this.prisma.appointment?.findMany
         ? this.withDbRetry(() =>
-            this.prisma.appointment.findMany({
-              where: { employee: { person: { userAccount: { is: ownedBySession } } } },
-              select: SESSION_APPOINTMENT_SELECT,
-            }),
-          )
+          this.prisma.appointment.findMany({
+            where: { employee: { person: { userAccount: { is: ownedBySession } } } },
+            select: SESSION_APPOINTMENT_SELECT,
+          }),
+        )
         : Promise.resolve(null),
     ]);
 
@@ -781,13 +781,13 @@ export class SessionService {
       ? parallelAppointments ?? []
       : this.prisma.appointment?.findMany
         ? await this.withDbRetry(() =>
-            this.prisma.appointment.findMany({
-              where: {
-                employee: { personId: user.personId },
-              },
-              select: SESSION_APPOINTMENT_SELECT,
-            }),
-          )
+          this.prisma.appointment.findMany({
+            where: {
+              employee: { personId: user.personId },
+            },
+            select: SESSION_APPOINTMENT_SELECT,
+          }),
+        )
         : [];
     const activeAppointments = allAppointments.filter(
       (apt) =>
@@ -814,12 +814,12 @@ export class SessionService {
 
     const effectiveUserRoles = gateLeadershipRolesByAppointment
       ? activeRoles.filter((ur) => {
-          const code = ur.role.code;
-          if (code === ActorCode.ACT_09 || code === ActorCode.ACT_10) {
-            return appointedRoleSet.has(code);
-          }
-          return true;
-        })
+        const code = ur.role.code;
+        if (code === ActorCode.ACT_09 || code === ActorCode.ACT_10) {
+          return appointedRoleSet.has(code);
+        }
+        return true;
+      })
       : activeRoles;
 
     const roleSet = new Set<string>([
@@ -1061,10 +1061,10 @@ export class SessionService {
     const gateLeadershipRolesByAppointment = hasTeacherRole || allAppointments.length > 0;
     const effectiveUserRoles = gateLeadershipRolesByAppointment
       ? activeRoles.filter((ur) =>
-          ur.roleCode === ActorCode.ACT_09 || ur.roleCode === ActorCode.ACT_10
-            ? appointedRoleSet.has(ur.roleCode)
-            : true,
-        )
+        ur.roleCode === ActorCode.ACT_09 || ur.roleCode === ActorCode.ACT_10
+          ? appointedRoleSet.has(ur.roleCode)
+          : true,
+      )
       : activeRoles;
 
     const roleSet = new Set<string>([

@@ -24,7 +24,7 @@ export default function ItSupportTelemetryPage() {
           </p>
         </div>
 
-        <Button onClick={() => void refresh()} variant="outline" className="rounded-xl text-xs font-bold cursor-pointer">
+        <Button onClick={() => void refresh(true)} variant="outline" className="rounded-xl text-xs font-bold cursor-pointer">
           <RefreshCw className="w-4 h-4 mr-1.5 text-[#0B1843]" />
           Refresh Probes
         </Button>

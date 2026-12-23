@@ -76,6 +76,10 @@ describe('live updates', () => {
     root = createRoot(host);
     await act(async () => root!.render(<Sub />));
     await act(async () => instances[0].listeners.smis_update({ data: JSON.stringify({ domain: 'hr' }) }));
-    expect(getCachedSnapshot('/api/v1/hr/vacancies')).toBeUndefined();
+    // The old rows may stay on screen as a snapshot, but no read is answered from them any more.
+    expect(getCachedSnapshot('/api/v1/hr/vacancies')).toEqual({ n: 1 });
+    const refetched = await cachedJsonFetch('/api/v1/hr/vacancies', { ttlMs: 60_000 });
+    expect(refetched).toEqual({ ok: true, data: { n: 2 } });
+    expect(getCachedSnapshot('/api/v1/hr/vacancies')).toEqual({ n: 2 });
   });
 });

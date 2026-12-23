@@ -18,6 +18,8 @@ import { ExaminationsController } from './examinations.controller.js';
 import { PreliminaryResultsController } from './preliminary-results.controller.js';
 import { PreliminaryResultsService } from './preliminary-results.service.js';
 import { YearResultsService } from './year-results.service.js';
+import { AcademicProgressionService } from './academic-progression.service.js';
+import { AcademicProgressionController } from './academic-progression.controller.js';
 
 @Module({
   imports: [
@@ -27,7 +29,7 @@ import { YearResultsService } from './year-results.service.js';
     StaffModule,
     AttendanceModule,
   ],
-  controllers: [ExaminationsController, PreliminaryResultsController],
+  controllers: [ExaminationsController, PreliminaryResultsController, AcademicProgressionController],
   providers: [
     ExaminationSetupService,
     MarksWorkflowNotifierService,
@@ -41,6 +43,7 @@ import { YearResultsService } from './year-results.service.js';
     StudentReportCardService,
     ConsolidatedResultsService,
     PreliminaryResultsService,
+    AcademicProgressionService,
   ],
   exports: [
     MarksWorkflowNotifierService,
@@ -53,6 +56,7 @@ import { YearResultsService } from './year-results.service.js';
     MarksAuditAdjustmentService,
     StudentReportCardService,
     ConsolidatedResultsService,
+    AcademicProgressionService,
   ],
 })
 export class ExaminationsModule {}

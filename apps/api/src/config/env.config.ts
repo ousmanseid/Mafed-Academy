@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isProductionSafeHttpsUrl } from '../common/public-web-url.js';
 
 /**
  * MAFED Academy SMIS — Validated Environment Configuration
@@ -71,6 +72,9 @@ export const envSchema = z.object({
     ),
   IMAP_USER: z.string().optional().default(''),
   IMAP_PASS: z.string().optional().default(''),
+  IMAP_AUTO_SYNC: z.enum(['true', 'false']).optional().default('true'),
+  IMAP_SYNC_INTERVAL_MS: z.coerce.number().int().min(30000).optional().default(60000),
+  IMAP_ALLOW_INSECURE_PLAINTEXT: z.enum(['true', 'false']).optional().default('false'),
   // Background retry of emails that failed temporarily (server busy or unreachable).
   EMAIL_AUTO_RETRY: z.enum(['true', 'false']).optional().default('true'),
   EMAIL_RETRY_INTERVAL_MS: z.coerce.number().int().min(30000).optional().default(120000),
@@ -195,8 +199,14 @@ export const envSchema = z.object({
   if (!env.CLAMAV_ENABLED) {
     fail('CLAMAV_ENABLED', 'Malware scanning must be enabled in production.');
   }
-  if (/localhost|127\.0\.0\.1/i.test(env.API_BASE_URL) || /localhost|127\.0\.0\.1/i.test(env.WEB_BASE_URL)) {
-    fail('API_BASE_URL', 'Public HTTPS base URLs are required in production.');
+  if (!isProductionSafeHttpsUrl(env.API_BASE_URL)) {
+    fail('API_BASE_URL', 'A public HTTPS URL (non-localhost) is required for API_BASE_URL in production.');
+  }
+  if (!isProductionSafeHttpsUrl(env.WEB_BASE_URL)) {
+    fail('WEB_BASE_URL', 'A public HTTPS URL (non-localhost) is required for WEB_BASE_URL in production.');
+  }
+  if (env.PUBLIC_WEB_BASE_URL && !isProductionSafeHttpsUrl(env.PUBLIC_WEB_BASE_URL)) {
+    fail('PUBLIC_WEB_BASE_URL', 'A public HTTPS URL (non-localhost) is required for PUBLIC_WEB_BASE_URL in production.');
   }
 });
 

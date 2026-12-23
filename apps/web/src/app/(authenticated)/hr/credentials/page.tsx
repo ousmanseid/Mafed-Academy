@@ -70,11 +70,15 @@ export default function HrCredentialsPage() {
   };
 
   const handleVerify = async (credId: string) => {
+    if (submitting) return;
+    setSubmitting(true);
     try {
       await verifyCredential(credId, true);
       toast.success('Pedagogical credential verified and audited in PostgreSQL.');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to verify credential.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -264,6 +268,7 @@ export default function HrCredentialsPage() {
                       {cred.status === 'Pending Verification' ? (
                         <Button
                           onClick={() => handleVerify(cred.id)}
+                          disabled={submitting}
                           size="sm"
                           className="bg-[#0B1843] hover:bg-[#0B1843]/90 text-white text-xs font-bold cursor-pointer"
                         >

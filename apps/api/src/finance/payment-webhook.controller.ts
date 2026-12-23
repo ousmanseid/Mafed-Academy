@@ -521,6 +521,7 @@ export class PaymentWebhookController {
     return await this.prisma.reconciliationRecord.findMany({
       where: { status: 'Quarantined' },
       orderBy: { createdAt: 'desc' },
+      take: 200,
     });
   }
 }

@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { mean, rankCohort } from './academic-calculation.js';
+import { DEFAULT_PASSING_THRESHOLD, mean, rankCohort, resolveEffectivePassMark } from './academic-calculation.js';
 import { semesterForTerm } from '../academics/course-enrollment.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { GradeScaleService } from './grade-scale.service.js';
@@ -129,7 +129,10 @@ export class StudentReportCardService {
     const legacyEnrollment = enrollment as unknown as LegacyEnrollmentContext;
     const legacySection = legacyEnrollment.section;
 
-    const [exam, academicYear, grade, section] = await Promise.all([
+    const subjectRepository = this.prisma.subject;
+    const regRepo = (this.prisma as any).studentCourseRegistration;
+    const configRepo = (this.prisma as any).systemConfig;
+    const [exam, academicYear, grade, section, publishedResults, subjects, courseRegs, configRows] = await Promise.all([
       this.prisma.examination.findUnique({ where: { id: examinationId } }),
       legacySection?.academicYear ??
       this.prisma.academicYear?.findUnique({ where: { id: enrollment.academicYearId } }),
@@ -139,47 +142,52 @@ export class StudentReportCardService {
       (enrollment.sectionId
         ? this.prisma.section?.findUnique({ where: { id: enrollment.sectionId } })
         : Promise.resolve(null)),
+      // Fetch published results for this student strictly from current publications (P-8, TC-036)
+      this.prisma.publishedResult.findMany({
+        where: {
+          studentEnrollmentId,
+          resultPublication: {
+            examinationId,
+            isCurrent: true,
+          },
+        },
+      }),
+      subjectRepository && typeof subjectRepository.findMany === 'function'
+        ? subjectRepository.findMany({
+          select: { id: true, name: true, code: true },
+          take: 500,
+        })
+        : [],
+      (regRepo && typeof regRepo.findMany === 'function'
+        ? regRepo.findMany({
+          where: { studentEnrollmentId, status: { not: 'Dropped' } },
+          select: { subjectId: true, maxMarks: true },
+          take: 100,
+        })
+        : []) as Promise<Array<{ subjectId: string; maxMarks: any }>>,
+      (configRepo && typeof configRepo.findMany === 'function'
+        ? configRepo.findMany({
+          where: { key: { in: ['PASSING_SCORE_PERCENTAGE', 'academics.pass_mark'] } },
+          select: { key: true, valueJson: true },
+        })
+        : []) as Promise<any[]>,
     ]);
 
     if (!exam) {
       throw Errors.notFound(`Examination ${examinationId} not found.`);
     }
 
-    // Fetch published results for this student strictly from current publications (P-8, TC-036)
-    const publishedResults = await this.prisma.publishedResult.findMany({
-      where: {
-        studentEnrollmentId,
-        resultPublication: {
-          examinationId,
-          isCurrent: true,
-        },
-      },
-    });
-
-    const subjectRepository = this.prisma.subject;
-    const subjects =
-      subjectRepository && typeof subjectRepository.findMany === 'function'
-        ? await subjectRepository.findMany({
-            select: { id: true, name: true, code: true },
-            take: 500,
-          })
-        : [];
     const subjectById = new Map(subjects.map((subject) => [subject.id, subject]));
 
-    const regRepo = (this.prisma as any).studentCourseRegistration;
-    const courseRegs: Array<{ subjectId: string; maxMarks: any }> =
-      regRepo && typeof regRepo.findMany === 'function'
-        ? await regRepo.findMany({
-            where: { studentEnrollmentId, status: { not: 'Dropped' } },
-            select: { subjectId: true, maxMarks: true },
-            take: 100,
-          })
-        : [];
+
     const maxMarksBySubject = new Map(courseRegs.map((r) => [r.subjectId, Number(r.maxMarks || 100)]));
 
     if (publishedResults.length === 0) {
       throw Errors.notFound('No published results found for this student and examination.');
     }
+
+
+    const defaultPassThreshold = resolveEffectivePassMark(configRows) || DEFAULT_PASSING_THRESHOLD;
 
     // Map subject report entries
     const subjectEntries: SubjectReportEntry[] = [];
@@ -188,7 +196,7 @@ export class StudentReportCardService {
     for (const res of publishedResults) {
       const score = Number(res.finalScore);
       const customMax = maxMarksBySubject.get(res.subjectId) ?? 100;
-      const defaultPassing = Math.round((customMax * 0.5) * 100) / 100;
+      const defaultPassing = Math.round((customMax * (defaultPassThreshold / 100)) * 100) / 100;
       const evalResult = this.gradeScale.evaluateScore(score, defaultPassing, customMax);
       const legacyResult = res as unknown as LegacyPublishedResult;
       const subject = legacyResult.subject ?? subjectById.get(res.subjectId);
@@ -206,26 +214,29 @@ export class StudentReportCardService {
 
       scoreInputs.push({
         subjectId: res.subjectId,
+        subjectCode: subject?.code ?? undefined,
+        subjectName: subject?.name ?? undefined,
         score,
         maxScore: customMax,
+        passingMark: defaultPassing,
       });
     }
 
-    // Calculate numerical totals, percentage average, and promotion status
-    const summaryResult = this.gradeScale.calculateNumericalSummary(scoreInputs);
+    // Calculate numerical totals, percentage average, and unified pass/fail eligibility
+    const summaryResult = this.gradeScale.calculateNumericalSummary(scoreInputs, defaultPassThreshold);
     const examTermName = (exam as any).term?.name ?? '';
     const examSemester = examTermName ? semesterForTerm(examTermName) : null;
     const expectedCourseRegs =
       examSemester && regRepo && typeof regRepo.findMany === 'function'
         ? await regRepo.findMany({
-            where: {
-              studentEnrollmentId,
-              status: { not: 'Dropped' },
-              OR: [{ semester: examSemester }, { semester: 'Both' }],
-            },
-            select: { subjectId: true },
-            take: 100,
-          })
+          where: {
+            studentEnrollmentId,
+            status: { not: 'Dropped' },
+            OR: [{ semester: examSemester }, { semester: 'Both' }],
+          },
+          select: { subjectId: true },
+          take: 100,
+        })
         : courseRegs;
     const publishedSubjectIds = new Set(publishedResults.map((r) => r.subjectId));
     const requiredSubjectIds = expectedCourseRegs
@@ -316,16 +327,18 @@ export class StudentReportCardService {
       academicYearId && gradeId
         ? { academicYearId, gradeId, status: { in: ['Active', 'Repeating', 'Completed'] } }
         : { sectionId, status: { in: ['Active', 'Repeating'] } };
-    const peers = await this.prisma.studentEnrollment.findMany({
-      where: peerFilter,
-      select: { id: true },
-      take: 2000,
-    });
+    const [peers, exam] = await Promise.all([
+      this.prisma.studentEnrollment.findMany({
+        where: peerFilter,
+        select: { id: true },
+        take: 2000,
+      }),
+      this.prisma.examination.findUnique({ where: { id: examinationId }, select: { termId: true } }),
+    ]);
 
     // One query for the whole cohort instead of one sequential query per classmate (N+1).
     const peerIds = peers.map((peer) => peer.id);
     if (!peerIds.includes(studentEnrollmentId)) peerIds.push(studentEnrollmentId);
-    const exam = await this.prisma.examination.findUnique({ where: { id: examinationId }, select: { termId: true } });
     const term = exam?.termId ? await this.prisma.term.findUnique({ where: { id: exam.termId } }) : null;
     const semester = term ? semesterForTerm(term as any) : null;
     const [peerResults, registrations] = await Promise.all([
@@ -339,9 +352,9 @@ export class StudentReportCardService {
       }),
       semester
         ? this.prisma.studentCourseRegistration.findMany({
-            where: { studentEnrollmentId: { in: peerIds }, semester, status: { not: 'Dropped' } },
-            select: { studentEnrollmentId: true, subjectId: true },
-          })
+          where: { studentEnrollmentId: { in: peerIds }, semester, status: { not: 'Dropped' } },
+          select: { studentEnrollmentId: true, subjectId: true },
+        })
         : Promise.resolve([] as Array<{ studentEnrollmentId: string; subjectId: string }>),
     ]);
 

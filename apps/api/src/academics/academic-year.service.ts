@@ -94,27 +94,27 @@ export class AcademicYearService {
         },
       });
 
-      if (dto.autoCreateSemesters && (tx as any).term?.create) {
+      if (dto.autoCreateSemesters && (tx as any).term?.createMany) {
         const midpointMs = startDate.getTime() + Math.floor((endDate.getTime() - startDate.getTime()) / 2);
         const sem1End = new Date(midpointMs);
         const sem2Start = new Date(midpointMs + 24 * 60 * 60 * 1000);
-        await tx.term.create({
-          data: {
-            academicYearId: ay.id,
-            name: 'Semester 1',
-            sequenceNo: 1,
-            startDate,
-            endDate: sem1End > startDate ? sem1End : endDate,
-          },
-        });
-        await tx.term.create({
-          data: {
-            academicYearId: ay.id,
-            name: 'Semester 2',
-            sequenceNo: 2,
-            startDate: sem2Start < endDate ? sem2Start : sem1End,
-            endDate,
-          },
+        await tx.term.createMany({
+          data: [
+            {
+              academicYearId: ay.id,
+              name: 'Semester 1',
+              sequenceNo: 1,
+              startDate,
+              endDate: sem1End > startDate ? sem1End : endDate,
+            },
+            {
+              academicYearId: ay.id,
+              name: 'Semester 2',
+              sequenceNo: 2,
+              startDate: sem2Start < endDate ? sem2Start : sem1End,
+              endDate,
+            },
+          ],
         });
       }
 
@@ -279,9 +279,19 @@ export class AcademicYearService {
   }
 
   async createTerm(dto: CreateTermDto, actorUserId: string) {
-    const academicYear = await this.prisma.academicYear.findUnique({
-      where: { id: dto.academicYearId },
-    });
+    const [academicYear, existingSeq] = await Promise.all([
+      this.prisma.academicYear.findUnique({
+        where: { id: dto.academicYearId },
+      }),
+      this.prisma.term.findUnique({
+        where: {
+          academicYearId_sequenceNo: {
+            academicYearId: dto.academicYearId,
+            sequenceNo: dto.sequenceNo,
+          },
+        },
+      }),
+    ]);
 
     if (!academicYear) {
       throw Errors.notFound(`Academic year ${dto.academicYearId} not found.`);
@@ -301,14 +311,7 @@ export class AcademicYearService {
       throw Errors.validation('Term dates must fall within the academic year boundaries.');
     }
 
-    const existingSeq = await this.prisma.term.findUnique({
-      where: {
-        academicYearId_sequenceNo: {
-          academicYearId: dto.academicYearId,
-          sequenceNo: dto.sequenceNo,
-        },
-      },
-    });
+
 
     if (existingSeq) {
       throw Errors.conflict(

@@ -130,6 +130,7 @@ export default function HrEmployeesPage() {
   const [editMajor, setEditMajor] = useState('');
   const [editStatus, setEditStatus] = useState('Active');
   const [editDeptId, setEditDeptId] = useState('');
+  const [editQualifiedSubjectIds, setEditQualifiedSubjectIds] = useState<string[]>([]);
 
   useEffect(() => {
     if (departments.length > 0) {
@@ -256,9 +257,20 @@ export default function HrEmployeesPage() {
       setEditMajor(data.teachingMajor || '');
       setEditStatus(data.employmentStatus || 'Active');
       setEditDeptId(data.departmentId || '');
+      setEditQualifiedSubjectIds(
+        Array.isArray(data.qualifiedSubjectIds) ? data.qualifiedSubjectIds : [],
+      );
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to load employee profile.');
     }
+  };
+
+  const editDeptSubjects = subjects.filter((s) => !editDeptId || s.departmentId === editDeptId);
+
+  const toggleEditQualifiedSubject = (subjectId: string) => {
+    setEditQualifiedSubjectIds((prev) =>
+      prev.includes(subjectId) ? prev.filter((id) => id !== subjectId) : [...prev, subjectId],
+    );
   };
 
   const handleSaveDossier = async () => {
@@ -269,15 +281,21 @@ export default function HrEmployeesPage() {
     }
     setSubmitting(true);
     try {
+      const validQualifiedForDept = editQualifiedSubjectIds.filter((id) => {
+        if (!editDeptId) return true;
+        const subj = subjects.find((s) => s.id === id);
+        return !subj || subj.departmentId === editDeptId;
+      });
       await updateEmployeeDossier(dossier.id, {
         phone: editPhone,
         jobTitle: editJobTitle,
         teachingMajor: editMajor,
         employmentStatus: editStatus,
         departmentId: editDeptId || null,
+        qualifiedSubjectIds: validQualifiedForDept,
       });
       await openDossier(dossier.id);
-      toast.success(`Employee ${dossier.employeeCode} profile updated.`);
+      toast.success(`Employee ${dossier.employeeCode} profile & subject qualifications updated.`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to update employee.');
     } finally {
@@ -628,8 +646,23 @@ export default function HrEmployeesPage() {
             </div>
             <div>
               <label className="block font-bold text-slate-700 mb-1">Department</label>
-              <select value={editDeptId} onChange={(e) => setEditDeptId(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-xs">
-                <option value="">Unassigned</option>
+              <select
+                value={editDeptId}
+                onChange={(e) => {
+                  const nextDept = e.target.value;
+                  setEditDeptId(nextDept);
+                  if (nextDept) {
+                    setEditQualifiedSubjectIds((prev) =>
+                      prev.filter((id) => {
+                        const subj = subjects.find((s) => s.id === id);
+                        return subj?.departmentId === nextDept;
+                      }),
+                    );
+                  }
+                }}
+                className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-xs"
+              >
+                <option value="">Unassigned (Cross-Department Eligible)</option>
                 {departments.map((d) => (
                   <option key={d.id} value={d.id}>{d.name}</option>
                 ))}
@@ -650,6 +683,58 @@ export default function HrEmployeesPage() {
               </Button>
             </div>
           </div>
+
+          {editDeptSubjects.length > 0 && (
+            <div className="bg-slate-50 p-4 rounded-2xl border border-slate-100 space-y-2 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <strong className="text-slate-800 block">
+                    Authorized Qualified Subjects (Department Head Assignment Scope)
+                  </strong>
+                  <span className="text-[11px] text-slate-500">
+                    Select one or more subjects in the assigned department that this teacher is qualified to teach across Grades 9–12.
+                  </span>
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditQualifiedSubjectIds(editDeptSubjects.map((s) => s.id))}
+                    className="text-[11px] font-bold text-[#0B1843] hover:underline"
+                  >
+                    Select All ({editDeptSubjects.length})
+                  </button>
+                  {editQualifiedSubjectIds.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setEditQualifiedSubjectIds([])}
+                      className="text-[11px] font-bold text-slate-500 hover:underline"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {editDeptSubjects.map((subj) => {
+                  const checked = editQualifiedSubjectIds.includes(subj.id);
+                  return (
+                    <button
+                      type="button"
+                      key={subj.id}
+                      onClick={() => toggleEditQualifiedSubject(subj.id)}
+                      className={`px-3 py-1 rounded-full text-[11px] font-bold border transition-colors ${
+                        checked
+                          ? 'bg-[#0B1843] text-white border-[#0B1843]'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {subj.name} ({subj.code})
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
             <div className="p-3.5 rounded-2xl border border-slate-200 space-y-1.5">

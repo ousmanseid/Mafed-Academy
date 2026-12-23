@@ -40,20 +40,22 @@ export class TimetableClashValidator {
       excludeSlotId,
     } = candidate;
 
-    // 1. Check Teacher Conflict (TC-021)
-    const teacherClash = await this.prisma.timetableSlot.findFirst({
-      where: {
-        timetableId,
-        teacherEmployeeId,
-        dayOfWeek,
-        periodNo,
-        id: excludeSlotId ? { not: excludeSlotId } : undefined,
-      },
-      include: {
-        section: true,
-        subject: true,
-      },
-    });
+    const whereExclude = excludeSlotId ? { not: excludeSlotId } : undefined;
+    // Run all three IC-05 conflict checks concurrently with narrow projections.
+    const [teacherClash, classroomClash, sectionClash] = await Promise.all([
+      this.prisma.timetableSlot.findFirst({
+        where: { timetableId, teacherEmployeeId, dayOfWeek, periodNo, id: whereExclude },
+        select: { section: { select: { name: true } }, subject: { select: { name: true } } },
+      }),
+      this.prisma.timetableSlot.findFirst({
+        where: { timetableId, classroomId, dayOfWeek, periodNo, id: whereExclude },
+        select: { classroom: { select: { roomCode: true } }, section: { select: { name: true } } },
+      }),
+      this.prisma.timetableSlot.findFirst({
+        where: { timetableId, sectionId, dayOfWeek, periodNo, id: whereExclude },
+        select: { section: { select: { name: true } }, subject: { select: { name: true } } },
+      }),
+    ]);
 
     if (teacherClash) {
       throw Errors.conflict(
@@ -62,42 +64,12 @@ export class TimetableClashValidator {
       );
     }
 
-    // 2. Check Classroom Conflict (TC-022)
-    const classroomClash = await this.prisma.timetableSlot.findFirst({
-      where: {
-        timetableId,
-        classroomId,
-        dayOfWeek,
-        periodNo,
-        id: excludeSlotId ? { not: excludeSlotId } : undefined,
-      },
-      include: {
-        classroom: true,
-        section: true,
-      },
-    });
-
     if (classroomClash) {
       throw Errors.conflict(
         `Classroom '${classroomClash.classroom.roomCode}' is already occupied by Section '${classroomClash.section.name}' on Day ${dayOfWeek}, Period ${periodNo} (IC-05, TC-022).`,
         'CLASSROOM_DOUBLE_BOOKED',
       );
     }
-
-    // 3. Check Section Conflict (TC-023)
-    const sectionClash = await this.prisma.timetableSlot.findFirst({
-      where: {
-        timetableId,
-        sectionId,
-        dayOfWeek,
-        periodNo,
-        id: excludeSlotId ? { not: excludeSlotId } : undefined,
-      },
-      include: {
-        section: true,
-        subject: true,
-      },
-    });
 
     if (sectionClash) {
       throw Errors.conflict(

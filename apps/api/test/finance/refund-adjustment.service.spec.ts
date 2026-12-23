@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { RefundAdjustmentService } from '../../src/finance/refund-adjustment.service.js';
 import { Prisma } from '@prisma/client';
 import { invoiceFigures } from '../../src/finance/invoice-builder.js';
+import { executeRawMock, savedPeriods } from './saved-periods.js';
 
 const PAY = '00000000-0000-4000-8000-0000000000a1';
 const REF = '00000000-0000-4000-8000-0000000000b1';
@@ -17,7 +18,7 @@ describe('RefundAdjustmentService (BR-024, BR-025, SC-06, SC-29, TC-046)', () =>
     mockPrisma = {
       $transaction: vi.fn(async (cb) => cb(mockPrisma)),
       $queryRaw: vi.fn().mockResolvedValue([]),
-      $executeRaw: vi.fn().mockResolvedValue(1),
+      $executeRaw: executeRawMock(),
       notification: { createMany: vi.fn().mockResolvedValue({ count: 1 }) },
       payment: {
         findUnique: vi.fn(),
@@ -208,14 +209,10 @@ describe('RefundAdjustmentService (BR-024, BR-025, SC-06, SC-29, TC-046)', () =>
           { paymentId: '00000000-0000-4000-8000-0000000000a2', obligationId: '00000000-0000-4000-8000-0000000000d1', amount: new Prisma.Decimal('-100.00'), allocatedByUserId: 'director-2' },
         ],
       });
-      expect(mockPrisma.monthlyObligation.update).toHaveBeenCalledWith({
-        where: { id: '00000000-0000-4000-8000-0000000000d2' },
-        data: { amountAllocated: new Prisma.Decimal('0.00'), status: 'Unpaid' },
-      });
-      expect(mockPrisma.monthlyObligation.update).toHaveBeenCalledWith({
-        where: { id: '00000000-0000-4000-8000-0000000000d1' },
-        data: { amountAllocated: new Prisma.Decimal('500.00'), status: 'PartiallyPaid' },
-      });
+      expect(savedPeriods(mockPrisma.$executeRaw)).toEqual([
+        { id: '00000000-0000-4000-8000-0000000000d2', amountAllocated: '0.00', status: 'Unpaid' },
+        { id: '00000000-0000-4000-8000-0000000000d1', amountAllocated: '500.00', status: 'PartiallyPaid' },
+      ]);
       // A partial refund keeps the payment's status; the invoice is no longer Paid.
       expect(mockPrisma.payment.update).not.toHaveBeenCalled();
       expect(mockPrisma.invoice.update).toHaveBeenCalledWith({ where: { id: '00000000-0000-4000-8000-0000000000c1' }, data: { status: 'PartiallyPaid' } });
@@ -348,6 +345,8 @@ describe('RefundAdjustmentService (BR-024, BR-025, SC-06, SC-29, TC-046)', () =>
       expect(update[1]).toBe('No bank evidence attached');
       // A rejection reverses nothing.
       expect(mockPrisma.paymentAllocation.createMany).not.toHaveBeenCalled();
+      // Sent after the response (best effort).
+      await vi.waitFor(() => expect(mockRealtime.pushNotifications).toHaveBeenCalled());
       expect(mockPrisma.notification.createMany).toHaveBeenCalledWith({
         data: [expect.objectContaining({ recipientUserId: 'accountant-1', category: 'Finance', title: 'Refund rejected' })],
       });
@@ -366,6 +365,7 @@ describe('RefundAdjustmentService (BR-024, BR-025, SC-06, SC-29, TC-046)', () =>
       await service.requestRefund({ paymentId: PAY, amountEtb: 250.5, reason: 'Paid twice for the same month' }, 'accountant-1');
       expect(mockPrisma.$queryRaw.mock.calls[0][0].join('?')).toMatch(/FROM payment WHERE id = \?::uuid FOR UPDATE/);
       expect(mockPrisma.$queryRaw.mock.calls[1][0].join('?')).toMatch(/ro\.code = 'ACT-03'/);
+      await vi.waitFor(() => expect(mockPrisma.notification.createMany).toHaveBeenCalled());
       const sent = mockPrisma.notification.createMany.mock.calls[0][0].data;
       expect(sent.map((n: any) => n.recipientUserId)).toEqual(['director-a', 'director-b']);
       expect(sent[0].body).toContain('250.50 ETB');

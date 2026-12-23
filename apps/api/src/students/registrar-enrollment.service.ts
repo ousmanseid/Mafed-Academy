@@ -68,13 +68,28 @@ export class RegistrarEnrollmentService {
       );
     }
 
+    // Read together with the fee check below; judged in order after it.
+    const currentYear = new Date().getFullYear();
+    const reads = Promise.all([
+      this.prisma.student.findUnique({
+        where: { personId: application.applicantPersonId },
+      }),
+      this.prisma.student.count({
+        where: {
+          studentCode: {
+            startsWith: `MAFED/${currentYear}/`,
+          },
+        },
+      }),
+      this.prisma.grade.findUnique({ where: { id: gradeId } }),
+    ]);
+    reads.catch(() => undefined);
+
     // Finance gates 1 and 2 (C-21), the same rule as the Registrar desk: no student without paid admission fees.
     await assertAdmissionFeesCleared(this.prisma, application);
 
     // Check if student already enrolled for this person (IC-01)
-    const existingStudent = await this.prisma.student.findUnique({
-      where: { personId: application.applicantPersonId },
-    });
+    const [existingStudent, countStudentsThisYear, grade] = await reads;
 
     if (existingStudent) {
       throw Errors.conflict(
@@ -84,18 +99,9 @@ export class RegistrarEnrollmentService {
     }
 
     // Generate atomic permanent student code: MAFED/YYYY/SEQ (IC-01)
-    const currentYear = new Date().getFullYear();
-    const countStudentsThisYear = await this.prisma.student.count({
-      where: {
-        studentCode: {
-          startsWith: `MAFED/${currentYear}/`,
-        },
-      },
-    });
     const seq = String(countStudentsThisYear + 1).padStart(4, '0');
     const studentCode = `MAFED/${currentYear}/${seq}`;
 
-    const grade = await this.prisma.grade.findUnique({ where: { id: gradeId } });
     if (!grade) {
       throw Errors.notFound(`Grade ${gradeId} not found.`);
     }

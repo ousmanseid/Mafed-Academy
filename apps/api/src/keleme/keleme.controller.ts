@@ -1034,7 +1034,7 @@ export class KelemeController {
   @RequireActor(ActorCode.ACT_01, ActorCode.ACT_03)
   async getAiConfig() {
     const config = await this.llmAdapter.getEffectiveConfig();
-    const health = await this.llmAdapter.probeProviderHealth(2000);
+    const health = await this.llmAdapter.probeProviderHealth(2000, config);
     return { config, health };
   }
 
@@ -1054,24 +1054,30 @@ export class KelemeController {
       throw new BadRequestException('Dynamic configuration service unavailable.');
     }
 
+    const systemConfig = this.systemConfig;
     const beforeConfig = await this.llmAdapter.getEffectiveConfig();
+    // Every value is validated first, then the independent settings are saved together.
+    const changes: Array<() => Promise<void>> = [];
+    const save = (key: string, value: unknown, note: string) => {
+      changes.push(() => systemConfig.set(key, value, session.personId, note));
+    };
 
     if (dto.provider !== undefined) {
       const allowed = ['local_ollama', 'google_gemini', 'openai_compatible'];
       if (!allowed.includes(dto.provider)) {
         throw new BadRequestException(`Invalid AI provider '${dto.provider}'. Permitted: ${allowed.join(', ')}`);
       }
-      await this.systemConfig.set('keleme.provider', dto.provider, session.personId, 'Keleme AI provider updated');
+      save('keleme.provider', dto.provider, 'Keleme AI provider updated');
     }
 
     if (dto.enabled !== undefined) {
-      await this.systemConfig.set('keleme.enabled', Boolean(dto.enabled), session.personId, 'Keleme AI enabled state updated');
+      save('keleme.enabled', Boolean(dto.enabled), 'Keleme AI enabled state updated');
     }
 
     if (dto.model !== undefined) {
       const cleanModel = dto.model.trim();
       if (!cleanModel) throw new BadRequestException('Model name cannot be empty.');
-      await this.systemConfig.set('keleme.model', cleanModel, session.personId, 'Keleme AI model updated');
+      save('keleme.model', cleanModel, 'Keleme AI model updated');
     }
 
     if (dto.localEndpoint !== undefined) {
@@ -1084,7 +1090,7 @@ export class KelemeController {
       } catch {
         throw new BadRequestException('localEndpoint must be a valid http(s) URL.');
       }
-      await this.systemConfig.set('keleme.local_endpoint', cleanEndpoint, session.personId, 'Keleme Ollama endpoint updated');
+      save('keleme.local_endpoint', cleanEndpoint, 'Keleme Ollama endpoint updated');
     }
 
     if (dto.openaiBaseUrl !== undefined && dto.openaiBaseUrl.trim()) {
@@ -1097,7 +1103,7 @@ export class KelemeController {
       } catch {
         throw new BadRequestException('openaiBaseUrl must be a valid http(s) URL.');
       }
-      await this.systemConfig.set('keleme.openai_base_url', cleanBase, session.personId, 'Keleme OpenAI-compatible base URL updated');
+      save('keleme.openai_base_url', cleanBase, 'Keleme OpenAI-compatible base URL updated');
     }
 
     if (dto.retentionDays !== undefined) {
@@ -1105,8 +1111,9 @@ export class KelemeController {
       if (!Number.isFinite(days) || days < 1 || days > 3650) {
         throw new BadRequestException('retentionDays must be between 1 and 3650.');
       }
-      await this.systemConfig.set('keleme.retention_days', days, session.personId, 'Keleme conversation retention policy updated');
+      save('keleme.retention_days', days, 'Keleme conversation retention policy updated');
     }
+    await Promise.all(changes.map((change) => change()));
 
     const updatedConfig = await this.llmAdapter.getEffectiveConfig();
 
@@ -1133,7 +1140,7 @@ export class KelemeController {
       });
     }
 
-    const health = await this.llmAdapter.probeProviderHealth(2500);
+    const health = await this.llmAdapter.probeProviderHealth(2500, updatedConfig);
     return { config: updatedConfig, health };
   }
 

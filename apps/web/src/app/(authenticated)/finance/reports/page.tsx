@@ -6,7 +6,7 @@ import { ArrowLeft, Download, Printer, RefreshCw } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import {
-  billingGet,
+  billingGet, billingReference,
   ETB,
   INVOICE_KIND_LABEL,
   type BillingReference,
@@ -115,7 +115,7 @@ export default function FinancialReportsPage() {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    billingGet<BillingReference>('reference')
+    billingReference()
       .then((r) => {
         setRef(r);
         setYearId(r.academicYears.find((y) => y.isCurrent)?.id ?? r.academicYears[0]?.id ?? '');
@@ -140,7 +140,7 @@ export default function FinancialReportsPage() {
     void load();
   }, [load]);
 
-  useRealtimeSync(['finance', 'director'], () => void load());
+  useRealtimeSync(['finance'], () => void load());
 
   const yearName = ref?.academicYears.find((y) => y.id === yearId)?.name ?? '';
 

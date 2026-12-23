@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import { showThenRefresh } from '@/lib/client-cache';
 import { CheckCircle2, MessageSquareWarning, RefreshCw, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
@@ -46,13 +47,14 @@ export function ResultComplaintsPanel({ onMarksChanged }: { onMarksChanged?: () 
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
-    try {
-      const res = await fetch('/api/v1/results/complaints/teacher', { credentials: 'include', cache: 'no-store' });
-      const json = await res.json().catch(() => null);
-      if (res.ok && json?.success !== false) setItems((json?.data ?? json ?? []) as TeacherComplaint[]);
-    } catch {
-      // Offline or the server is unreachable: keep the last list; the next realtime event or visit retries.
-    }
+    // Offline or the server is unreachable: keep the last list; the next realtime event or visit retries.
+    await showThenRefresh<any>(
+      '/api/v1/results/complaints/teacher',
+      (json) => {
+        if (json?.success !== false) setItems((json?.data ?? json ?? []) as TeacherComplaint[]);
+      },
+      { fresh: true },
+    );
   }, []);
 
   useEffect(() => {

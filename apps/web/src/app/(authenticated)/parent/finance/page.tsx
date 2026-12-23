@@ -133,7 +133,7 @@ export default function ParentFinancePage() {
       />
 
       {activeWard.studentId && (
-        <FeeInvoicesPanel studentId={activeWard.studentId} payerLabel={activeWard.fullName} />
+        <FeeInvoicesPanel key={activeWard.studentId} studentId={activeWard.studentId} payerLabel={activeWard.fullName} />
       )}
 
       {/* 3 Summary Financial Cards */}

@@ -428,14 +428,20 @@ export class IamService {
     }
 
     const cleanEmail = email.trim().toLowerCase();
-    const existingEmail = await this.prisma.userAccount.findFirst({
-      where: {
-        OR: [
-          { email: { equals: cleanEmail, mode: 'insensitive' } },
-          { person: { primaryEmail: { equals: cleanEmail, mode: 'insensitive' } } },
-        ],
-      },
-    });
+    const shouldCreateEmployee = STAFF_EMPLOYEE_ROLES.has(roleCode);
+    const [existingEmail, requestedUsername, role, employeeCode] = await Promise.all([
+      this.prisma.userAccount.findFirst({
+        where: {
+          OR: [
+            { email: { equals: cleanEmail, mode: 'insensitive' } },
+            { person: { primaryEmail: { equals: cleanEmail, mode: 'insensitive' } } },
+          ],
+        },
+      }),
+      this.ensureUniqueUsername(parsed.data.username || this.sanitizeUsernameBase(fullName)),
+      this.prisma.role.findUnique({ where: { code: roleCode } }),
+      shouldCreateEmployee ? this.generateNextEmployeeCode() : null,
+    ]);
     if (existingEmail) {
       throw Errors.conflict(
         `An account with email '${cleanEmail}' already exists.`,
@@ -443,11 +449,6 @@ export class IamService {
       );
     }
 
-    const requestedUsername = parsed.data.username
-      ? await this.ensureUniqueUsername(parsed.data.username)
-      : await this.ensureUniqueUsername(this.sanitizeUsernameBase(fullName));
-
-    const role = await this.prisma.role.findUnique({ where: { code: roleCode } });
     if (!role) {
       throw Errors.notFound(`Institutional role '${roleCode}' is not configured.`);
     }
@@ -459,8 +460,6 @@ export class IamService {
     const { rawToken, tokenHash, expiresAt } = this.accountService.generateSecureToken(48);
     // Unusable non-Argon2 hash sentinel ensures PendingActivation accounts cannot log in before activation
     const unactivatedSentinel = `$pending_activation$${randomBytes(24).toString('hex')}`;
-    const shouldCreateEmployee = STAFF_EMPLOYEE_ROLES.has(roleCode);
-    const employeeCode = shouldCreateEmployee ? await this.generateNextEmployeeCode() : null;
 
     const created = await this.prisma.$transaction(async (tx) => {
       const person = await tx.person.create({
@@ -642,18 +641,21 @@ export class IamService {
     }
 
     const cleanEmail = body.email ? body.email.trim().toLowerCase() : existing.email;
-    if (cleanEmail && cleanEmail !== existing.email) {
-      const collision = await this.prisma.userAccount.findFirst({
-        where: { id: { not: userId }, email: { equals: cleanEmail, mode: 'insensitive' } },
-      });
-      if (collision) {
-        throw Errors.conflict(`Email '${cleanEmail}' is already assigned to another account.`);
-      }
+    const roleChanges = Boolean(body.roleCode && body.roleCode !== currentRoleCode);
+    const [collision, foundRole] = await Promise.all([
+      cleanEmail && cleanEmail !== existing.email
+        ? this.prisma.userAccount.findFirst({
+          where: { id: { not: userId }, email: { equals: cleanEmail, mode: 'insensitive' } },
+        })
+        : null,
+      roleChanges ? this.prisma.role.findUnique({ where: { code: body.roleCode } }) : null,
+    ]);
+    if (collision) {
+      throw Errors.conflict(`Email '${cleanEmail}' is already assigned to another account.`);
     }
 
     let nextRoleRecord: { id: string; code: string; name: string } | null = null;
-    if (body.roleCode && body.roleCode !== currentRoleCode) {
-      const foundRole = await this.prisma.role.findUnique({ where: { code: body.roleCode } });
+    if (roleChanges) {
       if (!foundRole) {
         throw Errors.notFound(`Target role '${body.roleCode}' not found.`);
       }
@@ -752,6 +754,49 @@ export class IamService {
     if (body.status === 'Active') {
       this.rateLimiter.resetFailedLogins(existing.username);
       if (existing.email) this.rateLimiter.resetFailedLogins(existing.email);
+    }
+
+    const fullName = `${body.fullName?.trim() || `${existing.person?.firstName ?? ''} ${existing.person?.lastName ?? ''}`.trim() || existing.username}`;
+    if (body.status && body.status !== existing.status && ['Suspended', 'Active', 'Archived'].includes(body.status)) {
+      const notifyEmail = (cleanEmail || existing.email || existing.person?.primaryEmail || '').trim();
+      if (notifyEmail && typeof this.mailer?.sendAccountStatusChangedEmail === 'function') {
+        void this.mailer
+          .sendAccountStatusChangedEmail({
+            toEmail: notifyEmail,
+            fullName,
+            username: existing.username,
+            status: body.status as 'Suspended' | 'Active' | 'Archived',
+            reason: body.reason,
+          })
+          .catch(() => undefined);
+      }
+    }
+    if (
+      cleanEmail &&
+      existing.email &&
+      cleanEmail.toLowerCase() !== existing.email.toLowerCase() &&
+      typeof this.mailer?.sendEmailAddressChangeNotice === 'function'
+    ) {
+      void this.mailer
+        .sendEmailAddressChangeNotice({
+          toEmail: existing.email,
+          fullName,
+          username: existing.username,
+          oldEmail: existing.email,
+          newEmail: cleanEmail,
+          copyFor: 'old',
+        })
+        .catch(() => undefined);
+      void this.mailer
+        .sendEmailAddressChangeNotice({
+          toEmail: cleanEmail,
+          fullName,
+          username: existing.username,
+          oldEmail: existing.email,
+          newEmail: cleanEmail,
+          copyFor: 'new',
+        })
+        .catch(() => undefined);
     }
 
     return { success: true };
@@ -855,7 +900,6 @@ export class IamService {
     userId: string,
     caller: { userId: string; actorCode: string; ipAddress?: string; userAgent?: string },
   ) {
-    await this.assertMayManageUser(caller.actorCode, userId);
     const user = await this.prisma.userAccount.findUnique({
       where: { id: userId },
       include: {
@@ -863,6 +907,8 @@ export class IamService {
         userRoles: { where: { revokedAt: null }, include: { role: true } },
       },
     });
+    // Same rule as assertMayManageUser, on the roles just read (checked before anything about the account is reported).
+    assertCallerMayManage(caller.actorCode, (user?.userRoles ?? []).map((r) => r.role?.code));
     if (!user) throw Errors.notFound('User account not found.');
     if (user.status === 'Suspended' || user.status === 'Archived') {
       throw Errors.illegalState(
@@ -876,41 +922,22 @@ export class IamService {
       throw Errors.validation('Account has no email address configured for recovery delivery.');
     }
 
-    const purpose: 'Activation' | 'Recovery' =
-      user.status === 'PendingActivation' || user.status === 'Invited' ? 'Activation' : 'Recovery';
-    const { rawToken, tokenHash, expiresAt } = this.accountService.generateSecureToken(24);
+    const isPending =
+      user.status === 'PendingActivation' ||
+      user.status === 'Invited' ||
+      (!user.activatedAt && Boolean(user.mustChangePassword));
+    const purpose: 'Activation' | 'Recovery' = isPending ? 'Activation' : 'Recovery';
+    const { rawToken, tokenHash, expiresAt } = this.accountService.generateSecureToken(isPending ? 72 : 24);
 
-    await this.prisma.$transaction(async (tx) => {
-      await tx.activationToken.updateMany({
-        where: { userId, consumedAt: null },
-        data: { consumedAt: new Date() },
-      });
-      await tx.activationToken.create({
-        data: {
-          userId,
-          purpose,
-          tokenHash,
-          channel: 'Email',
-          expiresAt,
-        },
-      });
-      await this.audit.log(
-        {
-          entityType: 'UserAccount',
-          entityId: userId,
-          eventCategory: 'IAM',
-          action: 'PASSWORD_RECOVERY_ISSUED',
-          actorUserId: caller.userId,
-          actorCode: caller.actorCode,
-          ipAddress: caller.ipAddress,
-          userAgent: caller.userAgent,
-          afterState: { username: user.username, purpose, expiresAt: expiresAt.toISOString() },
-        },
-        tx,
-      );
+    const createdToken = await this.prisma.activationToken.create({
+      data: {
+        userId,
+        purpose,
+        tokenHash,
+        channel: 'Email',
+        expiresAt,
+      },
     });
-
-    await this.sessionService.revokeAllUserSessions(userId, 'PasswordRecoveryIssued');
 
     const fullName =
       `${user.person?.firstName ?? ''} ${user.person?.lastName ?? ''}`.trim() || user.username;
@@ -926,6 +953,45 @@ export class IamService {
       purpose,
     });
 
+    if (emailResult.sent) {
+      // Retire only prior tokens of the same purpose so issuing Recovery never destroys a live Activation link,
+      // and never invalidate prior tokens if SMTP fails.
+      await Promise.all([
+        this.prisma.activationToken.updateMany({
+          where: {
+            userId,
+            purpose,
+            consumedAt: null,
+            ...(createdToken?.id ? { id: { not: createdToken.id } } : {}),
+          },
+          data: { consumedAt: new Date() },
+        }),
+        purpose === 'Recovery' ? this.sessionService.revokeAllUserSessions(userId, 'PasswordRecoveryIssued') : null,
+      ]);
+    } else if (createdToken?.id) {
+      await this.prisma.activationToken
+        .update({ where: { id: createdToken.id }, data: { consumedAt: new Date() } })
+        .catch(() => undefined);
+    }
+
+    await this.audit.log({
+      entityType: 'UserAccount',
+      entityId: userId,
+      eventCategory: 'IAM',
+      action: 'PASSWORD_RECOVERY_ISSUED',
+      actorUserId: caller.userId,
+      actorCode: caller.actorCode,
+      ipAddress: caller.ipAddress,
+      userAgent: caller.userAgent,
+      afterState: {
+        username: user.username,
+        purpose,
+        expiresAt: expiresAt.toISOString(),
+        emailSent: emailResult.sent,
+        emailStatus: emailResult.status,
+      },
+    });
+
     return {
       success: true,
       purpose,
@@ -936,13 +1002,11 @@ export class IamService {
   }
 
   async getActorHistory(userId: string) {
-    const user = await this.prisma.userAccount.findUnique({
-      where: { id: userId },
-      select: { id: true, username: true },
-    });
-    if (!user) throw Errors.notFound('Actor account not found.');
-
-    const [auditEntries, loginAttempts] = await Promise.all([
+    const [user, auditEntries, loginAttempts] = await Promise.all([
+      this.prisma.userAccount.findUnique({
+        where: { id: userId },
+        select: { id: true, username: true },
+      }),
       this.prisma.auditLog.findMany({
         where: {
           OR: [{ actorUserId: userId }, { targetId: userId }],
@@ -956,6 +1020,7 @@ export class IamService {
         take: 50,
       }),
     ]);
+    if (!user) throw Errors.notFound('Actor account not found.');
 
     return {
       actor: user,
@@ -1036,10 +1101,15 @@ export class IamService {
     permissionCodes: string[],
     caller: { userId: string; actorCode: string; ipAddress?: string },
   ) {
-    const role = await this.prisma.role.findUnique({
-      where: { code: roleCode },
-      include: { rolePermissions: { include: { permission: true } } },
-    });
+    const [role, validPermissions] = await Promise.all([
+      this.prisma.role.findUnique({
+        where: { code: roleCode },
+        include: { rolePermissions: { include: { permission: true } } },
+      }),
+      this.prisma.permission.findMany({
+        where: { code: { in: permissionCodes } },
+      }),
+    ]);
     if (!role) throw Errors.notFound(`Role '${roleCode}' not found.`);
 
     if (roleCode === ActorCode.ACT_01) {
@@ -1052,9 +1122,6 @@ export class IamService {
       }
     }
 
-    const validPermissions = await this.prisma.permission.findMany({
-      where: { code: { in: permissionCodes } },
-    });
     const prevCodes = role.rolePermissions.map((rp) => rp.permission.code);
 
     await this.prisma.$transaction(async (tx) => {
@@ -1218,9 +1285,11 @@ export class IamService {
     userId: string,
     caller: { userId: string; actorCode: string; ipAddress?: string },
   ) {
+    const mayManage = this.assertMayManageUser(caller.actorCode, userId);
+    mayManage.catch(() => undefined); // reported below, after "not found"
     const user = await this.prisma.userAccount.findUnique({ where: { id: userId } });
     if (!user) throw Errors.notFound('User account not found.');
-    await this.assertMayManageUser(caller.actorCode, userId);
+    await mayManage;
 
     await this.prisma.userAccount.update({
       where: { id: userId },

@@ -68,7 +68,7 @@ export default function HrOfficerConsolePage() {
         actions={
           <Button
             variant="outline"
-            onClick={() => void refresh()}
+            onClick={() => void refresh(true)}
             className="text-xs font-bold rounded-xl gap-2 self-start sm:self-center"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />

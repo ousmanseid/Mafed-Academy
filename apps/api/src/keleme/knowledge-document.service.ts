@@ -370,9 +370,7 @@ export class KnowledgeDocumentService {
         select: { id: true },
         take: 25,
       });
-      for (const prior of priorApproved) {
-        await this.supersedeDocument(prior.id, documentId);
-      }
+      await Promise.all(priorApproved.map((prior) => this.supersedeDocument(prior.id, documentId)));
     }
 
     const updated = await this.prisma.aiKnowledgeDocument.update({

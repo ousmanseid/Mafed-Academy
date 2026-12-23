@@ -6,7 +6,7 @@ import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
-import { billingGet, billingPost, ETB, type BillingReference, type InvoiceRow, type Tariff, type TariffHistoryEntry } from './billing-client';
+import { billingGet, billingReference, billingPost, ETB, type BillingReference, type InvoiceRow, type Tariff, type TariffHistoryEntry } from './billing-client';
 import { PostFeeCard } from './post-fee-card';
 import { FeeIntegrityCard } from './fee-integrity-card';
 import { toast } from '@/lib/toast';
@@ -148,7 +148,7 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
   // re-ran and every visit fetched the tariffs twice.
   useEffect(() => {
     let cancelled = false;
-    billingGet<BillingReference>('reference')
+    billingReference()
       .then((r) => {
         if (cancelled) return;
         setRef(r);
@@ -191,7 +191,7 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
       await fn();
       // Keyed by the action, so a more detailed follow-up message for the same action replaces this one.
       toast.success(ok, { id: `tariff-${key}` });
-      await load();
+      void load(); // confirmed by the server: close the dialog now, the list reloads behind it
       return true;
     } catch (e: any) {
       toast.error(e.message);
@@ -310,7 +310,7 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
     const text =
       d?.status === 'done'
         ? `${t.name} published. ${d.invoicesCreated ?? 0} student invoice(s) issued now; ${d.alreadyInvoiced ?? 0} student(s) already had these fees` +
-          `${d.failed ? `; ${d.failed} could not be billed yet and are retried automatically` : ''}. Applicants see the admission fees at once.`
+        `${d.failed ? `; ${d.failed} could not be billed yet and are retried automatically` : ''}. Applicants see the admission fees at once.`
         : d?.status === 'scheduled'
           ? `${t.name} published. It takes effect on ${day(t.effectiveFrom)}; students are billed automatically from that date.`
           : d?.status === 'running'
@@ -729,9 +729,8 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
                   <span className="font-mono text-slate-400">{String(h.at).slice(0, 16).replace('T', ' ')}</span> ·{' '}
                   <strong className="text-slate-800">{HISTORY_LABEL[h.action] ?? h.action}</strong>
                   {h.fee
-                    ? ` (${h.fee.category}${h.fee.description ? `: ${h.fee.description}` : ''}${h.fee.amountEtb != null ? `, ${ETB(Number(h.fee.amountEtb))}` : ''}${
-                        h.fee.dueDate ? `, due ${h.fee.dueDate}` : ''
-                      })`
+                    ? ` (${h.fee.category}${h.fee.description ? `: ${h.fee.description}` : ''}${h.fee.amountEtb != null ? `, ${ETB(Number(h.fee.amountEtb))}` : ''}${h.fee.dueDate ? `, due ${h.fee.dueDate}` : ''
+                    })`
                     : ''}
                   {h.by ? ` · by ${h.by}` : ''}
                   {h.reason ? ` · "${h.reason}"` : ''}
@@ -894,53 +893,53 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
                         </td>
                       </tr>
                     ) : (
-                    <tr key={i.id}>
-                      <td className="py-2 px-3 font-semibold text-slate-800">
-                        {i.category}
-                        {i.description ? `: ${i.description}` : ''}
-                        {i.admissionOnly && (
-                          <span className="ml-2 text-[10px] font-normal text-slate-400">new applicants only</span>
-                        )}
-                        {t.duplicateFeeItemIds?.includes(i.id) && (
-                          <span className="ml-2 text-[10px] font-semibold text-amber-700">Repeated · not billed</span>
-                        )}
-                      </td>
-                      <td className="py-2 px-3">{i.grade ?? 'All grades'}</td>
-                      <td className="py-2 px-3">{i.isRecurringPeriodized ? `Every period (${t.periodCount}×)` : 'Once'}</td>
-                      <td className="py-2 px-3 text-right font-mono">{ETB(i.amountEtb)}</td>
-                      <td className="py-2 px-3 text-right font-mono font-semibold text-slate-900">{ETB(i.annualAmountEtb)}</td>
-                      <td className="py-2 px-3">{i.dueDate ? day(i.dueDate) : <span className="text-slate-400">Not set</span>}</td>
-                      {canChange(t) && (
-                        <td className="py-2 px-3 text-right whitespace-nowrap">
-                          {!(t.duplicateFeeItemIds?.includes(i.id) && !t.editable) && (
-                            <>
-                              <button
-                                type="button"
-                                aria-label={`Change ${i.label}`}
-                                title={t.editable ? 'Change' : 'Change (sent to the School Director)'}
-                                className="text-slate-600 hover:text-slate-900 mr-2"
-                                onClick={() => {
-                                  setEditFor(i.id);
-                                  setEdit({ amountEtb: String(i.amountEtb), description: i.description ?? '', dueDate: day(i.dueDate) });
-                                }}
-                              >
-                                <Pencil className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                aria-label={`Remove ${i.label}`}
-                                title={t.editable ? 'Remove' : 'Remove (sent to the School Director)'}
-                                className="text-rose-600 hover:text-rose-800"
-                                disabled={busy === `del-${i.id}`}
-                                onClick={() => void removeFee(i.id, i.label, !t.editable)}
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </>
+                      <tr key={i.id}>
+                        <td className="py-2 px-3 font-semibold text-slate-800">
+                          {i.category}
+                          {i.description ? `: ${i.description}` : ''}
+                          {i.admissionOnly && (
+                            <span className="ml-2 text-[10px] font-normal text-slate-400">new applicants only</span>
+                          )}
+                          {t.duplicateFeeItemIds?.includes(i.id) && (
+                            <span className="ml-2 text-[10px] font-semibold text-amber-700">Repeated · not billed</span>
                           )}
                         </td>
-                      )}
-                    </tr>
+                        <td className="py-2 px-3">{i.grade ?? 'All grades'}</td>
+                        <td className="py-2 px-3">{i.isRecurringPeriodized ? `Every period (${t.periodCount}×)` : 'Once'}</td>
+                        <td className="py-2 px-3 text-right font-mono">{ETB(i.amountEtb)}</td>
+                        <td className="py-2 px-3 text-right font-mono font-semibold text-slate-900">{ETB(i.annualAmountEtb)}</td>
+                        <td className="py-2 px-3">{i.dueDate ? day(i.dueDate) : <span className="text-slate-400">Not set</span>}</td>
+                        {canChange(t) && (
+                          <td className="py-2 px-3 text-right whitespace-nowrap">
+                            {!(t.duplicateFeeItemIds?.includes(i.id) && !t.editable) && (
+                              <>
+                                <button
+                                  type="button"
+                                  aria-label={`Change ${i.label}`}
+                                  title={t.editable ? 'Change' : 'Change (sent to the School Director)'}
+                                  className="text-slate-600 hover:text-slate-900 mr-2"
+                                  onClick={() => {
+                                    setEditFor(i.id);
+                                    setEdit({ amountEtb: String(i.amountEtb), description: i.description ?? '', dueDate: day(i.dueDate) });
+                                  }}
+                                >
+                                  <Pencil className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label={`Remove ${i.label}`}
+                                  title={t.editable ? 'Remove' : 'Remove (sent to the School Director)'}
+                                  className="text-rose-600 hover:text-rose-800"
+                                  disabled={busy === `del-${i.id}`}
+                                  onClick={() => void removeFee(i.id, i.label, !t.editable)}
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            )}
+                          </td>
+                        )}
+                      </tr>
                     ),
                   )
                 )}

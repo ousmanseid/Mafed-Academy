@@ -6,11 +6,13 @@ import ExcelJS from 'exceljs';
 import { Prisma } from '@prisma/client';
 import { ActorCode, Errors } from '@mafed/shared';
 import { planCurriculumCourses, registerEnrollmentCourses } from '../academics/course-enrollment.js';
-import { assertRecordFitsPlan, computePreviousHistoryPlan } from './previous-history-slots.js';
+import { assertRecordFitsPlan, canonicalGradeLabel, canonicalYearLabel, computePreviousHistoryPlan } from './previous-history-slots.js';
+import { evaluateAnnualProgressionRule } from '../examinations/academic-calculation.js';
 import { PrismaService, runWithConcurrency } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { IamMailerService } from '../iam/iam-mailer.service.js';
 import { RealtimeService } from '../events/realtime.service.js';
+import { bumpSyncEpoch } from '../common/sync-epoch.js';
 import { billEnrollmentAfterCommit } from '../finance/enrollment-billing.js';
 import type { SmisSession } from '../auth/session.service.js';
 
@@ -33,22 +35,7 @@ export const MINISTRY_EXAM_TERM = 'Ministry Examination';
 export const MINISTRY_EXAM_GRADE = 'Grade 8';
 export const MINISTRY_MAX_SCORE = 100;
 
-/** "2024/2025", "2024 - 2025", "2024-25" → "2024-2025"; other labels (e.g. "2017 E.C.") are kept, trimmed. */
-export function canonicalYearLabel(label: string | null | undefined): string {
-  const raw = String(label ?? '').trim().replace(/\s+/g, ' ');
-  const full = raw.match(/^(\d{4})\s*[-/–]\s*(\d{4})$/);
-  if (full) return `${full[1]}-${full[2]}`;
-  const short = raw.match(/^(\d{4})\s*[-/–]\s*(\d{2})$/);
-  if (short) return `${short[1]}-${short[1]!.slice(0, 2)}${short[2]}`;
-  return raw;
-}
-
-/** "grade 9", "G9", "9" → "Grade 9". */
-export function canonicalGradeLabel(label: string | null | undefined): string {
-  const raw = String(label ?? '').trim();
-  const n = raw.match(/(\d{1,2})/);
-  return n ? `Grade ${Number(n[1])}` : raw;
-}
+export { canonicalGradeLabel, canonicalYearLabel };
 
 export interface SaveAcademicRecordDto {
   studentId: string;
@@ -114,6 +101,21 @@ function sanitizeUsernameBase(name: string): string {
   );
 }
 
+/** What a caller saving records already holds, so it is not read again for every record. */
+export interface AcademicRecordContext {
+  student?: {
+    id: string;
+    studentCode: string;
+    enrollments: Array<{ id: string; academicYearId: string; gradeId: string; sectionId: string | null; status: string }>;
+  };
+  /** Every academic year and grade (loadRecordReferences). */
+  years?: Array<{ id: string; code: string; name: string }>;
+  grades?: Array<{ id: string; name: string; gradeNumber: number }>;
+  section?: { id: string; name: string } | null;
+  /** The caller does not use the returned record. */
+  resultUnused?: boolean;
+}
+
 @Injectable()
 export class AcademicRecordsService {
   private readonly logger = new Logger(AcademicRecordsService.name);
@@ -156,11 +158,13 @@ export class AcademicRecordsService {
       if (!name) {
         throw Errors.validation('Each subject record must include a subject name.');
       }
-      // Previous-school subject marks are always out of 100, entered exactly as the source report card prints
-      // them; MAFED's own assessment scale (Test/Assignment/Final) never applies to them.
-      const maxMarks = Number(item.maxMarks ?? 100);
-      if (maxMarks !== 100) {
-        throw Errors.validation(`Previous-school marks are recorded out of 100; '${name}' was given out of ${item.maxMarks}.`, undefined, 'PREVIOUS_MARK_SCALE');
+      // Previous-school subject marks preserve their original mark and grading scale (e.g. out of 100, 60, 50);
+      // MAFED's own assessment breakdown (Test/Assignment/Final) never applies to them.
+      const maxMarks = item.maxMarks === undefined || item.maxMarks === null || String(item.maxMarks).trim() === ''
+        ? 100
+        : Number(item.maxMarks);
+      if (!Number.isFinite(maxMarks) || maxMarks <= 0 || maxMarks > 1000) {
+        throw Errors.validation(`Previous-school grading scale for '${name}' must be a positive number up to 1000 (received ${item.maxMarks}).`, undefined, 'PREVIOUS_MARK_SCALE');
       }
       if (item.score === null || item.score === undefined || String(item.score).trim() === '') {
         throw Errors.validation(`A score is required for '${name}'; leave out subjects without a recorded mark.`);
@@ -207,6 +211,15 @@ export class AcademicRecordsService {
     };
   }
 
+  /** Academic years and grades for saving several records (AcademicRecordContext). */
+  async loadRecordReferences(): Promise<Pick<AcademicRecordContext, 'years' | 'grades'>> {
+    const [years, grades] = await Promise.all([
+      this.prisma.academicYear.findMany({ select: { id: true, code: true, name: true }, take: 200 }),
+      this.prisma.grade.findMany({ select: { id: true, name: true, gradeNumber: true }, take: 200 }),
+    ]);
+    return { years, grades };
+  }
+
   /**
    * Creates or updates an authoritative numerical Semester 1 / Semester 2 record for a student,
    * then automatically recomputes cohort subject ranks, semester ranks, and annual summaries.
@@ -215,15 +228,18 @@ export class AcademicRecordsService {
     dto: SaveAcademicRecordDto,
     caller: { userId: string; actorCode: string; enforceApprovalChain?: boolean },
     tx?: Prisma.TransactionClient,
+    known: AcademicRecordContext = {},
   ) {
     const db = (tx ?? this.prisma) as PrismaService;
-    const student = await db.student.findFirst({
-      where: { OR: [{ id: dto.studentId }, { studentCode: dto.studentId }] },
-      include: {
-        person: true,
-        enrollments: { orderBy: { enrolledAt: 'desc' }, take: 3 },
-      },
-    });
+    const student =
+      known.student ??
+      (await db.student.findFirst({
+        where: { OR: [{ id: dto.studentId }, { studentCode: dto.studentId }] },
+        include: {
+          person: true,
+          enrollments: { orderBy: { enrolledAt: 'desc' }, take: 3 },
+        },
+      }));
     if (!student) {
       throw Errors.notFound(`Student '${dto.studentId}' not found.`);
     }
@@ -231,7 +247,10 @@ export class AcademicRecordsService {
     const latestEnrollment = student.enrollments[0] || null;
 
     let ay: { id: string; code: string; name: string } | null = null;
-    if (dto.academicYearId) {
+    if (known.years) {
+      const wantedYearId = dto.academicYearId || (dto.academicYear ? null : latestEnrollment?.academicYearId);
+      ay = known.years.find((y) => (wantedYearId ? y.id === wantedYearId : y.code === dto.academicYear || y.name === dto.academicYear)) ?? null;
+    } else if (dto.academicYearId) {
       ay = await db.academicYear.findUnique({ where: { id: dto.academicYearId } });
     } else if (dto.academicYear) {
       ay = await db.academicYear.findFirst({
@@ -243,7 +262,11 @@ export class AcademicRecordsService {
     const ayLabel = canonicalYearLabel(dto.academicYear?.trim() || ay?.code || ay?.name || '2026-2027');
 
     let grade: { id: string; name: string; gradeNumber: number } | null = null;
-    if (dto.gradeId) {
+    if (known.grades) {
+      const wantedGradeId = dto.gradeId || (dto.gradeLevel ? null : latestEnrollment?.gradeId);
+      const wantedNumber = Number(dto.gradeLevel?.match(/\d+/)?.[0]);
+      grade = known.grades.find((g) => (wantedGradeId ? g.id === wantedGradeId : !!wantedNumber && g.gradeNumber === wantedNumber)) ?? null;
+    } else if (dto.gradeId) {
       grade = await db.grade.findUnique({ where: { id: dto.gradeId } });
     } else if (dto.gradeLevel) {
       const numMatch = dto.gradeLevel.match(/\d+/);
@@ -263,7 +286,8 @@ export class AcademicRecordsService {
 
     let section: { id: string; name: string } | null = null;
     if (dto.sectionId) {
-      section = await db.section.findUnique({ where: { id: dto.sectionId } });
+      section =
+        known.section?.id === dto.sectionId ? known.section : await db.section.findUnique({ where: { id: dto.sectionId } });
     } else if (latestEnrollment?.sectionId && !dto.preserveExisting && !EXTERNAL_RECORD_SOURCES.has(String(dto.sourceType || 'MAFED'))) {
       section = await db.section.findUnique({ where: { id: latestEnrollment.sectionId } });
     }
@@ -444,13 +468,18 @@ export class AcademicRecordsService {
     }, tx);
 
     // Inside a caller's transaction the caller publishes once the whole batch has committed.
-    if (!tx) this.realtime?.publish({
-      domain: 'results',
-      action: 'ACADEMIC_RECORD_SAVED',
-      targetStudentId: student.id,
-      actorCode: caller.actorCode,
-    });
+    if (!tx) {
+      bumpSyncEpoch('results');
+      bumpSyncEpoch('academics');
+      bumpSyncEpoch('registrar');
+      this.realtime?.publish({ domain: 'results', action: 'ACADEMIC_RECORD_SAVED', targetStudentId: student.id, actorCode: caller.actorCode });
+      this.realtime?.publish({ domain: 'academics', action: 'ACADEMIC_RECORD_SAVED', targetStudentId: student.id, actorCode: caller.actorCode });
+      this.realtime?.publish({ domain: 'registrar', action: 'ACADEMIC_RECORD_SAVED', targetStudentId: student.id, actorCode: caller.actorCode });
+      this.realtime?.publish({ domain: 'students', action: 'ACADEMIC_RECORD_SAVED', targetStudentId: student.id, actorCode: caller.actorCode });
+      this.realtime?.publish({ domain: 'parents', action: 'ACADEMIC_RECORD_SAVED', targetStudentId: student.id, actorCode: caller.actorCode });
+    }
 
+    if (known.resultUnused) return record;
     return await db.studentAcademicRecord.findUnique({ where: { id: record.id } });
   }
 
@@ -488,11 +517,21 @@ export class AcademicRecordsService {
     }
     const student = await this.prisma.student.findFirst({
       where: { OR: [{ id: studentIdOrCode }, { studentCode: studentIdOrCode }] },
-      select: { id: true },
+      select: {
+        id: true,
+        studentCode: true,
+        enrollments: {
+          orderBy: { enrolledAt: 'desc' },
+          take: 3,
+          select: { id: true, academicYearId: true, gradeId: true, sectionId: true, status: true },
+        },
+      },
     });
     if (!student) {
       throw Errors.notFound(`Student '${studentIdOrCode}' not found.`);
     }
+    const referencesRead = this.loadRecordReferences();
+    referencesRead.catch(() => undefined); // awaited below, after the validation
     // Only the student's applicable previous grades and semesters (never a future grade or a grade studied at
     // MAFED); saving an already-saved slot again corrects it instead of adding a duplicate.
     const plan = await computePreviousHistoryPlan(this.prisma, student.id);
@@ -505,6 +544,7 @@ export class AcademicRecordsService {
       seen.add(slot.key);
     }
     await this.linkHistorySubjectsToCourses(records);
+    const known: AcademicRecordContext = { student, ...(await referencesRead) };
     const saved = await this.prisma.$transaction(
       async (tx) => {
         const out = [];
@@ -514,15 +554,53 @@ export class AcademicRecordsService {
               { ...r, studentId: student.id, sectionId: undefined, preserveExisting: false } as SaveAcademicRecordDto,
               caller,
               tx,
+              known,
             ),
           );
+        }
+        // Clean up any leftover unassessed MAFED Semester 1 registrations when recording S1 previous history for an S2 admit.
+        if (records.some((r) => String(r.termName || (r as any).term || (r as any).semester || '') === 'Semester 1')) {
+          const s2Enrollments = await tx.studentEnrollment.findMany({
+            where: { studentId: student.id, admissionSemester: 2 },
+            select: { id: true },
+          });
+          for (const e of s2Enrollments) {
+            await this.dropUnassessedSemester1Registrations(tx, e.id);
+          }
         }
         return out;
       },
       { timeout: 30000 },
     );
+    bumpSyncEpoch('results');
+    bumpSyncEpoch('academics');
+    bumpSyncEpoch('registrar');
     this.realtime?.publish({
       domain: 'results',
+      action: 'ACADEMIC_RECORD_SAVED',
+      targetStudentId: student.id,
+      actorCode: caller.actorCode,
+    });
+    this.realtime?.publish({
+      domain: 'academics',
+      action: 'ACADEMIC_RECORD_SAVED',
+      targetStudentId: student.id,
+      actorCode: caller.actorCode,
+    });
+    this.realtime?.publish({
+      domain: 'registrar',
+      action: 'ACADEMIC_RECORD_SAVED',
+      targetStudentId: student.id,
+      actorCode: caller.actorCode,
+    });
+    this.realtime?.publish({
+      domain: 'students',
+      action: 'ACADEMIC_RECORD_SAVED',
+      targetStudentId: student.id,
+      actorCode: caller.actorCode,
+    });
+    this.realtime?.publish({
+      domain: 'parents',
       action: 'ACADEMIC_RECORD_SAVED',
       targetStudentId: student.id,
       actorCode: caller.actorCode,
@@ -618,6 +696,40 @@ export class AcademicRecordsService {
     }
   }
 
+  private async dropUnassessedSemester1Registrations(tx: any, enrollmentId: string) {
+    if (typeof tx?.studentCourseRegistration?.updateMany !== 'function') return;
+    const s1Regs = await tx.studentCourseRegistration.findMany({
+      where: { studentEnrollmentId: enrollmentId, semester: 'Semester 1', status: 'Registered' },
+      select: { id: true, subjectId: true },
+    });
+    if (s1Regs.length === 0) return;
+    const assessedPubs =
+      typeof tx.publishedResult?.findMany === 'function'
+        ? await tx.publishedResult.findMany({
+            where: { studentEnrollmentId: enrollmentId },
+            select: { subjectId: true },
+          })
+        : [];
+    const assessedMarks =
+      typeof tx.studentMark?.findMany === 'function'
+        ? await tx.studentMark.findMany({
+            where: { studentEnrollmentId: enrollmentId },
+            select: { assessmentComponent: { select: { subjectId: true } } },
+          })
+        : [];
+    const keepSubjects = new Set<string>([
+      ...assessedPubs.map((p: any) => p.subjectId),
+      ...assessedMarks.map((m: any) => m.assessmentComponent?.subjectId).filter(Boolean),
+    ]);
+    const dropIds = s1Regs.filter((r: any) => !keepSubjects.has(r.subjectId)).map((r: any) => r.id);
+    if (dropIds.length > 0) {
+      await tx.studentCourseRegistration.updateMany({
+        where: { id: { in: dropIds } },
+        data: { status: 'Dropped' },
+      });
+    }
+  }
+
   /** Registrar records the semester (1 or 2) in which the student joined MAFED (the first enrollment). */
   async setAdmissionSemester(studentIdOrCode: string, semester: number, caller: { userId: string; actorCode: string }) {
     if (semester !== 1 && semester !== 2) {
@@ -631,12 +743,24 @@ export class AcademicRecordsService {
     const entry = await this.prisma.studentEnrollment.findFirst({
       where: { studentId: student.id },
       orderBy: { enrolledAt: 'asc' },
-      select: { id: true, admissionSemester: true },
+      select: { id: true, academicYearId: true, gradeId: true, sectionId: true, admissionSemester: true },
     });
     if (!entry) throw Errors.illegalState('The student has no enrollment yet.', 'NO_ENROLLMENT');
     // Switching back to Semester 1 never deletes a saved first-semester record: it simply stops being offered.
     await this.prisma.$transaction(async (tx) => {
       await tx.studentEnrollment.update({ where: { id: entry.id }, data: { admissionSemester: semester } });
+      if (typeof (tx as any).studentCourseRegistration?.updateMany === 'function') {
+        if (semester === 2) {
+          // Transfer student joining in Semester 2 did Semester 1 at previous school: drop unassessed S1
+          // registrations so MAFED S1 teachers/approvals never stall waiting for nonexistent MAFED marks.
+          await this.dropUnassessedSemester1Registrations(tx, entry.id);
+        } else {
+          await tx.studentCourseRegistration.updateMany({
+            where: { studentEnrollmentId: entry.id, semester: 'Semester 1', status: 'Dropped' },
+            data: { status: 'Registered' },
+          });
+        }
+      }
       await this.audit.log(
         {
           entityType: 'StudentEnrollment',
@@ -650,7 +774,12 @@ export class AcademicRecordsService {
         tx,
       );
     });
+    bumpSyncEpoch('registrar');
+    bumpSyncEpoch('results');
+    bumpSyncEpoch('academics');
     this.realtime?.publish({ domain: 'registrar', action: 'ADMISSION_SEMESTER_SET', targetStudentId: student.id, actorCode: caller.actorCode });
+    this.realtime?.publish({ domain: 'results', action: 'ADMISSION_SEMESTER_SET', targetStudentId: student.id, actorCode: caller.actorCode });
+    this.realtime?.publish({ domain: 'academics', action: 'ADMISSION_SEMESTER_SET', targetStudentId: student.id, actorCode: caller.actorCode });
     return computePreviousHistoryPlan(this.prisma, student.id);
   }
 
@@ -693,7 +822,14 @@ export class AcademicRecordsService {
         tx,
       );
     });
+    bumpSyncEpoch('results');
+    bumpSyncEpoch('academics');
+    bumpSyncEpoch('registrar');
     this.realtime?.publish({ domain: 'results', action: 'ACADEMIC_RECORD_SAVED', targetStudentId: student.id, actorCode: caller.actorCode });
+    this.realtime?.publish({ domain: 'academics', action: 'ACADEMIC_RECORD_SAVED', targetStudentId: student.id, actorCode: caller.actorCode });
+    this.realtime?.publish({ domain: 'registrar', action: 'ACADEMIC_RECORD_SAVED', targetStudentId: student.id, actorCode: caller.actorCode });
+    this.realtime?.publish({ domain: 'students', action: 'ACADEMIC_RECORD_SAVED', targetStudentId: student.id, actorCode: caller.actorCode });
+    this.realtime?.publish({ domain: 'parents', action: 'ACADEMIC_RECORD_SAVED', targetStudentId: student.id, actorCode: caller.actorCode });
     return { deleted: true, id: record.id };
   }
 
@@ -797,7 +933,39 @@ export class AcademicRecordsService {
         : null;
 
     // A previous school's promotion decision is stored as printed, never derived here.
-    const promoStatus = !external && sem1 && sem2 && annualAvg !== null ? (annualAvg >= 50 ? 'Promoted' : 'Retained') : null;
+    let promoStatus: string | null = null;
+    if (!external && sem1 && sem2 && annualAvg !== null) {
+      const bySub = new Map<string, { subjectId: string; code: string; name: string; s1: number | null; s2: number | null }>();
+      const pushSem = (rec: typeof sem1, field: 's1' | 's2') => {
+        for (const s of Array.isArray(rec.subjectsJson) ? (rec.subjectsJson as any[]) : []) {
+          const id = String(s.subjectId || s.subjectCode || s.subjectName || '').trim();
+          if (!id) continue;
+          const maxM = Number(s.maxMarks || 100);
+          const pct = maxM > 0 ? Math.round(((Number(s.score ?? 0) / maxM) * 100) * 100) / 100 : null;
+          const cur = bySub.get(id) ?? { subjectId: id, code: String(s.subjectCode || ''), name: String(s.subjectName || ''), s1: null, s2: null };
+          cur[field] = pct;
+          bySub.set(id, cur);
+        }
+      };
+      pushSem(sem1, 's1');
+      pushSem(sem2, 's2');
+      if (bySub.size > 0) {
+        const evalRes = evaluateAnnualProgressionRule({
+          subjects: [...bySub.values()].map((x) => ({
+            subjectId: x.subjectId,
+            code: x.code,
+            name: x.name,
+            semester1: x.s1,
+            semester2: x.s2,
+            semester1Registered: x.s1 !== null,
+            semester2Registered: x.s2 !== null,
+            annualAverage: null,
+          })),
+        });
+        if (evalRes.decisionOutcome === 'Pass') promoStatus = 'Promoted';
+        else if (evalRes.decisionOutcome === 'Fail') promoStatus = 'Retained';
+      }
+    }
 
     await db.studentAcademicRecord.updateMany({
       where: {
@@ -835,10 +1003,28 @@ export class AcademicRecordsService {
       authorized?: boolean;
     },
   ) {
+    // The student's records and the catalogs are read together with the student; the access checks below decide
+    // whether any of it is used.
+    const ownerFilter = { OR: [{ id: studentIdentifier }, { studentCode: studentIdentifier }] };
+    const historyRead = runWithConcurrency([
+      () =>
+        prefetched?.rawRecords
+          ? Promise.resolve(prefetched.rawRecords)
+          : this.prisma.studentAcademicRecord.findMany({
+            where: prefetched?.student ? { studentId: prefetched.student.id } : { student: ownerFilter },
+            orderBy: [{ academicYear: 'desc' }, { grade: 'desc' }, { semester: 'asc' }],
+            take: 200,
+          }),
+      () => prefetched?.years ? Promise.resolve(prefetched.years) : this.prisma.academicYear.findMany({ take: 200 }),
+      () => prefetched?.grades ? Promise.resolve(prefetched.grades) : this.prisma.grade.findMany({ take: 200 }),
+      () => prefetched?.sections ? Promise.resolve(prefetched.sections) : this.prisma.section.findMany({ take: 500 }),
+      () => prefetched?.streams ? Promise.resolve(prefetched.streams) : this.prisma.stream.findMany({ take: 200 }),
+    ], 5);
+    historyRead.catch(() => undefined);
     const student =
       prefetched?.student ??
       (await this.prisma.student.findFirst({
-        where: { OR: [{ id: studentIdentifier }, { studentCode: studentIdentifier }] },
+        where: ownerFilter,
         include: {
           person: { include: { userAccount: { select: { id: true, username: true } } } },
           enrollments: { orderBy: { enrolledAt: 'desc' } },
@@ -885,20 +1071,7 @@ export class AcademicRecordsService {
       }
     }
 
-    const [rawRecords, years, grades, sections, streams] = await runWithConcurrency([
-      () =>
-        prefetched?.rawRecords
-          ? Promise.resolve(prefetched.rawRecords)
-          : this.prisma.studentAcademicRecord.findMany({
-            where: { studentId: student.id },
-            orderBy: [{ academicYear: 'desc' }, { grade: 'desc' }, { semester: 'asc' }],
-            take: 200,
-          }),
-      () => prefetched?.years ? Promise.resolve(prefetched.years) : this.prisma.academicYear.findMany({ take: 200 }),
-      () => prefetched?.grades ? Promise.resolve(prefetched.grades) : this.prisma.grade.findMany({ take: 200 }),
-      () => prefetched?.sections ? Promise.resolve(prefetched.sections) : this.prisma.section.findMany({ take: 500 }),
-      () => prefetched?.streams ? Promise.resolve(prefetched.streams) : this.prisma.stream.findMany({ take: 200 }),
-    ], 5);
+    const [rawRecords, years, grades, sections, streams] = await historyRead;
 
     const yearMap = new Map(years.map((y) => [y.id, y]));
     const gradeMap = new Map(grades.map((g) => [g.id, g]));
@@ -1322,31 +1495,32 @@ export class AcademicRecordsService {
     },
     caller: { userId: string; actorCode: string },
   ) {
-    const student = await this.prisma.student.findFirst({
-      where: { OR: [{ id: dto.studentId }, { studentCode: dto.studentId }] },
-      include: {
-        person: { include: { userAccount: true } },
-        withdrawals: { where: { reactivatedAt: null }, orderBy: { createdAt: 'desc' } },
-      },
-    });
+    const [student, grade, section, occupied] = await Promise.all([
+      this.prisma.student.findFirst({
+        where: { OR: [{ id: dto.studentId }, { studentCode: dto.studentId }] },
+        include: {
+          person: { include: { userAccount: true } },
+          withdrawals: { where: { reactivatedAt: null }, orderBy: { createdAt: 'desc' } },
+        },
+      }),
+      this.prisma.grade.findUnique({ where: { id: dto.targetGradeId } }),
+      dto.targetSectionId ? this.prisma.section.findUnique({ where: { id: dto.targetSectionId } }) : null,
+      dto.targetSectionId
+        ? this.prisma.studentEnrollment.count({ where: { sectionId: dto.targetSectionId, status: 'Active' } })
+        : 0,
+    ]);
     if (!student) {
       throw Errors.notFound('Student not found for reactivation.');
     }
-
-    const grade = await this.prisma.grade.findUnique({ where: { id: dto.targetGradeId } });
     if (!grade) throw Errors.notFound('Target grade not found.');
 
     if (dto.targetSectionId) {
-      const section = await this.prisma.section.findUnique({ where: { id: dto.targetSectionId } });
       if (!section || !section.isActive) {
         throw Errors.notFound('Target section not found or inactive.');
       }
       if (section.academicYearId !== dto.targetAcademicYearId || section.gradeId !== dto.targetGradeId) {
         throw Errors.validation('Target section does not belong to the chosen academic year and grade.');
       }
-      const occupied = await this.prisma.studentEnrollment.count({
-        where: { sectionId: section.id, status: 'Active' },
-      });
       if (occupied >= section.capacity) {
         throw Errors.conflict(`Section ${section.name} is at full capacity (${section.capacity}).`);
       }
@@ -1459,7 +1633,8 @@ export class AcademicRecordsService {
       actorCode: caller.actorCode,
     });
 
-    try {
+    // Best effort (its failure was always ignored), so the reply does not wait for the mail server.
+    void (async () => {
       const ay = await this.prisma.academicYear.findUnique({ where: { id: dto.targetAcademicYearId } });
       const sEmail = (student.person.userAccount?.email || student.person.primaryEmail || '').trim();
       const sName =
@@ -1473,7 +1648,7 @@ export class AcademicRecordsService {
           gradeName: grade.name,
         });
       }
-    } catch { }
+    })().catch(() => undefined);
 
     return {
       success: true,
@@ -1718,15 +1893,28 @@ export class AcademicRecordsService {
     ]);
     let seqCounter = existingStudentCount;
     const sectionCache = new Map<string, any>();
+    const planCache = new Map<string, Awaited<ReturnType<typeof planCurriculumCourses>>>();
+    // Who already has each email, read once for the file; people created below are added as they are created.
+    const personByEmail = new Map<string, { student: { id: string; studentCode: string } | null }>();
+    const emails = [...new Set(cleanRows.map((r) => String(r.email ?? '').trim().toLowerCase()).filter(Boolean))];
+    for (let i = 0; i < emails.length; i += 500) {
+      const people = await this.prisma.person.findMany({
+        where: { primaryEmail: { in: emails.slice(i, i + 500), mode: 'insensitive' } },
+        select: { primaryEmail: true, student: { select: { id: true, studentCode: true } } },
+        take: 5000,
+      });
+      for (const p of people) {
+        const key = String(p.primaryEmail).toLowerCase();
+        if (!personByEmail.has(key)) personByEmail.set(key, p);
+      }
+    }
     const pendingWelcomeEmails: Array<{
       toEmail: string;
       studentName: string;
       studentCode: string;
       username: string;
-      temporaryPassword: string;
-      gradeName: string;
-      sectionName: string | null;
-      academicYearName: string;
+      activationToken: string;
+      expiresAt: Date;
     }> = [];
 
     for (const row of cleanRows) {
@@ -1755,10 +1943,7 @@ export class AcademicRecordsService {
           : null;
         if (section) sectionCache.set(secCacheKey, section);
 
-        const existingPerson = await this.prisma.person.findFirst({
-          where: { primaryEmail: { equals: emailLower, mode: 'insensitive' } },
-          include: { student: true },
-        });
+        const existingPerson = personByEmail.get(emailLower) ?? null;
 
         const isCurrentYearImport = Boolean((ay as any).isCurrent);
         let streamId: string | null = null;
@@ -1770,17 +1955,20 @@ export class AcademicRecordsService {
           if (!stream) throw Errors.validation(`Stream "${row.streamCode}" not found.`);
           streamId = stream.id;
         }
+        const planKey = `${ay.id}||${grade.id}||${streamId ?? ''}||${section?.id ?? ''}`;
         const plannedCourses = isCurrentYearImport
-          ? await planCurriculumCourses(this.prisma, {
-            academicYearId: ay.id,
-            academicYearName: ay.name,
-            gradeId: grade.id,
-            gradeName: grade.name,
-            requiresStream: grade.requiresStream,
-            streamId,
-            sectionId: section?.id || null,
-          })
+          ? (planCache.get(planKey) ??
+            (await planCurriculumCourses(this.prisma, {
+              academicYearId: ay.id,
+              academicYearName: ay.name,
+              gradeId: grade.id,
+              gradeName: grade.name,
+              requiresStream: grade.requiresStream,
+              streamId,
+              sectionId: section?.id || null,
+            })))
           : null;
+        if (plannedCourses) planCache.set(planKey, plannedCourses);
 
         if (!section && row.sectionName) {
           section = await this.prisma.section.create({
@@ -1789,7 +1977,8 @@ export class AcademicRecordsService {
           sectionCache.set(secCacheKey, section);
         }
 
-        let student = existingPerson?.student ?? null;
+        let student: { id: string; studentCode: string } | null = existingPerson?.student ?? null;
+        let newEnrollment: NonNullable<AcademicRecordContext['student']>['enrollments'][number] | null = null;
         let issuedUsername: string | undefined;
         let emailStatus = 'AlreadyProvisioned';
         let tempPasswordToEmail: string | null = null;
@@ -1815,11 +2004,13 @@ export class AcademicRecordsService {
           }
           issuedUsername = username;
 
-          const tempPassword = generateTemporaryPassword();
-          tempPasswordToEmail = tempPassword;
-          const passwordHash = await argon2.hash(tempPassword, { type: argon2.argon2id });
+          const placeholderSecret = crypto.randomBytes(24).toString('hex');
+          const activationTokenRaw = crypto.randomBytes(32).toString('base64url');
+          const activationTokenHash = crypto.createHash('sha256').update(activationTokenRaw).digest('hex');
+          const activationExpiresAt = new Date(Date.now() + 72 * 60 * 60 * 1000);
+          const passwordHash = await argon2.hash(placeholderSecret, { type: argon2.argon2id });
 
-          student = await this.prisma.$transaction(async (tx) => {
+          const imported = await this.prisma.$transaction(async (tx) => {
             const person = await tx.person.create({
               data: {
                 firstName,
@@ -1839,11 +2030,23 @@ export class AcademicRecordsService {
                 email: emailLower,
                 phone: row.phone,
                 passwordHash,
-                status: 'Active',
-                mustChangePassword: true,
-                activatedAt: new Date(),
+                status: 'PendingActivation',
+                mustChangePassword: false,
+                activatedAt: null,
               },
             });
+
+            if (typeof (tx as any).activationToken?.create === 'function') {
+              await tx.activationToken.create({
+                data: {
+                  userId: user.id,
+                  purpose: 'Activation',
+                  tokenHash: activationTokenHash,
+                  channel: 'Email',
+                  expiresAt: activationExpiresAt,
+                },
+              });
+            }
 
             await tx.userRole.create({
               data: {
@@ -1886,30 +2089,27 @@ export class AcademicRecordsService {
               });
             }
 
-            return createdStudent;
+            return { student: createdStudent, enrollment };
           });
+          student = imported.student;
+          newEnrollment = imported.enrollment;
+          personByEmail.set(emailLower, { student });
 
           // Imported students are billed for the year's approved fees like any other new enrollment.
-          const importedEnrollment = await this.prisma.studentEnrollment.findFirst({
-            where: { studentId: student!.id, academicYearId: ay.id },
-            select: { id: true },
-          });
-          if (importedEnrollment) {
-            await billEnrollmentAfterCommit(this.prisma, importedEnrollment.id, (m) =>
+          if (newEnrollment) {
+            await billEnrollmentAfterCommit(this.prisma, newEnrollment.id, (m) =>
               this.logger?.warn?.(`Year billing for imported ${student!.studentCode} deferred: ${m}`),
             );
           }
 
-          if (tempPasswordToEmail && issuedUsername) {
+          if (issuedUsername) {
             pendingWelcomeEmails.push({
               toEmail: emailLower,
               studentName: row.fullName,
               studentCode: student.studentCode,
               username: issuedUsername,
-              temporaryPassword: tempPasswordToEmail,
-              gradeName: grade.name,
-              sectionName: section?.name || null,
-              academicYearName: ay.name,
+              activationToken: activationTokenRaw,
+              expiresAt: activationExpiresAt,
             });
             emailStatus = 'Queued';
           }
@@ -1970,6 +2170,14 @@ export class AcademicRecordsService {
               subjects: row.subjects,
             },
             caller,
+            undefined,
+            {
+              ...(newEnrollment ? { student: { id: student.id, studentCode: student.studentCode, enrollments: [newEnrollment] } } : {}),
+              years: allYears,
+              grades: allGrades,
+              section,
+              resultUnused: true,
+            },
           );
         }
 
@@ -1995,11 +2203,22 @@ export class AcademicRecordsService {
     }
 
     if (pendingWelcomeEmails.length > 0) {
-      void Promise.allSettled(
-        pendingWelcomeEmails.map((payload) =>
-          this.mailer.sendStudentWelcomeCredentialsEmail(payload),
-        ),
-      );
+      void (async () => {
+        let sent = 0;
+        let failed = 0;
+        for (let i = 0; i < pendingWelcomeEmails.length; i += 3) {
+          const batch = await Promise.allSettled(
+            pendingWelcomeEmails.slice(i, i + 3).map((payload) =>
+              this.mailer.sendStudentActivationEmail(payload),
+            ),
+          );
+          for (const r of batch) {
+            if (r.status === 'fulfilled' && r.value?.sent) sent += 1;
+            else failed += 1;
+          }
+        }
+        this.logger.log(`Bulk import welcome emails processed: sent=${sent}, failed=${failed}, total=${pendingWelcomeEmails.length}`);
+      })();
     }
 
     this.realtime?.publish({ domain: 'registrar', action: 'BULK_IMPORT_COMPLETED', actorCode: caller.actorCode });

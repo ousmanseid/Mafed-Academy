@@ -22,7 +22,7 @@ import type { SmisSession } from '../auth/session.service.js';
 import { SessionService } from '../auth/session.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { IamService } from './iam.service.js';
-import { IamMailerService } from './iam-mailer.service.js';
+import { IamMailerService, OFFICIAL_SCHOOL_EMAIL } from './iam-mailer.service.js';
 import { RealtimeService } from '../events/realtime.service.js';
 
 /**
@@ -274,25 +274,28 @@ export class IamController {
     @Query('search') search?: string,
     @Query('limit') limit?: string,
   ) {
-    const logs = this.mailer
-      ? await this.mailer.listEmailDeliveryLogs({
-        status,
-        search,
-        limit: limit ? Number(limit) : 100,
-      })
-      : [];
+    const [logs, summary] = this.mailer
+      ? await Promise.all([
+        this.mailer.listEmailDeliveryLogs({
+          status,
+          search,
+          limit: limit ? Number(limit) : 100,
+        }),
+        this.mailer.emailDeliverySummary(7),
+      ])
+      : [[], null];
     const smtp = this.mailer?.getSmtpConfig();
     return {
       logs,
       total: logs.length,
       smtpConfigured: this.mailer?.isConfigured() ?? false,
-      officialEmail: this.mailer?.getOfficialEmail() || 'mafedacademyteam@gmail.com',
+      officialEmail: this.mailer?.getOfficialEmail() || OFFICIAL_SCHOOL_EMAIL,
       // Secret-free view of the sending identity: Gmail sends as the authenticated account.
       sendingAccount: smtp?.user ? smtp.user.replace(/^(.).*(@.*)$/, '$1***$2') : null,
       smtpHost: smtp?.host || null,
       linkBaseUrl: smtp?.webBaseUrl || null,
       warnings: this.mailer?.getSmtpConfigWarnings() ?? [],
-      summary: this.mailer ? await this.mailer.emailDeliverySummary(7) : null,
+      summary,
     };
   }
 

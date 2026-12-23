@@ -10,12 +10,15 @@ const store = vi.hoisted(() => ({
   saved: [] as any[],
   submitted: [] as any[],
   saveError: null as string | null,
+  lastSeen: undefined as any,
+  answer: null as null | (() => Promise<any>),
 }));
 vi.mock('@/hooks/use-realtime-sync', () => ({ useRealtimeSync: () => undefined }));
 vi.mock('@/lib/use-teacher-store', () => {
   // Stable functions, like the real store's useCallback-wrapped actions.
   const api = {
-    loadGradebook: async () => store.data,
+    loadGradebook: async () => (store.answer ? store.answer() : store.data),
+    peekGradebook: () => store.lastSeen,
     saveAllDraftMarks: async (payload: any) => {
       if (store.saveError) throw new Error(store.saveError);
       store.saved.push(payload);
@@ -169,6 +172,32 @@ describe('Teacher gradebook page', () => {
     expect(container.textContent).toContain('brought back');
     expect(button(/Save draft \(1\)/)).toBeTruthy();
     expect(button(/Submit for Department Head approval/).disabled).toBe(true);
+  });
+
+  it('shows the last seen sheet locked until the server answers, and keeps typing that was not saved', async () => {
+    const key = 'mafed.gradebook.unsaved:ex:sec:math';
+    // Last seen while it was locked; meanwhile it was returned to the teacher with a changed mark.
+    store.lastSeen = gradebook({ e1: { T: 18, A: 17, F: null } }, { isLocked: true });
+    store.data = gradebook({ e1: { T: 12, A: 17, F: null } });
+    window.localStorage.setItem(key, JSON.stringify({ e1: { F: '50' } }));
+    let answer!: (v: any) => void;
+    store.answer = () => new Promise((r) => { answer = r; });
+    try {
+      await act(async () => root.render(<TeacherGradebookPage />));
+      await flush();
+      expect(input('Test for Abebe Kebede').value).toBe('18');
+      expect(input('Test for Abebe Kebede').disabled).toBe(true);
+      expect(window.localStorage.getItem(key)).toContain('50');
+
+      await act(async () => answer(store.data));
+      await flush();
+      expect(input('Test for Abebe Kebede').value).toBe('12');
+      expect(input('Test for Abebe Kebede').disabled).toBe(false);
+      expect(input('Final Examination for Abebe Kebede').value).toBe('50');
+    } finally {
+      store.lastSeen = undefined;
+      store.answer = null;
+    }
   });
 
   it('is view-only when the examination is not open', async () => {

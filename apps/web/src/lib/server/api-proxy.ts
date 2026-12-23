@@ -158,10 +158,10 @@ export async function proxyApiResponse(
     // Exact totals of bounded (paged) list endpoints.
     const totalCount = upstream.headers.get('x-total-count');
     if (totalCount) responseHeaders['x-total-count'] = totalCount;
-    let body: BodyInit = rawBody;
+    const isNullBodyStatus = upstream.status === 204 || upstream.status === 205 || upstream.status === 304;
+    let body: BodyInit | null = isNullBodyStatus ? null : rawBody;
     if (
-      upstream.status !== 204 &&
-      upstream.status !== 304 &&
+      !isNullBodyStatus &&
       rawBody.length >= MIN_COMPRESSIBLE_BYTES &&
       isCompressibleContentType(contentType) &&
       acceptsGzip(incomingAcceptEncoding)
@@ -169,6 +169,7 @@ export async function proxyApiResponse(
       body = await gzipAsync(Buffer.from(rawBody, 'utf8'));
       responseHeaders['content-encoding'] = 'gzip';
     }
+    if (isNullBodyStatus) delete responseHeaders['content-type'];
 
     const response = new NextResponse(body, {
       status: upstream.status,

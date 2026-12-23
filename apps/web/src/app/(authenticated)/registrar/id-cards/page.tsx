@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import {
@@ -21,7 +21,8 @@ import { Button } from '@/components/ui/button';
 import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
 import { ActorCode } from '@mafed/shared';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
-import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
+import { getCachedSnapshot, invalidateClientCache, showThenRefresh, expireClientCache } from '@/lib/client-cache';
+import { useProgressiveRows } from '@/lib/use-progressive-rows';
 import { QrCodeSvg } from '@/components/registrar/qr-code-svg';
 import {
   AcademicYearDto,
@@ -74,6 +75,7 @@ interface IdCardRegistryItem {
 export default function RegistrarIdCardsPage() {
   const searchParams = useSearchParams();
   const [items, setItems] = useState<IdCardRegistryItem[]>([]);
+  const drawnItems = useProgressiveRows(items);
   const [stats, setStats] = useState({ totalEligible: 0, activeCards: 0, unissuedCards: 0, revokedCards: 0 });
   const [years, setYears] = useState<AcademicYearDto[]>([]);
   const [grades, setGrades] = useState<GradeDto[]>([]);
@@ -97,8 +99,9 @@ export default function RegistrarIdCardsPage() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null);
 
+  const requestSeq = useRef(0);
   const loadCards = useCallback(async (silent = false, force = false) => {
-    if (!silent) setIsLoading(true);
+    const mine = ++requestSeq.current;
     try {
       const qs = new URLSearchParams();
       if (debouncedSearch) qs.set('q', debouncedSearch);
@@ -109,9 +112,10 @@ export default function RegistrarIdCardsPage() {
       if (cardStatusFilter !== 'ALL') qs.set('cardStatus', cardStatusFilter);
 
       const url = `/api/v1/registrar/id-cards?${qs.toString()}`;
-      if (force) invalidateClientCache('/api/v1/registrar/id-cards');
-      const { ok, data: json } = await cachedJsonFetch<any>(url, { ttlMs: 15_000, force });
-      if (ok && json?.success) {
+      if (force) expireClientCache('/api/v1/registrar/id-cards');
+      if (!silent) setIsLoading(force || !getCachedSnapshot(url));
+      await showThenRefresh<any>(url, (json) => {
+        if (mine !== requestSeq.current || !json?.success) return; // a later search or filter has priority
         const rows: IdCardRegistryItem[] = json.items || [];
         setItems(rows);
         setStats(json.stats || { totalEligible: rows.length, activeCards: 0, unissuedCards: 0, revokedCards: 0 });
@@ -121,9 +125,9 @@ export default function RegistrarIdCardsPage() {
         setSelectedId((prev) =>
           prev && rows.some((r) => r.enrollmentId === prev) ? prev : rows[0]?.enrollmentId || '',
         );
-      }
+      }, { ttlMs: 15_000, force });
     } finally {
-      setIsLoading(false);
+      if (mine === requestSeq.current) setIsLoading(false);
     }
   }, [debouncedSearch, yearFilter, gradeFilter, sectionFilter, statusFilter, cardStatusFilter]);
 
@@ -597,7 +601,7 @@ export default function RegistrarIdCardsPage() {
                       </td>
                     </tr>
                   ) : (
-                    items.map((item) => (
+                    drawnItems.map((item) => (
                       <tr
                         key={item.enrollmentId}
                         onClick={() => setSelectedId(item.enrollmentId)}

@@ -60,17 +60,34 @@ describe('GradeScaleService (MOD-08, BR-004, TC-031)', () => {
       expect(result.isPromotedEligible).toBe(true);
     });
 
-    it('should flag student as not eligible for promotion when multiple subjects fail', () => {
-      const subjects = [
-        { subjectId: 'sub-1', score: 40 },
-        { subjectId: 'sub-2', score: 45 },
-        { subjectId: 'sub-3', score: 70 },
-      ];
+    it('should evaluate unified promotion eligibility using Math >= 50% and Overall >= 50% (English does not gate separately)', () => {
+      const failedOverall = service.calculateNumericalSummary([
+        { subjectId: 'math', subjectCode: 'MATH', subjectName: 'Mathematics', score: 65 },
+        { subjectId: 'eng', subjectCode: 'ENG', subjectName: 'English', score: 70 },
+        { subjectId: 'phys', subjectCode: 'PHYS', subjectName: 'Physics', score: 20 },
+        { subjectId: 'chem', subjectCode: 'CHEM', subjectName: 'Chemistry', score: 25 },
+      ]);
 
-      const result = service.calculateNumericalSummary(subjects);
+      expect(failedOverall.averagePercentage).toBe(45);
+      expect(failedOverall.isPromotedEligible).toBe(false);
 
-      expect(result.failedSubjects).toBe(2);
-      expect(result.isPromotedEligible).toBe(false);
+      const failedMath = service.calculateNumericalSummary([
+        { subjectId: 'math', subjectCode: 'MATH', subjectName: 'Mathematics', score: 45 },
+        { subjectId: 'eng', subjectCode: 'ENG', subjectName: 'English', score: 65 },
+        { subjectId: 'phys', subjectCode: 'PHYS', subjectName: 'Physics', score: 70 },
+      ]);
+
+      expect(failedMath.averagePercentage).toBe(60);
+      expect(failedMath.isPromotedEligible).toBe(false);
+
+      const passedDespiteEnglish = service.calculateNumericalSummary([
+        { subjectId: 'math', subjectCode: 'MATH', subjectName: 'Mathematics', score: 65 },
+        { subjectId: 'eng', subjectCode: 'ENG', subjectName: 'English', score: 45 },
+        { subjectId: 'phys', subjectCode: 'PHYS', subjectName: 'Physics', score: 70 },
+      ]);
+
+      expect(passedDespiteEnglish.averagePercentage).toBe(60);
+      expect(passedDespiteEnglish.isPromotedEligible).toBe(true);
     });
 
     it('should reject empty subject list', () => {

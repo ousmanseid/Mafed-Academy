@@ -53,12 +53,12 @@ function createRegistrationHarness(options?: {
     : null;
   const regInvoiceFigures = reg
     ? {
-        status: regInvoice!.status,
-        totalAmountEtb: reg.totalEtb,
-        monthlyObligations: [{ amountDue: reg.totalEtb, amountAllocated: reg.totalEtb - reg.outstandingEtb, status: reg.outstandingEtb > 0 ? 'Unpaid' : 'Paid' }],
-        adjustments: [],
-        payments: [],
-      }
+      status: regInvoice!.status,
+      totalAmountEtb: reg.totalEtb,
+      monthlyObligations: [{ amountDue: reg.totalEtb, amountAllocated: reg.totalEtb - reg.outstandingEtb, status: reg.outstandingEtb > 0 ? 'Unpaid' : 'Paid' }],
+      adjustments: [],
+      payments: [],
+    }
     : null;
   const invoiceModel = {
     findFirst: vi.fn().mockResolvedValue(regInvoice),
@@ -92,6 +92,9 @@ function createRegistrationHarness(options?: {
       findUnique: vi.fn().mockResolvedValue(options?.existingAccount ?? null),
       create: vi.fn().mockResolvedValue(userAccount),
       update: vi.fn().mockResolvedValue(userAccount),
+    },
+    activationToken: {
+      create: vi.fn().mockResolvedValue({ id: 'act-tok-1' }),
     },
     userRole: {
       create: vi.fn(),
@@ -158,6 +161,10 @@ function createRegistrationHarness(options?: {
     ),
   };
   const mailer = {
+    sendStudentActivationEmail: vi.fn().mockResolvedValue({
+      sent: options?.emailSent ?? true,
+      ...(options?.emailSent === false ? { error: 'SMTP unavailable' } : {}),
+    }),
     sendStudentWelcomeCredentialsEmail: vi.fn().mockResolvedValue({
       sent: options?.emailSent ?? true,
       ...(options?.emailSent === false ? { error: 'SMTP unavailable' } : {}),
@@ -209,9 +216,16 @@ describe('admission Registrar registration workflow', () => {
       data: expect.objectContaining({
         personId: 'student-person-id',
         email: 'student@example.org',
-        status: 'Active',
-        mustChangePassword: true,
+        status: 'PendingActivation',
+        mustChangePassword: false,
         activatedAt: null,
+      }),
+    });
+    expect(tx.activationToken.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        userId: 'student-account-id',
+        purpose: 'Activation',
+        channel: 'Email',
       }),
     });
     expect(tx.userRole.create).toHaveBeenCalledWith({
@@ -221,9 +235,11 @@ describe('admission Registrar registration workflow', () => {
       }),
     });
 
-    const emailCredentials = mailer.sendStudentWelcomeCredentialsEmail.mock.calls[0]![0];
-    const createdAccount = tx.userAccount.create.mock.calls[0]![0].data;
-    expect(await argon2.verify(createdAccount.passwordHash, emailCredentials.temporaryPassword)).toBe(true);
+    const activationPayload = mailer.sendStudentActivationEmail.mock.calls[0]![0];
+    expect(activationPayload.toEmail).toBe('student@example.org');
+    expect(activationPayload.activationToken).toEqual(expect.any(String));
+    expect(activationPayload).not.toHaveProperty('temporaryPassword');
+    expect(mailer.sendStudentWelcomeCredentialsEmail).not.toHaveBeenCalled();
     expect(result).toMatchObject({
       registrationStatus: 'Registration Completed',
       accountProvisioningStatus: 'Student Account Created',
@@ -231,7 +247,7 @@ describe('admission Registrar registration workflow', () => {
       studentActivationStatus: 'Awaiting First Login',
       emailSent: true,
     });
-    expect(JSON.stringify(result)).not.toContain(emailCredentials.temporaryPassword);
+    expect(JSON.stringify(result)).not.toContain(activationPayload.activationToken);
     expect(prisma.application.findFirst).toHaveBeenCalled();
     expect(tx.application.update).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -318,8 +334,8 @@ describe('admission Registrar registration workflow', () => {
     expect(tx.userAccount.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         personId: 'isolated-student-person-id',
-        status: 'Active',
-        mustChangePassword: true,
+        status: 'PendingActivation',
+        mustChangePassword: false,
         activatedAt: null,
       }),
     });
@@ -435,6 +451,7 @@ describe('admission Registrar registration workflow', () => {
     ).rejects.toThrow(/Course enrollment could not be completed/);
     // The transaction callback aborted before finalising: no Enrolled status, no credentials e-mail.
     expect(tx.application.update).not.toHaveBeenCalled();
+    expect(mailer.sendStudentActivationEmail).not.toHaveBeenCalled();
     expect(mailer.sendStudentWelcomeCredentialsEmail).not.toHaveBeenCalled();
   });
 

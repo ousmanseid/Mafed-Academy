@@ -62,22 +62,29 @@ export interface NormalizedApplicationRecord {
     verifiedAt?: string | null;
   }>;
   documents: NormalizedApplicationDocument[];
+  submittedAt: string;
+  updatedAt?: string;
+  transferredAt?: string | null;
+  transferredByUserId?: string | null;
+  transferredByName?: string | null;
   statusHistory: Array<{
     id: string;
     fromStatus?: string | null;
     toStatus: string;
     reason?: string | null;
+    actorUserId?: string | null;
+    actorName?: string | null;
     createdAt: string;
   }>;
   transferRecord?: {
     id: string;
     previousSchoolName: string;
-    lastGradeCompleted: string;
+    lastGradeCompleted: string | number;
     transcriptFileId?: string | null;
     verificationStatus: string;
+    verifiedByUserId?: string | null;
+    verifiedByName?: string | null;
   } | null;
-  submittedAt: string;
-  updatedAt?: string;
 }
 
 export function normalizeApplicationRecord(raw: any): NormalizedApplicationRecord {
@@ -147,6 +154,73 @@ export function normalizeApplicationRecord(raw: any): NormalizedApplicationRecor
     transferRecord: raw?.transferRecord || null,
     submittedAt: String(raw?.submittedAt || raw?.createdAt || new Date().toISOString()),
     updatedAt: raw?.updatedAt,
+    transferredAt: raw?.transferredAt || null,
+    transferredByUserId: raw?.transferredByUserId || null,
+    transferredByName: raw?.transferredByName || null,
+  };
+}
+
+export interface FinanceTransferReadiness {
+  canDecideStatus: boolean;
+  alreadyTransferred: boolean;
+  allDocsVerified: boolean;
+  transferCleared: boolean;
+  isComplete: boolean;
+  readyToSend: boolean;
+  blockerReason: string | null;
+}
+
+export function evaluateFinanceTransferReadiness(app: NormalizedApplicationRecord): FinanceTransferReadiness {
+  const alreadyTransferred = [
+    'ApprovedByAdmissions',
+    'FinancePending',
+    'PaymentVerified',
+    'RegistrationProcessing',
+    'Enrolled',
+  ].includes(app.status);
+  const canDecideStatus = ['Submitted', 'UnderReview', 'WaitingList'].includes(app.status);
+  const allDocsVerified =
+    app.documents.length > 0 && app.documents.every((d) => d.verificationStatus === 'Verified');
+  const transferCleared =
+    app.pathway !== 'Transfer' ||
+    !app.transferRecord ||
+    app.transferRecord.verificationStatus === 'Verified';
+  const needsStream = /grade\s*(11|12)\b/i.test(app.targetGrade || '');
+  const hasStream =
+    !needsStream || (Boolean(app.streamPreference?.trim()) && app.streamPreference !== 'GENERAL');
+  const hasTransferOrigin =
+    app.pathway !== 'Transfer' || Boolean(app.previousSchoolName?.trim() || app.transferRecord);
+  const isComplete = Boolean(
+    app.studentFullName?.trim() &&
+      app.targetGrade?.trim() &&
+      app.email?.trim() &&
+      hasStream &&
+      hasTransferOrigin,
+  );
+
+  let blockerReason: string | null = null;
+  if (alreadyTransferred) {
+    blockerReason = 'Already approved and transferred from Admissions.';
+  } else if (!canDecideStatus) {
+    blockerReason = `Applications in "${getReadableAdmissionStatus(app.status)}" cannot be sent to Finance directly.`;
+  } else if (!isComplete) {
+    blockerReason = 'Application is missing required student, email, grade/stream, or previous school details.';
+  } else if (app.documents.length === 0) {
+    blockerReason = 'Supporting documents must be uploaded and verified before sending to Finance.';
+  } else if (!allDocsVerified) {
+    blockerReason = 'Verify all supporting documents before clicking Approve & Send to Finance.';
+  } else if (!transferCleared) {
+    blockerReason = 'Verify prior school transfer clearance before sending this transfer application to Finance.';
+  }
+
+  return {
+    canDecideStatus,
+    alreadyTransferred,
+    allDocsVerified,
+    transferCleared,
+    isComplete,
+    readyToSend: canDecideStatus && isComplete && allDocsVerified && transferCleared,
+    blockerReason,
   };
 }
 
@@ -160,6 +234,8 @@ export function getReadableAdmissionStatus(status: string): string {
       return 'Correction Requested';
     case 'ApprovedByAdmissions':
       return 'Approved by Admission · Awaiting Finance';
+    case 'FinancePending':
+      return 'Approved by Admission · Finance Processing';
     case 'FinanceRejected':
       return 'Payment Rejected by Finance';
     case 'PaymentVerified':

@@ -9,6 +9,17 @@ import { ACADEMIC_SEMESTERS, expandCurriculumSemester, semesterForTerm, type Aca
 
 type Caller = { userId: string; actorCode: string };
 
+const STUDENT_WITH_ENROLLMENTS = {
+  id: true,
+  studentCode: true,
+  enrollments: {
+    orderBy: { enrolledAt: 'desc' },
+    select: { id: true, academicYearId: true, gradeId: true, streamId: true, sectionId: true, status: true },
+    take: 50,
+  },
+} as const;
+type EnrollmentRow = { id: string; academicYearId: string; gradeId: string; streamId: string | null; sectionId: string | null; status: string };
+
 /**
  * Registrar management of ONE student's course registrations for an academic-year enrollment.
  *
@@ -29,19 +40,13 @@ export class StudentCourseManagementService {
   private async resolveStudent(studentIdOrCode: string) {
     const student = await this.prisma.student.findFirst({
       where: { OR: [{ id: studentIdOrCode }, { studentCode: studentIdOrCode }] },
-      select: { id: true, studentCode: true },
+      select: STUDENT_WITH_ENROLLMENTS,
     });
     if (!student) throw Errors.notFound(`Student '${studentIdOrCode}' not found.`);
     return student;
   }
 
-  private async resolveEnrollment(studentId: string, academicYearId?: string, enrollmentId?: string) {
-    const enrollments = await this.prisma.studentEnrollment.findMany({
-      where: { studentId },
-      orderBy: { enrolledAt: 'desc' },
-      select: { id: true, academicYearId: true, gradeId: true, streamId: true, sectionId: true, status: true },
-      take: 50,
-    });
+  private resolveEnrollment(enrollments: EnrollmentRow[], academicYearId?: string, enrollmentId?: string) {
     if (enrollments.length === 0) throw Errors.notFound('This student has no academic-year enrollment yet.');
     const pick = enrollmentId
       ? enrollments.find((e) => e.id === enrollmentId)
@@ -54,24 +59,23 @@ export class StudentCourseManagementService {
 
   /** Subjects (with semesters) the curriculum offers this enrollment's year, grade and stream. */
   private async eligibleCourses(e: { academicYearId: string; gradeId: string; streamId: string | null; sectionId: string | null }) {
-    const grade = await this.prisma.grade.findUnique({ where: { id: e.gradeId }, select: { requiresStream: true, name: true } });
-    const streamFilter = grade?.requiresStream
-      ? e.streamId
-        ? { OR: [{ streamId: e.streamId }, { streamId: null }] }
-        : { streamId: null }
-      : { streamId: null };
-    const rows = await this.prisma.curriculum.findMany({
-      where: {
-        academicYearId: e.academicYearId,
-        gradeId: e.gradeId,
-        ...streamFilter,
-        AND: [{ OR: [{ sectionId: null }, ...(e.sectionId ? [{ sectionId: e.sectionId }] : [])] }],
-        isActive: true,
-        subject: { isActive: true },
-      },
-      select: { subjectId: true, semester: true, maxMarks: true, subject: { select: { code: true, name: true } } },
-      take: 500,
-    });
+    const [grade, offered] = await Promise.all([
+      this.prisma.grade.findUnique({ where: { id: e.gradeId }, select: { requiresStream: true, name: true } }),
+      this.prisma.curriculum.findMany({
+        where: {
+          academicYearId: e.academicYearId,
+          gradeId: e.gradeId,
+          ...(e.streamId ? { OR: [{ streamId: e.streamId }, { streamId: null }] } : { streamId: null }),
+          AND: [{ OR: [{ sectionId: null }, ...(e.sectionId ? [{ sectionId: e.sectionId }] : [])] }],
+          isActive: true,
+          subject: { isActive: true },
+        },
+        select: { subjectId: true, semester: true, maxMarks: true, streamId: true, subject: { select: { code: true, name: true } } },
+        take: 500,
+      }),
+    ]);
+    // Stream courses apply only to grades that are split into streams.
+    const rows = grade?.requiresStream ? offered : offered.filter((r) => r.streamId === null);
     const bySubject = new Map<string, { subjectId: string; code: string; name: string; semesters: Set<AcademicSemester>; maxMarks: Prisma.Decimal }>();
     for (const r of rows) {
       const entry =
@@ -87,28 +91,27 @@ export class StudentCourseManagementService {
     };
   }
 
-  /** Batched lookup of semesters that already hold marks, submitted sheets or published results for every subject of an enrollment. */
-  private async semestersWithHistoryMap(enrollmentId: string, subjectIds: string[]): Promise<Map<string, Set<AcademicSemester>>> {
+  /** Semesters that already hold marks, submitted sheets or published results, for every subject of an enrollment. */
+  private async semestersWithHistoryMap(enrollmentId: string): Promise<Map<string, Set<AcademicSemester>>> {
     const out = new Map<string, Set<AcademicSemester>>();
-    if (subjectIds.length === 0) return out;
     const rows = await this.prisma.$queryRaw<Array<{ subject_id: string; name: string; sequence_no: number }>>(Prisma.sql`
       SELECT ac.subject_id::text AS subject_id, t.name, t.sequence_no FROM student_mark sm
         JOIN assessment_component ac ON ac.id = sm.assessment_component_id
         JOIN examination e ON e.id = ac.examination_id
         JOIN term t ON t.id = e.term_id
-       WHERE sm.student_enrollment_id = ${enrollmentId}::uuid AND ac.subject_id = ANY(${subjectIds}::uuid[])
+       WHERE sm.student_enrollment_id = ${enrollmentId}::uuid
       UNION
       SELECT ms.subject_id::text AS subject_id, t.name, t.sequence_no FROM mark_submission_line l
         JOIN mark_submission ms ON ms.id = l.mark_submission_id
         JOIN examination e ON e.id = ms.examination_id
         JOIN term t ON t.id = e.term_id
-       WHERE l.student_enrollment_id = ${enrollmentId}::uuid AND ms.subject_id = ANY(${subjectIds}::uuid[])
+       WHERE l.student_enrollment_id = ${enrollmentId}::uuid
       UNION
       SELECT pr.subject_id::text AS subject_id, t.name, t.sequence_no FROM published_result pr
         JOIN result_publication rp ON rp.id = pr.result_publication_id
         JOIN examination e ON e.id = rp.examination_id
         JOIN term t ON t.id = e.term_id
-       WHERE pr.student_enrollment_id = ${enrollmentId}::uuid AND pr.subject_id = ANY(${subjectIds}::uuid[])
+       WHERE pr.student_enrollment_id = ${enrollmentId}::uuid
     `);
     for (const r of rows) {
       const set = out.get(r.subject_id) ?? new Set<AcademicSemester>();
@@ -122,34 +125,33 @@ export class StudentCourseManagementService {
 
   /** Semesters of a subject that already carry marks, submitted sheets or published results for this enrollment. */
   private async semestersWithHistory(enrollmentId: string, subjectId: string): Promise<Set<AcademicSemester>> {
-    const map = await this.semestersWithHistoryMap(enrollmentId, [subjectId]);
+    const map = await this.semestersWithHistoryMap(enrollmentId);
     return map.get(subjectId) ?? new Set<AcademicSemester>();
   }
 
   async listStudentCourses(studentIdOrCode: string, query: { academicYearId?: string; enrollmentId?: string }) {
     const student = await this.resolveStudent(studentIdOrCode);
-    const { enrollments, enrollment } = await this.resolveEnrollment(student.id, query.academicYearId, query.enrollmentId);
-    const [years, grades, streams, sections] = await Promise.all([
+    const { enrollments, enrollment } = this.resolveEnrollment(student.enrollments, query.academicYearId, query.enrollmentId);
+    const [years, grades, streams, sections, regs, eligible, history] = await Promise.all([
       this.prisma.academicYear.findMany({ where: { id: { in: enrollments.map((e) => e.academicYearId) } }, select: { id: true, name: true, code: true, status: true }, take: 50 }),
       this.prisma.grade.findMany({ where: { id: { in: enrollments.map((e) => e.gradeId) } }, select: { id: true, name: true, gradeNumber: true }, take: 50 }),
       this.prisma.stream.findMany({ select: { id: true, name: true }, take: 50 }),
       this.prisma.section.findMany({ where: { id: { in: enrollments.map((e) => e.sectionId).filter((x): x is string => Boolean(x)) } }, select: { id: true, name: true }, take: 50 }),
+      this.prisma.studentCourseRegistration.findMany({
+        where: { studentEnrollmentId: enrollment.id },
+        select: { id: true, subjectId: true, semester: true, status: true, maxMarks: true, subject: { select: { code: true, name: true, isActive: true } } },
+        orderBy: [{ subject: { name: 'asc' } }, { semester: 'asc' }],
+        take: 500,
+      }),
+      this.eligibleCourses(enrollment),
+      this.semestersWithHistoryMap(enrollment.id),
     ]);
     const yearOf = new Map(years.map((y) => [y.id, y]));
     const gradeOf = new Map(grades.map((g) => [g.id, g]));
     const streamOf = new Map(streams.map((s) => [s.id, s.name]));
     const sectionOf = new Map(sections.map((s) => [s.id, s.name]));
 
-    const regs = await this.prisma.studentCourseRegistration.findMany({
-      where: { studentEnrollmentId: enrollment.id },
-      select: { id: true, subjectId: true, semester: true, status: true, maxMarks: true, subject: { select: { code: true, name: true, isActive: true } } },
-      orderBy: [{ subject: { name: 'asc' } }, { semester: 'asc' }],
-      take: 500,
-    });
-    const [eligible, history] = await Promise.all([
-      this.eligibleCourses(enrollment),
-      this.semestersWithHistoryMap(enrollment.id, [...new Set(regs.map((r) => r.subjectId))]),
-    ]);
+
     const eligibleIds = new Set(eligible.courses.map((c) => c.subjectId));
     const registeredSemesters = new Map<string, Set<string>>();
     for (const r of regs) {
@@ -220,13 +222,16 @@ export class StudentCourseManagementService {
     const student = await this.resolveStudent(studentIdOrCode);
     const subjectId = String(body?.subjectId || '').trim();
     if (!subjectId) throw Errors.validation('Choose a course from the curriculum list.');
-    const { enrollment } = await this.resolveEnrollment(student.id, body.academicYearId, body.enrollmentId);
-    const year = await this.prisma.academicYear.findUnique({ where: { id: enrollment.academicYearId }, select: { status: true, name: true } });
+    const { enrollment } = this.resolveEnrollment(student.enrollments, body.academicYearId, body.enrollmentId);
+    const [year, eligible] = await Promise.all([
+      this.prisma.academicYear.findUnique({ where: { id: enrollment.academicYearId }, select: { status: true, name: true } }),
+      this.eligibleCourses(enrollment),
+    ]);
     if (year?.status === 'Closed') throw Errors.conflict('Courses of a closed academic year cannot be changed.', 'ACADEMIC_YEAR_CLOSED');
     if (!['Active', 'Repeating', 'Pending'].includes(enrollment.status)) {
       throw Errors.conflict(`Courses cannot be added to a ${enrollment.status} enrollment.`, 'ENROLLMENT_NOT_ACTIVE');
     }
-    const eligible = await this.eligibleCourses(enrollment);
+
     if (eligible.streamMissing) {
       throw Errors.validation('Assign the student a stream (Natural or Social Science) before choosing Grade 11–12 courses.', undefined, 'STREAM_REQUIRED');
     }
@@ -255,7 +260,7 @@ export class StudentCourseManagementService {
       if (toAdd.length === 0) {
         throw Errors.conflict(`${course.name} is already registered for ${alreadyRegistered.join(' and ')}.`, 'DUPLICATE_COURSE');
       }
-      await tx.studentCourseRegistration.createMany({
+      const inserted = await tx.studentCourseRegistration.createMany({
         data: toAdd.map((semester) => ({
           studentId: student.id,
           studentEnrollmentId: enrollment.id,
@@ -271,10 +276,12 @@ export class StudentCourseManagementService {
         skipDuplicates: true,
       });
       // A previously dropped registration of the same course and semester is re-activated, never duplicated.
-      await tx.studentCourseRegistration.updateMany({
-        where: { studentEnrollmentId: enrollment.id, subjectId, semester: { in: toAdd } },
-        data: { status: 'Registered', sectionId: enrollment.sectionId, gradeId: enrollment.gradeId, registeredByUserId: caller.userId },
-      });
+      if (inserted.count < toAdd.length) {
+        await tx.studentCourseRegistration.updateMany({
+          where: { studentEnrollmentId: enrollment.id, subjectId, semester: { in: toAdd } },
+          data: { status: 'Registered', sectionId: enrollment.sectionId, gradeId: enrollment.gradeId, registeredByUserId: caller.userId },
+        });
+      }
       await this.audit.log(
         {
           entityType: 'StudentCourseRegistration',
@@ -293,16 +300,20 @@ export class StudentCourseManagementService {
   }
 
   async dropStudentCourse(studentIdOrCode: string, registrationId: string, caller: Caller) {
-    const student = await this.resolveStudent(studentIdOrCode);
-    const reg = await this.prisma.studentCourseRegistration.findFirst({
-      where: { id: registrationId, studentId: student.id },
+    const regRead = this.prisma.studentCourseRegistration.findFirst({
+      where: { id: registrationId, student: { OR: [{ id: studentIdOrCode }, { studentCode: studentIdOrCode }] } },
       select: { id: true, studentEnrollmentId: true, academicYearId: true, subjectId: true, semester: true, status: true, subject: { select: { name: true } } },
     });
+    regRead.catch(() => undefined);
+    const student = await this.resolveStudent(studentIdOrCode);
+    const reg = await regRead;
     if (!reg) throw Errors.notFound('Course registration not found for this student.');
     if (reg.status !== 'Registered') throw Errors.conflict(`${reg.subject.name} (${reg.semester}) is not currently registered.`, 'COURSE_NOT_REGISTERED');
-    const year = await this.prisma.academicYear.findUnique({ where: { id: reg.academicYearId }, select: { status: true } });
+    const [year, history] = await Promise.all([
+      this.prisma.academicYear.findUnique({ where: { id: reg.academicYearId }, select: { status: true } }),
+      this.semestersWithHistory(reg.studentEnrollmentId, reg.subjectId),
+    ]);
     if (year?.status === 'Closed') throw Errors.conflict('Courses of a closed academic year cannot be changed.', 'ACADEMIC_YEAR_CLOSED');
-    const history = await this.semestersWithHistory(reg.studentEnrollmentId, reg.subjectId);
     if (history.has(reg.semester as AcademicSemester)) {
       throw Errors.conflict(
         `${reg.subject.name} (${reg.semester}) already has marks or results for this student and cannot be removed.`,

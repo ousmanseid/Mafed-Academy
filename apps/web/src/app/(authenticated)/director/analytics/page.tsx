@@ -104,40 +104,40 @@ export default function DirectorAnalyticsPage() {
             </div>
           )}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <Card className="p-6 bg-white border-slate-200 shadow-sm space-y-4">
-            <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <Activity className="w-4 h-4 text-[#0B1843]" />
-              <span>Active Enrollment by Grade</span>
-            </h2>
-            <div className="space-y-2.5">
-              {(analytics?.gradeDistribution || []).map((g) => (
-                <div key={g.gradeId} className="p-3 rounded-xl border border-slate-200 flex items-center justify-between text-xs">
-                  <span className="font-bold text-slate-900">{g.gradeName}</span>
-                  <span className="font-mono font-bold text-[#0B1843]">{g.enrolledCount} Students</span>
-                </div>
-              ))}
-            </div>
-          </Card>
-
-          <Card className="p-6 bg-white border-slate-200 shadow-sm space-y-4">
-            <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <Activity className="w-4 h-4 text-[#B07D4F]" />
-              <span>Department Subjects &amp; Faculty Coverage</span>
-            </h2>
-            <div className="space-y-2.5">
-              {(analytics?.departmentMetrics || []).map((d) => (
-                <div key={d.departmentId} className="p-3 rounded-xl border border-slate-200 flex items-center justify-between text-xs">
-                  <div>
-                    <p className="font-bold text-slate-900">{d.name}</p>
-                    <p className="text-slate-500">{d.code}</p>
+            <Card className="p-6 bg-white border-slate-200 shadow-sm space-y-4">
+              <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                <Activity className="w-4 h-4 text-[#0B1843]" />
+                <span>Active Enrollment by Grade</span>
+              </h2>
+              <div className="space-y-2.5">
+                {(analytics?.gradeDistribution || []).map((g) => (
+                  <div key={g.gradeId} className="p-3 rounded-xl border border-slate-200 flex items-center justify-between text-xs">
+                    <span className="font-bold text-slate-900">{g.gradeName}</span>
+                    <span className="font-mono font-bold text-[#0B1843]">{g.enrolledCount} Students</span>
                   </div>
-                  <span className="font-mono font-bold text-slate-700">
-                    {d.assignedFacultyCount} Teacher(s) · {d.subjectsCount} Subject(s)
-                  </span>
-                </div>
-              ))}
-            </div>
-          </Card>
+                ))}
+              </div>
+            </Card>
+
+            <Card className="p-6 bg-white border-slate-200 shadow-sm space-y-4">
+              <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                <Activity className="w-4 h-4 text-[#B07D4F]" />
+                <span>Department Subjects &amp; Faculty Coverage</span>
+              </h2>
+              <div className="space-y-2.5">
+                {(analytics?.departmentMetrics || []).map((d) => (
+                  <div key={d.departmentId} className="p-3 rounded-xl border border-slate-200 flex items-center justify-between text-xs">
+                    <div>
+                      <p className="font-bold text-slate-900">{d.name}</p>
+                      <p className="text-slate-500">{d.code}</p>
+                    </div>
+                    <span className="font-mono font-bold text-slate-700">
+                      {d.assignedFacultyCount} Teacher(s) · {d.subjectsCount} Subject(s)
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </Card>
           </div>
         </div>
       )}

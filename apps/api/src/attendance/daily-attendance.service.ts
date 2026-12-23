@@ -119,7 +119,32 @@ export class DailyAttendanceService {
           }
         }
 
-        if (toUpdate.length > 0) {
+        const updateIds = toUpdate.map(({ existing }) => existing.id as string);
+        const canBatchUpdate =
+          typeof (tx as any).$queryRaw === 'function' &&
+          typeof (tx as any).attendanceCorrection?.createMany === 'function' &&
+          new Set(updateIds).size === updateIds.length;
+        if (toUpdate.length > 0 && canBatchUpdate) {
+          // One statement for every changed register row and one for their corrections.
+          const statuses = toUpdate.map(({ entry }) => entry.status as string);
+          const updatedRows = await (tx as any).$queryRaw`
+            UPDATE attendance_record AS ar
+            SET status = u.status, recorded_by_user_id = ${recordedByUserId}::uuid
+            FROM UNNEST(${updateIds}::text[], ${statuses}::text[]) AS u(id, status)
+            WHERE ar.id = u.id::uuid
+            RETURNING ar.id`;
+          records.push(...updatedRows);
+          const corrections = toUpdate
+            .filter(({ existing, entry }) => existing.status !== entry.status)
+            .map(({ existing, entry }) => ({
+              attendanceRecordId: existing.id,
+              previousStatus: existing.status,
+              correctedStatus: entry.status,
+              reason: 'Updated via daily attendance roll-call session',
+              approvedByUserId: recordedByUserId,
+            }));
+          if (corrections.length > 0) await (tx as any).attendanceCorrection.createMany({ data: corrections });
+        } else if (toUpdate.length > 0) {
           const updatedRows = await Promise.all(
             toUpdate.map(async ({ existing, entry }) => {
               const updated = await tx.attendanceRecord.update({

@@ -28,9 +28,10 @@ describe('NotificationDispatcherService (MOD-13, EV-11, TC-053)', () => {
         create: vi.fn(),
         update: vi.fn(),
         updateMany: vi.fn(),
+        updateManyAndReturn: vi.fn(),
       },
       notificationDelivery: {
-        create: vi.fn(),
+        createMany: vi.fn(),
       },
     };
 
@@ -135,10 +136,6 @@ describe('NotificationDispatcherService (MOD-13, EV-11, TC-053)', () => {
       createdAt: new Date(),
     }));
 
-    mockPrisma.notificationDelivery.create
-      .mockResolvedValueOnce({ id: 'del-1', channel: 'InApp', status: 'Delivered' })
-      .mockResolvedValueOnce({ id: 'del-2', channel: 'SMS', status: 'Pending' });
-
     const result = await service.dispatchNotification({
       recipientUserId: 'parent-user-1',
       studentContextId: 'stud-100',
@@ -152,21 +149,31 @@ describe('NotificationDispatcherService (MOD-13, EV-11, TC-053)', () => {
     expect(result.deliveries).toHaveLength(2);
     expect(result.deliveries[0].channel).toBe('InApp');
     expect(result.deliveries[1].channel).toBe('SMS');
+    // Every returned delivery is the row that was saved, in one statement.
+    expect(mockPrisma.notificationDelivery.createMany).toHaveBeenCalledTimes(1);
+    expect(mockPrisma.notificationDelivery.createMany.mock.calls[0][0].data).toEqual([
+      { id: result.deliveries[0].deliveryId, notificationId: 'notif-1', channel: 'InApp', status: 'Delivered', providerMessageId: null },
+      { id: result.deliveries[1].deliveryId, notificationId: 'notif-1', channel: 'SMS', status: 'Pending', providerMessageId: null },
+    ]);
     expect(mockAudit.log).toHaveBeenCalled();
   });
 
   it('marks notification as read by authorized recipient', async () => {
-    mockPrisma.notification.findUnique.mockResolvedValue({
-      id: 'notif-1',
-      recipientUserId: 'user-1',
-    });
-
-    mockPrisma.notification.update.mockResolvedValue({
-      id: 'notif-1',
-      readAt: new Date(),
-    });
+    mockPrisma.notification.updateManyAndReturn.mockResolvedValue([{ id: 'notif-1', readAt: new Date() }]);
 
     const updated = await service.markAsRead('notif-1', 'user-1');
     expect(updated.readAt).toBeInstanceOf(Date);
+    expect(mockPrisma.notification.updateManyAndReturn).toHaveBeenCalledWith({
+      where: { id: 'notif-1', recipientUserId: 'user-1' },
+      data: { readAt: expect.any(Date) },
+    });
+  });
+
+  it('refuses to mark a missing notification or one that belongs to somebody else', async () => {
+    mockPrisma.notification.updateManyAndReturn.mockResolvedValue([]);
+    mockPrisma.notification.findUnique.mockResolvedValueOnce({ id: 'notif-1', recipientUserId: 'user-2' });
+    await expect(service.markAsRead('notif-1', 'user-1')).rejects.toThrow(/another user/);
+    mockPrisma.notification.findUnique.mockResolvedValueOnce(null);
+    await expect(service.markAsRead('notif-1', 'user-1')).rejects.toThrow(/not found/);
   });
 });

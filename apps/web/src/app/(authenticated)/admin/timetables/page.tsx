@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import { showThenRefresh } from '@/lib/client-cache';
 import { Clock } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { useAdminStore } from '@/lib/use-admin-store';
@@ -32,10 +33,9 @@ export default function MasterTimetablesPage() {
     let cancelled = false;
     setSlotsLoading(true);
     setSlotsError(null);
-    fetch(`/api/v1/academics/timetables/section/${encodeURIComponent(selectedSectionId)}`, { credentials: 'include' })
-      .then(async (res) => {
-        if (!res.ok) throw new Error(await extractApiError(res, `Timetable could not be loaded (HTTP ${res.status}).`));
-        const data = await res.json().catch(() => null);
+    showThenRefresh<any>(
+      `/api/v1/academics/timetables/section/${encodeURIComponent(selectedSectionId)}`,
+      (data) => {
         const list: any[] = Array.isArray(data) ? data : Array.isArray(data?.data) ? data.data : [];
         if (cancelled) return;
         setSlots(
@@ -49,6 +49,12 @@ export default function MasterTimetablesPage() {
             roomCode: String(s.classroom?.roomCode ?? ''),
           })),
         );
+        setSlotsLoading(false);
+      },
+      { fresh: true, fallbackError: 'Timetable could not be loaded.' },
+    )
+      .then((res) => {
+        if (!res.ok) throw new Error(res.error);
       })
       .catch((err: unknown) => {
         if (cancelled) return;

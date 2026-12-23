@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react';
+import { showThenRefresh } from '@/lib/client-cache';
 import { CalendarClock, Loader2, Lock } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { useParentStore } from '@/lib/use-parent-store';
@@ -27,27 +28,30 @@ export default function ParentTimetablePage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const seq = useRef(0);
   const load = useCallback(
     async (quiet = false) => {
+      const mine = ++seq.current;
       if (!activeWard.studentId || !isAcademicAccessAllowed) {
         setPeriods([]);
         return;
       }
       if (!quiet) setLoading(true);
       try {
-        const res = await fetch(`/api/v1/students/me/timetable?studentId=${encodeURIComponent(activeWard.studentId)}`, {
-          cache: 'no-store',
-          credentials: 'include',
-        });
-        const body = await res.json().catch(() => null);
-        if (!res.ok) throw new Error(body?.error?.message || 'The timetable could not be loaded.');
-        const data = body?.data ?? body;
-        setPeriods(Array.isArray(data) ? data : Array.isArray(data?.data) ? data.data : []);
-        setError(null);
-      } catch (err) {
-        setError((err as Error).message);
+        const res = await showThenRefresh<any>(
+          `/api/v1/students/me/timetable?studentId=${encodeURIComponent(activeWard.studentId)}`,
+          (body) => {
+            if (mine !== seq.current) return; // another child was chosen meanwhile
+            const data = body?.data ?? body;
+            setPeriods(Array.isArray(data) ? data : Array.isArray(data?.data) ? data.data : []);
+            setError(null);
+            setLoading(false);
+          },
+          { fresh: true, fallbackError: 'The timetable could not be loaded.' },
+        );
+        if (!res.ok && mine === seq.current) setError(res.error);
       } finally {
-        if (!quiet) setLoading(false);
+        if (mine === seq.current) setLoading(false);
       }
     },
     [activeWard.studentId, isAcademicAccessAllowed],

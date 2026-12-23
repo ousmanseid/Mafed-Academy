@@ -5,6 +5,7 @@ import { OutboxService } from '../events/outbox.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { IamMailerService } from '../iam/iam-mailer.service.js';
 import { Errors, OutboxEventType } from '@mafed/shared';
+import { eager } from '../academic-ops/eager.js';
 
 export interface AttendanceMetrics {
   studentEnrollmentId: string;
@@ -73,6 +74,8 @@ export const ATTENDANCE_ALERT_AUDIT_ACTION = 'ATTENDANCE_THRESHOLD_ALERT_TRIGGER
 /** Alert days follow the school calendar (env TZ default; Ethiopia observes no DST, UTC+3). */
 const SCHOOL_TIME_ZONE = 'Africa/Addis_Ababa';
 const SCHOOL_UTC_OFFSET = '+03:00';
+/** Students of one section alerted at the same time; small so one request never fills the connection pool. */
+const ALERT_CONCURRENCY = 4;
 const ABSENT_STATUSES = new Set(['AbsentUnexcused', 'AbsentExcused']);
 /**
  * Chronological order of a student's records. Date alone leaves same-day records (several periods)
@@ -130,6 +133,7 @@ export class AttendanceAbsenceThresholdService {
     studentEnrollmentId: string,
     options?: ThresholdEvaluationOptions,
   ): Promise<AttendanceMetrics> {
+    const metrics$ = eager(() => this.computeEnrollmentMetrics(studentEnrollmentId, options));
     const enrollment = await this.prisma.studentEnrollment.findUnique({
       where: { id: studentEnrollmentId },
       select: { id: true },
@@ -137,7 +141,7 @@ export class AttendanceAbsenceThresholdService {
     if (!enrollment) {
       throw Errors.notFound(`Student enrollment ${studentEnrollmentId} not found.`);
     }
-    return this.computeEnrollmentMetrics(studentEnrollmentId, options);
+    return metrics$;
   }
 
   /** Students of one section at or above the warning rate or the consecutive-absence limit (read-only). */
@@ -153,13 +157,14 @@ export class AttendanceAbsenceThresholdService {
     const flaggedBySection = new Map<string, AttendanceMetrics[]>(sectionIds.map((id) => [id, []]));
     if (sectionIds.length === 0) return flaggedBySection;
 
+    const counts$ = eager(() => this.loadAttendanceCounts(sectionIds));
     const enrollments = await this.prisma.studentEnrollment.findMany({
       where: { sectionId: { in: sectionIds }, status: 'Active' },
       select: { id: true, sectionId: true },
     });
     if (enrollments.length === 0) return flaggedBySection;
 
-    const countsByEnrollment = await this.loadAttendanceCounts(enrollments.map((e) => e.id));
+    const countsByEnrollment = await counts$;
     for (const enrollment of enrollments) {
       const metrics = AttendanceAbsenceThresholdService.metricsFromCounts(
         enrollment.id,
@@ -190,8 +195,8 @@ export class AttendanceAbsenceThresholdService {
   }
 
   /**
-   * Raise alerts for every flagged student of a section. Alerts are recorded one student at a time
-   * (each in its own short transaction); guardian email is sent afterwards, in a single pass over the
+   * Raise alerts for every flagged student of a section. Each student's alert is recorded in its own
+   * short transaction, a few students at a time; guardian email is sent afterwards, in a single pass over the
    * newly recorded alerts only.
    */
   async generateSectionAbsenceAlerts(
@@ -201,10 +206,14 @@ export class AttendanceAbsenceThresholdService {
     const flagged = await this.scanSectionAbsenceThresholds(sectionId);
     const results: AbsenceAlertResult[] = [];
     const notifications: PendingGuardianNotification[] = [];
-    for (const metrics of flagged) {
-      const { result, notification } = await this.recordAlertIfNew(metrics.studentEnrollmentId, actor);
-      results.push(result);
-      if (notification) notifications.push(notification);
+    for (let i = 0; i < flagged.length; i += ALERT_CONCURRENCY) {
+      const recorded = await Promise.all(
+        flagged.slice(i, i + ALERT_CONCURRENCY).map((metrics) => this.recordAlertIfNew(metrics.studentEnrollmentId, actor)),
+      );
+      for (const { result, notification } of recorded) {
+        results.push(result);
+        if (notification) notifications.push(notification);
+      }
     }
 
     const delivered = await this.notifyGuardians(notifications);
@@ -223,6 +232,7 @@ export class AttendanceAbsenceThresholdService {
     studentEnrollmentId: string,
     actor: AbsenceAlertActor,
   ): Promise<{ result: AbsenceAlertResult; notification?: PendingGuardianNotification }> {
+    const metrics$ = eager(() => this.computeEnrollmentMetrics(studentEnrollmentId));
     const enrollment = await this.prisma.studentEnrollment.findUnique({
       where: { id: studentEnrollmentId },
       select: { id: true, studentId: true, student: { select: { studentCode: true } } },
@@ -231,7 +241,7 @@ export class AttendanceAbsenceThresholdService {
       throw Errors.notFound(`Student enrollment ${studentEnrollmentId} not found.`);
     }
 
-    const metrics = await this.computeEnrollmentMetrics(studentEnrollmentId);
+    const metrics = await metrics$;
     const alertKinds = AttendanceAbsenceThresholdService.alertKindsOf(metrics);
     const { day, dayStart } = AttendanceAbsenceThresholdService.schoolDay(new Date());
     const result: AbsenceAlertResult = {
@@ -345,7 +355,15 @@ export class AttendanceAbsenceThresholdService {
 
     let links: Array<{
       studentId: string;
-      guardian: { person: { firstName: string | null; lastName: string | null; primaryEmail: string | null } | null } | null;
+      student?: { person?: { firstName: string | null; lastName: string | null } | null } | null;
+      guardian: {
+        person: {
+          firstName: string | null;
+          lastName: string | null;
+          primaryEmail: string | null;
+          userAccount?: { email: string | null } | null;
+        } | null;
+      } | null;
     }>;
     try {
       links = await this.prisma.parentStudentLink.findMany({
@@ -357,7 +375,19 @@ export class AttendanceAbsenceThresholdService {
         },
         select: {
           studentId: true,
-          guardian: { select: { person: { select: { firstName: true, lastName: true, primaryEmail: true } } } },
+          student: { select: { person: { select: { firstName: true, lastName: true } } } },
+          guardian: {
+            select: {
+              person: {
+                select: {
+                  firstName: true,
+                  lastName: true,
+                  primaryEmail: true,
+                  userAccount: { select: { email: true } },
+                },
+              },
+            },
+          },
         },
       });
     } catch (err: any) {
@@ -370,18 +400,22 @@ export class AttendanceAbsenceThresholdService {
       const seen = new Set<string>();
       for (const link of links) {
         if (link.studentId !== item.studentId) continue;
-        const email = link.guardian?.person?.primaryEmail?.trim();
+        const gPerson = link.guardian?.person;
+        const email = (gPerson?.primaryEmail || gPerson?.userAccount?.email || '').trim();
         if (!email || seen.has(email.toLowerCase())) continue;
         seen.add(email.toLowerCase());
         const recipientName =
-          `${link.guardian?.person?.firstName ?? ''} ${link.guardian?.person?.lastName ?? ''}`.trim() ||
+          `${gPerson?.firstName ?? ''} ${gPerson?.lastName ?? ''}`.trim() ||
           'Parent / Guardian';
+        const studentFullName =
+          `${link.student?.person?.firstName ?? ''} ${link.student?.person?.lastName ?? ''}`.trim() ||
+          item.studentCode;
         summary.attempted++;
         try {
           const dispatch = await this.mailer.sendAttendanceAbsenceEmail({
             toEmail: email,
             recipientName,
-            studentName: item.studentCode,
+            studentName: studentFullName,
             studentCode: item.studentCode,
             details: item.alerts.join(' '),
           });
@@ -420,11 +454,12 @@ export class AttendanceAbsenceThresholdService {
   }
 
   /**
-   * Per-enrollment counts and trailing consecutive-absence run, aggregated in PostgreSQL. The
-   * trailing run is the number of records after the most recent non-absent record, walking the
-   * exact reverse of CHRONOLOGICAL_ORDER, which is what metricsFromRecords computes in memory.
+   * Counts and trailing consecutive-absence run of every active enrollment of the sections, aggregated
+   * in PostgreSQL. The trailing run is the number of records after the most recent non-absent record in
+   * CHRONOLOGICAL_ORDER, which is what metricsFromRecords computes in memory. It is found from the end
+   * of each student's records through the (enrollment, date) index, so no full history is sorted.
    */
-  private async loadAttendanceCounts(enrollmentIds: string[]): Promise<Map<string, AttendanceCounts>> {
+  private async loadAttendanceCounts(sectionIds: string[]): Promise<Map<string, AttendanceCounts>> {
     const rows = await this.prisma.$queryRaw<
       Array<{
         studentEnrollmentId: string;
@@ -437,29 +472,38 @@ export class AttendanceAbsenceThresholdService {
         consecutive: number;
       }>
     >`
-      WITH ordered AS (
-        SELECT ar.student_enrollment_id AS eid,
-               ar.status,
-               row_number() OVER (
-                 PARTITION BY ar.student_enrollment_id
-                 ORDER BY ar.attendance_date DESC, ar.period_no DESC NULLS FIRST, ar.created_at DESC, ar.id DESC
-               ) AS rn
+      SELECT se.id::text AS "studentEnrollmentId", c.*,
+             COALESCE(run.trailing, c.total) AS consecutive
+      FROM student_enrollment se
+      CROSS JOIN LATERAL (
+        SELECT count(*)::int AS total,
+               (count(*) FILTER (WHERE ar.status = 'Present'))::int AS present,
+               (count(*) FILTER (WHERE ar.status = 'AbsentUnexcused'))::int AS "absentUnexcused",
+               (count(*) FILTER (WHERE ar.status = 'AbsentExcused'))::int AS "absentExcused",
+               (count(*) FILTER (WHERE ar.status = 'Late'))::int AS late,
+               (count(*) FILTER (WHERE ar.status = 'PartialDay'))::int AS "partialDay"
         FROM attendance_record ar
-        WHERE ar.student_enrollment_id = ANY(${enrollmentIds}::uuid[])
-      )
-      SELECT eid::text AS "studentEnrollmentId",
-             count(*)::int AS total,
-             (count(*) FILTER (WHERE status = 'Present'))::int AS present,
-             (count(*) FILTER (WHERE status = 'AbsentUnexcused'))::int AS "absentUnexcused",
-             (count(*) FILTER (WHERE status = 'AbsentExcused'))::int AS "absentExcused",
-             (count(*) FILTER (WHERE status = 'Late'))::int AS late,
-             (count(*) FILTER (WHERE status = 'PartialDay'))::int AS "partialDay",
-             COALESCE(
-               min(rn) FILTER (WHERE status NOT IN ('AbsentUnexcused', 'AbsentExcused')) - 1,
-               count(*)
-             )::int AS consecutive
-      FROM ordered
-      GROUP BY eid
+        WHERE ar.student_enrollment_id = se.id
+      ) c
+      LEFT JOIN LATERAL (
+        SELECT (
+          SELECT count(*) FROM attendance_record r
+          WHERE r.student_enrollment_id = se.id
+            AND r.attendance_date >= attended.attendance_date
+            AND (r.attendance_date > attended.attendance_date
+                 -- A record without a period sorts after the numbered periods of its day.
+                 OR (COALESCE(r.period_no, 2147483647), r.created_at, r.id)
+                    > (COALESCE(attended.period_no, 2147483647), attended.created_at, attended.id))
+        )::int AS trailing
+        FROM (
+          SELECT x.attendance_date, x.period_no, x.created_at, x.id
+          FROM attendance_record x
+          WHERE x.student_enrollment_id = se.id AND x.status NOT IN ('AbsentUnexcused', 'AbsentExcused')
+          ORDER BY x.attendance_date DESC, x.period_no DESC NULLS FIRST, x.created_at DESC, x.id DESC
+          LIMIT 1
+        ) attended
+      ) run ON true
+      WHERE se.section_id = ANY(${sectionIds}::uuid[]) AND se.status = 'Active'
     `;
     return new Map(
       rows.map((row) => [

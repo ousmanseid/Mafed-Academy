@@ -282,11 +282,10 @@ export default function TeacherAssignmentsPage() {
                       Max {item.maxScore} pts
                     </span>
                     <span
-                      className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
-                        item.status === 'Published'
-                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                          : 'bg-slate-100 text-slate-700 border-slate-200'
-                      }`}
+                      className={`text-[10px] font-bold px-2 py-0.5 rounded border ${item.status === 'Published'
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : 'bg-slate-100 text-slate-700 border-slate-200'
+                        }`}
                     >
                       {item.status}
                     </span>

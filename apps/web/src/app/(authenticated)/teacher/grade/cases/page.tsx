@@ -49,11 +49,15 @@ export default function TeacherGradeCasesPage() {
   };
 
   const handleTransition = async (caseId: string, newStatus: string) => {
+    if (submitting) return;
+    setSubmitting(true);
     try {
       await transitionCase(caseId, newStatus, `Updated by Head of Grade to ${newStatus}`);
       toast.success(`Case status updated to ${newStatus}.`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to transition case.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -181,6 +185,7 @@ export default function TeacherGradeCasesPage() {
                           key={st}
                           size="sm"
                           variant="outline"
+                          disabled={submitting}
                           onClick={() => handleTransition(c.id, st)}
                           className="text-xs font-bold cursor-pointer"
                         >

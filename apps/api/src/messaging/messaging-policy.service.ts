@@ -54,6 +54,20 @@ export interface Contact {
 
 const MAX_CONTACTS = 100;
 
+/** Login User ID, Student/Employee ID and grade/section or job of the account aliased `ua` (with IDENTITY_JOINS). */
+const IDENTITY_COLUMNS = Prisma.sql`ua.username,
+             COALESCE(st.student_code, e.employee_code) AS code,
+             COALESCE(
+               (SELECT g.name || COALESCE(' · ' || sec.name, '')
+                  FROM student_enrollment se JOIN academic_year y ON y.id = se.academic_year_id AND y.is_current
+                  JOIN grade g ON g.id = se.grade_id LEFT JOIN section sec ON sec.id = se.section_id
+                 WHERE se.student_id = st.id AND se.status IN ('Active', 'Repeating') LIMIT 1),
+               NULLIF(trim(concat_ws(' · ', NULLIF(e.job_title, ''), d.name)), '')
+             ) AS detail`;
+const IDENTITY_JOINS = Prisma.sql`LEFT JOIN student st ON st.person_id = ua.person_id
+      LEFT JOIN employee e ON e.person_id = ua.person_id
+      LEFT JOIN department d ON d.id = e.department_id`;
+
 function kindOf(roles: string[]): MessagingKind {
   if (roles.some((r) => STAFF_ROLES.includes(r))) return 'staff';
   if (roles.includes(ActorCode.ACT_11)) return 'student';
@@ -64,7 +78,7 @@ function kindOf(roles: string[]): MessagingKind {
 
 @Injectable()
 export class MessagingPolicyService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService) { }
 
   /** Active roles of an Active account (role codes), or null when the account cannot message. */
   async profile(userId: string): Promise<MessagingProfile | null> {
@@ -210,7 +224,7 @@ export class MessagingPolicyService {
         FROM staff s JOIN enr c ON c.id = s.kid
         JOIN user_account ua ON ua.id = s.user_id JOIN person p ON p.id = ua.person_id
         WHERE ua.status = 'Active' AND ua.id <> ${me.userId}::uuid ${nameFilter('p')} ${idFilter}
-        GROUP BY ua.id, p.first_name, p.last_name, c.id, c.name
+        GROUP BY ua.id, p.first_name, p.middle_name, p.last_name, c.id, c.name
         ORDER BY 2 LIMIT ${limit}`;
     } else if (me.kind === 'applicant') {
       const hasApplication = await this.prisma.application.count({ where: { applicantPersonId: me.personId } });
@@ -219,9 +233,22 @@ export class MessagingPolicyService {
     } else {
       return [];
     }
+    // Policy checks (userIds) only need the rule; searches also get the identity details, in the same query.
     const rows = await this.prisma.$queryRaw<
-      Array<{ user_id: string; name: string; label: string | null; kind: string; student_context_id: string | null; student_context_name: string | null }>
-    >(sql);
+      Array<{
+        user_id: string; name: string; label: string | null; kind: string; student_context_id: string | null; student_context_name: string | null;
+        username?: string; code?: string | null; detail?: string | null;
+      }>
+    >(
+      ids
+        ? sql
+        : Prisma.sql`
+          SELECT x.user_id, x.name, x.label, x.kind, x.student_context_id, x.student_context_name, ${IDENTITY_COLUMNS}
+          FROM (SELECT y.*, row_number() OVER () AS rn FROM (${sql}) y) x
+          JOIN user_account ua ON ua.id = x.user_id::uuid
+          ${IDENTITY_JOINS}
+          ORDER BY x.rn`,
+    );
     const contacts = rows.map((r) => ({
       userId: r.user_id,
       name: r.name,
@@ -230,32 +257,8 @@ export class MessagingPolicyService {
       studentContextId: r.student_context_id,
       studentContextName: r.student_context_name,
     }));
-    // Policy checks (userIds) only need the rule; searches also get the identity details, in one query.
-    if (ids || contacts.length === 0) return contacts;
-    const identity = await this.identities(contacts.map((c) => c.userId));
-    return contacts.map((c) => ({ ...c, ...(identity.get(c.userId) ?? {}) }));
-  }
-
-  /** Login User ID, Student/Employee ID and a student's current grade/section for the given accounts. */
-  async identities(userIds: string[]): Promise<Map<string, { username: string; code: string | null; detail: string | null }>> {
-    const unique = [...new Set(userIds)];
-    if (unique.length === 0) return new Map();
-    const rows = await this.prisma.$queryRaw<Array<{ user_id: string; username: string; code: string | null; detail: string | null }>>`
-      SELECT ua.id::text AS user_id, ua.username,
-             COALESCE(st.student_code, e.employee_code) AS code,
-             COALESCE(
-               (SELECT g.name || COALESCE(' · ' || sec.name, '')
-                  FROM student_enrollment se JOIN academic_year y ON y.id = se.academic_year_id AND y.is_current
-                  JOIN grade g ON g.id = se.grade_id LEFT JOIN section sec ON sec.id = se.section_id
-                 WHERE se.student_id = st.id AND se.status IN ('Active', 'Repeating') LIMIT 1),
-               NULLIF(trim(concat_ws(' · ', NULLIF(e.job_title, ''), d.name)), '')
-             ) AS detail
-      FROM user_account ua
-      LEFT JOIN student st ON st.person_id = ua.person_id
-      LEFT JOIN employee e ON e.person_id = ua.person_id
-      LEFT JOIN department d ON d.id = e.department_id
-      WHERE ua.id = ANY(${unique}::uuid[])`;
-    return new Map(rows.map((r) => [r.user_id, { username: r.username, code: r.code, detail: r.detail }]));
+    if (ids) return contacts;
+    return contacts.map((c, i) => ({ ...c, username: rows[i]!.username, code: rows[i]!.code, detail: rows[i]!.detail }));
   }
 
   /**

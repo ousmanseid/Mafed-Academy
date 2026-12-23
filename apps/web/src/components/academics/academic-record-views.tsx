@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState, useRef } from 'react';
+import { showThenRefresh } from '@/lib/client-cache';
 import { BookOpen, History, RefreshCw } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
@@ -162,10 +163,15 @@ export function AcademicHistoryList({
                   {e.sectionName ? ` · Section ${e.sectionName}` : ''}
                 </div>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {e.origin === 'External' && (
+                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-950 border border-amber-300">
+                    PREVIOUS SCHOOL
+                  </span>
+                )}
                 <span
                   className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                    e.origin === 'MAFED' ? 'bg-[#0B1843] text-white' : 'bg-amber-100 text-amber-900'
+                    e.origin === 'MAFED' ? 'bg-[#0B1843] text-white' : 'bg-slate-100 text-slate-700'
                   }`}
                 >
                   {e.sourceLabel}
@@ -204,8 +210,14 @@ export function AcademicHistoryList({
                       <td className="py-1 font-medium text-slate-800">{s.subjectName}</td>
                       {showSemesters ? (
                         <>
-                          <td className="py-1 text-right font-mono">{fmt(s.semester1) ?? dash}</td>
-                          <td className="py-1 text-right font-mono">{fmt(s.semester2) ?? dash}</td>
+                          <td className="py-1 text-right font-mono">
+                            {fmt(s.semester1) ?? dash}
+                            {s.semester1 !== null && s.maxMarks && s.maxMarks !== 100 && <span className="text-[10px] text-slate-400"> / {s.maxMarks}</span>}
+                          </td>
+                          <td className="py-1 text-right font-mono">
+                            {fmt(s.semester2) ?? dash}
+                            {s.semester2 !== null && s.maxMarks && s.maxMarks !== 100 && <span className="text-[10px] text-slate-400"> / {s.maxMarks}</span>}
+                          </td>
                           <td className="py-1 text-right font-mono font-bold">{fmt(s.yearlyAverage) ?? dash}</td>
                         </>
                       ) : (
@@ -273,31 +285,32 @@ export function useStudentAcademicHistory(studentId?: string) {
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
+  const seq = useRef(0);
   const load = useCallback(async () => {
+    const mine = ++seq.current; // a guardian who switches child never sees the previous child's late answer
     const q = studentId ? `?studentId=${encodeURIComponent(studentId)}` : '';
-    try {
-      const res = await fetch(`/api/v1/students/me/academic-history${q}`, { credentials: 'include', cache: 'no-store' });
-      const json = await res.json().catch(() => null);
-      if (res.ok && json?.data) {
+    const res = await showThenRefresh<any>(
+      `/api/v1/students/me/academic-history${q}`,
+      (json) => {
+        if (mine !== seq.current || !json?.data) return;
         setHistory(json.data.entries ?? []);
         setRequirements(json.data.requirements?.items ?? null);
         setPlan(json.data.plan ?? null);
         setError(null);
-      } else {
-        setError(json?.error?.message || 'Academic history could not be loaded.');
-      }
-    } catch {
-      setError('Academic history could not be loaded. Check your connection and retry.');
-    } finally {
-      setIsLoading(false);
-    }
+        setIsLoading(false);
+      },
+      { fresh: true, fallbackError: 'Academic history could not be loaded.' },
+    );
+    if (mine !== seq.current) return;
+    if (!res.ok) setError(res.error || 'Academic history could not be loaded.');
+    setIsLoading(false);
   }, [studentId]);
 
   useEffect(() => {
     setIsLoading(true);
     void load();
   }, [load]);
-  useRealtimeSync(['registrar', 'students'], () => void load());
+  useRealtimeSync(['results', 'academics', 'registrar', 'students'], () => void load());
 
   return { history, requirements, plan, error, isLoading, reload: load };
 }

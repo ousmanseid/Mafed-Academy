@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckCircle2, ExternalLink, Loader2, RefreshCw, XCircle } from 'lucide-react';
 import {
-  checkChapaPayment,
+  checkChapaAttempt,
   OPEN_PAYMENT_STATUSES,
   PAID_PAYMENT_STATUSES,
   rememberedCheckoutUrl,
@@ -31,11 +31,13 @@ const TRACK_KEY = 'mafed_chapa_tracking';
 export function useChapaPaymentTracker(opts: {
   statusUrl: (txRef: string) => string;
   headers?: Record<string, string>;
+  /** Subscribe to authenticated SSE updates; keep false on public applicant pages. */
+  useRealtime?: boolean;
   /** Reload the screen's data once the payment is final (paid or failed). */
   onFinal?: (status: string) => void;
   scope: string;
 }) {
-  const { statusUrl, headers, onFinal, scope } = opts;
+  const { statusUrl, headers, useRealtime = true, onFinal, scope } = opts;
   const [tracked, setTracked] = useState<TrackedPayment | null>(null);
   const stopRef = useRef<(() => void) | null>(null);
   const onFinalRef = useRef(onFinal);
@@ -45,9 +47,12 @@ export function useChapaPaymentTracker(opts: {
   const storageKey = `${TRACK_KEY}:${scope}`;
 
   const handleStatus = useCallback(
-    (txRef: string, status: string) => {
-      setTracked((t) => (t && t.txRef === txRef ? { ...t, status } : t));
-      if (PAID_PAYMENT_STATUSES.includes(status)) {
+    (txRef: string, status: string, snap?: { receiptNumber?: string | null; workflowSynced?: boolean }) => {
+      const paid = PAID_PAYMENT_STATUSES.includes(status);
+      const settled = !paid && !OPEN_PAYMENT_STATUSES.includes(status);
+      const fullySynced = !paid || (snap ? Boolean(snap.receiptNumber) && snap.workflowSynced !== false : true);
+      setTracked((t) => (t && t.txRef === txRef ? { ...t, status, watching: OPEN_PAYMENT_STATUSES.includes(status) || (paid && !fullySynced) } : t));
+      if (paid && fullySynced) {
         toast.success('Payment completed successfully', {
           id: `pay-${txRef}`,
           description: `Chapa confirmed payment ${txRef}. Your balance and receipt are updated.`,
@@ -58,12 +63,15 @@ export function useChapaPaymentTracker(opts: {
           description: 'No money was recorded. You can try again safely.',
         });
       }
-      if (!OPEN_PAYMENT_STATUSES.includes(status)) {
+      if (settled || (paid && fullySynced)) {
         try {
           sessionStorage.removeItem(storageKey);
         } catch {
           /* ignore */
         }
+        onFinalRef.current?.(status);
+      } else if (paid) {
+        // Still issuing receipt or syncing application status: refresh data without dropping the watch.
         onFinalRef.current?.(status);
       }
     },
@@ -76,7 +84,8 @@ export function useChapaPaymentTracker(opts: {
       setTracked((t) => (t ? { ...t, watching: true } : t));
       stopRef.current = watchChapaPayment(statusUrl(txRef), txRef, {
         headers: headersRef.current,
-        onStatus: (s) => handleStatus(txRef, s),
+        useRealtime,
+        onStatus: (s, snap) => handleStatus(txRef, s, snap),
         onStop: (reason) => {
           setTracked((t) => (t && t.txRef === txRef ? { ...t, watching: false } : t));
           if (reason === 'timeout') {
@@ -87,7 +96,7 @@ export function useChapaPaymentTracker(opts: {
         },
       });
     },
-    [statusUrl, handleStatus],
+    [statusUrl, handleStatus, useRealtime],
   );
 
   /** Starts tracking a checkout that was just opened. */
@@ -134,10 +143,12 @@ export function useChapaPaymentTracker(opts: {
 
   const checkNow = useCallback(async () => {
     if (!tracked) return;
-    const s = await checkChapaPayment(statusUrl(tracked.txRef), headersRef.current);
-    if (s) handleStatus(tracked.txRef, s);
-    if (s && OPEN_PAYMENT_STATUSES.includes(s) && !tracked.watching) watch(tracked.txRef);
-    if (!s) toast.warning('Could not reach the server to check the payment. Try again in a moment.');
+    const snap = await checkChapaAttempt(statusUrl(tracked.txRef), headersRef.current);
+    if (snap) handleStatus(tracked.txRef, snap.status, snap);
+    if (snap && (OPEN_PAYMENT_STATUSES.includes(snap.status) || (PAID_PAYMENT_STATUSES.includes(snap.status) && !snap.workflowSynced)) && !tracked.watching) {
+      watch(tracked.txRef);
+    }
+    if (!snap) toast.warning('Could not reach the server to check the payment. Try again in a moment.');
   }, [tracked, statusUrl, handleStatus, watch]);
 
   const clear = useCallback(() => {

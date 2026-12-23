@@ -7,7 +7,7 @@ import { Shield, Lock, Loader2, Save } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
+import { cachedJsonFetch, invalidateClientCache, expireClientCache } from '@/lib/client-cache';
 
 interface RoleRecord {
   id: string;
@@ -33,25 +33,26 @@ export default function RolesAndPbacMatrixPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
-  const loadMatrix = async (force = false) => {
-    if (force || !getCachedSnapshot('/api/v1/superadmin/roles')) setLoading(true);
+  const loadMatrix = async (force = false, quiet = false) => {
+    if (!quiet) setLoading(true);
     try {
-      if (force) invalidateClientCache('/api/v1/superadmin/roles');
-      const { ok, data } = await cachedJsonFetch<any>('/api/v1/superadmin/roles', {
-        ttlMs: 15_000,
-        force,
-      });
-      if (ok && Array.isArray(data?.roles)) {
+      if (force) expireClientCache('/api/v1/superadmin/roles');
+      const show = (data: any) => {
+        if (!Array.isArray(data?.roles)) return;
         setRoles(data.roles);
         setPermissions(data.permissions || []);
         const first = data.roles.find((r: RoleRecord) => r.code === selectedCode) || data.roles[0];
-        if (first) {
+        if (first && (!quiet || !selectedCode)) {
           setSelectedCode(first.code);
           setDraftPerms(first.permissions);
         }
-      }
+      };
+      // The permission editor is never opened on a snapshot: ticking boxes on old data could be overwritten
+      // by the fresh answer, or save permissions that another administrator has already changed.
+      const { ok, data } = await cachedJsonFetch<any>('/api/v1/superadmin/roles', { ttlMs: 15_000, force });
+      if (ok) show(data);
     } catch {
-      toast.error('Failed to load live PBAC role matrix from PostgreSQL.');
+      if (!quiet) toast.error('Failed to load live PBAC role matrix from PostgreSQL.');
     } finally {
       setLoading(false);
     }
@@ -60,7 +61,7 @@ export default function RolesAndPbacMatrixPage() {
   useEffect(() => {
     loadMatrix();
   }, []);
-  useRealtimeSync(['admin'], () => void loadMatrix(true));
+  useRealtimeSync(['admin'], () => void loadMatrix(true, true));
 
   const handleSelectRole = (role: RoleRecord) => {
     setSelectedCode(role.code);

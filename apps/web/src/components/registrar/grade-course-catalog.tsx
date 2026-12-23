@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react';
+import { showThenRefresh } from '@/lib/client-cache';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { BookOpen, CheckCircle2, Loader2, Plus, Power, RefreshCw, Search, Sparkles } from 'lucide-react';
 import { Card } from '@/components/ui/card';
@@ -66,7 +67,9 @@ export function GradeCourseCatalog({
     else if (!streamId) setStreamId(streams.find((s) => s.code === 'NATURAL_SCIENCE')?.id || streams[0]?.id || '');
   }, [needsStream, streams, streamId]);
 
+  const seq = useRef(0);
   const load = useCallback(async () => {
+    const mine = ++seq.current;
     if (!yearId || !gradeId || (needsStream && !streamId)) {
       setRows([]);
       return;
@@ -74,15 +77,22 @@ export function GradeCourseCatalog({
     setLoading(true);
     try {
       const qs = new URLSearchParams({ academicYearId: yearId, gradeId, streamId: needsStream ? streamId : '', includeInactive: 'true' });
-      const res = await fetch(`/api/v1/academics/curriculum?${qs}`, { credentials: 'include', cache: 'no-store' });
-      const body = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(extractApiError(body, 'The grade courses could not be loaded.'));
-      setRows(unwrapList<CatalogRow>(body));
+      const res = await showThenRefresh<any>(
+        `/api/v1/academics/curriculum?${qs}`,
+        (body) => {
+          if (mine !== seq.current) return; // another grade was chosen meanwhile
+          setRows(unwrapList<CatalogRow>(body));
+          setLoading(false);
+        },
+        { fresh: true, fallbackError: 'The grade courses could not be loaded.' },
+      );
+      if (mine !== seq.current) return;
+      if (!res.ok) throw new Error(res.error);
     } catch (e: any) {
       onNotice(`Error: ${e.message}`);
       setRows([]);
     } finally {
-      setLoading(false);
+      if (mine === seq.current) setLoading(false);
     }
   }, [yearId, gradeId, needsStream, streamId, onNotice]);
 
@@ -103,8 +113,7 @@ export function GradeCourseCatalog({
       const json = await res.json().catch(() => null);
       if (!res.ok || json?.success === false) throw new Error(extractApiError(json, 'Request failed'));
       onNotice(typeof ok === 'string' ? ok.replace('{added}', String(json?.added ?? json?.data?.added ?? '')) : ok);
-      await load();
-      await onChanged?.();
+      void Promise.all([load(), onChanged?.()]); // confirmed by the server: the lists reload behind the form
       return true;
     } catch (e: any) {
       onNotice(`Error: ${e.message}`);

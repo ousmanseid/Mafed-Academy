@@ -24,7 +24,8 @@ function txMock(opts: {
       : opts.invoice;
   const writes: string[] = [];
   const tx: any = {
-    $queryRaw: vi.fn(async () => (invoice ? [{ id: INVOICE_ID }] : [])),
+    // The row lock returns the locked invoice.
+    $queryRaw: vi.fn(async () => (invoice ? [invoice] : [])),
     invoice: {
       findUnique: vi.fn(async (args: any) => {
         if (args.select?.monthlyObligations) {
@@ -40,9 +41,13 @@ function txMock(opts: {
       }),
     },
     payment: {
-      findFirst: vi.fn(async (args: any) => {
-        if (args.where?.provider === 'chapa') return opts.openChapa ? { providerReference: 'MAFED-TX-1' } : null;
-        return opts.duplicate ? { id: 'p-old' } : null;
+      findMany: vi.fn(async (args: any) => {
+        const [openChapa, sameReference] = args.where.OR;
+        expect(openChapa).toEqual({ invoiceId: INVOICE_ID, provider: 'chapa', status: { in: ['Initiated', 'Pending'] } });
+        return [
+          ...(opts.openChapa ? [{ provider: 'chapa', providerReference: 'MAFED-TX-1' }] : []),
+          ...(opts.duplicate ? [{ ...sameReference }] : []),
+        ];
       }),
       create: vi.fn(async () => {
         writes.push('payment.create');

@@ -74,9 +74,10 @@ export class ReturningStudentService {
     }
 
     // WF-03: Finance clears the returning student (re-enrollment invoice from the approved tariff) first.
-    const retCase = await assertReturningCleared(this.prisma, student.id, targetAcademicYearId);
-
-    const targetGrade = await this.prisma.grade.findUnique({ where: { id: targetGradeId } });
+    const [retCase, targetGrade] = await Promise.all([
+      assertReturningCleared(this.prisma, student.id, targetAcademicYearId),
+      this.prisma.grade.findUnique({ where: { id: targetGradeId } }),
+    ]);
     if (!targetGrade) {
       throw Errors.notFound(`Grade ${targetGradeId} not found.`);
     }

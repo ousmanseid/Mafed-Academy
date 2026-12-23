@@ -48,7 +48,7 @@ export class NotificationPreferenceService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditLogService,
-  ) {}
+  ) { }
 
   async getForUser(userId: string): Promise<NotificationPreferencesResponse> {
     const rows = await this.prisma.notificationPreference.findMany({

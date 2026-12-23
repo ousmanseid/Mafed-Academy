@@ -89,7 +89,7 @@ export class StudentServicesService {
     private readonly audit: AuditLogService,
     @Optional() private readonly realtime?: RealtimeService,
     @Optional() private readonly fileDownload?: FileDownloadService,
-  ) {}
+  ) { }
 
   // ==========================================================================
   // ACADEMIC DOCUMENT REQUESTS (MOD-14): create, list, detail, decision workflow
@@ -306,6 +306,23 @@ export class StudentServicesService {
     const requestedStudentId = typeof dto.studentId === 'string' && dto.studentId.trim() ? dto.studentId.trim() : null;
     if (requestedStudentId && !UUID_RE.test(requestedStudentId)) throw Errors.validation('studentId must be a UUID.');
 
+    const readFacts = (id: string) =>
+      Promise.all([
+        this.prisma.$queryRaw<Array<{ id: string; name: string; code: string }>>`
+          SELECT s.id, s.student_code AS code,
+                 trim(concat_ws(' ', p.first_name, NULLIF(p.middle_name, ''), p.last_name)) AS name
+            FROM student s JOIN person p ON p.id = s.person_id
+           WHERE s.id = ${id}::uuid`,
+        this.prisma.$queryRaw<Array<{ id: string; status: string }>>`
+          SELECT id, status FROM document_request
+           WHERE student_id = ${id}::uuid AND doc_type = ${docType}
+             AND status IN ('Submitted', 'Processing')
+           LIMIT 1`,
+      ]);
+    // Read together with the guardian link check; used only once the caller is authorized for this student.
+    const guardianFacts = session.actorCode === ActorCode.ACT_12 && requestedStudentId ? readFacts(requestedStudentId) : null;
+    guardianFacts?.catch(() => undefined);
+
     let studentId: string;
     if (session.actorCode === ActorCode.ACT_11) {
       const own = await this.prisma.student.findUnique({ where: { personId: session.personId }, select: { id: true } });
@@ -337,18 +354,7 @@ export class StudentServicesService {
       throw Errors.forbidden('Your role cannot file academic document requests.');
     }
 
-    const [student, open] = await Promise.all([
-      this.prisma.$queryRaw<Array<{ id: string; name: string; code: string }>>`
-        SELECT s.id, s.student_code AS code,
-               trim(concat_ws(' ', p.first_name, NULLIF(p.middle_name, ''), p.last_name)) AS name
-          FROM student s JOIN person p ON p.id = s.person_id
-         WHERE s.id = ${studentId}::uuid`,
-      this.prisma.$queryRaw<Array<{ id: string; status: string }>>`
-        SELECT id, status FROM document_request
-         WHERE student_id = ${studentId}::uuid AND doc_type = ${docType}
-           AND status IN ('Submitted', 'Processing')
-         LIMIT 1`,
-    ]);
+    const [student, open] = await (guardianFacts ?? readFacts(studentId));
     if (!student[0]) throw Errors.notFound(`Student ${studentId} not found.`);
     if (open[0]) throw this.duplicateRequestError(docType, open[0]);
 
@@ -385,8 +391,7 @@ export class StudentServicesService {
     this.realtime?.publish({ domain: 'students', action: 'DOCUMENT_REQUEST_CREATED', targetStudentId: studentId });
     void this.notifyRegistrars(
       `New ${documentTypeLabel(docType).toLowerCase()} request`,
-      `${student[0].name} (${student[0].code}) requested an ${documentTypeLabel(docType).toLowerCase()}${
-        purpose ? ` — purpose: ${purpose.slice(0, 160)}` : ''
+      `${student[0].name} (${student[0].code}) requested an ${documentTypeLabel(docType).toLowerCase()}${purpose ? ` — purpose: ${purpose.slice(0, 160)}` : ''
       }. It is waiting in Academic Requests.`,
     );
 
@@ -406,8 +411,7 @@ export class StudentServicesService {
 
   private duplicateRequestError(docType: string, open: { id: string; status: string }) {
     return Errors.conflict(
-      `An ${documentTypeLabel(docType).toLowerCase()} request for this student is already open${
-        open.id ? ` (DOC-${open.id.slice(0, 8).toUpperCase()}, ${open.status})` : ''
+      `An ${documentTypeLabel(docType).toLowerCase()} request for this student is already open${open.id ? ` (DOC-${open.id.slice(0, 8).toUpperCase()}, ${open.status})` : ''
       }. Wait until it is issued or rejected before filing another.`,
       'DUPLICATE_OPEN_REQUEST',
     );
@@ -643,6 +647,7 @@ export class StudentServicesService {
     return await this.prisma.lostFoundItem.findMany({
       where: { status },
       orderBy: { createdAt: 'desc' },
+      take: 200,
     });
   }
 
@@ -650,7 +655,9 @@ export class StudentServicesService {
    * List transport routes
    */
   async listTransportRoutes() {
-    return await this.prisma.transportInformation.findMany();
+    return await this.prisma.transportInformation.findMany({
+      take: 200,
+    });
   }
 
   /**
@@ -658,14 +665,15 @@ export class StudentServicesService {
    */
   async searchLibraryResources(query?: string) {
     return await this.prisma.libraryResource.findMany({
+      take: 200,
       where: query
         ? {
-            OR: [
-              { title: { contains: query, mode: 'insensitive' } },
-              { author: { contains: query, mode: 'insensitive' } },
-            ],
-            isActive: true,
-          }
+          OR: [
+            { title: { contains: query, mode: 'insensitive' } },
+            { author: { contains: query, mode: 'insensitive' } },
+          ],
+          isActive: true,
+        }
         : { isActive: true },
     });
   }

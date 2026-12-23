@@ -43,11 +43,15 @@ export default function TeacherGradeConferencesPage() {
   };
 
   const handleStatus = async (id: string, status: 'Accepted' | 'Declined' | 'Completed') => {
+    if (submitting) return;
+    setSubmitting(true);
     try {
       await updateConferenceStatus(id, status);
       toast.success(`Conference marked ${status}.`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to update conference.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -143,11 +147,11 @@ export default function TeacherGradeConferencesPage() {
               {conf.status !== 'Completed' && (
                 <div className="flex gap-2 shrink-0">
                   {conf.status === 'Pending' && (
-                    <Button size="sm" variant="outline" onClick={() => handleStatus(conf.id, 'Accepted')} className="text-xs font-bold cursor-pointer">
+                    <Button size="sm" variant="outline" disabled={submitting} onClick={() => handleStatus(conf.id, 'Accepted')} className="text-xs font-bold cursor-pointer">
                       Accept
                     </Button>
                   )}
-                  <Button size="sm" onClick={() => handleStatus(conf.id, 'Completed')} className="bg-[#0B1843] text-white text-xs font-bold cursor-pointer">
+                  <Button size="sm" disabled={submitting} onClick={() => handleStatus(conf.id, 'Completed')} className="bg-[#0B1843] text-white text-xs font-bold cursor-pointer">
                     Mark Completed
                   </Button>
                 </div>

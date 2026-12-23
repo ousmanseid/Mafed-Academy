@@ -27,6 +27,12 @@ function build(over: { policy?: any; prisma?: any } = {}) {
       findUnique: vi.fn(async () => ({ id: 'p1', leftAt: null, lastReadAt: null })),
     },
     conversation: { findUnique: vi.fn(async () => null) },
+    // A text message is saved by one atomic statement that returns the members to notify.
+    $queryRaw: vi.fn(async () => {
+      order.push('commit');
+      return [{ participants: [ME, OTHER] }];
+    }),
+    $executeRaw: vi.fn(async () => 1),
     $transaction: vi.fn(async (fn: any) => {
       const r = await fn(tx);
       order.push('commit');
@@ -79,6 +85,7 @@ describe('MessagingService', () => {
     ctx.prisma.conversationParticipant.findUnique.mockResolvedValueOnce({ id: 'p', leftAt: new Date(), lastReadAt: null });
     await expect(ctx.service.postMessage(ME, CONV, { body: 'hi' })).rejects.toThrow(/not found/i);
     expect(ctx.tx.message.create).not.toHaveBeenCalled();
+    expect(ctx.prisma.$queryRaw).not.toHaveBeenCalled();
   });
 
   it('refuses an empty message', async () => {
@@ -116,6 +123,7 @@ describe('MessagingService', () => {
     await expect(ctx.service.startConversation(ME, { recipientUserId: OTHER, body: 'Hello' })).rejects.toThrow(/not allowed/);
     expect(ctx.tx.conversation.create).not.toHaveBeenCalled();
     expect(ctx.tx.message.create).not.toHaveBeenCalled();
+    expect(ctx.prisma.$queryRaw).not.toHaveBeenCalled();
   });
 
   it('reuses the existing thread with the same person', async () => {

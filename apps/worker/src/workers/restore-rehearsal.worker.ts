@@ -158,13 +158,15 @@ export class RestoreRehearsalWorker {
     record.status = 'REHEARSED';
     this.rehearsalHistory.push(report);
 
-    // Notify Super Admin of certified restore rehearsal (UC-46)
-    await this.queueService.add('notification-queue', 'send-rehearsal-audit', {
-      type: 'RESTORE_REHEARSAL_CERTIFIED',
-      recipientEmail:
-        process.env.SUPER_ADMIN_ALERT_EMAIL?.trim() || 'mafedacademyteam@gmail.com',
-      message: `UC-46 Restore Rehearsal Succeeded for ${record.filename}. All schema tables and checksums certified.`,
-    });
+    // Notify Super Admin of certified restore rehearsal (UC-46) when configured.
+    const alertEmail = process.env.SUPER_ADMIN_ALERT_EMAIL?.trim();
+    if (alertEmail) {
+      await this.queueService.add('notification-queue', 'send-rehearsal-audit', {
+        type: 'RESTORE_REHEARSAL_CERTIFIED',
+        recipientEmail: alertEmail,
+        message: `UC-46 Restore Rehearsal Succeeded for ${record.filename}. All schema tables and checksums certified.`,
+      });
+    }
 
     return report;
   }

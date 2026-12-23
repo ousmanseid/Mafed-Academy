@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useDeptHeadStore } from '@/lib/use-depthead-store';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
@@ -54,15 +54,25 @@ function cellFor(line: NonNullable<Batch['lines']>[number], componentId: string,
 }
 
 export default function TeacherDepartmentModerationPage() {
-  const { moderationBatches, loading, error, reviewModerationBatch, refresh } = useDeptHeadStore();
-  // Teacher submissions and later reviewers' returns appear here without a page reload.
-  useRealtimeSync(['academics'], () => void refresh(true));
+  const { moderationBatches, loading, error, reviewModerationBatch } = useDeptHeadStore();
+  // DeptHeadStoreProvider already subscribes to 'academics' and 'results' live updates quietly.
   const [returningId, setReturningId] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [comments, setComments] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const pending = moderationBatches.filter((b) => ['Submitted', 'ReturnedToDeptHead'].includes(b.status));
-  const reviewed = moderationBatches.filter((b) => !['Submitted', 'ReturnedToDeptHead'].includes(b.status));
+  const preparedBatches = useMemo(() => {
+    const all = moderationBatches.map((batch) => {
+      const comps = sortedComponents(batch);
+      const lines = [...(batch.lines ?? [])].sort((a, b) => a.studentName.localeCompare(b.studentName));
+      const incomplete = lines.filter((l) => comps.some((c) => cellFor(l, c.id, c.name) === null)).length;
+      return { batch, comps, lines, incomplete };
+    });
+    return {
+      pending: all.filter((item) => ['Submitted', 'ReturnedToDeptHead'].includes(item.batch.status)),
+      reviewed: all.filter((item) => !['Submitted', 'ReturnedToDeptHead'].includes(item.batch.status)),
+    };
+  }, [moderationBatches]);
+  const { pending, reviewed } = preparedBatches;
 
   const handleApprove = async (id: string) => {
     setSubmitting(true);
@@ -156,12 +166,9 @@ export default function TeacherDepartmentModerationPage() {
               {group.list.length === 0 ? (
                 <p className="text-xs text-slate-500">{group.empty}</p>
               ) : (
-                group.list.map((batch) => {
+                group.list.map(({ batch, comps, lines, incomplete }) => {
                   const isPending = ['Submitted', 'ReturnedToDeptHead'].includes(batch.status);
                   const isExpanded = isPending ? expandedId !== `closed:${batch.id}` : expandedId === batch.id;
-                  const comps = sortedComponents(batch);
-                  const lines = [...(batch.lines ?? [])].sort((a, b) => a.studentName.localeCompare(b.studentName));
-                  const incomplete = lines.filter((l) => comps.some((c) => cellFor(l, c.id, c.name) === null)).length;
                   return (
                     <Card key={batch.id} className="p-5 bg-white border-slate-200 shadow-sm space-y-3">
                       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -174,9 +181,8 @@ export default function TeacherDepartmentModerationPage() {
                               {STATUS_TEXT[batch.status] ?? batch.status}
                             </span>
                             <span
-                              className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                                incomplete === 0 ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-700'
-                              }`}
+                              className={`text-[10px] font-bold px-2 py-0.5 rounded ${incomplete === 0 ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-700'
+                                }`}
                             >
                               {incomplete === 0 ? 'All components complete' : `${incomplete} student(s) with missing components`}
                             </span>

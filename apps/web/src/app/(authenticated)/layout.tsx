@@ -6,6 +6,7 @@ import { AuthenticatedLayout, AuthenticatedUser } from '@/components/layout/auth
 import { ActorCode, getActorDisplayName } from '@mafed/shared';
 import { ShieldAlert, ArrowLeft, LogOut, Loader2, WifiOff, RefreshCw } from 'lucide-react';
 import { fetchAuthMe } from '@/lib/auth-me';
+import { prefetchPageReads } from '@/lib/shared-role-store';
 import { performClientLogoutCleanup, performServerLogoutAndCleanup } from '@/lib/logout-cleanup';
 
 /**
@@ -73,10 +74,18 @@ export default function AuthenticatedGroupLayout({
   const [problem, setProblem] = useState<VerificationProblem | null>(null);
   const [retryNonce, setRetryNonce] = useState(0);
   const failedAttemptsRef = useRef(0);
+  const firstReadsStarted = useRef(false);
 
   useEffect(() => {
     let active = true;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
+
+    // On a reload, ask for the page's data at the same time as the session check instead of after it. The
+    // API authorizes each of these reads itself, and nothing is rendered until the session is verified.
+    if (!firstReadsStarted.current) {
+      firstReadsStarted.current = true;
+      if (localStorage.getItem('mafed_user_session')) prefetchPageReads(pathname);
+    }
 
     const markUnavailable = (status: number | null) => {
       if (!active) return;

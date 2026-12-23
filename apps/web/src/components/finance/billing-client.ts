@@ -1,7 +1,10 @@
 /**
  * Browser client for the Finance billing desk (/api/v1/finance/billing/*). Every call goes to the
  * server with `no-store`: financial records are never cached in the browser across users or sessions.
+ * The one exception is the reference (academic years, grades, fee categories), which holds no financial record.
  */
+
+import { cachedJsonFetch } from '@/lib/client-cache';
 
 export const ETB = (n: number | null | undefined) =>
   `ETB ${Number(n ?? 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -37,6 +40,13 @@ export async function billingGet<T>(path: string, query?: Record<string, string 
     throw new BillingError(message, res.status, subCode);
   }
   return unwrap<T>(body);
+}
+
+/** Years, grades and fee categories: reused for a minute, so a finance page starts its own reads at once. */
+export async function billingReference(): Promise<BillingReference> {
+  const res = await cachedJsonFetch<any>('/api/v1/finance/billing/reference', { ttlMs: 60_000 });
+  if (!res.ok) throw new BillingError(res.error, 0);
+  return unwrap<BillingReference>(res.data);
 }
 
 export async function billingPost<T>(path: string, payload: unknown = {}): Promise<T> {

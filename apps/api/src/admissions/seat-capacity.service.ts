@@ -119,13 +119,14 @@ export class SeatCapacityService {
   async releaseReservation(
     capacityId: string,
     tx?: Prisma.TransactionClient,
+    seats = 1,
   ): Promise<void> {
     const client = tx || this.prisma;
 
     await client.seatCapacity.update({
       where: { id: capacityId },
       data: {
-        reservedSeats: { decrement: 1 },
+        reservedSeats: { decrement: seats },
       },
     });
 

@@ -59,16 +59,19 @@ function build(results: ReturnType<typeof row>[], registrations: Array<{ student
     studentEnrollment: { findMany: vi.fn().mockResolvedValue(enrollments.map((id) => ({ id }))) },
     publishedResult: {
       findMany: vi.fn(async ({ where, distinct }: any) => {
-        const pubs: string[] = where.resultPublicationId?.in ?? [];
+        // The student's own rows are read through the publication (current, same grade and year); the cohort's by id.
+        const pubs: string[] = where.resultPublicationId?.in ?? (where.resultPublication?.isCurrent ? [PUB_S1, PUB_S2] : []);
         const ids: string[] = where.studentEnrollmentId?.in ?? [where.studentEnrollmentId];
         const rows = results.filter((r) => pubs.includes(r.resultPublicationId) && ids.includes(r.studentEnrollmentId));
         return distinct ? rows.map((r) => ({ resultPublicationId: r.resultPublicationId })) : rows;
       }),
     },
     studentCourseRegistration: {
-      findMany: vi.fn(async ({ where }: any) =>
-        where.semester === 'Semester 1' ? registrations.filter((r) => where.studentEnrollmentId.in.includes(r.studentEnrollmentId)) : [],
-      ),
+      findMany: vi.fn(async ({ where }: any) => {
+        const ids: string[] = where.studentEnrollmentId?.in ?? [where.studentEnrollmentId];
+        if (where.semester && where.semester !== 'Semester 1') return [];
+        return registrations.filter((r) => ids.includes(r.studentEnrollmentId)).map((r) => ({ ...r, semester: 'Semester 1' }));
+      }),
     },
     subject: {
       findMany: vi.fn().mockResolvedValue([
@@ -167,5 +170,50 @@ describe('StudentAcademicResultsService.getSemesterResults', () => {
     expect(prisma.resultPublication.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { isCurrent: true, gradeId: GRADE, examination: { academicYearId: YEAR } } }),
     );
+  });
+
+  it('includes Registrar TransferHistorical Semester 1 marks with PreviousSchool status, preserves original scale, and suppresses covered unassessed MAFED slots', async () => {
+    const { service, prisma } = build([], regs(['e-a', 'e-b']));
+    prisma.studentAcademicRecord = {
+      findMany: vi.fn().mockResolvedValue([
+        {
+          academicYearId: YEAR,
+          academicYear: '2026-2027',
+          gradeId: GRADE,
+          grade: 'Grade 9',
+          semester: 'Semester 1',
+          schoolName: 'Bole Academy',
+          sourceType: 'TransferHistorical',
+          subjectsJson: [
+            { subjectId: MATH, subjectName: 'Mathematics', score: 45, maxMarks: 50 },
+            { subjectId: ENG, subjectName: 'English', score: 80, maxMarks: 100 },
+          ],
+        },
+      ]),
+    };
+
+    const out = await service.getSemesterResults('stu-a', { semester: '1' });
+    expect(out.selection?.semesters[0]).toMatchObject({
+      semester: 'Semester 1',
+      hasPublishedResults: true,
+      hasPreviousSchool: true,
+    });
+    expect(out.summary).toMatchObject({
+      publicationStatus: 'PreviousSchool',
+      schoolName: 'Bole Academy',
+      overallRank: null,
+      totalMarksObtained: 125,
+      maximumPossibleMarks: 150,
+      semesterAverage: 83.33,
+      isComplete: true,
+    });
+    const math = out.courses.find((c) => c.subjectId === MATH)!;
+    expect(math).toMatchObject({
+      previousSchool: true,
+      schoolName: 'Bole Academy',
+      total: 45,
+      maxTotal: 50,
+      published: true,
+    });
   });
 });

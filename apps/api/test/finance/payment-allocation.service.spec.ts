@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { PaymentAllocationService } from '../../src/finance/payment-allocation.service.js';
 import { Prisma } from '@prisma/client';
+import { executeRawMock, savedPeriods } from './saved-periods.js';
 
 describe('PaymentAllocationService (IC-08, IC-09, P-7, TC-045, TC-049)', () => {
   let service: PaymentAllocationService;
@@ -21,7 +22,9 @@ describe('PaymentAllocationService (IC-08, IC-09, P-7, TC-045, TC-049)', () => {
       },
       paymentAllocation: {
         create: vi.fn(),
+        createMany: vi.fn(),
       },
+      $executeRaw: executeRawMock(),
       paymentEvent: {
         create: vi.fn(),
       },
@@ -112,10 +115,6 @@ describe('PaymentAllocationService (IC-08, IC-09, P-7, TC-045, TC-049)', () => {
         periodNo: 2,
       });
 
-    mockPrisma.paymentAllocation.create
-      .mockResolvedValueOnce({ id: 'alloc-1' })
-      .mockResolvedValueOnce({ id: 'alloc-2' });
-
     const result = await service.allocatePayment(
       'pay-1',
       [
@@ -131,23 +130,18 @@ describe('PaymentAllocationService (IC-08, IC-09, P-7, TC-045, TC-049)', () => {
     expect(result.paymentStatus).toBe('Allocated');
     expect(result.allocations).toHaveLength(2);
 
-    // Obligation 1 should be Paid
-    expect(mockPrisma.monthlyObligation.update).toHaveBeenCalledWith({
-      where: { id: 'ob-1' },
-      data: {
-        amountAllocated: new Prisma.Decimal(1000),
-        status: 'Paid',
-      },
-    });
-
-    // Obligation 2 should be PartiallyPaid
-    expect(mockPrisma.monthlyObligation.update).toHaveBeenCalledWith({
-      where: { id: 'ob-2' },
-      data: {
-        amountAllocated: new Prisma.Decimal(500),
-        status: 'PartiallyPaid',
-      },
-    });
+    // Obligation 1 should be Paid, obligation 2 PartiallyPaid
+    expect(savedPeriods(mockPrisma.$executeRaw)).toEqual([
+      { id: 'ob-1', amountAllocated: '1000.00', status: 'Paid' },
+      { id: 'ob-2', amountAllocated: '500.00', status: 'PartiallyPaid' },
+    ]);
+    // One allocation row per period, reported with the id it was stored under.
+    const stored = mockPrisma.paymentAllocation.createMany.mock.calls[0][0].data;
+    expect(stored.map((a: any) => [a.paymentId, a.obligationId, Number(a.amount), a.allocatedByUserId])).toEqual([
+      ['pay-1', 'ob-1', 1000, 'user-accountant-1'],
+      ['pay-1', 'ob-2', 500, 'user-accountant-1'],
+    ]);
+    expect(result.allocations.map((a) => a.allocationId)).toEqual(stored.map((a: any) => a.id));
 
     // Payment updated to Allocated
     expect(mockPrisma.payment.update).toHaveBeenCalledWith({
@@ -199,10 +193,6 @@ describe('PaymentAllocationService (IC-08, IC-09, P-7, TC-045, TC-049)', () => {
         amountAllocated: new Prisma.Decimal(0),
         periodNo: 2,
       });
-
-    mockPrisma.paymentAllocation.create
-      .mockResolvedValueOnce({ id: 'alloc-1' })
-      .mockResolvedValueOnce({ id: 'alloc-2' });
 
     const result = await service.autoAllocatePayment('pay-2', 'user-accountant-1');
 

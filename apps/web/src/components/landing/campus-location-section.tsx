@@ -373,7 +373,7 @@ export const CampusLocationContent: React.FC = () => {
             {isSubmitted ? (
               <div className="p-6 bg-[#F2F4FA] border border-[#D4DCF0] rounded-xl text-center space-y-2">
                 <CheckCircle2 className="w-8 h-8 text-[#0B1843] mx-auto" />
-                <h5 className="font-bold text-[#0B1843] text-sm">Message Delivered</h5>
+                <h5 className="font-bold text-[#0B1843] text-sm">Inquiry Submitted</h5>
                 <p className="text-xs text-slate-700 max-w-md mx-auto leading-relaxed">
                   {submitFeedback}
                 </p>

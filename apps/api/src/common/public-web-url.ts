@@ -23,6 +23,15 @@ export function isLoopbackUrl(url: string): boolean {
   }
 }
 
+export function isProductionSafeHttpsUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' && !isLoopbackUrl(url);
+  } catch {
+    return false;
+  }
+}
+
 export function resolvePublicWebBaseUrl(env: NodeJS.ProcessEnv = process.env): PublicWebBaseUrl {
   const pub = env.PUBLIC_WEB_BASE_URL?.trim();
   const web = env.WEB_BASE_URL?.trim();

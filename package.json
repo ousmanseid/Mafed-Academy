@@ -6,7 +6,7 @@
   "author": "MAFED Academy",
   "license": "UNLICENSED",
   "scripts": {
-    "dev": "pnpm --parallel --filter @mafed/web --filter @mafed/api run dev",
+    "dev": "pnpm --parallel --filter @mafed/web --filter @mafed/api --filter @mafed/worker run dev",
     "dev:all": "pnpm --parallel -r run dev",
     "start": "node scripts/start-all.mjs",
     "start:all": "node scripts/start-all.mjs",

@@ -6,12 +6,15 @@ import { AuditLogService } from '../audit/audit-log.service.js';
 import { RealtimeService } from '../events/realtime.service.js';
 import { filterRecipientsByPreference } from '../notification-preferences/notification-preference.policy.js';
 import { semesterForTerm } from '../academics/course-enrollment.js';
+import { canonicalGradeLabel, canonicalYearLabel } from '../portals/previous-history-slots.js';
 import type { SmisSession } from '../auth/session.service.js';
 import { MarkEntryService } from './mark-entry.service.js';
 import { componentCategory, componentOrder } from './assessment-structure.js';
 import { round2, weightedCourseTotal } from './academic-calculation.js';
+import { eager } from '../academic-ops/eager.js';
 
 const ACTIVE_ENROLLMENT = ['Active', 'Repeating'];
+const PREVIOUS_SOURCES = ['TransferHistorical', 'Transfer', 'DirectEntry', 'ExcelImport'];
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Where a mark sheet is in the Teacher → Department Head → Head of Grade → Registrar chain. */
@@ -65,7 +68,7 @@ export class PreliminaryResultsService {
     private readonly audit: AuditLogService,
     private readonly markEntry: MarkEntryService,
     @Optional() private readonly realtime?: RealtimeService,
-  ) {}
+  ) { }
 
   /** The student a session may read: a student reads their own; a guardian a verified, academically linked child. */
   private async studentForSession(session: SmisSession, requestedStudentId?: string): Promise<string> {
@@ -102,12 +105,30 @@ export class PreliminaryResultsService {
     throw Errors.forbidden('Only students and guardians can view preliminary results.');
   }
 
-  private async activeEnrollment(studentId: string) {
+  private async activeEnrollment(student: Prisma.StudentEnrollmentWhereInput) {
     return await this.prisma.studentEnrollment.findFirst({
-      where: { studentId, status: { in: ACTIVE_ENROLLMENT } },
+      where: { ...student, status: { in: ACTIVE_ENROLLMENT } },
       orderBy: { enrolledAt: 'desc' },
-      select: { id: true, studentId: true, academicYearId: true, gradeId: true, sectionId: true },
+      select: { id: true, studentId: true, academicYearId: true, gradeId: true, sectionId: true, admissionSemester: true },
     });
+  }
+
+  /**
+   * The student the session may read and their active enrollment. The enrollment is read at the same time for the
+   * student the request points to, and used only when it belongs to the student the access check returned.
+   */
+  private async studentAndEnrollment(session: SmisSession, requestedStudentId?: string) {
+    const requested = requestedStudentId?.trim() || undefined;
+    const likely: Prisma.StudentEnrollmentWhereInput | null =
+      session.actorCode === ActorCode.ACT_11
+        ? { student: { person: { userAccount: { id: session.userId } } } }
+        : session.actorCode === ActorCode.ACT_12 && requested
+          ? UUID_RE.test(requested) ? { studentId: requested } : { student: { studentCode: requested } }
+          : null;
+    const early = likely ? eager(() => this.activeEnrollment(likely)) : null;
+    const studentId = await this.studentForSession(session, requestedStudentId);
+    const found = early ? await early : null;
+    return { studentId, enrollment: found?.studentId === studentId ? found : await this.activeEnrollment({ studentId }) };
   }
 
   /**
@@ -115,11 +136,10 @@ export class PreliminaryResultsService {
    * far, the calculated course total (only when every component has a mark), the approval stage and complaints.
    */
   async getPreliminaryResults(session: SmisSession, requestedStudentId?: string) {
-    const studentId = await this.studentForSession(session, requestedStudentId);
-    const enrollment = await this.activeEnrollment(studentId);
+    const { studentId, enrollment } = await this.studentAndEnrollment(session, requestedStudentId);
     if (!enrollment) return { studentId, label: PRELIMINARY_LABEL, examinations: [], complaints: [] };
 
-    const [exams, regs] = await Promise.all([
+    const [exams, regs, yearRow, gradeRow, externalRecords, allPublished, complaints, marks] = await Promise.all([
       this.prisma.examination.findMany({
         where: { academicYearId: enrollment.academicYearId, gradeId: enrollment.gradeId, status: { not: 'Draft' } },
         select: { id: true, name: true, status: true, termId: true, examWindowStart: true },
@@ -131,37 +151,21 @@ export class PreliminaryResultsService {
         select: { subjectId: true, semester: true },
         take: 200,
       }),
-    ]);
-    if (exams.length === 0) return { studentId, label: PRELIMINARY_LABEL, examinations: [], complaints: [] };
-
-    const examIds = exams.map((e) => e.id);
-    const subjectIds = [...new Set(regs.map((r) => r.subjectId))];
-    const [terms, components, subjects, submissions, published, complaints] = await Promise.all([
-      this.prisma.term.findMany({
-        where: { id: { in: [...new Set(exams.map((e) => e.termId))] } },
-        select: { id: true, name: true, sequenceNo: true },
-        take: 50,
-      }),
-      subjectIds.length
-        ? this.prisma.assessmentComponent.findMany({
-            where: { examinationId: { in: examIds }, subjectId: { in: subjectIds } },
-            select: { id: true, examinationId: true, subjectId: true, name: true, maxScore: true, weightPercent: true },
-            take: 2000,
-          })
-        : Promise.resolve([]),
-      subjectIds.length
-        ? this.prisma.subject.findMany({ where: { id: { in: subjectIds } }, select: { id: true, name: true, code: true }, take: subjectIds.length })
-        : Promise.resolve([]),
-      enrollment.sectionId && subjectIds.length
-        ? this.prisma.markSubmission.findMany({
-            where: { examinationId: { in: examIds }, sectionId: enrollment.sectionId, subjectId: { in: subjectIds } },
-            select: { examinationId: true, subjectId: true, status: true, createdAt: true },
-            orderBy: { createdAt: 'desc' },
-            take: 2000,
-          })
+      typeof (this.prisma as any).academicYear?.findUnique === 'function'
+        ? this.prisma.academicYear.findUnique({ where: { id: enrollment.academicYearId }, select: { name: true, code: true } })
+        : Promise.resolve(null),
+      typeof (this.prisma as any).grade?.findUnique === 'function'
+        ? this.prisma.grade.findUnique({ where: { id: enrollment.gradeId }, select: { name: true } })
+        : Promise.resolve(null),
+      typeof (this.prisma as any).studentAcademicRecord?.findMany === 'function'
+        ? this.prisma.studentAcademicRecord.findMany({
+          where: { studentId, sourceType: { in: PREVIOUS_SOURCES }, semester: { in: ['Semester 1', 'Semester 2'] } },
+          select: { academicYearId: true, academicYear: true, gradeId: true, grade: true, semester: true, subjectsJson: true },
+          take: 100,
+        })
         : Promise.resolve([]),
       this.prisma.publishedResult.findMany({
-        where: { studentEnrollmentId: enrollment.id, resultPublication: { examinationId: { in: examIds }, isCurrent: true } },
+        where: { studentEnrollmentId: enrollment.id, resultPublication: { isCurrent: true } },
         select: { subjectId: true, resultPublication: { select: { examinationId: true } } },
         take: 2000,
       }),
@@ -170,14 +174,60 @@ export class PreliminaryResultsService {
         orderBy: { createdAt: 'desc' },
         take: 100,
       }),
+      // Every saved mark of the enrollment; only those of the examinations' components below are used.
+      this.prisma.studentMark.findMany({
+        where: { studentEnrollmentId: enrollment.id },
+        select: { assessmentComponentId: true, rawScore: true, updatedAt: true },
+        take: 2000,
+      }),
     ]);
-    const marks = components.length
-      ? await this.prisma.studentMark.findMany({
-          where: { studentEnrollmentId: enrollment.id, assessmentComponentId: { in: components.map((c) => c.id) } },
-          select: { assessmentComponentId: true, rawScore: true, updatedAt: true },
-          take: components.length,
+    if (exams.length === 0) return { studentId, label: PRELIMINARY_LABEL, examinations: [], complaints: [] };
+
+    const yearKeys = new Set([yearRow?.name, yearRow?.code].filter(Boolean).map((y) => canonicalYearLabel(y!)));
+    const gradeKey = gradeRow?.name ? canonicalGradeLabel(gradeRow.name) : '';
+    const prevCovered = new Set<string>();
+    for (const rec of externalRecords) {
+      if (
+        (rec.academicYearId !== enrollment.academicYearId && !yearKeys.has(canonicalYearLabel(rec.academicYear))) ||
+        (rec.gradeId !== enrollment.gradeId && (!gradeKey || canonicalGradeLabel(rec.grade) !== gradeKey))
+      ) {
+        continue;
+      }
+      for (const s of Array.isArray(rec.subjectsJson) ? (rec.subjectsJson as Array<Record<string, unknown>>) : []) {
+        if (typeof s.subjectId === 'string') prevCovered.add(`${rec.semester}|${s.subjectId}`);
+        const nm = String(s.subjectName ?? '').trim().toLowerCase();
+        if (nm) prevCovered.add(`${rec.semester}|name:${nm}`);
+      }
+    }
+
+    const examIds = exams.map((e) => e.id);
+    const subjectIds = [...new Set(regs.map((r) => r.subjectId))];
+    const published = allPublished.filter((p) => examIds.includes(p.resultPublication.examinationId));
+    const [terms, components, subjects, submissions] = await Promise.all([
+      this.prisma.term.findMany({
+        where: { id: { in: [...new Set(exams.map((e) => e.termId))] } },
+        select: { id: true, name: true, sequenceNo: true },
+        take: 50,
+      }),
+      subjectIds.length
+        ? this.prisma.assessmentComponent.findMany({
+          where: { examinationId: { in: examIds }, subjectId: { in: subjectIds } },
+          select: { id: true, examinationId: true, subjectId: true, name: true, maxScore: true, weightPercent: true },
+          take: 2000,
         })
-      : [];
+        : Promise.resolve([]),
+      subjectIds.length
+        ? this.prisma.subject.findMany({ where: { id: { in: subjectIds } }, select: { id: true, name: true, code: true }, take: subjectIds.length })
+        : Promise.resolve([]),
+      enrollment.sectionId && subjectIds.length
+        ? this.prisma.markSubmission.findMany({
+          where: { examinationId: { in: examIds }, sectionId: enrollment.sectionId, subjectId: { in: subjectIds } },
+          select: { examinationId: true, subjectId: true, status: true, createdAt: true },
+          orderBy: { createdAt: 'desc' },
+          take: 2000,
+        })
+        : Promise.resolve([]),
+    ]);
 
     const termById = new Map(terms.map((t) => [t.id, t]));
     const subjectById = new Map(subjects.map((s) => [s.id, s]));
@@ -191,12 +241,23 @@ export class PreliminaryResultsService {
 
     const examinations = exams.map((exam) => {
       const semester = semesterForTerm(termById.get(exam.termId) ?? null);
-      // Only courses the teacher has started: a saved mark or a mark sheet for the student's class.
+      // Only courses the teacher has started and not already covered by Previous School / S2-admission exemption.
       const courseIds = [...new Set(regs.filter((r) => !semester || r.semester === semester).map((r) => r.subjectId))].filter(
-        (subjectId) =>
-          officialKeys.has(`${exam.id}|${subjectId}`) ||
-          latestSubmission.has(`${exam.id}|${subjectId}`) ||
-          components.some((c) => c.examinationId === exam.id && c.subjectId === subjectId && markByComponent.has(c.id)),
+        (subjectId) => {
+          const official = officialKeys.has(`${exam.id}|${subjectId}`);
+          if (!official && semester) {
+            if (semester === 'Semester 1' && Number(enrollment.admissionSemester ?? 0) >= 2) return false;
+            const subName = (subjectById.get(subjectId)?.name ?? '').trim().toLowerCase();
+            if (prevCovered.has(`${semester}|${subjectId}`) || (subName && prevCovered.has(`${semester}|name:${subName}`))) {
+              return false;
+            }
+          }
+          return (
+            official ||
+            latestSubmission.has(`${exam.id}|${subjectId}`) ||
+            components.some((c) => c.examinationId === exam.id && c.subjectId === subjectId && markByComponent.has(c.id))
+          );
+        },
       );
       const courses = courseIds
         .map((subjectId) => {
@@ -222,16 +283,16 @@ export class PreliminaryResultsService {
             components: official
               ? []
               : comps.map((c) => {
-                  const m = markByComponent.get(c.id);
-                  return {
-                    assessmentComponentId: c.id,
-                    name: c.name,
-                    category: componentCategory(c.name),
-                    maxScore: Number(c.maxScore),
-                    score: m ? Number(m.rawScore) : null,
-                    savedAt: m?.updatedAt?.toISOString() ?? null,
-                  };
-                }),
+                const m = markByComponent.get(c.id);
+                return {
+                  assessmentComponentId: c.id,
+                  name: c.name,
+                  category: componentCategory(c.name),
+                  maxScore: Number(c.maxScore),
+                  score: m ? Number(m.rawScore) : null,
+                  savedAt: m?.updatedAt?.toISOString() ?? null,
+                };
+              }),
             total: official ? null : total,
             maxTotal: round2(comps.reduce((s, c) => s + Number(c.maxScore), 0)),
             missingComponents: official ? [] : missing,
@@ -324,9 +385,18 @@ export class PreliminaryResultsService {
     if (description.length < 10) throw Errors.validation('Describe the problem with the mark (at least 10 characters).');
     if (description.length > 2000) throw Errors.validation('The description is too long (2000 characters at most).');
 
-    const studentId = await this.studentForSession(session);
-    const enrollment = await this.activeEnrollment(studentId);
+    const { enrollment } = await this.studentAndEnrollment(session);
     if (!enrollment?.sectionId) throw Errors.conflict('You have no active class enrollment.', 'NO_ACTIVE_ENROLLMENT');
+    const { academicYearId, sectionId } = enrollment;
+    const mark$ = componentRaw
+      ? eager(() =>
+        this.prisma.studentMark.findUnique({
+          where: { assessmentComponentId_studentEnrollmentId: { assessmentComponentId: componentRaw, studentEnrollmentId: enrollment.id } },
+          select: { rawScore: true },
+        }),
+      )
+      : null;
+    const teachers$ = eager(() => this.teacherUserIds(academicYearId, sectionId, subjectId));
 
     const [exam, registration, component, latest, official] = await Promise.all([
       this.prisma.examination.findUnique({ where: { id: examinationId }, select: { id: true, name: true, academicYearId: true, gradeId: true } }),
@@ -366,12 +436,7 @@ export class PreliminaryResultsService {
         'MARKS_ALREADY_SUBMITTED',
       );
     }
-    const mark = component
-      ? await this.prisma.studentMark.findUnique({
-          where: { assessmentComponentId_studentEnrollmentId: { assessmentComponentId: component.id, studentEnrollmentId: enrollment.id } },
-          select: { rawScore: true },
-        })
-      : null;
+    const mark = component && mark$ ? await mark$ : null;
     if (component && !mark) throw Errors.conflict('No mark has been saved for this assessment yet.', 'MARK_NOT_ENTERED');
 
     let created;
@@ -403,9 +468,9 @@ export class PreliminaryResultsService {
       eventCategory: 'ACADEMIC',
       afterState: { examinationId, subjectId, assessmentComponentId: component?.id ?? null, scoreAtSubmission: mark ? Number(mark.rawScore) : null },
     });
-    const teachers = await this.teacherUserIds(enrollment.academicYearId, enrollment.sectionId, subjectId);
+    const teachers = await teachers$;
     const courseName = registration.subject?.name ?? 'your course';
-    await this.notify(
+    void this.notify(
       teachers,
       `Result complaint: ${courseName}`,
       `A student questioned the ${component?.name ?? 'course total'} mark in ${courseName} (${exam.name}). Review it in Result complaints before submitting the marks.`,
@@ -440,12 +505,15 @@ export class PreliminaryResultsService {
 
   /** Complaints about the classes and courses the signed-in teacher is assigned to. */
   async listForTeacher(session: SmisSession, status?: string) {
-    const employee = await this.employeeFor(session);
-    const assignments = await this.prisma.teacherAssignment.findMany({
-      where: { employeeId: employee.id, isActive: true },
-      select: { sectionId: true, subjectId: true },
-      take: 500,
-    });
+    const assignments$ = eager(() =>
+      this.prisma.teacherAssignment.findMany({
+        where: { employee: { personId: session.personId }, isActive: true },
+        select: { sectionId: true, subjectId: true },
+        take: 500,
+      }),
+    );
+    await this.employeeFor(session);
+    const assignments = await assignments$;
     if (assignments.length === 0) return [];
     const wanted = status && ['Open', 'Corrected', 'Rejected', 'Withdrawn'].includes(status) ? status : undefined;
     const rows = await this.prisma.resultComplaint.findMany({
@@ -536,11 +604,13 @@ export class PreliminaryResultsService {
     if (decision !== 'Corrected' && decision !== 'Rejected') throw Errors.validation('decision must be Corrected or Rejected.');
     const response = String(body?.response ?? '').trim();
     if (response.length < 3) throw Errors.validation('Write a short response for the student.');
+    const employee$ = eager(() => this.employeeFor(session));
     const complaint = await this.prisma.resultComplaint.findUnique({ where: { id } });
     if (!complaint || !complaint.sectionId) throw Errors.notFound('Complaint not found.');
     if (complaint.status !== 'Open') throw Errors.conflict('This complaint has already been answered.', 'COMPLAINT_NOT_OPEN');
 
-    const employee = await this.employeeFor(session);
+    const subject$ = eager(() => this.prisma.subject.findUnique({ where: { id: complaint.subjectId }, select: { name: true, code: true } }));
+    const employee = await employee$;
     const exam = await this.prisma.examination.findUnique({ where: { id: complaint.examinationId }, select: { academicYearId: true, name: true } });
     if (!exam) throw Errors.notFound('Examination not found.');
     const assigned = await this.prisma.teacherAssignment.findFirst({
@@ -614,9 +684,9 @@ export class PreliminaryResultsService {
       },
     });
 
-    const subject = await this.prisma.subject.findUnique({ where: { id: complaint.subjectId }, select: { name: true, code: true } });
+    const subject = await subject$;
     const courseName = subject?.name ?? 'your course';
-    await this.notify(
+    void this.notify(
       [complaint.submittedByUserId],
       decision === 'Corrected' ? `Mark corrected: ${courseName}` : `Complaint answered: ${courseName}`,
       decision === 'Corrected'

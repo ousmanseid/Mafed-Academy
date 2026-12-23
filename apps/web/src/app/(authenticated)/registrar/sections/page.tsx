@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
 import { ActorCode } from '@mafed/shared';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
-import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
+import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache, expireClientCache } from '@/lib/client-cache';
 import {
   AcademicYearDto,
   GradeDto,
@@ -45,7 +45,7 @@ export default function RegistrarSectionsPage() {
   const loadData = useCallback(async (silent = false, force = false) => {
     if (!silent) setIsLoading(true);
     try {
-      if (force) invalidateClientCache('/api/v1/registrar/enrollments');
+      if (force) expireClientCache('/api/v1/registrar/enrollments');
       const { ok, data: json } = await cachedJsonFetch<any>('/api/v1/registrar/enrollments', {
         ttlMs: 15_000,
         force,

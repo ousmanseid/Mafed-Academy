@@ -15,13 +15,27 @@ export function withScopedReviewMocks<T extends Record<string, any>>(prisma: T):
     p.userAccount.findUnique ?? vi.fn(async ({ where }: any) => ({ id: where.id, personId: `person-${where.id}` }));
   p.appointment = p.appointment ?? {};
   p.appointment.findFirst = vi.fn(async ({ where }: any) => ({ id: `appt-${where.appointmentType}` }));
+  // The reviewer's Active appointment covers the department / grade of the sheet being reviewed.
+  const scope: Record<string, string> = {};
+  p.appointment.findMany = vi.fn(async ({ where }: any) => [
+    {
+      id: `appt-${where.appointmentType}`,
+      get departmentId() {
+        return scope.departmentId;
+      },
+      get gradeId() {
+        return scope.gradeId;
+      },
+    },
+  ]);
 
   const withScope = (model: string, field: string, fallback: string) => {
     p[model] = p[model] ?? {};
     const original = p[model].findUnique;
     p[model].findUnique = vi.fn(async (args: any) => {
       const row = original ? await original(args) : null;
-      return { ...(row ?? {}), [field]: row?.[field] ?? fallback };
+      scope[field] = row?.[field] ?? fallback;
+      return { ...(row ?? {}), [field]: scope[field] };
     });
   };
   withScope('subject', 'departmentId', 'dept-1');

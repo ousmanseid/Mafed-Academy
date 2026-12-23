@@ -57,19 +57,19 @@ describe('StudentAcademicResultsService.getRegisteredCourses', () => {
     ];
     const peerRegs = [...regs, ...regs.map((r) => ({ ...r, id: `p-${r.id}`, studentEnrollmentId: 'e2' }))];
     const pr = (enr: string, exam: string, score: number, at = '2027-01-01') => ({
-      studentEnrollmentId: enr, subjectId: 'math', finalScore: score, publishedAt: new Date(at), resultPublication: { examinationId: exam },
+      studentEnrollmentId: enr, subjectId: 'math', finalScore: score, publishedAt: new Date(at), resultPublicationId: `pub-${exam}`,
     });
     const prisma: any = {
-      student: { findUnique: vi.fn().mockResolvedValue({ id: 'stu', studentCode: 'X', enrollments: [{ id: 'e1', status: 'Active' }] }) },
+      student: { findUnique: vi.fn().mockResolvedValue({ id: 'stu', studentCode: 'X', enrollments: [enrollment] }) },
       studentEnrollment: {
-        findMany: vi.fn(async ({ where }: any) => (where.id ? [enrollment] : [{ id: 'e1' }, { id: 'e2' }])),
+        findMany: vi.fn(async () => [{ id: 'e1' }, { id: 'e2' }]),
       },
       academicYear: { findMany: vi.fn().mockResolvedValue([{ id: 'y1', code: '2026-2027', name: '2026/2027' }]) },
       grade: { findMany: vi.fn().mockResolvedValue([{ id: 'g9', name: 'Grade 9', gradeNumber: 9 }]) },
       section: { findMany: vi.fn().mockResolvedValue([{ id: 's1', name: '9A' }]) },
       systemConfig: { findMany: vi.fn().mockResolvedValue([]) },
       studentCourseRegistration: {
-        findMany: vi.fn(async ({ where }: any) => (where.studentEnrollmentId?.in ? peerRegs : regs)),
+        findMany: vi.fn(async ({ where }: any) => (where.enrollment ? peerRegs : regs)),
       },
       publishedResult: {
         findMany: vi.fn(async ({ where }: any) => {
@@ -78,7 +78,12 @@ describe('StudentAcademicResultsService.getRegisteredCourses', () => {
           return [pr('e1', 'x1', 70, '2027-01-01'), pr('e1', 'x1', 80, '2027-01-05'), pr('e1', 'x2', 90), pr('e2', 'x1', 95), pr('e2', 'x2', 95)];
         }),
       },
-      examination: { findMany: vi.fn().mockResolvedValue([{ id: 'x1', termId: 't1' }, { id: 'x2', termId: 't2' }]) },
+      resultPublication: {
+        findMany: vi.fn().mockResolvedValue([
+          { id: 'pub-x1', examinationId: 'x1', examination: { termId: 't1' } },
+          { id: 'pub-x2', examinationId: 'x2', examination: { termId: 't2' } },
+        ]),
+      },
       term: { findMany: vi.fn().mockResolvedValue([{ id: 't1', name: 'Semester 1', sequenceNo: 1 }, { id: 't2', name: 'Semester 2', sequenceNo: 2 }]) },
       teacherAssignment: { findMany: vi.fn().mockResolvedValue([]) },
       curriculum: { findMany: vi.fn().mockResolvedValue([{ subjectId: 'math', passingMark: 50, sectionId: null }]) },

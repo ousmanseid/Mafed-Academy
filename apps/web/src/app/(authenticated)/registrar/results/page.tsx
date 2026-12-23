@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { showThenRefresh } from '@/lib/client-cache';
 import { CheckCircle2, ClipboardList, Eye, Plus, RefreshCw, Send, Trash2, Undo2 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -103,6 +104,7 @@ export default function RegistrarResultsPage() {
   const [setup, setSetup] = useState<SetupData | null>(null);
   const [packages, setPackages] = useState<PackagesData | null>(null);
   const [selectedExamId, setSelectedExamId] = useState('');
+  const [activeTab, setActiveTab] = useState<'unified' | 'setup' | 'packages'>('unified');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [lines, setLines] = useState<{ id: string; data: any } | null>(null);
@@ -114,15 +116,29 @@ export default function RegistrarResultsPage() {
 
   const load = useCallback(async () => {
     try {
+      // Each half appears when its own answer arrives; neither waits for the other.
       const [s, p] = await Promise.all([
-        fetch('/api/v1/registrar/examinations', { credentials: 'include', cache: 'no-store' }).then((r) => r.json()),
-        fetch('/api/v1/registrar/results/packages', { credentials: 'include', cache: 'no-store' }).then((r) => r.json()),
+        showThenRefresh<any>(
+          '/api/v1/registrar/examinations',
+          (body) => {
+            const setupData: SetupData | null = body?.data ?? body ?? null;
+            if (!setupData?.examinations) return;
+            setSetup(setupData);
+            setSelectedExamId((prev) => prev || setupData.examinations[0]?.id || '');
+            setLoading(false);
+          },
+          { fresh: true },
+        ),
+        showThenRefresh<any>(
+          '/api/v1/registrar/results/packages',
+          (body) => {
+            const pkgData: PackagesData | null = body?.data ?? body ?? null;
+            if (pkgData?.examinations) setPackages(pkgData);
+          },
+          { fresh: true },
+        ),
       ]);
-      const setupData: SetupData | null = s?.data ?? s ?? null;
-      const pkgData: PackagesData | null = p?.data ?? p ?? null;
-      if (setupData?.examinations) setSetup(setupData);
-      if (pkgData?.examinations) setPackages(pkgData);
-      setSelectedExamId((prev) => prev || setupData?.examinations?.[0]?.id || '');
+      if (!s.ok || !p.ok) throw new Error('read failed');
     } catch {
       toast.error('Could not load examinations', { description: 'Check the connection and press Refresh.' });
     } finally {
@@ -184,18 +200,39 @@ export default function RegistrarResultsPage() {
 
       <PrivilegeBanner
         actorCode={ActorCode.ACT_04}
-        customNotice="Registrar Authority (BR-019): open mark entry per assessment type (Test, Assignment, Final) with start and end times, and give final approval by publishing, or return a package to the Department Head with a reason."
+        customNotice="Registrar Authority (BR-019): review complete Head-of-Grade-approved class results in one unified table before publishing to students, manage examination assessments & mark-entry periods, or return an incorrect package to the Department Head."
       />
 
-      {setup && setup.grades.length > 0 && <ClassYearResults mode="registrar" grades={setup.grades} />}
+      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
+        {[
+          { key: 'unified', label: 'Unified Class Results & Publication' },
+          { key: 'setup', label: 'Examinations & Mark-Entry Periods' },
+          { key: 'packages', label: 'Exam Component Matrix & Packages' },
+        ].map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            onClick={() => setActiveTab(t.key as typeof activeTab)}
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-colors ${
+              activeTab === t.key
+                ? 'bg-[#0B1843] text-white border-[#0B1843]'
+                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
 
-      {setup && setup.grades.length > 0 && <ConsolidatedResultsView mode="registrar" grades={setup.grades} />}
+      {activeTab === 'unified' && setup && setup.grades.length > 0 && <ClassYearResults mode="registrar" grades={setup.grades} />}
 
-      {!loading && !setup?.academicYearId && (
+      {activeTab === 'packages' && setup && setup.grades.length > 0 && <ConsolidatedResultsView mode="registrar" grades={setup.grades} />}
+
+      {activeTab !== 'unified' && !loading && !setup?.academicYearId && (
         <Card className="p-6 text-xs text-slate-600">No active academic year. Activate an academic year before configuring examinations.</Card>
       )}
 
-      {setup?.academicYearId && (
+      {(activeTab === 'setup' || activeTab === 'packages') && setup?.academicYearId && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <Card className="lg:col-span-5 p-4 space-y-4 text-xs">
             <h2 className="font-bold text-slate-900 text-sm">Examinations</h2>
@@ -295,7 +332,7 @@ export default function RegistrarResultsPage() {
           </Card>
 
           <div className="lg:col-span-7 space-y-6">
-            {exam && (
+            {activeTab === 'setup' && exam && (
               <Card className="p-4 space-y-3 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="font-bold text-slate-900 text-sm">{exam.name} — assessment components</h2>
@@ -503,7 +540,7 @@ export default function RegistrarResultsPage() {
               </Card>
             )}
 
-            {exam && (
+            {activeTab === 'setup' && exam && (
               <Card className="p-4 text-xs">
                 <MarkEntryPeriodsPanel
                   examId={exam.id}
@@ -515,7 +552,7 @@ export default function RegistrarResultsPage() {
               </Card>
             )}
 
-            {exam && (
+            {activeTab === 'packages' && exam && (
               <Card className="p-4 space-y-3 text-xs">
                 <h2 className="font-bold text-slate-900 text-sm">Mark Submission Approval &amp; Publication — {exam.name}</h2>
                 {!examPackages || examPackages.sections.length === 0 ? (

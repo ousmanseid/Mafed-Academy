@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import {
   Shield,
@@ -30,7 +30,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ActorCode, getActorDisplayName, isValidEthiopianPhone, ETHIOPIAN_PHONE_FORMAT_MESSAGE } from '@mafed/shared';
 import { PhoneInput } from '@/components/ui/phone-input';
-import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
+import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache, showThenRefresh, expireClientCache } from '@/lib/client-cache';
 import { toast } from '@/lib/toast';
 
 export interface ActorAccount {
@@ -186,47 +186,49 @@ export default function SuperAdminConsolePage() {
   };
 
   // Fetch real actors and telemetry from API
+  const actorsRequest = useRef(0);
   const fetchActorsAndMetrics = useCallback(async (force = false) => {
+    // A slower answer to an earlier search or filter must not replace the current one.
+    const mine = ++actorsRequest.current;
+    const show = (data: any) => {
+      if (mine !== actorsRequest.current) return;
+      const rawActors = data?.actors || data?.data?.actors || [];
+      const summary = data?.summary || data?.data?.metrics;
+      // The API returns the primary role as roleCode; the page reads actorCode.
+      setActors(rawActors.map((a: any) => ({ ...a, actorCode: a.actorCode ?? a.roleCode ?? '' })));
+      setActorTotal(typeof data?.total === 'number' ? data.total : rawActors.length);
+      setRoleCounts(data?.roleCounts ?? null);
+      if (summary) {
+        setMetrics((prev) => ({
+          ...prev,
+          totalActors: summary.totalActors ?? prev.totalActors,
+          activeActors: summary.activeActors ?? prev.activeActors,
+          suspendedActors: summary.suspendedActors ?? prev.suspendedActors,
+          inactiveActors: (summary.pendingActivation ?? 0) + (summary.archivedActors ?? 0),
+          totalStudents: summary.totalStudents ?? prev.totalStudents,
+          auditLogsCount: summary.auditLogs24h ?? prev.auditLogsCount,
+        }));
+      }
+    };
     const cached = !force ? getCachedSnapshot<any>(actorsUrl) : undefined;
     if (!cached) setIsLoading(true);
     try {
-      if (force) invalidateClientCache('/api/v1/superadmin/actors');
-      const { ok, data } = await cachedJsonFetch<any>(actorsUrl, {
-        ttlMs: 15_000,
-        force,
-      });
-      const rawActors = data?.actors || data?.data?.actors || [];
-      const summary = data?.summary || data?.data?.metrics;
-      if (ok) {
-        // The API returns the primary role as roleCode; the page reads actorCode.
-        setActors(rawActors.map((a: any) => ({ ...a, actorCode: a.actorCode ?? a.roleCode ?? '' })));
-        setActorTotal(typeof data?.total === 'number' ? data.total : rawActors.length);
-        setRoleCounts(data?.roleCounts ?? null);
-        if (summary) {
-          setMetrics((prev) => ({
-            ...prev,
-            totalActors: summary.totalActors ?? prev.totalActors,
-            activeActors: summary.activeActors ?? prev.activeActors,
-            suspendedActors: summary.suspendedActors ?? prev.suspendedActors,
-            inactiveActors: (summary.pendingActivation ?? 0) + (summary.archivedActors ?? 0),
-            totalStudents: summary.totalStudents ?? prev.totalStudents,
-            auditLogsCount: summary.auditLogs24h ?? prev.auditLogsCount,
-          }));
-        }
-      } else {
+      if (force) expireClientCache('/api/v1/superadmin/actors');
+      const { ok, data } = await showThenRefresh<any>(actorsUrl, show, { ttlMs: 15_000, force });
+      if (!ok && mine === actorsRequest.current) {
         toast.error(extractErrorMessage(data, 'Failed to load user accounts.'));
       }
     } catch (err: any) {
-      toast.error(err?.message || 'Network error loading user accounts.');
+      if (mine === actorsRequest.current) toast.error(err?.message || 'Network error loading user accounts.');
     } finally {
-      setIsLoading(false);
+      if (mine === actorsRequest.current) setIsLoading(false);
     }
   }, [actorsUrl]);
 
   // Fetch real audit logs
   const fetchAuditLogs = useCallback(async (force = false) => {
     try {
-      if (force) invalidateClientCache('/api/v1/superadmin/audit');
+      if (force) expireClientCache('/api/v1/superadmin/audit');
       const { ok, data } = await cachedJsonFetch<any>('/api/v1/superadmin/audit?limit=100', {
         ttlMs: 15_000,
         force,
@@ -319,17 +321,23 @@ export default function SuperAdminConsolePage() {
       const data = await res.json();
       const createdActor = data?.actor || data?.data?.actor;
       if (res.ok && data.success && createdActor) {
+        const emailSent = Boolean(data.inviteSent ?? data.data?.emailSent);
+        const emailStatus = data.emailStatus || data.data?.emailStatus || 'SMTP_NOT_CONFIGURED';
         setCredentialCard({
           username: createdActor.username,
           temporaryPassword: '',
           fullName: createdActor.fullName,
           roleTitle: createdActor.roleTitle,
           email: createdActor.email,
-          emailSent: Boolean(data.inviteSent ?? data.data?.emailSent),
-          emailStatus: data.emailStatus || data.data?.emailStatus || 'SMTP_NOT_CONFIGURED',
+          emailSent,
+          emailStatus,
         });
 
-        toast.success(`User account created for ${createdActor.fullName} (${createdActor.username}). Activation invite issued.`);
+        if (emailSent) {
+          toast.success(`Account created for ${createdActor.fullName} (${createdActor.username}). Activation email accepted by mail server.`);
+        } else {
+          toast.warning(`Account created for ${createdActor.fullName} (${createdActor.username}), but activation email was NOT sent (${emailStatus}).`);
+        }
 
         setIsCreateModalOpen(false);
         // Reset form
@@ -339,8 +347,9 @@ export default function SuperAdminConsolePage() {
         setCreatePhone('');
         setCreateDepartment('');
         invalidateClientCache('/api/v1/superadmin/');
-        await fetchActorsAndMetrics(true);
-        if (activeTab === 'audit') await fetchAuditLogs(true);
+        // Confirmed by the server: the list reloads behind the closed dialog.
+        void fetchActorsAndMetrics(true);
+        if (activeTab === 'audit') void fetchAuditLogs(true);
       } else {
         toast.error(extractErrorMessage(data, 'Failed to create user account.'));
       }
@@ -391,8 +400,9 @@ export default function SuperAdminConsolePage() {
         toast.success(`User "${editFullName}" updated successfully.`);
         setIsEditModalOpen(false);
         invalidateClientCache('/api/v1/superadmin/');
-        await fetchActorsAndMetrics(true);
-        if (activeTab === 'audit') await fetchAuditLogs(true);
+        // Confirmed by the server: the list reloads behind the closed dialog.
+        void fetchActorsAndMetrics(true);
+        if (activeTab === 'audit') void fetchAuditLogs(true);
       } else {
         toast.error(extractErrorMessage(data, 'Failed to update user.'));
       }
@@ -430,8 +440,9 @@ export default function SuperAdminConsolePage() {
       if (res.ok && data.success) {
         toast.success(`User account "${actor.fullName}" status updated to ${mappedStatus}.`);
         invalidateClientCache('/api/v1/superadmin/');
-        await fetchActorsAndMetrics(true);
-        if (activeTab === 'audit') await fetchAuditLogs(true);
+        // Confirmed by the server: the list reloads behind the closed dialog.
+        void fetchActorsAndMetrics(true);
+        if (activeTab === 'audit') void fetchAuditLogs(true);
       } else {
         toast.error(extractErrorMessage(data, 'Failed to update user status.'));
       }
@@ -458,22 +469,29 @@ export default function SuperAdminConsolePage() {
 
       const data = await res.json();
       if (res.ok && data.success) {
+        const emailSent = Boolean(data.emailSent);
+        const emailStatus = data.emailStatus || (emailSent ? 'SENT' : 'SMTP_NOT_CONFIGURED');
         setCredentialCard({
           username: activeActor.username,
           temporaryPassword: '',
           fullName: activeActor.fullName,
           roleTitle: activeActor.roleTitle,
           email: activeActor.email,
-          emailSent: Boolean(data.emailSent),
-          emailStatus: data.emailStatus || (data.emailSent ? 'SENT' : 'SMTP_NOT_CONFIGURED'),
+          emailSent,
+          emailStatus,
         });
 
-        toast.success(`One-time password reset link generated for "${activeActor.fullName}" and previous sessions revoked.`);
+        if (emailSent) {
+          toast.success(`Reset link generated for "${activeActor.fullName}" (accepted by mail server) and prior sessions revoked.`);
+        } else {
+          toast.warning(`Reset link generated for "${activeActor.fullName}", but the email was NOT sent (${emailStatus}).`);
+        }
 
         setIsResetPasswordModalOpen(false);
         invalidateClientCache('/api/v1/superadmin/');
-        await fetchActorsAndMetrics(true);
-        if (activeTab === 'audit') await fetchAuditLogs(true);
+        // Confirmed by the server: the list reloads behind the closed dialog.
+        void fetchActorsAndMetrics(true);
+        if (activeTab === 'audit') void fetchAuditLogs(true);
       } else {
         toast.error(extractErrorMessage(data, 'Failed to issue password recovery.'));
       }
@@ -511,8 +529,9 @@ export default function SuperAdminConsolePage() {
         setIsDeleteModalOpen(false);
         setActiveActor(null);
         invalidateClientCache('/api/v1/superadmin/');
-        await fetchActorsAndMetrics(true);
-        if (activeTab === 'audit') await fetchAuditLogs(true);
+        // Confirmed by the server: the list reloads behind the closed dialog.
+        void fetchActorsAndMetrics(true);
+        if (activeTab === 'audit') void fetchAuditLogs(true);
       } else {
         toast.error(extractErrorMessage(data, 'Failed to delete user.'));
       }
@@ -591,11 +610,13 @@ export default function SuperAdminConsolePage() {
                 </Badge>
                 {credentialCard.emailSent ? (
                   <Badge variant="verified" className="bg-[#07102E] text-white font-bold text-[10px]">
-                    <Mail className="w-3 h-3 mr-1 inline" /> Email Delivered
+                    <Mail className="w-3 h-3 mr-1 inline" /> Accepted by Mail Server
                   </Badge>
                 ) : (
                   <Badge variant="warning" className="bg-amber-600 text-white font-bold text-[10px]">
-                    Email Queued
+                    {credentialCard.emailStatus === 'SMTP_NOT_CONFIGURED'
+                      ? 'SMTP Off — Not Sent'
+                      : `Email Failed (${credentialCard.emailStatus || 'ERROR'})`}
                   </Badge>
                 )}
               </div>

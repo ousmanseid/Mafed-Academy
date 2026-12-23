@@ -256,18 +256,26 @@ export async function resolveApplicationFee(
     input.academicYearId ?? (await db.academicYear.findFirst({ where: { isCurrent: true }, select: { id: true } }))?.id ?? null;
   if (!academicYearId) return null;
   const version = await loadEffectiveFeeVersion(db, academicYearId, input.asOf);
-  if (!version) return null;
+  return version ? applicationFeeOf(version, academicYearId, input.gradeId) : null;
+}
+
+/** The registration fee of an already loaded tariff (see resolveApplicationFee). */
+export function applicationFeeOf(
+  version: NonNullable<Awaited<ReturnType<typeof loadEffectiveFeeVersion>>>,
+  academicYearId: string,
+  gradeId?: string | null,
+): ApplicationFee | null {
   const lines: ApplicationFeeLine[] = [];
   let gradeSpecific = false;
   const positive = version.feeItems.filter((fi) => Number(fi.amountEtb) > 0);
   // Registration: every line that applies to the grade (school-wide lines and the grade's own lines), as billed
   // before; Application (older tariffs): the grade's own line, else the school-wide line.
   const registration = positive.filter(
-    (fi) => fi.category.toLowerCase() === 'registration' && (!fi.gradeId || (!!input.gradeId && fi.gradeId === input.gradeId)),
+    (fi) => fi.category.toLowerCase() === 'registration' && (!fi.gradeId || (!!gradeId && fi.gradeId === gradeId)),
   );
   const applicationCandidates = positive.filter((fi) => fi.category.toLowerCase() === APPLICATION_FEE_CATEGORY);
   const application =
-    (input.gradeId ? applicationCandidates.find((fi) => fi.gradeId === input.gradeId) : undefined) ??
+    (gradeId ? applicationCandidates.find((fi) => fi.gradeId === gradeId) : undefined) ??
     applicationCandidates.find((fi) => !fi.gradeId);
   for (const item of [...registration, ...(application ? [application] : [])]) {
     if (item.gradeId) gradeSpecific = true;
@@ -427,6 +435,30 @@ export async function createInvoiceWithObligations(tx: Tx, input: CreateInvoiceI
   return { ...invoice, monthlyObligations: obligations, totalAmountEtbNumber: total };
 }
 
+/**
+ * Saves the amount (due or allocated) and status of the periods a payment, discount or refund touches. Several
+ * periods are written with one statement, all or none.
+ */
+export async function saveObligationsTx(
+  tx: Tx,
+  field: 'amountDue' | 'amountAllocated',
+  rows: Array<{ id: string; amount: number; status: string }>,
+) {
+  if (rows.length === 0) return;
+  if (rows.length === 1) {
+    const [r] = rows;
+    await tx.monthlyObligation.update({ where: { id: r!.id }, data: { [field]: new Prisma.Decimal(r!.amount.toFixed(2)), status: r!.status } });
+    return;
+  }
+  const column = field === 'amountDue' ? Prisma.sql`amount_due` : Prisma.sql`amount_allocated`;
+  const values = Prisma.join(rows.map((r) => Prisma.sql`(${r.id}::uuid, ${r.amount.toFixed(2)}::numeric, ${r.status}::text)`));
+  const saved = await tx.$executeRaw(Prisma.sql`
+    UPDATE monthly_obligation mo SET ${column} = v.amount, status = v.status
+    FROM (VALUES ${values}) AS v(id, amount, status)
+    WHERE mo.id = v.id`);
+  if (saved !== rows.length) throw Errors.conflict('A period of this invoice no longer exists. Reload and try again.', 'OBLIGATION_MISSING');
+}
+
 export type ReductionKind = 'Credit' | 'Waiver';
 
 /**
@@ -484,11 +516,7 @@ export async function applyReduction(
     cuts.push({ id: o.id, amountDue: newDue, status: newDue <= 0 ? 'Adjusted' : allocated >= newDue ? 'Paid' : allocated > 0 ? 'PartiallyPaid' : 'Unpaid' });
     left = round2(left - cut);
   }
-  await Promise.all(
-    cuts.map((c) =>
-      tx.monthlyObligation.update({ where: { id: c.id }, data: { amountDue: new Prisma.Decimal(c.amountDue.toFixed(2)), status: c.status } }),
-    ),
-  );
+  await saveObligationsTx(tx, 'amountDue', cuts.map((c) => ({ id: c.id, amount: c.amountDue, status: c.status })));
 
   const adjustment = await tx.adjustment.create({
     data: {

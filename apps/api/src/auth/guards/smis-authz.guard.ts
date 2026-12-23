@@ -41,7 +41,7 @@ export class SmisAuthzGuard implements CanActivate {
     private readonly reflector: Reflector,
     private readonly sessionService: SessionService,
     private readonly prisma: PrismaService,
-  ) {}
+  ) { }
 
   private withDbRetry<T>(op: () => Promise<T>): Promise<T> {
     return typeof (this.prisma as any).withRetry === 'function'
@@ -101,16 +101,16 @@ export class SmisAuthzGuard implements CanActivate {
     const userAccount =
       session.accountStatus !== undefined
         ? {
-            id: session.userId,
-            status: session.accountStatus,
-            mustChangePassword: Boolean(session.mustChangePassword),
-          }
+          id: session.userId,
+          status: session.accountStatus,
+          mustChangePassword: Boolean(session.mustChangePassword),
+        }
         : await this.withDbRetry(() =>
-            this.prisma.userAccount.findUnique({
-              where: { id: session.userId },
-              select: { id: true, status: true, mustChangePassword: true },
-            }),
-          );
+          this.prisma.userAccount.findUnique({
+            where: { id: session.userId },
+            select: { id: true, status: true, mustChangePassword: true },
+          }),
+        );
 
     if (!userAccount || userAccount.status !== 'Active') {
       throw Errors.forbidden('User account is not in an active state (WF-10).', 'ACCOUNT_INACTIVE');
@@ -230,22 +230,22 @@ export class SmisAuthzGuard implements CanActivate {
         : null;
       const activeAppointment = sessionAppointments
         ? sessionAppointments.find(
-            (apt) =>
-              apt.appointmentType === requiredAppointment &&
-              apt.status === 'Active' &&
-              isDateOnlyRangeActive(apt.startDate, apt.endDate, now),
-          ) ?? null
+          (apt) =>
+            apt.appointmentType === requiredAppointment &&
+            apt.status === 'Active' &&
+            isDateOnlyRangeActive(apt.startDate, apt.endDate, now),
+        ) ?? null
         : await this.withDbRetry(() =>
-            this.prisma.appointment.findFirst({
-              where: {
-                employee: { personId: session.personId },
-                appointmentType: requiredAppointment,
-                status: 'Active',
-                startDate: { lte: today },
-                endDate: { gte: today },
-              },
-            }),
-          );
+          this.prisma.appointment.findFirst({
+            where: {
+              employee: { personId: session.personId },
+              appointmentType: requiredAppointment,
+              status: 'Active',
+              startDate: { lte: today },
+              endDate: { gte: today },
+            },
+          }),
+        );
 
       if (!activeAppointment) {
         throw Errors.forbidden(

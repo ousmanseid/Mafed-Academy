@@ -6,6 +6,7 @@ import { extractApiError } from './api-error';
 
 import { useState, useEffect, useCallback } from 'react';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { cachedJsonFetch } from './client-cache';
 import { createSharedRoleStore } from './shared-role-store';
 
 export interface GuardianPortalProfile {
@@ -206,12 +207,9 @@ function useParentStoreState(enabled = true) {
   const loadPortal = useCallback(async (silent = false) => {
     if (!silent) setIsLoading(true);
     try {
-      const res = await fetch('/api/v1/parents/portal', {
-        credentials: 'include',
-        cache: 'no-store',
-      });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.success) return;
+      const res = await cachedJsonFetch<any>('/api/v1/parents/portal', { force: true });
+      const json = res.ok ? res.data : null;
+      if (!json?.success) return;
 
       const g = json.guardian || {};
       setProfile({

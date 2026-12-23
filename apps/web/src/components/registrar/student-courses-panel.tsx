@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react';
+import { showThenRefresh } from '@/lib/client-cache';
 import { toast } from '@/lib/toast';
 import { BookOpen, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -55,22 +56,24 @@ export function StudentCoursesPanel({ studentId, onChanged }: { studentId: strin
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
 
+  const seq = useRef(0);
   const load = useCallback(async () => {
+    const mine = ++seq.current;
     const q = yearId ? `?academicYearId=${encodeURIComponent(yearId)}` : '';
     try {
-      const res = await fetch(`/api/v1/registrar/students/${encodeURIComponent(studentId)}/courses${q}`, {
-        credentials: 'include',
-        cache: 'no-store',
-      });
-      const json = await res.json().catch(() => null);
-      if (res.ok && json?.data) {
-        setData(json.data);
-        if (!yearId) setYearId(json.data.enrollment.academicYearId);
-      } else {
-        toast.error(extractApiError(json, 'Courses could not be loaded.'));
-      }
+      const res = await showThenRefresh<any>(
+        `/api/v1/registrar/students/${encodeURIComponent(studentId)}/courses${q}`,
+        (json) => {
+          if (mine !== seq.current || !json?.data) return;
+          setData(json.data);
+          if (!yearId) setYearId(json.data.enrollment.academicYearId);
+          setLoading(false);
+        },
+        { fresh: true, fallbackError: 'Courses could not be loaded.' },
+      );
+      if (mine === seq.current && !res.ok) toast.error(res.error);
     } finally {
-      setLoading(false);
+      if (mine === seq.current) setLoading(false);
     }
   }, [studentId, yearId]);
 

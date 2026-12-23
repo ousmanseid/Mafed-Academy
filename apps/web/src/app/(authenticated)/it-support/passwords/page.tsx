@@ -38,9 +38,11 @@ export default function ItSupportPasswordsPage() {
     try {
       const res = await issueRecoveryLink(userId);
       void loadAccounts(search); // status / must-change flags changed
-      toast.success(
-        `${res.username}: ${res.deliveryMessage} (Status: ${res.emailDeliveryStatus})`,
-      );
+      if (res.emailDeliveryStatus === 'SENT') {
+        toast.success(`${res.username}: ${res.deliveryMessage} (Accepted by mail server)`);
+      } else {
+        toast.warning(`${res.username}: ${res.deliveryMessage} (Email status: ${res.emailDeliveryStatus || 'NOT_SENT'})`);
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to issue recovery link.');
     } finally {

@@ -5,10 +5,14 @@ import { OutboxService } from '../events/outbox.service.js';
 import { GradeScaleService } from './grade-scale.service.js';
 import { IamMailerService } from '../iam/iam-mailer.service.js';
 import { MarksWorkflowNotifierService } from './marks-workflow-notifier.service.js';
+import { AcademicProgressionService } from './academic-progression.service.js';
 import { bumpSyncEpoch } from '../common/sync-epoch.js';
 import { semesterForTerm } from '../academics/course-enrollment.js';
+import { canonicalGradeLabel, canonicalYearLabel } from '../portals/previous-history-slots.js';
 import { Errors, OutboxEventType } from '@mafed/shared';
 import { Prisma } from '@prisma/client';
+
+const PREVIOUS_SOURCES = ['TransferHistorical', 'Transfer', 'DirectEntry', 'ExcelImport'];
 
 export interface PublishExaminationResultsDto {
   examinationId: string;
@@ -37,15 +41,26 @@ export class MarksLockService {
     private readonly gradeScale: GradeScaleService,
     @Optional() private readonly mailer?: IamMailerService,
     @Optional() private readonly notifier?: MarksWorkflowNotifierService,
+    @Optional() private readonly progression?: AcademicProgressionService,
   ) { }
 
   /**
    * Officially publish approved examination results (BR-019, IC-06, EV-06)
    */
   async publishExaminationResults(dto: PublishExaminationResultsDto, publisherUserId: string) {
-    const exam = await this.prisma.examination.findUnique({
-      where: { id: dto.examinationId },
-    });
+    // Every version of every (section, subject) package for this exam; only the newest version of
+    // each package counts — older rows superseded after a return must never block publication.
+    const [exam, allSubmissions] = await Promise.all([
+      this.prisma.examination.findUnique({ where: { id: dto.examinationId } }),
+      this.prisma.markSubmission.findMany({
+        where: {
+          examinationId: dto.examinationId,
+          ...(dto.sectionId ? { sectionId: dto.sectionId } : {}),
+        },
+        include: { markSubmissionLines: true },
+        orderBy: { createdAt: 'desc' },
+      }),
+    ]);
 
     if (!exam) {
       throw Errors.notFound(`Examination ${dto.examinationId} not found.`);
@@ -59,16 +74,7 @@ export class MarksLockService {
       throw Errors.validation('The grade does not match the examination grade.');
     }
 
-    // Every version of every (section, subject) package for this exam; only the newest version of
-    // each package counts — older rows superseded after a return must never block publication.
-    const allSubmissions = await this.prisma.markSubmission.findMany({
-      where: {
-        examinationId: dto.examinationId,
-        ...(dto.sectionId ? { sectionId: dto.sectionId } : {}),
-      },
-      include: { markSubmissionLines: true },
-      orderBy: { createdAt: 'desc' },
-    });
+
     const latestByPackage = new Map<string, (typeof allSubmissions)[number]>();
     for (const sub of allSubmissions) {
       const key = `${sub.sectionId}:${sub.subjectId}`;
@@ -93,7 +99,10 @@ export class MarksLockService {
         status: 'Registered',
         ...(semester ? { semester } : {}),
         ...(dto.sectionId ? { sectionId: dto.sectionId } : {}),
-        enrollment: { status: { in: ['Active', 'Repeating'] } },
+        enrollment: {
+          status: { in: ['Active', 'Repeating'] },
+          ...(semester === 'Semester 1' ? { OR: [{ admissionSemester: null }, { admissionSemester: { lt: 2 } }] } : {}),
+        },
       },
       select: { sectionId: true, subjectId: true },
       distinct: ['sectionId', 'subjectId'],
@@ -256,9 +265,17 @@ export class MarksLockService {
       };
     });
 
-    await this.notifier?.notifyPublished(result.enrollmentIds, exam.name);
-    await this.notifier?.notifyTeachersPublished(result.submissionIds, exam.name);
+    // Best effort (the notifier logs its own failures): publication does not wait for the notices.
+    void this.notifier?.notifyPublished(result.enrollmentIds, exam.name);
+    void this.notifier?.notifyTeachersPublished(result.submissionIds, exam.name);
+    await this.progression
+      ?.evaluateAcademicYearGrade(exam.academicYearId, dto.gradeId, publisherUserId)
+      .catch((err: any) => {
+        this.logger.warn(`Post-publication annual decision evaluation skipped: ${err?.message || err}`);
+      });
     bumpSyncEpoch('results');
+    bumpSyncEpoch('academics');
+    bumpSyncEpoch('registrar');
     bumpSyncEpoch('academics');
     bumpSyncEpoch('students');
     bumpSyncEpoch('parents');
@@ -268,66 +285,80 @@ export class MarksLockService {
       result.enrollmentIds.length > 0 &&
       typeof (this.prisma as any).studentEnrollment?.findMany === 'function'
     ) {
-      try {
-        const gradeObj =
-          typeof (this.prisma as any).grade?.findUnique === 'function'
-            ? await this.prisma.grade.findUnique({ where: { id: dto.gradeId }, select: { name: true } })
-            : null;
-        const enrollments = await this.prisma.studentEnrollment.findMany({
-          where: { id: { in: result.enrollmentIds } },
-          include: {
-            student: {
-              include: {
-                person: { select: { firstName: true, lastName: true, primaryEmail: true } },
-                parentStudentLinks: {
-                  where: { verificationStatus: 'Verified', isActive: true, notificationAccess: true },
-                  include: {
-                    guardian: {
-                      include: {
-                        person: { select: { firstName: true, lastName: true, primaryEmail: true } },
+      const mailer = this.mailer;
+      const enrollmentIds = result.enrollmentIds;
+      const examName = exam.name;
+      const gradeId = dto.gradeId;
+      // Non-blocking, bounded-concurrency batch so result publication never waits on SMTP bursts.
+      void (async () => {
+        try {
+          const gradeObj =
+            typeof (this.prisma as any).grade?.findUnique === 'function'
+              ? await this.prisma.grade.findUnique({ where: { id: gradeId }, select: { name: true } })
+              : null;
+          const enrollments = await this.prisma.studentEnrollment.findMany({
+            where: { id: { in: enrollmentIds } },
+            include: {
+              student: {
+                include: {
+                  person: {
+                    select: { firstName: true, lastName: true, primaryEmail: true, userAccount: { select: { email: true } } },
+                  },
+                  parentStudentLinks: {
+                    where: { verificationStatus: 'Verified', isActive: true, notificationAccess: true },
+                    include: {
+                      guardian: {
+                        include: {
+                          person: {
+                            select: { firstName: true, lastName: true, primaryEmail: true, userAccount: { select: { email: true } } },
+                          },
+                        },
                       },
                     },
                   },
                 },
               },
             },
-          },
-        });
-        const emailJobs: Promise<unknown>[] = [];
-        for (const enr of enrollments) {
-          const sName =
-            `${enr.student?.person?.firstName ?? ''} ${enr.student?.person?.lastName ?? ''}`.trim() ||
-            enr.student?.studentCode ||
-            'Student';
-          const recipients = new Map<string, { toEmail: string; recipientName: string }>();
-          const sEmail = enr.student?.person?.primaryEmail?.trim();
-          if (sEmail) recipients.set(sEmail.toLowerCase(), { toEmail: sEmail, recipientName: sName });
-          for (const l of enr.student?.parentStudentLinks || []) {
-            const gEmail = l.guardian?.person?.primaryEmail?.trim();
-            if (!gEmail) continue;
-            const gName =
-              `${l.guardian?.person?.firstName ?? ''} ${l.guardian?.person?.lastName ?? ''}`.trim() ||
-              'Parent / Guardian';
-            if (!recipients.has(gEmail.toLowerCase())) {
-              recipients.set(gEmail.toLowerCase(), { toEmail: gEmail, recipientName: gName });
+          });
+          const jobs: Array<() => Promise<unknown>> = [];
+          for (const enr of enrollments) {
+            const sName =
+              `${enr.student?.person?.firstName ?? ''} ${enr.student?.person?.lastName ?? ''}`.trim() ||
+              enr.student?.studentCode ||
+              'Student';
+            const recipients = new Map<string, { toEmail: string; recipientName: string }>();
+            const sEmail = (enr.student?.person?.primaryEmail || enr.student?.person?.userAccount?.email || '').trim();
+            if (sEmail) recipients.set(sEmail.toLowerCase(), { toEmail: sEmail, recipientName: sName });
+            for (const l of enr.student?.parentStudentLinks || []) {
+              const gPerson = l.guardian?.person;
+              const gEmail = (gPerson?.primaryEmail || gPerson?.userAccount?.email || '').trim();
+              if (!gEmail) continue;
+              const gName =
+                `${gPerson?.firstName ?? ''} ${gPerson?.lastName ?? ''}`.trim() ||
+                'Parent / Guardian';
+              if (!recipients.has(gEmail.toLowerCase())) {
+                recipients.set(gEmail.toLowerCase(), { toEmail: gEmail, recipientName: gName });
+              }
+            }
+            for (const { toEmail, recipientName } of recipients.values()) {
+              jobs.push(() =>
+                mailer.sendExamResultsPublishedEmail({
+                  toEmail,
+                  recipientName,
+                  studentName: sName,
+                  examTitle: examName,
+                  gradeName: gradeObj?.name,
+                }),
+              );
             }
           }
-          for (const { toEmail, recipientName } of recipients.values()) {
-            emailJobs.push(
-              this.mailer!.sendExamResultsPublishedEmail({
-                toEmail,
-                recipientName,
-                studentName: sName,
-                examTitle: exam.name,
-                gradeName: gradeObj?.name,
-              }),
-            );
+          for (let i = 0; i < jobs.length; i += 4) {
+            await Promise.allSettled(jobs.slice(i, i + 4).map((fn) => fn()));
           }
+        } catch (err: any) {
+          this.logger.warn(`Non-blocking exam result email failed: ${err?.message || err}`);
         }
-        await Promise.allSettled(emailJobs);
-      } catch (err: any) {
-        this.logger.warn(`Non-blocking exam result email failed: ${err?.message || err}`);
-      }
+      })();
     }
 
     return {
@@ -342,25 +373,27 @@ export class MarksLockService {
    * and what each reviewer decided before publishing (final approval) or returning.
    */
   async listPublicationPackages(filter: { academicYearId?: string; examinationId?: string } = {}) {
-    const year =
-      filter.academicYearId ??
-      (await this.prisma.academicYear.findFirst({ where: { status: 'Active' }, select: { id: true } }))?.id;
+    const yearRow = await this.prisma.academicYear.findFirst({
+      where: filter.academicYearId ? { id: filter.academicYearId } : { status: 'Active' },
+      select: { id: true, name: true, code: true },
+    });
+    const year = filter.academicYearId ?? yearRow?.id;
     if (!year) return { academicYearId: null, examinations: [] };
 
-    const exams = await this.prisma.examination.findMany({
-      where: { academicYearId: year, ...(filter.examinationId ? { id: filter.examinationId } : {}) },
-      orderBy: [{ examWindowStart: 'asc' }, { name: 'asc' }],
-      select: { id: true, name: true, status: true, gradeId: true, termId: true },
-    });
-    if (exams.length === 0) return { academicYearId: year, examinations: [] };
 
-    const [terms, grades, sections, subjects, submissions, publications] = await Promise.all([
+    const ofExams = { academicYearId: year, ...(filter.examinationId ? { id: filter.examinationId } : {}) };
+    const [exams, terms, grades, sections, subjects, submissions, publications] = await Promise.all([
+      this.prisma.examination.findMany({
+        where: ofExams,
+        orderBy: [{ examWindowStart: 'asc' }, { name: 'asc' }],
+        select: { id: true, name: true, status: true, gradeId: true, termId: true },
+      }),
       this.prisma.term.findMany({ where: { academicYearId: year }, select: { id: true, name: true, sequenceNo: true } }),
       this.prisma.grade.findMany({ select: { id: true, name: true } }),
       this.prisma.section.findMany({ where: { academicYearId: year }, select: { id: true, name: true, gradeId: true } }),
       this.prisma.subject.findMany({ select: { id: true, name: true, code: true } }),
       this.prisma.markSubmission.findMany({
-        where: { examinationId: { in: exams.map((e) => e.id) } },
+        where: { examination: ofExams },
         orderBy: { createdAt: 'desc' },
         select: {
           id: true,
@@ -378,10 +411,11 @@ export class MarksLockService {
         },
       }),
       this.prisma.resultPublication.findMany({
-        where: { examinationId: { in: exams.map((e) => e.id) }, isCurrent: true },
+        where: { examination: ofExams, isCurrent: true },
         select: { examinationId: true, sectionId: true, versionNo: true, publishedAt: true },
       }),
     ]);
+    if (exams.length === 0) return { academicYearId: year, examinations: [] };
     const termById = new Map(terms.map((t) => [t.id, t]));
     const gradeName = new Map(grades.map((g) => [g.id, g.name]));
     const subjectById = new Map(subjects.map((s) => [s.id, s]));
@@ -391,30 +425,92 @@ export class MarksLockService {
       if (!latest.has(key)) latest.set(key, sub);
     }
     const submitterIds = [...new Set([...latest.values()].map((s) => s.submittedByUserId))];
-    const submitters = submitterIds.length
-      ? await this.prisma.userAccount.findMany({
-        where: { id: { in: submitterIds } },
-        select: { id: true, person: { select: { firstName: true, lastName: true } } },
-      })
-      : [];
+
+
+    // Batch course registrations and filter out Semester-2 transfers + Previous-School satisfied Semester 1 slots.
+    const examGradeIds = [...new Set(exams.map((e) => e.gradeId))];
+    const [submitters, allRegRows, prevRecords] = await Promise.all([
+      submitterIds.length
+        ? this.prisma.userAccount.findMany({
+          where: { id: { in: submitterIds } },
+          select: { id: true, person: { select: { firstName: true, lastName: true } } },
+        })
+        : Promise.resolve([]),
+      examGradeIds.length
+        ? this.prisma.studentCourseRegistration.findMany({
+          where: {
+            academicYearId: year,
+            gradeId: { in: examGradeIds },
+            status: 'Registered',
+            enrollment: { status: { in: ['Active', 'Repeating'] } },
+          },
+          select: {
+            gradeId: true,
+            sectionId: true,
+            subjectId: true,
+            semester: true,
+            studentEnrollmentId: true,
+            studentId: true,
+            enrollment: { select: { admissionSemester: true } },
+          },
+          take: 20000,
+        })
+        : Promise.resolve([]),
+
+      typeof (this.prisma as any).studentAcademicRecord?.findMany === 'function'
+        ? this.prisma.studentAcademicRecord.findMany({
+          where: {
+            sourceType: { in: PREVIOUS_SOURCES },
+            semester: { in: ['Semester 1', 'Semester 2'] },
+            student: { enrollments: { some: { academicYearId: year, gradeId: { in: examGradeIds }, status: { in: ['Active', 'Repeating'] } } } },
+          },
+          select: { studentId: true, academicYearId: true, academicYear: true, gradeId: true, grade: true, semester: true, subjectsJson: true },
+          take: 5000,
+        })
+        : Promise.resolve([]),
+    ]);
     const submitterName = new Map(
       submitters.map((u) => [u.id, `${u.person?.firstName ?? ''} ${u.person?.lastName ?? ''}`.trim()]),
     );
+    const yearKeys = new Set([yearRow?.name, yearRow?.code].filter(Boolean).map((y) => canonicalYearLabel(y!)));
+    const prevCovered = new Set<string>();
+    for (const rec of prevRecords) {
+      if (rec.academicYearId !== year && !yearKeys.has(canonicalYearLabel(rec.academicYear))) continue;
+      const gk = rec.gradeId ?? canonicalGradeLabel(rec.grade);
+      for (const s of Array.isArray(rec.subjectsJson) ? (rec.subjectsJson as Array<Record<string, unknown>>) : []) {
+        if (typeof s.subjectId === 'string') prevCovered.add(`${rec.studentId}|${gk}|${rec.semester}|${s.subjectId}`);
+        const nm = String(s.subjectName ?? '').trim().toLowerCase();
+        if (nm) prevCovered.add(`${rec.studentId}|${gk}|${rec.semester}|name:${nm}`);
+      }
+    }
 
     const examinations = [];
     for (const exam of exams) {
       const semester = semesterForTerm(exam.termId ? termById.get(exam.termId) ?? null : null);
-      const regs = await this.prisma.studentCourseRegistration.groupBy({
-        by: ['sectionId', 'subjectId'],
-        where: {
-          academicYearId: year,
-          gradeId: exam.gradeId,
-          status: 'Registered',
-          ...(semester ? { semester } : {}),
-          enrollment: { status: { in: ['Active', 'Repeating'] } },
-        },
-        _count: { _all: true },
-      });
+      const gkName = gradeName.get(exam.gradeId);
+      const gkCanon = gkName ? canonicalGradeLabel(gkName) : '';
+      const regTotals = new Map<string, { sectionId: string; subjectId: string; count: number }>();
+      for (const r of allRegRows) {
+        if (r.gradeId !== exam.gradeId) continue;
+        if (semester && r.semester !== semester) continue;
+        if (!r.sectionId) continue;
+        if (r.semester === 'Semester 1' && Number(r.enrollment?.admissionSemester ?? 0) >= 2) continue;
+        const subName = (subjectById.get(r.subjectId)?.name ?? '').trim().toLowerCase();
+        if (
+          prevCovered.has(`${r.studentId}|${r.gradeId}|${r.semester}|${r.subjectId}`) ||
+          (gkCanon && prevCovered.has(`${r.studentId}|${gkCanon}|${r.semester}|${r.subjectId}`)) ||
+          (subName &&
+            (prevCovered.has(`${r.studentId}|${r.gradeId}|${r.semester}|name:${subName}`) ||
+              (gkCanon && prevCovered.has(`${r.studentId}|${gkCanon}|${r.semester}|name:${subName}`))))
+        ) {
+          continue;
+        }
+        const rk = `${r.sectionId}:${r.subjectId}`;
+        const prev = regTotals.get(rk);
+        if (prev) prev.count += 1;
+        else regTotals.set(rk, { sectionId: r.sectionId, subjectId: r.subjectId, count: 1 });
+      }
+      const regs = [...regTotals.values()];
       const sectionPackages = sections
         .filter((sec) => sec.gradeId === exam.gradeId)
         .map((sec) => {
@@ -426,7 +522,7 @@ export class MarksLockService {
               subjectId: r.subjectId,
               subjectName: subj?.name ?? 'Subject',
               subjectCode: subj?.code ?? null,
-              registeredStudents: r._count._all,
+              registeredStudents: r.count,
               markSubmissionId: sub?.id ?? null,
               status: sub?.status ?? 'NotSubmitted',
               submittedAt: sub?.submittedAt ?? null,

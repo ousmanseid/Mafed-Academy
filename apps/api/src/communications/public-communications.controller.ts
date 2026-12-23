@@ -1,13 +1,16 @@
 import {
   Body,
   Controller,
+  Get,
   HttpCode,
   HttpException,
   HttpStatus,
   Optional,
   Post,
+  Query,
   Req,
 } from '@nestjs/common';
+import { resolvePublicWebBaseUrl } from '../common/public-web-url.js';
 import type { Request } from 'express';
 import * as crypto from 'node:crypto';
 import { Errors } from '@mafed/shared';
@@ -26,7 +29,7 @@ export class PublicCommunicationsController {
     private readonly audit: AuditLogService,
     @Optional() private readonly mailer?: IamMailerService,
     @Optional() private readonly rateLimiter?: RateLimiterService,
-  ) {}
+  ) { }
 
   @PublicRoute()
   @Post('contact')
@@ -153,16 +156,16 @@ export class PublicCommunicationsController {
 
     const mailResults = this.mailer
       ? await this.mailer.sendContactInquiryEmails({
-          senderName: cleanName,
-          senderEmail: cleanEmail,
-          subjectLine: cleanSubject,
-          message: cleanMessage,
-          referenceId,
-        })
+        senderName: cleanName,
+        senderEmail: cleanEmail,
+        subjectLine: cleanSubject,
+        message: cleanMessage,
+        referenceId,
+      })
       : {
-          inboxResult: { sent: false, status: 'SMTP_NOT_CONFIGURED' as const, error: 'Mailer unavailable' },
-          confirmationResult: { sent: false, status: 'SMTP_NOT_CONFIGURED' as const, error: 'Mailer unavailable' },
-        };
+        inboxResult: { sent: false, status: 'SMTP_NOT_CONFIGURED' as const, error: 'Mailer unavailable' },
+        confirmationResult: { sent: false, status: 'SMTP_NOT_CONFIGURED' as const, error: 'Mailer unavailable' },
+      };
 
     if (!mailResults.inboxResult.sent) {
       if (typeof (this.prisma as any).systemConfig?.upsert === 'function') {
@@ -236,6 +239,7 @@ export class PublicCommunicationsController {
               destinationEmail,
               status: 'Delivered',
               messageId: mailResults.inboxResult.messageId || null,
+              confirmationMessageId: mailResults.confirmationResult.messageId || null,
               submittedAt: new Date(nowMs).toISOString(),
             },
             category: 'ContactInquiries',
@@ -251,6 +255,7 @@ export class PublicCommunicationsController {
               destinationEmail,
               status: 'Delivered',
               messageId: mailResults.inboxResult.messageId || null,
+              confirmationMessageId: mailResults.confirmationResult.messageId || null,
               submittedAt: new Date(nowMs).toISOString(),
             },
             category: 'ContactInquiries',
@@ -310,16 +315,31 @@ export class PublicCommunicationsController {
     if (typeof (this.prisma as any).systemConfig?.findUnique === 'function') {
       const existing = await this.prisma.systemConfig.findUnique({ where: { key: subKey } });
       if ((existing?.valueJson as any)?.status === 'Active') {
-        throw Errors.conflict(
-          'This email address is already subscribed to Mafed Academy newsletter updates.',
-          'NEWSLETTER_ALREADY_SUBSCRIBED',
-        );
+        return {
+          success: true,
+          email: cleanEmail,
+          status: 'Active',
+          emailSent: false,
+          emailStatus: 'ALREADY_SUBSCRIBED',
+          emailError: null,
+          message: 'If this address is not yet subscribed, a confirmation link has been sent.',
+        };
       }
     }
 
     const officialEmail = this.mailer?.getOfficialEmail() || OFFICIAL_SCHOOL_EMAIL;
+    const confirmToken = crypto.randomBytes(24).toString('base64url');
+    const unsubscribeToken = crypto.randomBytes(24).toString('base64url');
+    const confirmTokenHash = crypto.createHash('sha256').update(confirmToken).digest('hex');
+    const unsubscribeTokenHash = crypto.createHash('sha256').update(unsubscribeToken).digest('hex');
+    const publicBase = resolvePublicWebBaseUrl().url;
+    const confirmUrl = `${publicBase}/api/v1/public/newsletter/confirm?token=${encodeURIComponent(confirmToken)}&ref=${encodeURIComponent(subKey)}`;
+    const unsubscribeUrl = `${publicBase}/api/v1/public/newsletter/unsubscribe?token=${encodeURIComponent(unsubscribeToken)}&ref=${encodeURIComponent(subKey)}`;
+
     const mailResult = this.mailer
-      ? await this.mailer.sendNewsletterConfirmationEmail({ toEmail: cleanEmail })
+      ? typeof (this.mailer as any).sendNewsletterDoubleOptInEmail === 'function'
+        ? await (this.mailer as any).sendNewsletterDoubleOptInEmail({ toEmail: cleanEmail, confirmUrl, unsubscribeUrl })
+        : await this.mailer.sendNewsletterConfirmationEmail({ toEmail: cleanEmail })
       : { sent: false, status: 'SMTP_NOT_CONFIGURED' as const, error: 'Mailer unavailable' };
 
     if (!mailResult.sent) {
@@ -337,51 +357,107 @@ export class PublicCommunicationsController {
       );
     }
 
+    const record = {
+      email: cleanEmail,
+      requestedAt: new Date().toISOString(),
+      status: 'PendingConfirmation',
+      confirmTokenHash,
+      unsubscribeTokenHash,
+      confirmationMessageId: mailResult.messageId || null,
+    };
     await this.prisma.systemConfig.upsert({
       where: { key: subKey },
-      update: {
-        valueJson: {
-          email: cleanEmail,
-          subscribedAt: new Date().toISOString(),
-          status: 'Active',
-          confirmationMessageId: mailResult.messageId || null,
-        },
-        category: 'Communications',
-      },
-      create: {
-        key: subKey,
-        valueJson: {
-          email: cleanEmail,
-          subscribedAt: new Date().toISOString(),
-          status: 'Active',
-          confirmationMessageId: mailResult.messageId || null,
-        },
-        category: 'Communications',
-      },
+      update: { valueJson: record, category: 'Communications' },
+      create: { key: subKey, valueJson: record, category: 'Communications' },
     });
 
     await this.audit.log({
       entityType: 'NewsletterSubscription',
       entityId: cleanEmail,
       eventCategory: 'Communications',
-      action: 'NEWSLETTER_SUBSCRIBED',
+      action: 'NEWSLETTER_CONFIRMATION_SENT',
       ipAddress: req?.ip,
       userAgent: req?.headers?.['user-agent'],
-      afterState: { email: cleanEmail, messageId: mailResult.messageId || null },
+      afterState: { email: cleanEmail, status: 'PendingConfirmation', messageId: mailResult.messageId || null },
     });
-
-    // Notify official school desk asynchronously if helper is present (non-blocking)
-    if (typeof (this.mailer as any)?.sendNewsletterOfficeNotification === 'function') {
-      await (this.mailer as any).sendNewsletterOfficeNotification({ subscriberEmail: cleanEmail }).catch(() => {});
-    }
 
     return {
       success: true,
       email: cleanEmail,
+      status: 'PendingConfirmation',
       emailSent: mailResult.sent,
       emailStatus: mailResult.status,
       emailError: null,
-      message: `Subscribed ${cleanEmail}. Confirmation email sent from ${officialEmail}.`,
+      message: `Confirmation link sent to ${cleanEmail}. Please click the link in your email to activate your subscription.`,
     };
+  }
+
+  @PublicRoute()
+  @Get('newsletter/confirm')
+  @HttpCode(HttpStatus.OK)
+  async confirmNewsletter(@Query('token') token?: string, @Query('ref') ref?: string) {
+    const cleanToken = String(token || '').trim();
+    const cleanRef = String(ref || '').trim();
+    if (cleanToken.length < 16 || !/^newsletter\.sub\.[a-f0-9]{24}$/.test(cleanRef)) {
+      throw Errors.validation('Invalid confirmation link.');
+    }
+    const existing = await this.prisma.systemConfig.findUnique({ where: { key: cleanRef } });
+    const val = (existing?.valueJson as Record<string, any> | null) ?? null;
+    if (!val) throw Errors.notFound('Newsletter subscription request not found.');
+    if (val.status === 'Active') {
+      return { success: true, status: 'Active', message: 'Your Mafed Academy newsletter subscription is already confirmed.' };
+    }
+    const tokenHash = crypto.createHash('sha256').update(cleanToken).digest('hex');
+    if (val.confirmTokenHash !== tokenHash) {
+      throw Errors.forbidden('Invalid or expired confirmation link.');
+    }
+    const nowIso = new Date().toISOString();
+    await this.prisma.systemConfig.upsert({
+      where: { key: cleanRef },
+      update: { valueJson: { ...val, status: 'Active', confirmedAt: nowIso, confirmTokenHash: null }, category: 'Communications' },
+      create: { key: cleanRef, valueJson: { ...val, status: 'Active', confirmedAt: nowIso, confirmTokenHash: null }, category: 'Communications' },
+    });
+    await this.audit.log({
+      entityType: 'NewsletterSubscription',
+      entityId: String(val.email || cleanRef),
+      eventCategory: 'Communications',
+      action: 'NEWSLETTER_CONFIRMED',
+      afterState: { email: val.email, status: 'Active' },
+    });
+    if (typeof (this.mailer as any)?.sendNewsletterOfficeNotification === 'function' && val.email) {
+      void (this.mailer as any).sendNewsletterOfficeNotification({ subscriberEmail: String(val.email) }).catch(() => { });
+    }
+    return { success: true, status: 'Active', message: 'Subscription confirmed. Thank you for subscribing to Mafed Academy updates.' };
+  }
+
+  @PublicRoute()
+  @Get('newsletter/unsubscribe')
+  @HttpCode(HttpStatus.OK)
+  async unsubscribeNewsletter(@Query('token') token?: string, @Query('ref') ref?: string) {
+    const cleanToken = String(token || '').trim();
+    const cleanRef = String(ref || '').trim();
+    if (cleanToken.length < 16 || !/^newsletter\.sub\.[a-f0-9]{24}$/.test(cleanRef)) {
+      throw Errors.validation('Invalid unsubscribe link.');
+    }
+    const existing = await this.prisma.systemConfig.findUnique({ where: { key: cleanRef } });
+    const val = (existing?.valueJson as Record<string, any> | null) ?? null;
+    if (!val) throw Errors.notFound('Newsletter subscription not found.');
+    const tokenHash = crypto.createHash('sha256').update(cleanToken).digest('hex');
+    if (val.unsubscribeTokenHash !== tokenHash) {
+      throw Errors.forbidden('Invalid unsubscribe link.');
+    }
+    await this.prisma.systemConfig.upsert({
+      where: { key: cleanRef },
+      update: { valueJson: { ...val, status: 'Unsubscribed', unsubscribedAt: new Date().toISOString() }, category: 'Communications' },
+      create: { key: cleanRef, valueJson: { ...val, status: 'Unsubscribed', unsubscribedAt: new Date().toISOString() }, category: 'Communications' },
+    });
+    await this.audit.log({
+      entityType: 'NewsletterSubscription',
+      entityId: String(val.email || cleanRef),
+      eventCategory: 'Communications',
+      action: 'NEWSLETTER_UNSUBSCRIBED',
+      afterState: { email: val.email, status: 'Unsubscribed' },
+    });
+    return { success: true, status: 'Unsubscribed', message: 'You have been unsubscribed from Mafed Academy newsletter updates.' };
   }
 }

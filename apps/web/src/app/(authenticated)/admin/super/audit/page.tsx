@@ -5,6 +5,7 @@ import { getActorDisplayName } from '@mafed/shared';
 import { Download, FileText, RefreshCw, Search, X } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { toast } from '@/lib/toast';
+import { showThenRefresh } from '@/lib/client-cache';
 import { downloadCsv } from '@/lib/export-csv';
 
 interface AuditRow {
@@ -55,7 +56,7 @@ export default function ForensicAuditTrailPage() {
       const mine = ++seq.current;
       setLoading(true);
       try {
-        const res = await fetch(
+        const res = await showThenRefresh<{ logs?: AuditRow[]; hasMore?: boolean }>(
           `/api/v1/superadmin/audit?${query({
             limit: String(PAGE),
             search: search.trim() || undefined,
@@ -64,14 +65,16 @@ export default function ForensicAuditTrailPage() {
             to: to ? new Date(`${to}T23:59:59`).toISOString() : undefined,
             before,
           })}`,
-          { credentials: 'include', cache: 'no-store' },
+          (body) => {
+            if (mine !== seq.current) return;
+            const list: AuditRow[] = Array.isArray(body?.logs) ? body.logs : [];
+            setRows((prev) => (append ? [...prev, ...list] : list));
+            setHasMore(Boolean(body?.hasMore));
+          },
+          // Older rows are added to the list, so they are taken once, from the server.
+          append ? { force: true } : { fresh: true },
         );
-        const body = await res.json().catch(() => null);
-        if (!res.ok) throw new Error(body?.error?.message || body?.message || `Request failed (${res.status})`);
-        if (mine !== seq.current) return;
-        const list: AuditRow[] = Array.isArray(body?.logs) ? body.logs : [];
-        setRows((prev) => (append ? [...prev, ...list] : list));
-        setHasMore(Boolean(body?.hasMore));
+        if (!res.ok) throw new Error(res.error);
       } catch (err) {
         if (mine === seq.current) toast.error('Audit trail not loaded', { description: (err as Error).message });
       } finally {

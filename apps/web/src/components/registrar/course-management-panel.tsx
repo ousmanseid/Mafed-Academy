@@ -106,9 +106,8 @@ export function CourseManagementPanel({
   const [storageNonce, setStorageNonce] = useState(0);
   const changed = async (msg: string) => {
     onNotice(msg);
-    await loadSubjects();
     setStorageNonce((n) => n + 1);
-    await onChanged?.();
+    await Promise.all([loadSubjects(), onChanged?.()]);
   };
 
   return (

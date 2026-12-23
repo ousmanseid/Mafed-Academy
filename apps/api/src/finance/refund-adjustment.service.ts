@@ -6,7 +6,7 @@ import { RealtimeService } from '../events/realtime.service.js';
 import { filterRecipientsByPreference } from '../notification-preferences/notification-preference.policy.js';
 import { Errors } from '@mafed/shared';
 import { Prisma } from '@prisma/client';
-import { applyReduction, refreshInvoiceStatusTx, refreshRefundedInvoiceTx, round2 } from './invoice-builder.js';
+import { applyReduction, refreshInvoiceStatusTx, refreshRefundedInvoiceTx, round2, saveObligationsTx } from './invoice-builder.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** A rejection must say why (server-enforced; the browser check is only a convenience). */
@@ -231,7 +231,8 @@ export class RefundAdjustmentService {
 
     const { _studentId, ...result } = created;
     this.publishChange('REFUND_REQUESTED', _studentId);
-    await this.safely('refund request notification', () => this.notifyDirectorsOfRequest(result));
+    // Best effort: the requester does not wait for the directors' notifications.
+    void this.safely('refund request notification', () => this.notifyDirectorsOfRequest(result));
     return result;
   }
 
@@ -279,17 +280,14 @@ export class RefundAdjustmentService {
           allocatedByUserId: userId,
         })),
       });
-      // Independent obligation rows of one payment (at most one invoice's periods).
-      await Promise.all(
-        steps.map((st) =>
-          tx.monthlyObligation.update({
-            where: { id: st.obligationId },
-            data: {
-              amountAllocated: new Prisma.Decimal(st.allocated.toFixed(2)),
-              status: st.allocated <= 0.009 ? 'Unpaid' : st.allocated + 0.009 >= st.due ? 'Paid' : 'PartiallyPaid',
-            },
-          }),
-        ),
+      await saveObligationsTx(
+        tx,
+        'amountAllocated',
+        steps.map((st) => ({
+          id: st.obligationId,
+          amount: st.allocated,
+          status: st.allocated <= 0.009 ? 'Unpaid' : st.allocated + 0.009 >= st.due ? 'Paid' : 'PartiallyPaid',
+        })),
       );
     }
     await Promise.all([...invoices].map((id) => this.reopenInvoiceTx(tx, id)));
@@ -458,11 +456,13 @@ export class RefundAdjustmentService {
         reviewComment: comment || null,
         reviewedAt,
         _studentId: refund.payment.studentId || null,
+        _applicationId: refund.payment.applicationId || null,
+        _payerUserId: refund.payment.payerUserId || null,
       };
     });
 
     this.publishChange(reviewed.status === 'Approved' ? 'REFUND_APPROVED' : 'REFUND_REJECTED', reviewed._studentId);
-    await this.safely('refund decision notification', () =>
+    void this.safely('refund decision notification', () =>
       this.notifyUsers(
         [reviewed.requestedByUserId],
         `Refund ${reviewed.status.toLowerCase()}`,
@@ -471,43 +471,86 @@ export class RefundAdjustmentService {
       ),
     );
 
-    if (this.mailer && reviewed._studentId && typeof (this.prisma as any).student?.findUnique === 'function') {
-      try {
-        const student = await this.prisma.student.findUnique({
-          where: { id: reviewed._studentId },
-          include: {
-            person: { select: { firstName: true, lastName: true, primaryEmail: true } },
-            parentStudentLinks: {
-              where: { verificationStatus: 'Verified', notificationAccess: true, isActive: true },
-              include: { guardian: { include: { person: { select: { primaryEmail: true } } } } },
-            },
-          },
-        });
-        const recipientName =
-          `${student?.person?.firstName ?? ''} ${student?.person?.lastName ?? ''}`.trim() || 'Guardian / Student';
-        const emails = new Set<string>();
-        if (student?.person?.primaryEmail) emails.add(student.person.primaryEmail.trim());
-        for (const l of student?.parentStudentLinks || []) {
-          if (l.guardian?.person?.primaryEmail) emails.add(l.guardian.person.primaryEmail.trim());
+    if (this.mailer) {
+      // Send decision emails outside the HTTP response so SMTP latency never stalls Director approval.
+      void (async () => {
+        try {
+          const recipients = new Map<string, { toEmail: string; recipientName: string }>();
+          const addRecipient = (rawEmail?: string | null, name?: string | null) => {
+            const email = rawEmail?.trim();
+            if (!email) return;
+            const key = email.toLowerCase();
+            if (!recipients.has(key)) {
+              recipients.set(key, { toEmail: email, recipientName: name?.trim() || 'Parent / Guardian' });
+            }
+          };
+
+          if (reviewed._studentId && typeof (this.prisma as any).student?.findUnique === 'function') {
+            const student = await this.prisma.student.findUnique({
+              where: { id: reviewed._studentId },
+              include: {
+                person: {
+                  select: { firstName: true, lastName: true, primaryEmail: true, userAccount: { select: { email: true } } },
+                },
+                parentStudentLinks: {
+                  where: { verificationStatus: 'Verified', notificationAccess: true, isActive: true },
+                  include: {
+                    guardian: {
+                      include: {
+                        person: {
+                          select: { firstName: true, lastName: true, primaryEmail: true, userAccount: { select: { email: true } } },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            });
+            const studentName = `${student?.person?.firstName ?? ''} ${student?.person?.lastName ?? ''}`.trim() || 'Student';
+            addRecipient(student?.person?.primaryEmail || student?.person?.userAccount?.email, studentName);
+            for (const l of student?.parentStudentLinks || []) {
+              const gPerson = l.guardian?.person;
+              const gName = `${gPerson?.firstName ?? ''} ${gPerson?.lastName ?? ''}`.trim() || 'Parent / Guardian';
+              addRecipient(gPerson?.primaryEmail || gPerson?.userAccount?.email, gName);
+            }
+          } else if (reviewed._applicationId && typeof (this.prisma as any).application?.findUnique === 'function') {
+            const app = await this.prisma.application.findUnique({
+              where: { id: reviewed._applicationId },
+              select: { applicantEmail: true, studentName: true },
+            });
+            addRecipient(app?.applicantEmail, app?.studentName || 'Applicant');
+          }
+
+          if (reviewed._payerUserId && typeof (this.prisma as any).userAccount?.findUnique === 'function') {
+            const payer = await this.prisma.userAccount.findUnique({
+              where: { id: reviewed._payerUserId },
+              select: { email: true, username: true, person: { select: { firstName: true, lastName: true, primaryEmail: true } } },
+            });
+            const payerName = `${payer?.person?.firstName ?? ''} ${payer?.person?.lastName ?? ''}`.trim() || payer?.username || 'Payer';
+            addRecipient(payer?.email || payer?.person?.primaryEmail, payerName);
+          }
+
+          if (recipients.size > 0) {
+            await Promise.allSettled(
+              [...recipients.values()].map(({ toEmail, recipientName }) =>
+                this.mailer!.sendRefundDecisionEmail({
+                  toEmail,
+                  recipientName,
+                  refundId: reviewed.refundId,
+                  amountEtb: reviewed.amountEtb,
+                  decision: reviewed.status as 'Approved' | 'Rejected',
+                  reason: comment || reviewed.reason,
+                }),
+              ),
+            );
+          }
+        } catch (err: any) {
+          this.logger.warn(`Non-blocking refund decision email failed: ${err?.message || err}`);
         }
-        await Promise.allSettled(
-          [...emails].map((toEmail) =>
-            this.mailer!.sendRefundDecisionEmail({
-              toEmail,
-              recipientName,
-              refundId: reviewed.refundId,
-              amountEtb: reviewed.amountEtb,
-              decision: reviewed.status as 'Approved' | 'Rejected',
-              reason: comment || reviewed.reason,
-            }),
-          ),
-        );
-      } catch (err: any) {
-        this.logger.warn(`Non-blocking refund decision email failed: ${err?.message || err}`);
-      }
+      })();
     }
 
-    const { _studentId, ...result } = reviewed;
+    const { _studentId, _applicationId, _payerUserId, ...result } = reviewed;
     return result;
   }
 
@@ -590,9 +633,69 @@ export class RefundAdjustmentService {
         createdAt: adjustment.createdAt,
       };
     });
+    // The student is only needed for the live update and the email, neither of which the approver waits for.
+    void this.announceAdjustment(result);
+    return result;
+  }
+
+  private async announceAdjustment(result: AdjustmentResult) {
     const studentId = await this.safely('adjustment student lookup', () => this.invoiceStudentId(result.invoiceId));
     this.publishChange('ADJUSTMENT_CREATED', studentId ?? null);
-    return result;
+    if (this.mailer && studentId && typeof (this.prisma as any).student?.findUnique === 'function') {
+      await this.notifyAdjustment(studentId, result).catch((err) =>
+        this.logger.warn(`Non-blocking adjustment email failed: ${(err as Error)?.message || err}`),
+      );
+    }
+  }
+
+  private async notifyAdjustment(
+    studentId: string,
+    adj: { invoiceId: string; adjustmentType: string; amountEtb: number; reason: string },
+  ) {
+    const [inv, student] = await Promise.all([
+      this.prisma.invoice.findUnique({ where: { id: adj.invoiceId }, select: { invoiceNumber: true } }),
+      this.prisma.student.findUnique({
+        where: { id: studentId },
+        include: {
+          person: { select: { firstName: true, lastName: true, primaryEmail: true, userAccount: { select: { email: true } } } },
+          parentStudentLinks: {
+            where: { verificationStatus: 'Verified', notificationAccess: true, isActive: true },
+            include: {
+              guardian: {
+                include: {
+                  person: { select: { firstName: true, lastName: true, primaryEmail: true, userAccount: { select: { email: true } } } },
+                },
+              },
+            },
+          },
+        },
+      }),
+    ]);
+    if (!student || !inv || !this.mailer || typeof this.mailer.sendLedgerAdjustmentEmail !== 'function') return;
+    const sName = `${student.person?.firstName ?? ''} ${student.person?.lastName ?? ''}`.trim() || 'Student';
+    const recipients = new Map<string, string>();
+    const sEmail = (student.person?.primaryEmail || student.person?.userAccount?.email || '').trim();
+    if (sEmail) recipients.set(sEmail.toLowerCase(), sName);
+    for (const l of student.parentStudentLinks || []) {
+      const gp = l.guardian?.person;
+      const gEmail = (gp?.primaryEmail || gp?.userAccount?.email || '').trim();
+      if (!gEmail) continue;
+      const gName = `${gp?.firstName ?? ''} ${gp?.lastName ?? ''}`.trim() || 'Parent / Guardian';
+      if (!recipients.has(gEmail.toLowerCase())) recipients.set(gEmail.toLowerCase(), gName);
+    }
+    await Promise.allSettled(
+      [...recipients.entries()].map(([toEmail, recipientName]) =>
+        this.mailer!.sendLedgerAdjustmentEmail({
+          toEmail,
+          recipientName,
+          studentName: sName,
+          invoiceNumber: inv.invoiceNumber,
+          adjustmentType: adj.adjustmentType,
+          amountEtb: adj.amountEtb,
+          reason: adj.reason,
+        }),
+      ),
+    );
   }
 
 
@@ -613,7 +716,7 @@ export class RefundAdjustmentService {
       await tx.$queryRaw`SELECT id FROM refund WHERE id = ${dto.refundId}::uuid FOR UPDATE`;
       const refund = await tx.refund.findUnique({
         where: { id: dto.refundId },
-        include: { payment: { select: { id: true, status: true, studentId: true } } },
+        include: { payment: { select: { id: true, status: true, studentId: true, applicationId: true, payerUserId: true } } },
       });
       if (!refund) throw Errors.notFound(`Refund ${dto.refundId} not found.`);
       if (refund.status !== 'Approved') {
@@ -655,11 +758,74 @@ export class RefundAdjustmentService {
         createdAt: updated.createdAt,
         processedAt,
         _studentId: refund.payment.studentId ?? null,
+        _applicationId: refund.payment.applicationId ?? null,
+        _payerUserId: refund.payment.payerUserId ?? null,
       };
     });
-    const { _studentId, ...result } = done;
+    const { _studentId, _applicationId, _payerUserId, ...result } = done;
     this.publishChange('REFUND_PROCESSED', _studentId);
+    if (this.mailer && typeof this.mailer.sendRefundProcessedEmail === 'function') {
+      void this.notifyRefundProcessed(result.refundId, result.amountEtb, note, {
+        studentId: _studentId,
+        applicationId: _applicationId,
+        payerUserId: _payerUserId,
+      }).catch((err) => this.logger.warn(`Non-blocking refund processed email failed: ${(err as Error)?.message || err}`));
+    }
     return result;
+  }
+
+  private async notifyRefundProcessed(
+    refundId: string,
+    amountEtb: number,
+    note: string,
+    refs: { studentId: string | null; applicationId: string | null; payerUserId: string | null },
+  ) {
+    const recipients = new Map<string, string>();
+    const add = (email?: string | null, name?: string | null) => {
+      const e = email?.trim();
+      if (!e) return;
+      if (!recipients.has(e.toLowerCase())) recipients.set(e.toLowerCase(), name?.trim() || 'Parent / Guardian');
+    };
+    if (refs.studentId && typeof (this.prisma as any).student?.findUnique === 'function') {
+      const student = await this.prisma.student.findUnique({
+        where: { id: refs.studentId },
+        include: {
+          person: { select: { firstName: true, lastName: true, primaryEmail: true, userAccount: { select: { email: true } } } },
+          parentStudentLinks: {
+            where: { verificationStatus: 'Verified', notificationAccess: true, isActive: true },
+            include: {
+              guardian: {
+                include: {
+                  person: { select: { firstName: true, lastName: true, primaryEmail: true, userAccount: { select: { email: true } } } },
+                },
+              },
+            },
+          },
+        },
+      });
+      const sName = `${student?.person?.firstName ?? ''} ${student?.person?.lastName ?? ''}`.trim() || 'Student';
+      add(student?.person?.primaryEmail || student?.person?.userAccount?.email, sName);
+      for (const l of student?.parentStudentLinks || []) {
+        const gp = l.guardian?.person;
+        add(gp?.primaryEmail || gp?.userAccount?.email, `${gp?.firstName ?? ''} ${gp?.lastName ?? ''}`.trim() || 'Parent / Guardian');
+      }
+    } else if (refs.applicationId && typeof (this.prisma as any).application?.findUnique === 'function') {
+      const app = await this.prisma.application.findUnique({ where: { id: refs.applicationId }, select: { applicantEmail: true, studentName: true } });
+      add(app?.applicantEmail, app?.studentName || 'Applicant');
+    }
+    if (refs.payerUserId && typeof (this.prisma as any).userAccount?.findUnique === 'function') {
+      const payer = await this.prisma.userAccount.findUnique({
+        where: { id: refs.payerUserId },
+        select: { email: true, username: true, person: { select: { firstName: true, lastName: true, primaryEmail: true } } },
+      });
+      add(payer?.email || payer?.person?.primaryEmail, `${payer?.person?.firstName ?? ''} ${payer?.person?.lastName ?? ''}`.trim() || payer?.username || 'Payer');
+    }
+    if (recipients.size === 0) return;
+    await Promise.allSettled(
+      [...recipients.entries()].map(([toEmail, recipientName]) =>
+        this.mailer!.sendRefundProcessedEmail({ toEmail, recipientName, refundId, amountEtb, note: note || undefined }),
+      ),
+    );
   }
 
   /**
@@ -829,13 +995,13 @@ export class RefundAdjustmentService {
   }
 
   private async notifyDirectorsOfRequest(r: { refundId: string; amountEtb: number; reason: string; paymentId: string }) {
-    const directors = await this.prisma.$queryRaw<Array<{ id: string }>>`
+    const directorsRead = this.prisma.$queryRaw<Array<{ id: string }>>`
       SELECT DISTINCT ua.id FROM user_account ua
       JOIN user_role ur ON ur.user_id = ua.id AND ur.revoked_at IS NULL
       JOIN role ro ON ro.id = ur.role_id AND ro.code = 'ACT-03'
       WHERE ua.status = 'Active'
       LIMIT 50`;
-    const [ctx] = await this.prisma.$queryRaw<Array<{ invoice_number: string | null; payer: string | null }>>`
+    const contextRead = this.prisma.$queryRaw<Array<{ invoice_number: string | null; payer: string | null }>>`
       SELECT i.invoice_number,
              COALESCE(NULLIF(TRIM(CONCAT_WS(' ', sp.first_name, sp.last_name)), ''), a.student_name) AS payer
       FROM payment p
@@ -843,6 +1009,7 @@ export class RefundAdjustmentService {
       LEFT JOIN student s ON s.id = p.student_id LEFT JOIN person sp ON sp.id = s.person_id
       LEFT JOIN application a ON a.id = p.application_id
       WHERE p.id = ${r.paymentId}::uuid`;
+    const [directors, [ctx]] = await Promise.all([directorsRead, contextRead]);
     const about = [ctx?.payer, ctx?.invoice_number ? `invoice ${ctx.invoice_number}` : null].filter(Boolean).join(', ');
     await this.notifyUsers(
       directors.map((d) => d.id),

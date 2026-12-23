@@ -5,7 +5,7 @@ import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { RealtimeService } from '../events/realtime.service.js';
 import { bumpSyncEpoch } from '../common/sync-epoch.js';
-import { syncCourseRegistrationsForScope } from './course-enrollment.js';
+import { syncCourseRegistrationsForCourses } from './course-enrollment.js';
 import { normalizeCurriculumSemester } from './curriculum.service.js';
 
 /**
@@ -94,10 +94,12 @@ export class CourseManagementService {
     q?: string;
     includeInactive?: boolean;
   }) {
-    const academicYearId =
-      uuidOrNull(filters.academicYearId, 'Academic year') ??
-      (await this.prisma.academicYear.findFirst({ where: { isCurrent: true }, select: { id: true } }))?.id ??
-      null;
+    const yearSelect = { id: true, code: true, name: true, status: true, isCurrent: true } as const;
+    const requestedYearId = uuidOrNull(filters.academicYearId, 'Academic year');
+    const currentYear = requestedYearId
+      ? null
+      : await this.prisma.academicYear.findFirst({ where: { isCurrent: true }, select: yearSelect });
+    const academicYearId = requestedYearId ?? currentYear?.id ?? null;
     if (!academicYearId) throw Errors.notFound('No academic year is configured.');
     const gradeId = uuidOrNull(filters.gradeId, 'Grade');
     const streamId = uuidOrNull(filters.streamId, 'Stream');
@@ -109,8 +111,8 @@ export class CourseManagementService {
       ...(q ? { OR: [{ name: { contains: q, mode: 'insensitive' } }, { code: { contains: q, mode: 'insensitive' } }] } : {}),
     };
 
-    const [year, rows] = await Promise.all([
-      this.prisma.academicYear.findUnique({ where: { id: academicYearId }, select: { id: true, code: true, name: true, status: true, isCurrent: true } }),
+    const [year, rows, stats, yearSections, subjects] = await Promise.all([
+      currentYear ?? this.prisma.academicYear.findUnique({ where: { id: academicYearId }, select: yearSelect }),
       this.prisma.curriculum.findMany({
         where: {
           academicYearId,
@@ -151,18 +153,25 @@ export class CourseManagementService {
         orderBy: [{ grade: { gradeNumber: 'asc' } }, { displayOrder: 'asc' }, { subject: { name: 'asc' } }],
         take: 1000,
       }),
+      this.courseStats(academicYearId, gradeId),
+      this.prisma.section.findMany({ where: { academicYearId }, select: { id: true, name: true }, take: 1000 }),
+      // The grade's active subjects: those not registered yet are the drag source.
+      gradeId
+        ? this.prisma.subject.findMany({
+            where: { isActive: true, gradeLinks: { some: { gradeId } }, ...subjectFilter },
+            select: { id: true, code: true, name: true, department: { select: { id: true, code: true, name: true } } },
+            orderBy: { name: 'asc' },
+            take: 300,
+          })
+        : [],
     ]);
     if (!year) throw Errors.notFound('Academic year not found.');
-
-    const gradeIds = [...new Set(rows.map((r) => r.gradeId))];
-    const sectionIds = [...new Set(rows.map((r) => r.sectionId).filter((x): x is string => Boolean(x)))];
-    const [stats, sectionNames] = await Promise.all([
-      this.courseStats(academicYearId, gradeIds),
-      sectionIds.length
-        ? this.prisma.section.findMany({ where: { id: { in: sectionIds } }, select: { id: true, name: true } })
-        : Promise.resolve([] as Array<{ id: string; name: string }>),
-    ]);
-    const sectionName = new Map(sectionNames.map((s) => [s.id, s.name]));
+    const sectionName = new Map(yearSections.map((s) => [s.id, s.name]));
+    const otherSections = [...new Set(rows.flatMap((r) => (r.sectionId && !sectionName.has(r.sectionId) ? [r.sectionId] : [])))];
+    if (otherSections.length) {
+      const found = await this.prisma.section.findMany({ where: { id: { in: otherSections } }, select: { id: true, name: true }, take: 1000 });
+      for (const s of found) sectionName.set(s.id, s.name);
+    }
 
     const courses = rows.map((r) => {
       const st = stats.get(`${r.gradeId}|${r.subjectId}`);
@@ -197,12 +206,7 @@ export class CourseManagementService {
       const registered = new Set(
         rows.filter((r) => r.isActive && (sectionId ? true : !r.sectionId) && (!streamId || !r.streamId || r.streamId === streamId)).map((r) => r.subjectId),
       );
-      const subjects = await this.prisma.subject.findMany({
-        where: { isActive: true, gradeLinks: { some: { gradeId } }, ...subjectFilter },
-        select: { id: true, code: true, name: true, department: { select: { id: true, code: true, name: true } } },
-        orderBy: { name: 'asc' },
-        take: 300,
-      });
+
       available = subjects.filter((s) => !registered.has(s.id));
     }
 
@@ -232,36 +236,37 @@ export class CourseManagementService {
    * Per grade and subject of a year: students registered, students with any mark / submission line / graded
    * coursework, and students with a published result. One query per measure, grouped (no per-course queries).
    */
-  private async courseStats(academicYearId: string, gradeIds: string[]) {
+  private async courseStats(academicYearId: string, gradeId: string | null) {
     const out = new Map<string, { enrolled: number; withMarks: number; published: number }>();
-    if (gradeIds.length === 0) return out;
-    const gradeList = Prisma.join(gradeIds.map((g) => Prisma.sql`${g}::uuid`));
+    const ofGrade = gradeId ? Prisma.sql`AND se.grade_id = ${gradeId}::uuid` : Prisma.empty;
     const [enrolled, marks, published] = await Promise.all([
       this.prisma.$queryRaw<Array<{ grade_id: string; subject_id: string; n: bigint }>>`
         SELECT cr.grade_id, cr.subject_id, COUNT(DISTINCT cr.student_id) AS n
           FROM course_registration cr
-         WHERE cr.academic_year_id = ${academicYearId}::uuid AND cr.grade_id IN (${gradeList}) AND cr.status = 'Registered'
+         WHERE cr.academic_year_id = ${academicYearId}::uuid ${gradeId ? Prisma.sql`AND cr.grade_id = ${gradeId}::uuid` : Prisma.empty} AND cr.status = 'Registered'
          GROUP BY cr.grade_id, cr.subject_id`,
       this.prisma.$queryRaw<Array<{ grade_id: string; subject_id: string; n: bigint }>>`
-        SELECT se.grade_id, x.subject_id, COUNT(*) AS n FROM (
+        SELECT x.grade_id, x.subject_id, COUNT(*) AS n FROM (
           -- Distinct (enrollment, subject) pairs first: one enrollment has one grade, so counting pairs per grade
           -- equals COUNT(DISTINCT enrollment) and avoids sorting every mark row.
-          SELECT sm.student_enrollment_id AS eid, ac.subject_id
+          SELECT sm.student_enrollment_id AS eid, se.grade_id, ac.subject_id
             FROM student_mark sm
+            JOIN student_enrollment se ON se.id = sm.student_enrollment_id
             JOIN assessment_component ac ON ac.id = sm.assessment_component_id
+           WHERE se.academic_year_id = ${academicYearId}::uuid ${ofGrade}
           UNION
-          SELECT ml.student_enrollment_id, ms.subject_id
+          SELECT ml.student_enrollment_id, se.grade_id, ms.subject_id
             FROM mark_submission_line ml
+            JOIN student_enrollment se ON se.id = ml.student_enrollment_id
             JOIN mark_submission ms ON ms.id = ml.mark_submission_id
+           WHERE se.academic_year_id = ${academicYearId}::uuid ${ofGrade}
         ) x
-        JOIN student_enrollment se ON se.id = x.eid
-       WHERE se.academic_year_id = ${academicYearId}::uuid AND se.grade_id IN (${gradeList})
-       GROUP BY se.grade_id, x.subject_id`,
+       GROUP BY x.grade_id, x.subject_id`,
       this.prisma.$queryRaw<Array<{ grade_id: string; subject_id: string; n: bigint }>>`
         SELECT se.grade_id, pr.subject_id, COUNT(DISTINCT se.id) AS n
           FROM published_result pr
           JOIN student_enrollment se ON se.id = pr.student_enrollment_id
-         WHERE se.academic_year_id = ${academicYearId}::uuid AND se.grade_id IN (${gradeList})
+         WHERE se.academic_year_id = ${academicYearId}::uuid ${ofGrade}
          GROUP BY se.grade_id, pr.subject_id`,
     ]);
     const slot = (g: string, s: string) => {
@@ -324,21 +329,26 @@ export class CourseManagementService {
       { ...dto, subjectIds: [...keep, ...subjectIds.filter((id) => !keep.includes(id))], removeMissing: false },
       actorUserId,
       actorCode,
+      arrangement,
     );
   }
 
   private async loadArrangement(raw: Partial<CourseScope>) {
-    const scope = await this.resolveScope(raw, { requireOpenYear: true });
-    const rows = await this.prisma.curriculum.findMany({
-      where: {
-        academicYearId: scope.year.id,
-        gradeId: scope.grade.id,
-        streamId: scope.streamId,
-        sectionId: scope.sectionId,
-      },
-      select: { id: true, subjectId: true, isActive: true, displayOrder: true, semester: true, maxMarks: true },
-      orderBy: [{ displayOrder: 'asc' }],
-    });
+    // The scope check validates every id before its first query, so its error is the one reported.
+    const checking = this.resolveScope(raw, { requireOpenYear: true });
+    const id = (v: unknown) => String(v ?? '').trim() || null;
+    const [academicYearId, gradeId, streamId, sectionId] = [id(raw.academicYearId), id(raw.gradeId), id(raw.streamId), id(raw.sectionId)];
+    const readable = academicYearId && gradeId && [academicYearId, gradeId, streamId, sectionId].every((v) => !v || UUID.test(v));
+    const [scope, rows] = await Promise.all([
+      checking,
+      readable
+        ? this.prisma.curriculum.findMany({
+            where: { academicYearId, gradeId, streamId, sectionId },
+            select: { id: true, subjectId: true, isActive: true, displayOrder: true, semester: true, maxMarks: true },
+            orderBy: [{ displayOrder: 'asc' }],
+          })
+        : [],
+    ]);
     return { scope, rows };
   }
 
@@ -362,11 +372,12 @@ export class CourseManagementService {
     },
     actorUserId: string,
     actorCode: string = ActorCode.ACT_04,
+    loaded?: Awaited<ReturnType<CourseManagementService['loadArrangement']>>,
   ) {
     const ordered = Array.from(new Set((Array.isArray(dto.subjectIds) ? dto.subjectIds : []).map((s) => String(s || '').trim()).filter(Boolean)));
     for (const id of ordered) if (!UUID.test(id)) throw Errors.validation('A selected subject id is not valid.');
     if (ordered.length > 60) throw Errors.validation('A grade can have at most 60 courses.');
-    const { scope, rows } = await this.loadArrangement(dto);
+    const { scope, rows } = loaded ?? (await this.loadArrangement(dto));
     const registeredNow = new Set(rows.filter((r) => r.isActive).map((r) => r.subjectId));
     const subjects = ordered.length ? await this.assertSubjectsOfGrade(ordered, scope.grade, registeredNow) : new Map();
 
@@ -392,7 +403,7 @@ export class CourseManagementService {
     const syncTargets: Array<{ subjectId: string; semester: string; maxMarks: number; isActive: boolean }> = [];
 
     const [stats, scopeSections, gradeWide] = await Promise.all([
-      this.courseStats(scope.year.id, [scope.grade.id]),
+      this.courseStats(scope.year.id, scope.grade.id),
       scope.sectionId
         ? Promise.resolve([{ id: scope.sectionId }])
         : this.prisma.section.findMany({ where: { academicYearId: scope.year.id, gradeId: scope.grade.id }, select: { id: true } }),
@@ -542,24 +553,12 @@ export class CourseManagementService {
     );
 
     // Student course registrations follow the arrangement (assessed and published registrations are protected
-    // inside syncCourseRegistrationsForScope).
-    let studentsRegistered = 0;
-    let registrationsDropped = 0;
-    for (const t of syncTargets) {
-      const res = await syncCourseRegistrationsForScope(this.prisma, {
-        academicYearId: scope.year.id,
-        gradeId: scope.grade.id,
-        streamId: scope.streamId,
-        sectionId: scope.sectionId,
-        subjectId: t.subjectId,
-        semester: t.semester,
-        maxMarks: t.maxMarks,
-        isActive: t.isActive,
-        actorUserId,
-      });
-      studentsRegistered += res.addedOrReactivated;
-      registrationsDropped += res.droppedUnassessed;
-    }
+    // inside syncCourseRegistrationsForCourses).
+    const { addedOrReactivated: studentsRegistered, droppedUnassessed: registrationsDropped } = await syncCourseRegistrationsForCourses(
+      this.prisma,
+      { academicYearId: scope.year.id, gradeId: scope.grade.id, streamId: scope.streamId, sectionId: scope.sectionId, actorUserId },
+      syncTargets,
+    );
 
     bumpSyncEpoch('academics');
     bumpSyncEpoch('registrar');

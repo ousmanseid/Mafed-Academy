@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
+import { ActorCode } from '@mafed/shared';
 import {
   ArrowLeft,
   CheckCircle2,
@@ -27,11 +28,13 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { DocumentViewer } from '@/components/documents/document-viewer';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
-import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
+import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache, expireClientCache } from '@/lib/client-cache';
+import { fetchAuthMe } from '@/lib/auth-me';
 import {
   normalizeApplicationRecord,
   NormalizedApplicationRecord,
   NormalizedApplicationDocument,
+  evaluateFinanceTransferReadiness,
   getReadableAdmissionStatus,
   getAdmissionStatusBadgeClass,
 } from '@/lib/admissions-normalize';
@@ -52,18 +55,32 @@ export default function AdmissionApplicationDetailPage() {
   const [isLoading, setIsLoading] = useState(() => !appId || !getCachedSnapshot<any>(detailUrl));
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [actorCode, setActorCode] = useState<string | null>(null);
+  const actionInFlightRef = useRef(false);
 
   // Action Inputs
   const [internalRemark, setInternalRemark] = useState('');
   const [actionMode, setActionMode] = useState<'NONE' | 'REJECT' | 'CORRECTION' | 'WAITLIST'>('NONE');
   const [actionReason, setActionReason] = useState('');
 
+  useEffect(() => {
+    let active = true;
+    void fetchAuthMe().then((res) => {
+      if (active && res.ok && res.data?.user?.actorCode) {
+        setActorCode(String(res.data.user.actorCode));
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const loadDetail = useCallback(async (silent = false, force = false) => {
     if (!appId) return;
     if (!silent && !getCachedSnapshot(detailUrl)) setIsLoading(true);
     setErrorMsg(null);
     try {
-      if (force) invalidateClientCache(detailUrl);
+      if (force) expireClientCache(detailUrl);
       const { ok, data: json } = await cachedJsonFetch<any>(detailUrl, { ttlMs: 15_000, force });
       if (!ok || json?.success === false) {
         const loadMessage = json?.error?.message || json?.error || `Failed to load application ${appId}`;
@@ -99,10 +116,18 @@ export default function AdmissionApplicationDetailPage() {
   });
 
   const runAction = async (
-    payload: { action: string; notes?: string; correctionNotes?: string; reason?: string; documentId?: string },
+    payload: {
+      action: string;
+      notes?: string;
+      correctionNotes?: string;
+      reason?: string;
+      documentId?: string;
+      approved?: boolean;
+    },
     successText: string,
   ) => {
-    if (!app) return;
+    if (!app || actionInFlightRef.current) return;
+    actionInFlightRef.current = true;
     setIsSubmitting(true);
     try {
       const res = await fetch(
@@ -116,11 +141,22 @@ export default function AdmissionApplicationDetailPage() {
       );
       const json = await res.json().catch(() => null);
       if (!res.ok || json?.success === false) {
-        toast.error(json?.error?.message || json?.error || 'Operation failed');
+        const msg =
+          json?.error?.message ||
+          (typeof json?.error === 'string' ? json.error : null) ||
+          json?.message ||
+          'Operation failed';
+        toast.error(msg);
         return;
       }
+      if (json?.data) {
+        setApp(normalizeApplicationRecord(json.data));
+      }
       invalidateClientCache('/api/v1/admissions/');
-      toast.success(successText);
+      invalidateClientCache('/api/v1/finance/');
+      invalidateClientCache('/api/v1/registrar/');
+      const emailHint = json?.emailStatus && json.emailStatus !== 'SENT' ? ` (email notice: ${json.emailStatus})` : '';
+      toast.success(`${successText}${emailHint}`);
       setActionMode('NONE');
       setActionReason('');
       setInternalRemark('');
@@ -128,6 +164,7 @@ export default function AdmissionApplicationDetailPage() {
     } catch (err: any) {
       toast.error(err?.message || 'Network error executing action');
     } finally {
+      actionInFlightRef.current = false;
       setIsSubmitting(false);
     }
   };
@@ -159,9 +196,19 @@ export default function AdmissionApplicationDetailPage() {
     );
   }
 
-  const allDocsVerified =
-    app.documents.length > 0 && app.documents.every((d) => d.verificationStatus === 'Verified');
-  const canDecide = !['Enrolled', 'PaymentVerified', 'Rejected'].includes(app.status);
+  const isFinanceViewer = actorCode === ActorCode.ACT_07;
+  const canPerformAdmissionActions = [
+    ActorCode.ACT_05,
+    ActorCode.ACT_04,
+    ActorCode.ACT_02,
+    ActorCode.ACT_01,
+  ].includes(actorCode as ActorCode);
+
+  const readiness = evaluateFinanceTransferReadiness(app);
+  const allDocsVerified = readiness.allDocsVerified;
+  const canDecide = readiness.canDecideStatus;
+  const backHref = isFinanceViewer ? '/finance' : '/admissions/portal';
+  const backLabel = isFinanceViewer ? 'Back to Finance Dashboard' : 'Back to Admission Queue';
 
   return (
     <div className="max-w-7xl mx-auto space-y-6 pb-16">
@@ -169,10 +216,10 @@ export default function AdmissionApplicationDetailPage() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-200 pb-4">
         <div className="space-y-1">
           <Link
-            href="/admissions/portal"
+            href={backHref}
             className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0B1843] hover:underline"
           >
-            <ArrowLeft className="w-3.5 h-3.5" /> Back to Admission Queue
+            <ArrowLeft className="w-3.5 h-3.5" /> {backLabel}
           </Link>
           <div className="flex flex-wrap items-center gap-2.5 pt-1">
             <span className="font-mono text-xs font-black bg-[#0B1843] text-white px-2.5 py-1 rounded-md">
@@ -195,7 +242,7 @@ export default function AdmissionApplicationDetailPage() {
         <Button
           variant="outline"
           size="sm"
-          onClick={() => void loadDetail(true)}
+          onClick={() => void loadDetail(false, true)}
           className="text-xs self-start"
         >
           <RefreshCw className="w-3.5 h-3.5 mr-1.5" /> Refresh Dossier
@@ -272,6 +319,18 @@ export default function AdmissionApplicationDetailPage() {
                     Last Grade Completed: {app.lastGradeCompleted}
                   </span>
                 )}
+                {app.pathway === 'Transfer' && app.transferRecord && (
+                  <span
+                    className={`inline-flex items-center gap-1 mt-1.5 px-2 py-0.5 rounded font-bold text-[10px] ${app.transferRecord.verificationStatus === 'Verified'
+                      ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                      : app.transferRecord.verificationStatus === 'Rejected'
+                        ? 'bg-rose-50 text-rose-800 border border-rose-200'
+                        : 'bg-amber-50 text-amber-800 border border-amber-200'
+                      }`}
+                  >
+                    Transfer Clearance: {app.transferRecord.verificationStatus}
+                  </span>
+                )}
               </div>
               {app.transferReason && (
                 <div className="col-span-2 p-2.5 rounded-lg bg-slate-50 border border-slate-100">
@@ -297,13 +356,12 @@ export default function AdmissionApplicationDetailPage() {
             <div className="flex items-center justify-between">
               <span className="text-slate-500">Finance Clearance:</span>
               <span
-                className={`px-2 py-0.5 rounded font-bold text-[11px] ${
-                  app.paymentVerified
-                    ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                    : app.financeStatus === 'Rejected'
+                className={`px-2 py-0.5 rounded font-bold text-[11px] ${app.paymentVerified
+                  ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                  : app.financeStatus === 'Rejected'
                     ? 'bg-rose-50 text-rose-800 border border-rose-200'
                     : 'bg-amber-50 text-amber-800 border border-amber-200'
-                }`}
+                  }`}
               >
                 {app.paymentVerified ? 'Payment Verified' : app.financeStatus}
               </span>
@@ -334,85 +392,144 @@ export default function AdmissionApplicationDetailPage() {
               </div>
             )}
 
-            {/* Primary Decision Buttons */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <Button
-                type="button"
-                variant="outline"
-                disabled={isSubmitting || app.documents.length === 0}
-                onClick={() =>
-                  void runAction(
-                    { action: 'VERIFY_DOCUMENTS', notes: 'Supporting documents visually examined and verified.' },
-                    'All supporting documents marked Verified.',
-                  )
-                }
-                className="justify-center text-xs border-[#0B1843] text-[#0B1843] font-bold"
-              >
-                <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
-                {allDocsVerified ? 'Documents Verified' : 'Verify All Documents'}
-              </Button>
+            {readiness.alreadyTransferred && (
+              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 space-y-1">
+                <strong className="block">Transferred to Finance</strong>
+                <span>
+                  Approved &amp; forwarded
+                  {app.transferredByName ? ` by ${app.transferredByName}` : ''}
+                  {app.transferredAt ? ` on ${new Date(app.transferredAt).toLocaleString()}` : ''}.
+                </span>
+              </div>
+            )}
 
-              <Button
-                type="button"
-                variant="primary"
-                disabled={isSubmitting || !canDecide}
-                onClick={() =>
-                  void runAction(
-                    {
-                      action: 'APPROVE',
-                      notes: 'Approved by Admission Officer after document inspection. Forwarded to Finance.',
-                    },
-                    `Application ${app.applicationNumber} approved and automatically forwarded to Finance.`,
-                  )
-                }
-                className="justify-center text-xs bg-[#0B1843] hover:bg-[#07102E] text-white font-bold"
-              >
-                <Send className="w-3.5 h-3.5 mr-1.5" />
-                Approve &amp; Send to Finance
-              </Button>
+            {canPerformAdmissionActions ? (
+              <>
+                {readiness.canDecideStatus && !readiness.readyToSend && readiness.blockerReason && (
+                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900">
+                    <strong>Before Sending to Finance:</strong> {readiness.blockerReason}
+                  </div>
+                )}
 
-              <Button
-                type="button"
-                variant="outline"
-                disabled={isSubmitting || !canDecide}
-                onClick={() => {
-                  setActionMode('CORRECTION');
-                  setActionReason('');
-                }}
-                className="justify-center text-xs border-amber-300 text-amber-800 hover:bg-amber-50 font-bold"
-              >
-                <AlertTriangle className="w-3.5 h-3.5 mr-1.5" />
-                Request Correction
-              </Button>
+                {/* Primary Decision Buttons */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={isSubmitting || app.documents.length === 0 || !canDecide}
+                    onClick={() =>
+                      void runAction(
+                        { action: 'VERIFY_DOCUMENTS', notes: 'Supporting documents visually examined and verified.' },
+                        'All supporting documents marked Verified.',
+                      )
+                    }
+                    className="justify-center text-xs border-[#0B1843] text-[#0B1843] font-bold"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
+                    {allDocsVerified ? 'Documents Verified' : 'Verify All Documents'}
+                  </Button>
 
-              <Button
-                type="button"
-                variant="outline"
-                disabled={isSubmitting || !canDecide}
-                onClick={() => {
-                  setActionMode('REJECT');
-                  setActionReason('');
-                }}
-                className="justify-center text-xs border-rose-300 text-rose-700 hover:bg-rose-50 font-bold"
-              >
-                <XCircle className="w-3.5 h-3.5 mr-1.5" />
-                Reject Application
-              </Button>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    disabled={isSubmitting || !readiness.readyToSend}
+                    title={readiness.blockerReason || 'Approve and forward this application to Finance'}
+                    onClick={() =>
+                      void runAction(
+                        {
+                          action: 'APPROVE',
+                          notes: 'Approved by Admission Officer after document inspection. Forwarded to Finance.',
+                        },
+                        `Application ${app.applicationNumber} approved and automatically forwarded to Finance.`,
+                      )
+                    }
+                    className="justify-center text-xs bg-[#0B1843] hover:bg-[#07102E] text-white font-bold disabled:opacity-50"
+                  >
+                    <Send className="w-3.5 h-3.5 mr-1.5" />
+                    {readiness.alreadyTransferred ? 'Sent to Finance' : 'Approve & Send to Finance'}
+                  </Button>
 
-              <Button
-                type="button"
-                variant="outline"
-                disabled={isSubmitting || !canDecide}
-                onClick={() => {
-                  setActionMode('WAITLIST');
-                  setActionReason('');
-                }}
-                className="sm:col-span-2 justify-center text-xs border-blue-200 text-blue-800 hover:bg-blue-50 font-bold"
-              >
-                <Clock className="w-3.5 h-3.5 mr-1.5" />
-                Place on Waitlist
-              </Button>
-            </div>
+                  {app.pathway === 'Transfer' && app.transferRecord && !readiness.transferCleared && canDecide && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={isSubmitting}
+                      onClick={() =>
+                        void runAction(
+                          {
+                            action: 'VERIFY_TRANSFER_CLEARANCE',
+                            approved: true,
+                            notes: 'Prior school transfer clearance and official transcripts verified.',
+                          },
+                          'Transfer clearance marked Verified.',
+                        )
+                      }
+                      className="sm:col-span-2 justify-center text-xs border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100 font-bold"
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5 mr-1.5" />
+                      Verify Prior School Transfer Clearance
+                    </Button>
+                  )}
+
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={isSubmitting || !canDecide}
+                    onClick={() => {
+                      setActionMode('CORRECTION');
+                      setActionReason('');
+                    }}
+                    className="justify-center text-xs border-amber-300 text-amber-800 hover:bg-amber-50 font-bold"
+                  >
+                    <AlertTriangle className="w-3.5 h-3.5 mr-1.5" />
+                    Request Correction
+                  </Button>
+
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={isSubmitting || !canDecide}
+                    onClick={() => {
+                      setActionMode('REJECT');
+                      setActionReason('');
+                    }}
+                    className="justify-center text-xs border-rose-300 text-rose-700 hover:bg-rose-50 font-bold"
+                  >
+                    <XCircle className="w-3.5 h-3.5 mr-1.5" />
+                    Reject Application
+                  </Button>
+
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={isSubmitting || !canDecide}
+                    onClick={() => {
+                      setActionMode('WAITLIST');
+                      setActionReason('');
+                    }}
+                    className="sm:col-span-2 justify-center text-xs border-blue-200 text-blue-800 hover:bg-blue-50 font-bold"
+                  >
+                    <Clock className="w-3.5 h-3.5 mr-1.5" />
+                    Place on Waitlist
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 space-y-2">
+                <p>
+                  You are viewing this dossier in <strong>{isFinanceViewer ? 'Finance Review' : 'Read-Only'}</strong> mode.
+                  All approved documents on the right can be inspected or downloaded directly.
+                </p>
+                {isFinanceViewer && (
+                  <Link
+                    href="/finance"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0C1840] text-white font-bold text-xs hover:bg-[#081233]"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" /> Return to Finance Payment Queue
+                  </Link>
+                )}
+              </div>
+            )}
 
             {/* Inline Reason Drawer for Reject / Correction / Waitlist */}
             {actionMode !== 'NONE' && (
@@ -421,8 +538,8 @@ export default function AdmissionApplicationDetailPage() {
                   {actionMode === 'REJECT'
                     ? 'Mandatory Rejection Reason'
                     : actionMode === 'CORRECTION'
-                    ? 'Correction Instructions for Applicant'
-                    : 'Waitlist Justification Note'}
+                      ? 'Correction Instructions for Applicant'
+                      : 'Waitlist Justification Note'}
                 </span>
                 <textarea
                   rows={3}
@@ -432,8 +549,8 @@ export default function AdmissionApplicationDetailPage() {
                     actionMode === 'REJECT'
                       ? 'Specify formal academic or eligibility reason for rejection...'
                       : actionMode === 'CORRECTION'
-                      ? 'Explain which document needs replacement or clarification...'
-                      : 'Optional note for waitlist placement...'
+                        ? 'Explain which document needs replacement or clarification...'
+                        : 'Optional note for waitlist placement...'
                   }
                   className="w-full text-xs p-2.5 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-1 focus:ring-[#0B1843]"
                 />
@@ -475,8 +592,8 @@ export default function AdmissionApplicationDetailPage() {
                       actionMode === 'REJECT'
                         ? 'bg-rose-600 text-white hover:bg-rose-700'
                         : actionMode === 'CORRECTION'
-                        ? 'bg-amber-600 text-white hover:bg-amber-700'
-                        : 'bg-blue-600 text-white hover:bg-blue-700'
+                          ? 'bg-amber-600 text-white hover:bg-amber-700'
+                          : 'bg-blue-600 text-white hover:bg-blue-700'
                     }
                   >
                     Confirm
@@ -568,11 +685,10 @@ export default function AdmissionApplicationDetailPage() {
                     <div
                       key={doc.id}
                       onClick={() => setSelectedDoc(doc)}
-                      className={`p-3 rounded-xl border cursor-pointer transition-all text-xs flex flex-col justify-between gap-2 ${
-                        isActive
-                          ? 'border-[#0B1843] bg-[#0B1843]/5 ring-1 ring-[#0B1843]'
-                          : 'border-slate-200 bg-slate-50/70 hover:bg-white'
-                      }`}
+                      className={`p-3 rounded-xl border cursor-pointer transition-all text-xs flex flex-col justify-between gap-2 ${isActive
+                        ? 'border-[#0B1843] bg-[#0B1843]/5 ring-1 ring-[#0B1843]'
+                        : 'border-slate-200 bg-slate-50/70 hover:bg-white'
+                        }`}
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
@@ -580,11 +696,10 @@ export default function AdmissionApplicationDetailPage() {
                           <span className="text-[11px] text-slate-500 block">{doc.docRequirementCode}</span>
                         </div>
                         <span
-                          className={`px-2 py-0.5 rounded text-[10px] font-bold shrink-0 ${
-                            doc.verificationStatus === 'Verified'
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : 'bg-amber-100 text-amber-800'
-                          }`}
+                          className={`px-2 py-0.5 rounded text-[10px] font-bold shrink-0 ${doc.verificationStatus === 'Verified'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-amber-100 text-amber-800'
+                            }`}
                         >
                           {doc.verificationStatus}
                         </span>
@@ -613,7 +728,7 @@ export default function AdmissionApplicationDetailPage() {
                             </a>
                           )}
                         </div>
-                        {doc.verificationStatus !== 'Verified' && (
+                        {canPerformAdmissionActions && doc.verificationStatus !== 'Verified' && (
                           <button
                             type="button"
                             disabled={isSubmitting}

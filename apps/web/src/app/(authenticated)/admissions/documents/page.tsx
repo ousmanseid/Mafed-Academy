@@ -15,7 +15,7 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { DocumentViewer } from '@/components/documents/document-viewer';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
-import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
+import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache, expireClientCache } from '@/lib/client-cache';
 import {
   normalizeApplicationRecord,
   NormalizedApplicationRecord,
@@ -36,9 +36,9 @@ export default function AdmissionsDocumentsPage() {
   const [correctionNotes, setCorrectionNotes] = useState('');
 
   const loadData = useCallback(async (silent = false, force = false) => {
-    if (!silent) setIsLoading(true);
+    if (!silent && (force || !getCachedSnapshot('/api/v1/admissions/applications'))) setIsLoading(true);
     try {
-      if (force) invalidateClientCache('/api/v1/admissions/applications');
+      if (force) expireClientCache('/api/v1/admissions/applications');
       const { ok, data: json } = await cachedJsonFetch<{ data?: any[] }>(
         '/api/v1/admissions/applications',
         { ttlMs: 15_000, force },
@@ -119,7 +119,7 @@ export default function AdmissionsDocumentsPage() {
             Inspect Ministry Grade 8 results, academic transcripts, and clearances at full resolution before admission approval.
           </p>
         </div>
-        <Button variant="outline" size="sm" onClick={() => void loadData(false)} className="text-xs self-start">
+        <Button variant="outline" size="sm" onClick={() => void loadData(false, true)} className="text-xs self-start">
           <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${isLoading ? 'animate-spin' : ''}`} /> Refresh
         </Button>
       </div>

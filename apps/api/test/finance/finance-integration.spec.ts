@@ -8,13 +8,14 @@ import { PaymentAllocationService } from '../../src/finance/payment-allocation.s
 import { ReceiptService } from '../../src/finance/receipt.service.js';
 import { RefundAdjustmentService } from '../../src/finance/refund-adjustment.service.js';
 import { Prisma } from '@prisma/client';
+import { executeRawMock } from './saved-periods.js';
 import { OutboxEventType } from '@mafed/shared';
 import * as crypto from 'crypto';
 
 
 // Invoice generation runs under an advisory lock and numbers invoices from the database.
 function addInvoicingMocks(mockPrisma: any, created: any[]) {
-  mockPrisma.$executeRaw = vi.fn().mockResolvedValue(1);
+  mockPrisma.$executeRaw = executeRawMock();
   mockPrisma.$queryRaw = vi.fn().mockResolvedValue([{ n: 0 }]);
   mockPrisma.studentEnrollment = {
     findFirst: vi.fn().mockResolvedValue({ id: 'enr-99' }),
@@ -100,6 +101,7 @@ describe('MOD-10 Finance & Student Billing Integration Suite (WF-14, IC-07..IC-1
       paymentAllocation: {
         findMany: vi.fn(),
         create: vi.fn(),
+        createMany: vi.fn(),
       },
       receipt: {
         findUnique: vi.fn(),
@@ -376,10 +378,6 @@ describe('MOD-10 Finance & Student Billing Integration Suite (WF-14, IC-07..IC-1
         amountDue: new Prisma.Decimal(1500),
         amountAllocated: new Prisma.Decimal(0),
       });
-
-    mockPrisma.paymentAllocation.create
-      .mockResolvedValueOnce({ id: 'alloc-1' })
-      .mockResolvedValueOnce({ id: 'alloc-2' });
 
     const allocResult = await paymentAllocationService.allocatePayment(
       '00000000-0000-4000-8000-0000000005a0',

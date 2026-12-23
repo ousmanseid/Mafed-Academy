@@ -1,6 +1,8 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react';
+import { showThenRefresh } from '@/lib/client-cache';
+import { useProgressiveRows } from '@/lib/use-progressive-rows';
 import { Loader2, Send } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -206,12 +208,14 @@ export function ConsolidatedResultsView({
     if (!examChoices.length && examId) setExamId('');
   }, [examChoices, examId]);
 
+  const seq = useRef(0);
   const load = useCallback(
     async (quiet = false) => {
       if (!examId) {
         setData(null);
         return;
       }
+      const mine = ++seq.current;
       if (!quiet) setLoading(true);
       try {
         const base = mode === 'gradehead' ? '/api/v1/gradehead/consolidated' : '/api/v1/registrar/results/consolidated';
@@ -220,11 +224,20 @@ export function ConsolidatedResultsView({
           ...(sectionId ? { sectionId } : {}),
           ...(mode === 'gradehead' && gradeId ? { gradeId } : {}),
         });
-        setData(await getJson<ConsolidatedResults>(`${base}?${q.toString()}`));
+        const res = await showThenRefresh<any>(
+          `${base}?${q.toString()}`,
+          (body) => {
+            if (mine !== seq.current) return; // another examination or section was chosen meanwhile
+            setData((body && typeof body === 'object' && 'success' in body && 'data' in body ? body.data : body) as ConsolidatedResults);
+            if (!quiet) setLoading(false);
+          },
+          { fresh: true },
+        );
+        if (!res.ok && mine === seq.current) throw new Error(res.error);
       } catch (err) {
         toast.error(err instanceof Error ? err.message : 'Unable to load the consolidated results.');
       } finally {
-        if (!quiet) setLoading(false);
+        if (!quiet && mine === seq.current) setLoading(false);
       }
     },
     [examId, sectionId, mode, gradeId],
@@ -246,6 +259,7 @@ export function ConsolidatedResultsView({
       (!statusFilter || rowStatus(s) === statusFilter) &&
       (!subjectFilter || Boolean(s.cells[subjectFilter])),
   );
+  const drawnRows = useProgressiveRows(rows);
   const columnsInView = (data?.columns ?? []).filter((c) => !subjectFilter || c.subjectId === subjectFilter);
   const returnSheet = async (markSubmissionId: string, subjectName: string) => {
     const reason = window.prompt(`Return ${subjectName} to the Department Head. Reason (required):`);
@@ -545,7 +559,7 @@ export function ConsolidatedResultsView({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {rows.map((s) => (
+                  {drawnRows.map((s) => (
                     <tr key={s.studentEnrollmentId} className={s.complete ? '' : 'bg-amber-50/40'}>
                       <td className="py-1.5 px-2 font-bold text-[#0B1843]">{s.rank ?? '—'}</td>
                       <td className="py-1.5 px-2">

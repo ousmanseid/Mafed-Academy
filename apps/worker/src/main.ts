@@ -30,7 +30,7 @@ export async function bootstrapWorker() {
   const queueService = new QueueService();
 
   const notificationDispatcher = new NotificationDispatcherWorker(queueService, prisma);
-  const outboxPoller = new OutboxPollerWorker(queueService, prisma);
+  const outboxPoller = new OutboxPollerWorker(queueService, prisma, notificationDispatcher);
   const appointmentSweeper = new AppointmentExpirySweeperWorker(queueService, prisma);
   const offerSweeper = new OfferExpirySweeperWorker(queueService, prisma);
 
@@ -46,6 +46,41 @@ export async function bootstrapWorker() {
   const outboxIntervalMs = Number(process.env.OUTBOX_POLL_INTERVAL_MS || '10000');
   const sweepIntervalMs = Number(process.env.SWEEP_INTERVAL_MS || '300000');
 
+  const writeHeartbeat = async (lastProcessed: number, lastFailed: number) => {
+    if (!prisma?.systemConfig?.upsert) return;
+    await prisma.systemConfig
+      .upsert({
+        where: { key: 'email.worker.heartbeat' },
+        update: {
+          valueJson: {
+            lastBeatAt: new Date().toISOString(),
+            status: 'online',
+            pollIntervalMs: outboxIntervalMs,
+            lastBatchProcessed: lastProcessed,
+            lastBatchFailed: lastFailed,
+            deadLetterJobs: queueService.getDeadLetterJobs().length,
+            smtpConfigured: Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS),
+          },
+          category: 'EmailSync',
+        },
+        create: {
+          key: 'email.worker.heartbeat',
+          valueJson: {
+            lastBeatAt: new Date().toISOString(),
+            status: 'online',
+            pollIntervalMs: outboxIntervalMs,
+            lastBatchProcessed: lastProcessed,
+            lastBatchFailed: lastFailed,
+            deadLetterJobs: queueService.getDeadLetterJobs().length,
+            smtpConfigured: Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS),
+          },
+          category: 'EmailSync',
+        },
+      })
+      .catch(() => undefined);
+  };
+
+  let lastBeatMs = 0;
   const runOutboxTick = async () => {
     if (!prisma || pollingBusy) return;
     pollingBusy = true;
@@ -57,6 +92,10 @@ export async function bootstrapWorker() {
         console.log(
           `[MAFED Worker] Outbox batch processed=${res.processedCount} ok=${res.successCount} failed=${res.failureCount} dlq=${res.deadLetterCount}`,
         );
+      }
+      if (res.processedCount > 0 || Date.now() - lastBeatMs >= 30_000) {
+        lastBeatMs = Date.now();
+        await writeHeartbeat(res.processedCount, res.failureCount);
       }
       ok = true;
     } catch (err) {
@@ -101,6 +140,11 @@ export async function bootstrapWorker() {
     console.log(`[MAFED Worker] Received ${signal}. Shutting down background workers gracefully...`);
     clearInterval(outboxTimer);
     clearInterval(sweepTimer);
+    const deadline = Date.now() + 5_000;
+    while ((pollingBusy || sweepBusy) && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    notificationDispatcher.close();
     await queueService.stop();
     if (prisma?.$disconnect) {
       await prisma.$disconnect();

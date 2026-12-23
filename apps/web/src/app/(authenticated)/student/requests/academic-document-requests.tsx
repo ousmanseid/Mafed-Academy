@@ -5,7 +5,7 @@ import { FileText, PlusCircle, RefreshCw, Download, X } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
-import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
+import { cachedJsonFetch, getCachedSnapshot, expireClientCache } from '@/lib/client-cache';
 import { toast } from '@/lib/toast';
 
 /**
@@ -65,7 +65,7 @@ export function AcademicDocumentRequests() {
 
   const load = useCallback(async (force = false) => {
     try {
-      if (force) invalidateClientCache(BASE);
+      if (force) expireClientCache(BASE);
       const { ok, data } = await cachedJsonFetch<any>(LIST_URL, { ttlMs: 15_000, force });
       if (ok) setItems(itemsOf(data));
     } finally {

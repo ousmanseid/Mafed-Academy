@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { toast } from '@/lib/toast';
 import { Building, Plus, Upload, RefreshCw, Search, Flag, CheckCircle2 } from 'lucide-react';
@@ -53,12 +53,21 @@ export default function RegistrarSchoolsPage() {
   const [importSource, setImportSource] = useState('');
   const [resolveChoice, setResolveChoice] = useState<Record<string, string>>({});
 
+  const [debouncedQ, setDebouncedQ] = useState(q);
+  const loadSeqRef = useRef(0);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => setDebouncedQ(q.trim()), 250);
+    return () => window.clearTimeout(t);
+  }, [q]);
+
   const load = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     try {
       const qs = new URLSearchParams();
       if (levelFilter) qs.set('level', levelFilter);
-      if (q.trim()) qs.set('q', q.trim());
+      if (debouncedQ) qs.set('q', debouncedQ);
       if (includeInactive) qs.set('includeInactive', 'true');
       const [listRes, unlistedRes] = await Promise.all([
         fetch(`/api/v1/admissions/school-references/manage?${qs.toString()}`, { credentials: 'include', cache: 'no-store' }),
@@ -66,15 +75,16 @@ export default function RegistrarSchoolsPage() {
       ]);
       const listJson = await listRes.json().catch(() => null);
       const unlistedJson = await unlistedRes.json().catch(() => null);
+      if (seq !== loadSeqRef.current) return;
       if (!listRes.ok) throw new Error(extractApiError(listJson, 'Could not load the school list.'));
       setSchools(Array.isArray(listJson?.data) ? listJson.data : []);
       setUnlisted(unlistedRes.ok && Array.isArray(unlistedJson?.data) ? unlistedJson.data : []);
     } catch (err: any) {
-      toast.error(err?.message || 'Could not load the school list.');
+      if (seq === loadSeqRef.current) toast.error(err?.message || 'Could not load the school list.');
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) setLoading(false);
     }
-  }, [levelFilter, q, includeInactive]);
+  }, [levelFilter, debouncedQ, includeInactive]);
 
   useEffect(() => {
     void load();
@@ -95,7 +105,7 @@ export default function RegistrarSchoolsPage() {
       return null;
     }
     toast.success(okText);
-    await load();
+    void load(); // confirmed by the server: close the dialog now, the list reloads behind it
     return json;
   };
 

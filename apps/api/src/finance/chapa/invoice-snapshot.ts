@@ -40,9 +40,8 @@ type RawDb = { $queryRaw<T = unknown>(query: Prisma.Sql): Prisma.PrismaPromise<T
 export interface SnapshotFilter {
   /** Exactly these invoices. */
   invoiceIds?: string[];
-  /** Invoices of these enrollments, plus returning-case invoices of these students not yet linked to an enrollment. */
-  enrollmentIds?: string[];
-  returningStudentIds?: string[];
+  /** Invoices of these students' enrollments, plus their returning-case invoices not yet linked to an enrollment. */
+  studentIds?: string[];
   excludeCancelled?: boolean;
   limit?: number;
   /** Payments read per invoice (newest first); default 20. */
@@ -53,9 +52,9 @@ export interface SnapshotFilter {
 export async function loadInvoiceSnapshots(db: RawDb, provider: string | null, filter: SnapshotFilter): Promise<InvoiceSnapshot[]> {
   const conditions: Prisma.Sql[] = [];
   if (filter.invoiceIds) conditions.push(Prisma.sql`i.id = ANY(${filter.invoiceIds}::uuid[])`);
-  if (filter.enrollmentIds || filter.returningStudentIds) {
-    conditions.push(Prisma.sql`(i.student_enrollment_id = ANY(${filter.enrollmentIds ?? []}::uuid[])
-      OR (i.student_enrollment_id IS NULL AND rc.student_id = ANY(${filter.returningStudentIds ?? []}::uuid[])))`);
+  if (filter.studentIds) {
+    conditions.push(Prisma.sql`(i.student_enrollment_id IN (SELECT se.id FROM student_enrollment se WHERE se.student_id = ANY(${filter.studentIds}::uuid[]))
+      OR (i.student_enrollment_id IS NULL AND rc.student_id = ANY(${filter.studentIds}::uuid[])))`);
   }
   if (filter.excludeCancelled) conditions.push(Prisma.sql`i.status <> 'Cancelled'`);
   if (conditions.length === 0) return [];

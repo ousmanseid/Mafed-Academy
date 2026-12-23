@@ -11,7 +11,7 @@ import {
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
-import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
+import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache, expireClientCache } from '@/lib/client-cache';
 import {
   normalizeApplicationRecord,
   NormalizedApplicationRecord,
@@ -36,7 +36,7 @@ export default function AdmissionsTransfersPage() {
     if (!silent) setIsLoading(true);
     try {
       const url = '/api/v1/admissions/applications?pathway=Transfer';
-      if (force) invalidateClientCache(url);
+      if (force) expireClientCache(url);
       const { ok, data: json } = await cachedJsonFetch<{ data?: any[] }>(url, {
         ttlMs: 15_000,
         force,
@@ -128,6 +128,19 @@ export default function AdmissionsTransfersPage() {
                     <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full ${getAdmissionStatusBadgeClass(tr.status)}`}>
                       {getReadableAdmissionStatus(tr.status)}
                     </span>
+                    {tr.transferRecord && (
+                      <span
+                        className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
+                          tr.transferRecord.verificationStatus === 'Verified'
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                            : tr.transferRecord.verificationStatus === 'Rejected'
+                            ? 'bg-rose-50 text-rose-800 border-rose-200'
+                            : 'bg-amber-50 text-amber-800 border-amber-200'
+                        }`}
+                      >
+                        Clearance: {tr.transferRecord.verificationStatus}
+                      </span>
+                    )}
                   </div>
                   <div className="text-xs text-slate-600 pt-1 flex items-center gap-2">
                     <Building className="w-3.5 h-3.5 text-slate-400" />
@@ -144,20 +157,24 @@ export default function AdmissionsTransfersPage() {
                   >
                     <FolderOpen className="w-3.5 h-3.5" /> Open Dossier
                   </Link>
-                  {['Submitted', 'UnderReview'].includes(tr.status) && (
-                    <Button
-                      onClick={() =>
-                        void runAction(
-                          tr.applicationNumber,
-                          { action: 'VERIFY_DOCUMENTS', notes: 'Transfer clearance & transcripts verified.' },
-                          `Transfer documents for ${tr.applicationNumber} marked Verified.`,
-                        )
-                      }
-                      className="bg-[#0B1843] text-white hover:bg-[#07102E] text-xs font-bold rounded-xl px-3.5 py-1.5"
-                    >
-                      Verify Transfer Docs
-                    </Button>
-                  )}
+                  {['Submitted', 'UnderReview', 'WaitingList'].includes(tr.status) &&
+                    (!tr.transferRecord ||
+                      tr.transferRecord.verificationStatus !== 'Verified' ||
+                      tr.documents.some((d) => d.verificationStatus !== 'Verified')) && (
+                      <Button
+                        disabled={busyApp === tr.applicationNumber}
+                        onClick={() =>
+                          void runAction(
+                            tr.applicationNumber,
+                            { action: 'VERIFY_DOCUMENTS', notes: 'Transfer clearance & transcripts verified.' },
+                            `Transfer documents & clearance for ${tr.applicationNumber} marked Verified.`,
+                          )
+                        }
+                        className="bg-[#0B1843] text-white hover:bg-[#07102E] text-xs font-bold rounded-xl px-3.5 py-1.5"
+                      >
+                        Verify Transfer Docs
+                      </Button>
+                    )}
                 </div>
               </div>
             </Card>

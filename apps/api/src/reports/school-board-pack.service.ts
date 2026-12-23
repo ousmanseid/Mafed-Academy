@@ -1,8 +1,9 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
+import { IamMailerService } from '../iam/iam-mailer.service.js';
 import { InstitutionalMetricsService } from './institutional-metrics.service.js';
-import { Errors } from '@mafed/shared';
+import { ActorCode, Errors } from '@mafed/shared';
 
 export interface GenerateBoardPackDto {
   academicYearId?: string;
@@ -52,7 +53,8 @@ export class SchoolBoardPackService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditLogService,
     private readonly metricsService: InstitutionalMetricsService,
-  ) {}
+    @Optional() private readonly mailer?: IamMailerService,
+  ) { }
 
   /**
    * Assemble and persist official School Board pack snapshot (TC-059, SC-07)
@@ -67,6 +69,8 @@ export class SchoolBoardPackService {
 
     // 1. Resolve meeting code if meeting ID supplied
     let meetingCode: string | undefined;
+    const metrics = this.metricsService.getExecutiveOverview(dto.academicYearId);
+    metrics.catch(() => undefined); // awaited below
     if (dto.governanceMeetingId) {
       const meeting = await this.prisma.governanceMeeting.findUnique({
         where: { id: dto.governanceMeetingId },
@@ -77,39 +81,58 @@ export class SchoolBoardPackService {
       meetingCode = meeting.meetingCode;
     }
 
-    // 2. Fetch Executive KPIs
-    const executiveMetrics = await this.metricsService.getExecutiveOverview(dto.academicYearId);
+    // 2. Fetch Executive KPIs first (needed only if academicYearId was omitted for disciplinary filtering)
+    const executiveMetrics = await metrics;
+    const targetYearId = dto.academicYearId || executiveMetrics.academicYear.id;
 
-    // 3. Fetch Recent Governance Decisions
-    const decisions = await this.prisma.governanceDecision.findMany({
-      where: dto.governanceMeetingId ? { governanceMeetingId: dto.governanceMeetingId } : undefined,
-      orderBy: { decidedAt: 'desc' },
-      take: 20,
-    });
+    // 3–5. Run remaining independent reads concurrently and count disciplinary severities in SQL.
+    const [decisions, disciplinaryBySeverity, capacities, reservationsCount] = await Promise.all([
+      this.prisma.governanceDecision.findMany({
+        where: dto.governanceMeetingId ? { governanceMeetingId: dto.governanceMeetingId } : undefined,
+        orderBy: { decidedAt: 'desc' },
+        take: 20,
+      }),
+      typeof (this.prisma.disciplinaryCase as any).groupBy === 'function'
+        ? this.prisma.disciplinaryCase.groupBy({
+            by: ['severity'],
+            where: {
+              academicYearId: targetYearId,
+              status: { in: ['Open', 'Investigating', 'HearingScheduled'] },
+            },
+            _count: { _all: true },
+          })
+        : this.prisma.disciplinaryCase
+            .findMany({
+              where: {
+                academicYearId: targetYearId,
+                status: { in: ['Open', 'Investigating', 'HearingScheduled'] },
+              },
+              select: { severity: true },
+              take: 5000,
+            })
+            .then((rows) => {
+              const counts = new Map<string, number>();
+              for (const r of rows) counts.set(r.severity, (counts.get(r.severity) ?? 0) + 1);
+              return [...counts.entries()].map(([severity, count]) => ({ severity, _count: { _all: count } }));
+            }),
+      this.prisma.seatCapacity.findMany({
+        where: dto.academicYearId ? { campaign: { academicYearId: dto.academicYearId } } : undefined,
+        select: { approvedSeats: true },
+        take: 500,
+      }),
+      this.prisma.seatReservation.count({
+        where: { status: 'Active' },
+      }),
+    ]);
 
-    // 4. Fetch Disciplinary Aggregates (SC-07: aggregated counts only, no student PII)
-    const openDisciplinaryCases = await this.prisma.disciplinaryCase.findMany({
-      where: {
-        academicYearId: dto.academicYearId || executiveMetrics.academicYear.id,
-        status: { in: ['Open', 'Investigating', 'HearingScheduled'] },
-      },
-      select: { severity: true },
-    });
-
-    const severeCount = openDisciplinaryCases.filter((c) => c.severity === 'Severe').length;
-    const majorCount = openDisciplinaryCases.filter((c) => c.severity === 'Major').length;
-
-    // 5. Fetch Capacity Aggregates
-    const capacities = await this.prisma.seatCapacity.findMany({
-      where: dto.academicYearId
-        ? { campaign: { academicYearId: dto.academicYearId } }
-        : undefined,
-      select: { approvedSeats: true },
-    });
-
-    const reservationsCount = await this.prisma.seatReservation.count({
-      where: { status: 'Active' },
-    });
+    const totalOpenCases = disciplinaryBySeverity.reduce(
+      (sum, c) => sum + (c._count?._all ?? 0),
+      0,
+    );
+    const severeCount =
+      disciplinaryBySeverity.find((c) => c.severity === 'Severe')?._count?._all ?? 0;
+    const majorCount =
+      disciplinaryBySeverity.find((c) => c.severity === 'Major')?._count?._all ?? 0;
 
     // 6. Build Content Payload
     const now = new Date();
@@ -126,7 +149,7 @@ export class SchoolBoardPackService {
         summary: d.summary,
       })),
       disciplinarySummary: {
-        totalOpenCases: openDisciplinaryCases.length,
+        totalOpenCases,
         severeCount,
         majorCount,
       },
@@ -149,7 +172,7 @@ export class SchoolBoardPackService {
             meetingCode,
           },
           generatedAt: now,
-          rowCount: decisions.length + capacities.length + openDisciplinaryCases.length,
+          rowCount: decisions.length + capacities.length + totalOpenCases,
           fileStorageKey: JSON.stringify(content), // Stored as inline snapshot or key
         },
       });
@@ -176,12 +199,50 @@ export class SchoolBoardPackService {
       `Generated School Board review pack snapshot ${snapshot.id} (${dto.quarterLabel})`,
     );
 
+    if (typeof (this.prisma as any).userRole?.findMany === 'function') {
+      void this.notifyBoardMembers(snapshot.id, dto.quarterLabel).catch((err) =>
+        this.logger.warn(`Board pack notification failed: ${(err as Error)?.message || err}`),
+      );
+    }
+
     return {
       snapshotId: snapshot.id,
       reportCode: snapshot.reportCode,
       generatedAt: snapshot.generatedAt,
       content,
     };
+  }
+
+  private async notifyBoardMembers(snapshotId: string, quarterLabel: string) {
+    const members = await this.prisma.userRole.findMany({
+      where: { revokedAt: null, role: { code: ActorCode.ACT_15 }, user: { status: 'Active' } },
+      select: {
+        userId: true,
+        user: { select: { email: true, username: true, person: { select: { firstName: true, lastName: true, primaryEmail: true } } } },
+      },
+      take: 30,
+    });
+    if (members.length === 0) return;
+    if (typeof (this.prisma as any).notification?.createMany === 'function') {
+      await this.prisma.notification.createMany({
+        data: members.map((m) => ({
+          recipientUserId: m.userId,
+          category: 'Announcement',
+          title: `School Board Review Pack Published (${quarterLabel})`.slice(0, 160),
+          body: `The School Board governance review pack for ${quarterLabel} is ready for review.`,
+        })),
+      });
+    }
+    if (this.mailer && typeof this.mailer.sendBoardPackPublishedEmail === 'function') {
+      await Promise.allSettled(
+        members.map((m) => {
+          const toEmail = (m.user?.email || m.user?.person?.primaryEmail || '').trim();
+          if (!toEmail) return Promise.resolve();
+          const name = `${m.user?.person?.firstName ?? ''} ${m.user?.person?.lastName ?? ''}`.trim() || m.user?.username || 'Board Member';
+          return this.mailer!.sendBoardPackPublishedEmail({ toEmail, recipientName: name, quarterLabel, snapshotId });
+        }),
+      );
+    }
   }
 
   /**

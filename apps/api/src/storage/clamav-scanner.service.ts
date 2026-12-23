@@ -81,8 +81,8 @@ export class ClamavScannerService {
       const socket = net.createConnection({ host: this.host, port: this.port }, () => {
         socket.write('zINSTREAM\0');
 
-        // Write buffer in chunks prefixed by 4-byte chunk size
-        const chunkSize = 2048;
+        // Write buffer in 64 KB chunks prefixed by 4-byte chunk size (32x fewer socket writes than 2 KB).
+        const chunkSize = 65536;
         for (let i = 0; i < buffer.length; i += chunkSize) {
           const chunk = buffer.subarray(i, i + chunkSize);
           const sizeBuf = Buffer.alloc(4);

@@ -196,9 +196,7 @@ export class SeatReservationService {
       }
 
       for (const [seatCapacityId, dec] of capacityDecrementCounts.entries()) {
-        for (let i = 0; i < dec; i++) {
-          await this.capacity.releaseReservation(seatCapacityId, tx);
-        }
+        await this.capacity.releaseReservation(seatCapacityId, tx, dec);
       }
 
       if (typeof (tx.application as any).updateMany === 'function') {

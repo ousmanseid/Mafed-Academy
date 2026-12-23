@@ -1,8 +1,10 @@
+import { randomUUID } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { Errors } from '@mafed/shared';
 import { Prisma } from '@prisma/client';
+import { saveObligationsTx } from './invoice-builder.js';
 
 export interface AllocationItem {
   obligationId: string;
@@ -163,31 +165,26 @@ export class PaymentAllocationService {
         });
       }
 
-      const [, allocationRecords] = await Promise.all([
-        Promise.all(
-          Array.from(finalUpdates.values()).map((u) =>
-            tx.monthlyObligation.update({
-              where: { id: u.obligation.id },
-              data: {
-                amountAllocated: new Prisma.Decimal(u.newAllocated),
-                status: u.status,
-              },
-            }),
-          ),
-        ),
-        Promise.all(
-          allocationCreates.map((ac) =>
-            tx.paymentAllocation.create({
-              data: {
-                paymentId: payment.id,
-                obligationId: ac.obligation.id,
-                amount: new Prisma.Decimal(ac.amount),
-                allocatedByUserId: actorUserId || null,
-              },
-            }),
-          ),
-        ),
-      ]);
+      await saveObligationsTx(
+        tx,
+        'amountAllocated',
+        Array.from(finalUpdates.values()).map((u) => ({ id: u.obligation.id, amount: u.newAllocated, status: u.status })),
+      );
+      const allocationData = allocationCreates.map((ac) => ({
+        paymentId: payment.id,
+        obligationId: ac.obligation.id as string,
+        amount: new Prisma.Decimal(ac.amount),
+        allocatedByUserId: actorUserId || null,
+      }));
+      let allocationRecords: Array<{ id: string }>;
+      if (allocationData.length === 1) {
+        allocationRecords = [await tx.paymentAllocation.create({ data: allocationData[0]! })];
+      } else {
+        // The ids are chosen here so several periods are written with one statement and still reported.
+        const withIds = allocationData.map((d) => ({ id: randomUUID(), ...d }));
+        await tx.paymentAllocation.createMany({ data: withIds });
+        allocationRecords = withIds;
+      }
 
       for (let i = 0; i < allocationCreates.length; i++) {
         const ac = allocationCreates[i]!;

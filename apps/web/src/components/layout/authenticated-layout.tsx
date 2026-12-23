@@ -74,6 +74,7 @@ import { ConsoleHeader } from './console-header';
 import { AuthenticatedUserProvider, describeUserRole } from './authenticated-user-context';
 import { performServerLogoutAndCleanup } from '@/lib/logout-cleanup';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { prefetchSection } from '@/lib/shared-role-store';
 import { NOTIFICATIONS_CHANGED_EVENT } from '@/lib/notification-badge';
 import { KelemeDashboardAssistant } from '../keleme/keleme-dashboard-assistant';
 
@@ -287,6 +288,7 @@ export const REGISTRAR_NAV_ITEMS: NavItem[] = [
   { label: 'Dashboard', href: '/registrar', icon: UserCheck, section: 'Overview', allowedActors: [ActorCode.ACT_04] },
   { label: 'Student Roster', href: '/registrar/students', icon: GraduationCap, section: 'Students', allowedActors: [ActorCode.ACT_04] },
   { label: 'Section Allocations', href: '/registrar/sections', icon: Users, section: 'Students', allowedActors: [ActorCode.ACT_04] },
+  { label: 'Student Promotion and Re-registration', href: '/registrar/progression', icon: ArrowUpRight, section: 'Students', allowedActors: [ActorCode.ACT_04] },
   { label: 'Transcripts & Results', href: '/registrar/transcripts', icon: Award, section: 'Academic Records', allowedActors: [ActorCode.ACT_04] },
   { label: 'Mark Submission', href: '/registrar/results', icon: ListChecks, section: 'Academic Records', allowedActors: [ActorCode.ACT_04] },
   { label: 'Digital ID Cards', href: '/registrar/id-cards', icon: IdCard, section: 'Academic Records', allowedActors: [ActorCode.ACT_04] },
@@ -603,7 +605,16 @@ export function AuthenticatedLayout({
     const rect = e.currentTarget.getBoundingClientRect();
     setHoverTip({ label, top: rect.top + rect.height / 2, left: rect.right + 10 });
   };
-  const hideTip = () => setHoverTip(null);
+  const hideTip = () => {
+    setHoverTip(null);
+    if (prefetchTimer.current) clearTimeout(prefetchTimer.current);
+  };
+  // Resting on a link (not just passing over it) starts loading that page's data before the click.
+  const prefetchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const prefetchSoon = (href: string) => {
+    if (prefetchTimer.current) clearTimeout(prefetchTimer.current);
+    prefetchTimer.current = setTimeout(() => prefetchSection(href), 80);
+  };
 
   // `lg:` variants apply the collapsed look on desktop only; the mobile drawer always shows labels.
   const hideWhenCollapsed = collapsed ? 'lg:hidden' : '';
@@ -698,9 +709,16 @@ export function AuthenticatedLayout({
                       key={item.href}
                       href={item.href}
                       onClick={() => setSidebarOpen(false)}
-                      onMouseEnter={showTip(item.label)}
+                      onMouseEnter={(e) => {
+                        showTip(item.label)(e);
+                        if (!isActive) prefetchSoon(item.href);
+                      }}
                       onMouseLeave={hideTip}
-                      onFocus={showTip(item.label)}
+                      onTouchStart={() => prefetchSection(item.href)}
+                      onFocus={(e) => {
+                        showTip(item.label)(e);
+                        if (!isActive) prefetchSoon(item.href);
+                      }}
                       onBlur={hideTip}
                       aria-current={isActive ? 'page' : undefined}
                       aria-label={collapsed ? item.label : undefined}

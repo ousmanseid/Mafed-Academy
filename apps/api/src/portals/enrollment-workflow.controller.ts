@@ -629,8 +629,8 @@ export class StudentWorkflowController {
     @CurrentSession() session: SmisSession,
     @Query('studentId') studentId?: string,
   ) {
-    const id = await this.results.resolveStudentForSession(session, studentId);
-    return { success: true, data: await this.results.getRegisteredCourses(id) };
+    const student = await this.results.resolveStudentEnrollments(session, studentId);
+    return { success: true, data: await this.results.getRegisteredCourses(student.id, student) };
   }
 
   /**
@@ -663,11 +663,11 @@ export class StudentWorkflowController {
     @Query('academicYearId') academicYearId?: string,
     @Query('semester') semester?: string,
   ) {
-    const id = await this.results.resolveStudentForSession(session, studentId);
+    const student = await this.results.resolveStudentEnrollments(session, studentId);
     if (academicYearId && !/^[0-9a-f-]{36}$/i.test(academicYearId)) {
       throw Errors.validation('academicYearId must be a UUID.');
     }
-    return { success: true, data: await this.results.getSemesterResults(id, { academicYearId, semester }) };
+    return { success: true, data: await this.results.getSemesterResults(student.id, { academicYearId, semester }, student) };
   }
 
   @Get('me/academic-history')
@@ -676,8 +676,8 @@ export class StudentWorkflowController {
     @CurrentSession() session: SmisSession,
     @Query('studentId') studentId?: string,
   ) {
-    const id = await this.results.resolveStudentForSession(session, studentId);
-    return { success: true, data: await this.results.getAcademicHistory(id) };
+    const student = await this.results.resolveStudentEnrollments(session, studentId);
+    return { success: true, data: await this.results.getAcademicHistory(student.id, student) };
   }
 
   /** The signed-in student's (or verified guardian's) published class timetable. */

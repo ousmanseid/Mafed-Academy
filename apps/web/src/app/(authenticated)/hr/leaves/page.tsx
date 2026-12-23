@@ -72,11 +72,15 @@ export default function HrLeavesPage() {
   };
 
   const handleApprove = async (leaveId: string) => {
+    if (submitting) return;
+    setSubmitting(true);
     try {
       await approveLeaveRequest(leaveId, substitutes[leaveId] || undefined);
       toast.success('Leave request approved in PostgreSQL and notification dispatched.');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to approve leave request.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -297,6 +301,7 @@ export default function HrLeavesPage() {
                     </select>
                     <Button
                       onClick={() => handleApprove(lv.id)}
+                      disabled={submitting}
                       className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                     >
                       <CheckCircle2 className="w-4 h-4" />

@@ -81,8 +81,14 @@ function AccountActivationContent() {
       });
       const body = await res.json().catch(() => ({}));
       const data = body?.data ?? body;
-      if (!res.ok) throw new Error(body?.error?.message || 'A new link could not be sent.');
-      setRenewState({ busy: false, message: `A new activation link was sent to ${data?.toEmailMasked ?? 'your email address'}. It is valid for 72 hours.`, error: null });
+      if (!res.ok || data?.sent === false) {
+        throw new Error(body?.error?.message || data?.message || 'A new link could not be sent.');
+      }
+      setRenewState({
+        busy: false,
+        message: `A new activation link email was accepted by the mail server for ${data?.toEmailMasked ?? 'your email address'}. It is valid for 72 hours. Check your inbox and spam folder.`,
+        error: null,
+      });
       setCanRequestNew(false);
     } catch (err) {
       setRenewState({ busy: false, message: null, error: (err as Error).message });

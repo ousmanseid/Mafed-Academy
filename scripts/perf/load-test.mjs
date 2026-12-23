@@ -39,6 +39,13 @@ const SAMEIP = env.PERF_SAMEIP === '1';
 const THINK = Number(env.PERF_THINK_SCALE || 1);
 const LABEL = env.PERF_LABEL || `${MODE}-${MODE === 'load' ? USERS : 'all'}`;
 const OUT_DIR = env.PERF_OUT_DIR || join(dirname(fileURLToPath(import.meta.url)), 'results');
+const EXCLUDED_ACTORS = new Set(
+  (env.PERF_EXCLUDE || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean),
+);
+const activeActorEntries = Object.entries(ACTORS).filter(([actor]) => !EXCLUDED_ACTORS.has(actor));
 
 if (!PW) {
   console.error('PERF_PASSWORD is required (password of the synthetic perf accounts).');
@@ -173,8 +180,8 @@ let seed = 12345;
 const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
 
 async function runActorsMode() {
-  for (const [actor, def] of Object.entries(ACTORS)) {
-    const vu = { actor, user: def.user, xff: `10.200.0.${Object.keys(ACTORS).indexOf(actor) + 1}` };
+  for (const [actor, def] of activeActorEntries) {
+    const vu = { actor, user: def.user, xff: `10.200.0.${activeActorEntries.findIndex(([k]) => k === actor) + 1}` };
     const first = await loginAndDashboard(vu);
     if (!first) continue;
     for (let round = 0; round < ROUNDS; round++) {
@@ -187,7 +194,10 @@ async function runActorsMode() {
 }
 
 async function runLoadMode() {
-  const vus = userMix(USERS).map((v, idx) => ({ ...v, xff: `10.${(idx >> 16) & 255}.${(idx >> 8) & 255}.${(idx & 255) + 1}` }));
+  const vus = userMix(USERS)
+    .filter((v) => !EXCLUDED_ACTORS.has(v.actor))
+    .map((v, idx) => ({ ...v, xff: `10.${(idx >> 16) & 255}.${(idx >> 8) & 255}.${(idx & 255) + 1}` }));
+  runLoadMode.count = vus.length;
   const end = t0 + RAMP + STEADY;
   const tasks = vus.map(async (vu, idx) => {
     await new Promise((x) => setTimeout(x, (RAMP * idx) / Math.max(1, vus.length)));
@@ -251,7 +261,7 @@ const summary = {
   mode: MODE,
   target: new URL(BASE).host,
   startedAt: new Date(t0).toISOString(),
-  users: MODE === 'load' ? USERS : Object.keys(ACTORS).length,
+  users: MODE === 'load' ? (runLoadMode.count ?? USERS) : activeActorEntries.length,
   thinkScale: MODE === 'load' ? THINK : null,
   sameIp: SAMEIP,
   rampSec: RAMP / 1000,

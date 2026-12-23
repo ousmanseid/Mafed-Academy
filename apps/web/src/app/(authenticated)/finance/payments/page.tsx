@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { Search, Shield, ArrowLeft, Receipt, RefreshCw, Eye } from 'lucide-react';
 import { toast } from '@/lib/toast';
@@ -9,7 +9,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DocumentViewer, ViewableDocumentItem } from '@/components/documents/document-viewer';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
-import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
+import { getCachedSnapshot, invalidateClientCache, showThenRefresh, expireClientCache } from '@/lib/client-cache';
 
 interface PaymentVerificationInfo {
   method: string | null;
@@ -100,19 +100,26 @@ export default function PaymentVerificationDeskPage() {
   const [isLoading, setIsLoading] = useState(() => !Array.isArray(getCachedSnapshot<PaymentRecord[]>(LIST_URL)));
   const [viewerDoc, setViewerDoc] = useState<ViewableDocumentItem | null>(null);
 
+  const requestSeq = useRef(0);
   const loadPayments = useCallback(
     async (silent = false, force = false) => {
-      if (!silent) setIsLoading(true);
+      const mine = ++requestSeq.current;
       try {
-        if (force) invalidateClientCache('/api/v1/finance/');
+        if (force) expireClientCache('/api/v1/finance/');
         const qs = new URLSearchParams({ limit: '250' });
         if (appliedSearch) qs.set('q', appliedSearch);
-        const url = appliedSearch ? `${LIST_URL}?${qs}` : LIST_URL;
-        const out = await cachedJsonFetch<PaymentRecord[]>(url, { ttlMs: 15_000, force }).catch(() => null);
-        if (out?.ok && Array.isArray(out.data)) setPayments(out.data);
-        else if (out && !out.ok) toast.error('Payments could not be loaded. Try again.', { id: 'finance-payments-load' });
+        const url = `${LIST_URL}?${qs}`;
+        if (!silent) setIsLoading(force || !getCachedSnapshot(url));
+        const out = await showThenRefresh<PaymentRecord[]>(
+          url,
+          (rows) => {
+            if (mine === requestSeq.current && Array.isArray(rows)) setPayments(rows);
+          },
+          { ttlMs: 15_000, force },
+        );
+        if (!out.ok && mine === requestSeq.current) toast.error('Payments could not be loaded. Try again.', { id: 'finance-payments-load' });
       } finally {
-        setIsLoading(false);
+        if (mine === requestSeq.current) setIsLoading(false);
       }
     },
     [appliedSearch],
@@ -122,7 +129,7 @@ export default function PaymentVerificationDeskPage() {
     void loadPayments();
   }, [loadPayments]);
 
-  useRealtimeSync(['finance', 'admissions', 'registrar'], () => void loadPayments(true, true));
+  useRealtimeSync(['finance'], () => void loadPayments(true, true));
 
   /** Legacy manual application-fee references only (never Chapa). */
   const handleLegacyAction = async (pay: PaymentRecord, action: 'VERIFY' | 'REJECT') => {
@@ -383,16 +390,18 @@ export default function PaymentVerificationDeskPage() {
                           <div className="flex items-center justify-end gap-1.5">
                             <button
                               type="button"
+                              disabled={busyPaymentId !== null}
                               onClick={() => void handleLegacyAction(t, 'VERIFY')}
-                              className="px-2.5 py-1 rounded bg-[#0B1843] text-white text-[11px] font-bold"
+                              className="px-2.5 py-1 rounded bg-[#0B1843] text-white text-[11px] font-bold disabled:opacity-50"
                               title="Legacy reference: verify only after finding the money on the bank statement"
                             >
                               Verify
                             </button>
                             <button
                               type="button"
+                              disabled={busyPaymentId !== null}
                               onClick={() => void handleLegacyAction(t, 'REJECT')}
-                              className="px-2.5 py-1 rounded border border-rose-200 text-rose-700 text-[11px] font-bold"
+                              className="px-2.5 py-1 rounded border border-rose-200 text-rose-700 text-[11px] font-bold disabled:opacity-50"
                             >
                               Reject
                             </button>

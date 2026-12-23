@@ -52,7 +52,7 @@ export class ExaminationSetupService {
       academicYearId ??
       (await this.prisma.academicYear.findFirst({ where: { status: 'Active' }, select: { id: true } }))?.id;
     if (!year) return { academicYearId: null, terms: [], examinations: [] };
-    const [terms, exams, grades] = await Promise.all([
+    const [terms, exams, grades, curriculum] = await Promise.all([
       this.prisma.term.findMany({
         where: { academicYearId: year },
         orderBy: { sequenceNo: 'asc' },
@@ -61,23 +61,26 @@ export class ExaminationSetupService {
       this.prisma.examination.findMany({
         where: { academicYearId: year },
         orderBy: [{ examWindowStart: 'asc' }, { name: 'asc' }],
-        include: { assessmentComponents: { select: { id: true, subjectId: true, name: true, maxScore: true, weightPercent: true } } },
+        include: {
+          assessmentComponents: { select: { id: true, subjectId: true, name: true, maxScore: true, weightPercent: true } },
+          entryWindows: { select: { category: true, opensAt: true, closesAt: true, isActive: true } },
+        },
         take: 300,
       }),
       this.prisma.grade.findMany({ where: { isActive: true }, orderBy: { gradeNumber: 'asc' }, select: { id: true, name: true } }),
+      // Subjects taught per grade this year (the curriculum), grouped with stream metadata for assessment component setup.
+      this.prisma.curriculum.findMany({
+        where: { academicYearId: year, isActive: true, subject: { isActive: true } },
+        select: {
+          gradeId: true,
+          streamId: true,
+          semester: true,
+          stream: { select: { id: true, code: true, name: true } },
+          subject: { select: { id: true, code: true, name: true } },
+        },
+        take: 1500,
+      }),
     ]);
-    // Subjects taught per grade this year (the curriculum), grouped with stream metadata for assessment component setup.
-    const curriculum = await this.prisma.curriculum.findMany({
-      where: { academicYearId: year, isActive: true, subject: { isActive: true } },
-      select: {
-        gradeId: true,
-        streamId: true,
-        semester: true,
-        stream: { select: { id: true, code: true, name: true } },
-        subject: { select: { id: true, code: true, name: true } },
-      },
-      take: 1500,
-    });
     const subjectsByGrade: Record<
       string,
       Array<{
@@ -107,7 +110,7 @@ export class ExaminationSetupService {
     }
     for (const list of Object.values(subjectsByGrade)) list.sort((a, b) => a.name.localeCompare(b.name));
     const termById = new Map(terms.map((t) => [t.id, t]));
-    const windowsByExam = await loadEntryWindows(this.prisma, exams.map((e) => e.id));
+
     return {
       academicYearId: year,
       terms: terms.map((t) => ({ ...t, semester: semesterForTerm(t) })),
@@ -124,7 +127,10 @@ export class ExaminationSetupService {
         examWindowEnd: e.examWindowEnd,
         assessments: examAssessments(e.requiredAssessments),
         components: e.assessmentComponents,
-        entryWindows: describeWindows(windowsByExam.get(e.id), examAssessments(e.requiredAssessments)),
+        entryWindows: describeWindows(
+          new Map(e.entryWindows.map((w) => [w.category as AssessmentCategory, { ...w, category: w.category as AssessmentCategory }])),
+          examAssessments(e.requiredAssessments),
+        ),
       })),
     };
   }
@@ -140,10 +146,14 @@ export class ExaminationSetupService {
     if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end < start) {
       throw Errors.validation('Provide a valid examination window (end on or after start).');
     }
-    const [year, term, grade] = await Promise.all([
+    const [year, term, grade, duplicate] = await Promise.all([
       this.prisma.academicYear.findUnique({ where: { id: dto.academicYearId }, select: { id: true, status: true } }),
       this.prisma.term.findUnique({ where: { id: dto.termId }, select: { id: true, academicYearId: true, name: true, sequenceNo: true } }),
       this.prisma.grade.findUnique({ where: { id: dto.gradeId }, select: { id: true, isActive: true } }),
+      this.prisma.examination.findFirst({
+        where: { academicYearId: dto.academicYearId, termId: dto.termId, gradeId: dto.gradeId, name: { equals: name, mode: 'insensitive' } },
+        select: { id: true },
+      }),
     ]);
     if (!year) throw Errors.notFound('Academic year not found.');
     if (year.status === 'Closed' || year.status === 'Archived') {
@@ -159,10 +169,7 @@ export class ExaminationSetupService {
       throw Errors.validation((err as Error).message);
     }
 
-    const duplicate = await this.prisma.examination.findFirst({
-      where: { academicYearId: year.id, termId: term.id, gradeId: grade.id, name: { equals: name, mode: 'insensitive' } },
-      select: { id: true },
-    });
+
     if (duplicate) throw Errors.conflict('An examination with this name already exists for this grade and term.');
 
     return await this.prisma.$transaction(async (tx) => {
@@ -229,43 +236,43 @@ export class ExaminationSetupService {
     }
     const preset = presetComponents(active, testMax);
 
-    const term = exam.termId
-      ? await this.prisma.term.findUnique({ where: { id: exam.termId }, select: { name: true, sequenceNo: true } })
-      : null;
-    const semester = semesterForTerm(term);
-
-    const curriculumSubjects = await this.prisma.curriculum.findMany({
-      where: {
-        academicYearId: exam.academicYearId,
-        gradeId: exam.gradeId,
-        isActive: true,
-        ...(dto.subjectId ? { subjectId: dto.subjectId } : {}),
-        ...(semester ? { semester: { in: [semester, 'Both'] } } : {}),
-        subject: {
+    const [term, curriculumSubjects, existingComponents, lockedSubs] = await Promise.all([
+      exam.termId
+        ? this.prisma.term.findUnique({ where: { id: exam.termId }, select: { name: true, sequenceNo: true } })
+        : Promise.resolve(null),
+      this.prisma.curriculum.findMany({
+        where: {
+          academicYearId: exam.academicYearId,
+          gradeId: exam.gradeId,
           isActive: true,
-          ...(dto.departmentId ? { departmentId: dto.departmentId } : {}),
+          ...(dto.subjectId ? { subjectId: dto.subjectId } : {}),
+          subject: {
+            isActive: true,
+            ...(dto.departmentId ? { departmentId: dto.departmentId } : {}),
+          },
         },
-      },
-      select: { subjectId: true, subject: { select: { name: true } } },
-      take: 200,
-    });
-    const uniqueSubjectIds = [...new Set(curriculumSubjects.map((c) => c.subjectId))];
-    if (uniqueSubjectIds.length === 0) {
-      throw Errors.validation('No active curriculum subjects found matching this examination and grade.');
-    }
-
-    const [existingComponents, lockedSubs] = await Promise.all([
+        select: { subjectId: true, semester: true, subject: { select: { name: true } } },
+        take: 600,
+      }),
       this.prisma.assessmentComponent.findMany({
-        where: { examinationId: exam.id, subjectId: { in: uniqueSubjectIds } },
+        where: { examinationId: exam.id },
         select: { subjectId: true, name: true },
-        take: 1000,
+        take: 2000,
       }),
       this.prisma.markSubmission.findMany({
-        where: { examinationId: exam.id, subjectId: { in: uniqueSubjectIds }, status: { notIn: ['Draft', 'ReturnedToTeacher'] } },
+        where: { examinationId: exam.id, status: { notIn: ['Draft', 'ReturnedToTeacher'] } },
         select: { subjectId: true },
+        distinct: ['subjectId'],
         take: 500,
       }),
     ]);
+    const semester = semesterForTerm(term);
+    const uniqueSubjectIds = [
+      ...new Set(curriculumSubjects.filter((c) => !semester || [semester, 'Both'].includes(c.semester)).map((c) => c.subjectId)),
+    ];
+    if (uniqueSubjectIds.length === 0) {
+      throw Errors.validation('No active curriculum subjects found matching this examination and grade.');
+    }
 
     const lockedSet = new Set(lockedSubs.map((s) => s.subjectId));
     const existingBySubj = new Map<string, Set<string>>();
@@ -322,17 +329,20 @@ export class ExaminationSetupService {
     } catch (err) {
       throw Errors.validation((err as Error).message);
     }
-    const exam = await this.prisma.examination.findUnique({ where: { id: examinationId } });
+    const [exam, components] = await Promise.all([
+      this.prisma.examination.findUnique({ where: { id: examinationId } }),
+      this.prisma.assessmentComponent.findMany({
+        where: { examinationId },
+        select: { id: true, name: true, maxScore: true, _count: { select: { studentMarks: true } } },
+        take: 2000,
+      }),
+    ]);
     if (!exam) throw Errors.notFound('Examination not found.');
     if (!['Draft', 'Active'].includes(exam.status)) {
       throw Errors.conflict(`The assessments of a ${exam.status} examination cannot change.`);
     }
     const previous = examAssessments(exam.requiredAssessments);
-    const components = await this.prisma.assessmentComponent.findMany({
-      where: { examinationId },
-      select: { id: true, name: true, maxScore: true, _count: { select: { studentMarks: true } } },
-      take: 2000,
-    });
+
     const removed = components.filter((c) => {
       const cat = componentCategory(c.name);
       return !cat || !assessments.includes(cat);
@@ -419,10 +429,13 @@ export class ExaminationSetupService {
   async setEntryWindows(examinationId: string, body: unknown, userId: string) {
     const rows = Array.isArray((body as any)?.windows) ? ((body as any).windows as unknown[]) : null;
     if (!rows || rows.length === 0) throw Errors.validation('Send at least one mark-entry period.');
-    const exam = await this.prisma.examination.findUnique({
-      where: { id: examinationId },
-      select: { id: true, name: true, status: true, requiredAssessments: true },
-    });
+    const [exam, windowsBefore] = await Promise.all([
+      this.prisma.examination.findUnique({
+        where: { id: examinationId },
+        select: { id: true, name: true, status: true, requiredAssessments: true },
+      }),
+      loadEntryWindows(this.prisma, [examinationId]),
+    ]);
     if (!exam) throw Errors.notFound('Examination not found.');
     if (exam.status === 'Closed') throw Errors.conflict('This examination is closed; its mark-entry periods can no longer change.', 'EXAM_CLOSED');
     const used = examAssessments(exam.requiredAssessments);
@@ -445,7 +458,7 @@ export class ExaminationSetupService {
       }
       return { category, opensAt, closesAt, isActive: r.isActive !== false };
     });
-    const before = (await loadEntryWindows(this.prisma, [examinationId])).get(examinationId);
+    const before = windowsBefore.get(examinationId);
     await this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`
         INSERT INTO assessment_entry_window (id, examination_id, category, opens_at, closes_at, is_active, updated_by_user_id, updated_at)

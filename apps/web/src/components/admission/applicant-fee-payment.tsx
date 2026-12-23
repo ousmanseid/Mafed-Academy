@@ -122,9 +122,13 @@ export function ApplicantFeePayment({
       const next = unwrap<ApplicantFeeSummary>(body);
       setSummary(next);
       const appStage = next.stages?.find((st) => st.stage === 'application');
+      const hasSettledPayment = Array.isArray(next.payments) && next.payments.some((p) => p.verified);
+      const registrationFeePaid = appStage
+        ? appStage.paid || (next.financeStatus === 'Verified' && hasSettledPayment)
+        : next.financeStatus === 'Verified' && hasSettledPayment;
       onSummary?.({
         applicationStatus: next.applicationStatus,
-        registrationFeePaid: appStage ? appStage.paid : next.financeStatus === 'Verified',
+        registrationFeePaid,
       });
     } catch (e: any) {
       setError(e.message);
@@ -150,7 +154,14 @@ export function ApplicantFeePayment({
   }, [summary, base, headers, load]);
 
   const statusUrl = useCallback((r: string) => `${base}/transactions/${encodeURIComponent(r)}`, [base]);
-  const tracker = useChapaPaymentTracker({ scope: `app:${applicationNumber}`, statusUrl, headers: headers(), onFinal: () => void load() });
+  const tracker = useChapaPaymentTracker({
+    scope: `app:${applicationNumber}`,
+    statusUrl,
+    headers: headers(),
+    // Applicants are often unauthenticated on /admissions/apply and /admissions/status: never open SSE there.
+    useRealtime: false,
+    onFinal: () => void load(),
+  });
 
   const pay = async (stage: 'application' | 'registration') => {
     if (busy) return;

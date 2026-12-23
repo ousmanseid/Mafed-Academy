@@ -62,25 +62,25 @@ export function validateManualPayment(body: { provider?: unknown; providerRefere
 export async function recordManualInvoicePaymentTx(tx: Tx, audit: AuditLogService, input: ManualPaymentInput): Promise<ManualPaymentResult> {
   const { provider, providerReference, amountEtb } = validateManualPayment(input);
   // Row lock: serialises with online checkouts and other manual payments of the same invoice.
-  const locked = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM invoice WHERE id = ${input.invoiceId}::uuid FOR UPDATE`;
-  if (locked.length === 0) throw Errors.notFound('Invoice not found.');
-  const invoice = await tx.invoice.findUnique({
-    where: { id: input.invoiceId },
-    select: {
-      id: true,
-      invoiceNumber: true,
-      status: true,
-      applicationId: true,
-      returningCaseId: true,
-      studentEnrollmentId: true,
-    },
-  });
+  const [invoice] = await tx.$queryRaw<
+    Array<{ id: string; invoiceNumber: string; status: string; applicationId: string | null; returningCaseId: string | null; studentEnrollmentId: string | null }>
+  >`SELECT id, invoice_number AS "invoiceNumber", status, application_id AS "applicationId",
+           returning_case_id AS "returningCaseId", student_enrollment_id AS "studentEnrollmentId"
+    FROM invoice WHERE id = ${input.invoiceId}::uuid FOR UPDATE`;
   if (!invoice || invoice.status === 'Cancelled') throw Errors.notFound('Invoice not found.');
 
-  const open = await tx.payment.findFirst({
-    where: { invoiceId: invoice.id, provider: 'chapa', status: { in: ['Initiated', 'Pending'] } },
-    select: { providerReference: true },
+  // An open online checkout of this invoice, and a payment already recorded with this reference: one read.
+  const blocking = await tx.payment.findMany({
+    where: {
+      OR: [
+        { invoiceId: invoice.id, provider: 'chapa', status: { in: ['Initiated', 'Pending'] } },
+        { provider, providerReference },
+      ],
+    },
+    select: { provider: true, providerReference: true },
+    take: 20,
   });
+  const open = blocking.find((p) => p.provider === 'chapa');
   if (open) {
     throw Errors.conflict(
       `An online payment (${open.providerReference}) is open for this invoice. Wait for it to be confirmed or to fail, or run reconciliation, before recording another payment.`,
@@ -97,22 +97,21 @@ export async function recordManualInvoicePaymentTx(tx: Tx, audit: AuditLogServic
       'AMOUNT_EXCEEDS_BALANCE',
     );
   }
-  const duplicate = await tx.payment.findFirst({ where: { provider, providerReference }, select: { id: true } });
-  if (duplicate) throw Errors.conflict('This transaction reference is already recorded.', 'DUPLICATE_REFERENCE');
+  if (blocking.some((p) => p.provider !== 'chapa')) throw Errors.conflict('This transaction reference is already recorded.', 'DUPLICATE_REFERENCE');
 
   // Payer and recipient: the student (enrollment or returning case) or the applicant.
   let studentId: string | null = null;
   let issuedToName = '';
-  if (invoice.studentEnrollmentId) {
-    const e = await tx.studentEnrollment.findUnique({ where: { id: invoice.studentEnrollmentId }, select: { studentId: true } });
-    studentId = e?.studentId ?? null;
-  } else if (invoice.returningCaseId) {
-    const c = await tx.returningCase.findUnique({ where: { id: invoice.returningCaseId }, select: { studentId: true } });
-    studentId = c?.studentId ?? null;
-  }
-  if (studentId) {
-    const s = await tx.student.findUnique({ where: { id: studentId }, select: { person: { select: { firstName: true, middleName: true, lastName: true } } } });
-    issuedToName = [s?.person.firstName, s?.person.middleName, s?.person.lastName].filter(Boolean).join(' ');
+  const payer = { studentId: true, student: { select: { person: { select: { firstName: true, middleName: true, lastName: true } } } } } as const;
+  const billed = invoice.studentEnrollmentId
+    ? await tx.studentEnrollment.findUnique({ where: { id: invoice.studentEnrollmentId }, select: payer })
+    : invoice.returningCaseId
+      ? await tx.returningCase.findUnique({ where: { id: invoice.returningCaseId }, select: payer })
+      : null;
+  if (billed) {
+    studentId = billed.studentId;
+    const person = billed.student.person;
+    issuedToName = [person.firstName, person.middleName, person.lastName].filter(Boolean).join(' ');
   }
   if (!issuedToName && invoice.applicationId) {
     const a = await tx.application.findUnique({ where: { id: invoice.applicationId }, select: { studentName: true } });
@@ -143,13 +142,7 @@ export async function recordManualInvoicePaymentTx(tx: Tx, audit: AuditLogServic
       metadataJson: { provider, providerReference, amountEtb, invoiceNumber: invoice.invoiceNumber, step: 'finance_verified', notes: input.notes ?? null },
     },
   });
-  await allocateManualPaymentTx(tx, invoice.id, payment.id, amountEtb, input.actorUserId);
-
-  const allocations = await tx.paymentAllocation.findMany({
-    where: { paymentId: payment.id },
-    select: { obligationId: true, amount: true, obligation: { select: { periodNo: true, periodLabel: true } } },
-    take: 12,
-  });
+  const coveredPeriods = await allocateManualPaymentTx(tx, invoice.id, payment.id, amountEtb, input.actorUserId, true);
   const receiptNumber = await nextReceiptNumber(tx, now);
   const receipt = await tx.receipt.create({
     data: {
@@ -157,12 +150,7 @@ export async function recordManualInvoicePaymentTx(tx: Tx, audit: AuditLogServic
       paymentId: payment.id,
       issuedToName: (issuedToName || 'MAFED Academy payer').slice(0, 160),
       amountEtb: new Prisma.Decimal(amountEtb.toFixed(2)),
-      coveredPeriodsJson: allocations.map((a) => ({
-        obligationId: a.obligationId,
-        periodNo: a.obligation.periodNo,
-        periodLabel: a.obligation.periodLabel,
-        amountAllocated: Number(a.amount),
-      })) as unknown as Prisma.InputJsonValue,
+      coveredPeriodsJson: coveredPeriods as unknown as Prisma.InputJsonValue,
       issuedAt: now,
     },
   });
@@ -190,7 +178,7 @@ export async function recordManualInvoicePaymentTx(tx: Tx, audit: AuditLogServic
     notes: input.notes ?? null,
   });
   const after = await invoiceOutstandingTx(tx, invoice.id);
-  const status = (await tx.invoice.findUnique({ where: { id: invoice.id }, select: { status: true } }))?.status ?? invoice.status;
+
   return {
     paymentId: payment.id,
     receiptId: receipt.id,
@@ -198,7 +186,7 @@ export async function recordManualInvoicePaymentTx(tx: Tx, audit: AuditLogServic
     invoiceNumber: invoice.invoiceNumber,
     amountEtb,
     outstandingEtb: after?.outstanding ?? 0,
-    invoiceStatus: status,
+    invoiceStatus: after?.status ?? invoice.status,
     outcomes,
   };
 }

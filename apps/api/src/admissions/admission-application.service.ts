@@ -64,13 +64,13 @@ export class AdmissionApplicationService {
     }
 
     // 2. Capacity gating check (IC-10)
+    const applicationCount = this.prisma.application.count({ where: { campaignId: dto.campaignId } });
+    applicationCount.catch(() => undefined); // awaited below
     await this.capacity.assertSeatAvailable(dto.campaignId, dto.targetGradeId, dto.targetStreamId);
 
     // 3. Generate sequential application number (BR-001)
     const yearNumber = campaign.opensAt.getFullYear();
-    const count = await this.prisma.application.count({
-      where: { campaignId: dto.campaignId },
-    });
+    const count = await applicationCount;
     const applicationNumber = `APP-${yearNumber}-${String(count + 1).padStart(4, '0')}`;
 
     // 4. Execute atomic transaction (Applicant Person + Application + Outbox + Audit)

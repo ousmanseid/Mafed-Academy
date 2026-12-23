@@ -7,8 +7,12 @@ import { createRoot, type Root } from 'react-dom/client';
 const payload = vi.hoisted(() => ({ data: null as any }));
 vi.mock('@/hooks/use-realtime-sync', () => ({ useRealtimeSync: () => undefined }));
 vi.mock('@/lib/client-cache', () => ({
-  cachedJsonFetch: async () => ({ ok: true, data: { data: payload.data } }),
+  showThenRefresh: async (_url: string, show: (body: unknown) => void) => {
+    show({ data: payload.data });
+    return { ok: true, data: { data: payload.data } };
+  },
   invalidateClientCache: () => undefined,
+  expireClientCache: vi.fn(),
 }));
 
 import { SemesterResultsView } from '../src/components/academics/semester-results-view';
@@ -89,5 +93,58 @@ describe('SemesterResultsView', () => {
     // A course mixing an earlier old-structure examination says so instead of showing parts that do not add up.
     expect(text).toContain('Includes an earlier examination marked before Test and Assignment were used');
     expect(text).not.toMatch(/letter grade|Subject rank|Midterm/i);
+  });
+
+  it('displays Previous school status and PREVIOUS SCHOOL source label on transfer Semester 1 rows', async () => {
+    payload.data = {
+      studentId: 's-tx',
+      options: [{ academicYearId: 'ay', academicYear: '2026/2027', gradeName: 'Grade 9', isCurrent: true }],
+      selection: {
+        academicYearId: 'ay',
+        academicYear: '2026/2027',
+        gradeName: 'Grade 9',
+        sectionName: 'A',
+        semester: 'Semester 1',
+        semesters: [
+          { semester: 'Semester 1', hasPublishedResults: true },
+          { semester: 'Semester 2', hasPublishedResults: false },
+        ],
+      },
+      summary: {
+        academicYear: '2026/2027',
+        semester: 'Semester 1',
+        totalSubjects: 1,
+        publishedSubjects: 1,
+        publicationStatus: 'PreviousSchool',
+        schoolName: 'Bole Academy',
+        totalMarksObtained: 45,
+        maximumPossibleMarks: 50,
+        semesterAverage: 90,
+        isComplete: true,
+        overallRank: null,
+        rankedStudents: 0,
+        rankingScope: 'Grade',
+      },
+      courses: [
+        course({
+          test: null,
+          assignment: null,
+          finalExam: null,
+          total: 45,
+          maxTotal: 50,
+          previousSchool: true,
+          schoolName: 'Bole Academy',
+          sourceType: 'TransferHistorical',
+          componentsMatchTotal: true,
+        }),
+      ],
+    };
+    await act(async () => root.render(<SemesterResultsView studentId="s-tx" />));
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    const text = container.textContent ?? '';
+
+    expect(text).toContain('Previous School');
+    expect(text).toContain('PREVIOUS SCHOOL');
+    expect(text).toContain('Bole Academy');
   });
 });

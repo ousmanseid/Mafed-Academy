@@ -46,11 +46,15 @@ export default function TeacherGradeProbationPage() {
   };
 
   const handleStatusUpdate = async (caseId: string, status: string) => {
+    if (submitting) return;
+    setSubmitting(true);
     try {
       await updateProbationStatus(caseId, status);
       toast.success(`Probation status updated to ${status}.`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to update probation status.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -175,11 +179,11 @@ export default function TeacherGradeProbationPage() {
                 {c.status !== 'Cleared' && (
                   <div className="flex gap-2 shrink-0">
                     {c.status === 'Active' && (
-                      <Button size="sm" variant="outline" onClick={() => handleStatusUpdate(c.id, 'Monitoring')} className="text-xs font-bold cursor-pointer">
+                      <Button size="sm" variant="outline" disabled={submitting} onClick={() => handleStatusUpdate(c.id, 'Monitoring')} className="text-xs font-bold cursor-pointer">
                         Move to Monitoring
                       </Button>
                     )}
-                    <Button size="sm" onClick={() => handleStatusUpdate(c.id, 'Cleared')} className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer">
+                    <Button size="sm" disabled={submitting} onClick={() => handleStatusUpdate(c.id, 'Cleared')} className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer">
                       Mark Cleared
                     </Button>
                   </div>

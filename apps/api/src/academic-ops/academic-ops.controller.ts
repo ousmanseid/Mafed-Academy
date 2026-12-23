@@ -221,8 +221,14 @@ export class AcademicOperationsController {
     @CurrentSession() session: SmisSession,
     @Req() req: AppointmentRequest,
     @Query('academicYearId') academicYearId?: string,
+    @Query('departmentId') departmentId?: string,
   ) {
-    return this.leadershipOps.getDeptAssignmentOptions(session, req.activeAppointment, academicYearId);
+    return this.leadershipOps.getDeptAssignmentOptions(
+      session,
+      req.activeAppointment,
+      academicYearId,
+      departmentId,
+    );
   }
 
   @Post('depthead/assignments')
@@ -232,7 +238,9 @@ export class AcademicOperationsController {
     @Body()
     body: {
       academicYearId?: string;
+      departmentId?: string;
       gradeId?: string;
+      streamId?: string | null;
       sectionId: string;
       subjectId: string;
       employeeId: string;
@@ -249,7 +257,18 @@ export class AcademicOperationsController {
   @RequireAppointment('DepartmentHead')
   reassignDeptTeacher(
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() body: { employeeId?: string; assignmentRole?: 'Primary' | 'CoTeacher' },
+    @Body()
+    body: {
+      employeeId?: string;
+      assignmentRole?: 'Primary' | 'CoTeacher';
+      academicYearId?: string;
+      gradeId?: string;
+      streamId?: string | null;
+      sectionId?: string;
+      subjectId?: string;
+      departmentId?: string;
+      isActive?: boolean;
+    },
     @CurrentSession() session: SmisSession,
     @Req() req: AppointmentRequest,
   ) {

@@ -32,7 +32,7 @@ export default function HrContractsPage() {
     issueContract,
     onboardHiredCandidate,
   } = useHrStore();
-  useVisiblePoll(refreshHiringDocket, 15_000);
+  useVisiblePoll(refreshHiringDocket, 60_000);
 
   const [onboardingId, setOnboardingId] = useState<string | null>(null);
   const acceptedAwaitingRegistration = hiringDocket.filter((c) => c.status === 'OfferAccepted');

@@ -15,7 +15,29 @@ export interface AssignTeacherDto {
   employeeId: string;
   /** Optional: when given, the section must belong to this grade. */
   gradeId?: string;
+  /** Optional: required/validated only for Grades 11–12; rejected for Grades 9–10. */
+  streamId?: string | null;
+  /** Optional: selected department scope. */
+  departmentId?: string;
   assignmentRole?: 'Primary' | 'CoTeacher';
+}
+
+export interface ReassignAssignmentDto {
+  employeeId?: string;
+  assignmentRole?: 'Primary' | 'CoTeacher';
+  academicYearId?: string;
+  gradeId?: string;
+  streamId?: string | null;
+  sectionId?: string;
+  subjectId?: string;
+  departmentId?: string;
+  isActive?: boolean;
+}
+
+export interface AssignmentScopeOptions {
+  departmentId?: string;
+  allowCrossDepartment?: boolean;
+  allowQualificationOverride?: boolean;
 }
 
 const CLOSED_YEAR_STATUSES = new Set(['Closed', 'Archived', 'Completed']);
@@ -55,19 +77,27 @@ export class TeacherSubjectAssignmentService {
     private readonly audit: AuditLogService,
     @Optional() private readonly mailer?: IamMailerService,
     @Optional() private readonly realtime?: RealtimeService,
-  ) {}
+  ) { }
 
   /**
-   * Grade → Section → Academic Year integrity (teacher_assignment has no FKs to these tables,
+   * Grade → Stream → Section → Academic Year integrity (teacher_assignment has no FKs to these tables,
    * so the service is the only guard against phantom classes on teacher dashboards).
    */
-  private async resolveClassContext(dto: { academicYearId: string; sectionId: string; gradeId?: string }) {
+  private async resolveClassContext(dto: {
+    academicYearId: string;
+    sectionId: string;
+    gradeId?: string;
+    streamId?: string | null;
+  }) {
     const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     if (!uuid.test(dto.academicYearId || '') || !uuid.test(dto.sectionId || '')) {
       throw Errors.validation('Valid academic year and section are required.');
     }
     if (dto.gradeId && !uuid.test(dto.gradeId)) {
       throw Errors.validation('Valid grade is required.');
+    }
+    if (dto.streamId && !uuid.test(dto.streamId)) {
+      throw Errors.validation('Valid academic stream is required.');
     }
     const [year, section] = await Promise.all([
       this.prisma.academicYear.findUnique({ where: { id: dto.academicYearId } }),
@@ -85,7 +115,135 @@ export class TeacherSubjectAssignmentService {
     if (section.academicYearId !== year.id) {
       throw Errors.validation(`Section ${section.grade.name}-${section.name} does not belong to academic year ${year.name}.`, undefined, 'SECTION_YEAR_MISMATCH');
     }
-    return { year, section };
+
+    const gradeNumber = Number((section.grade as any)?.gradeNumber ?? 0);
+    const explicitRequiresStream = (section.grade as any)?.requiresStream;
+    const requiresStream =
+      typeof explicitRequiresStream === 'boolean'
+        ? explicitRequiresStream
+        : gradeNumber >= 11;
+    const requestedStreamId = dto.streamId?.trim() || null;
+    if (requestedStreamId) {
+      if (explicitRequiresStream === false || (gradeNumber > 0 && gradeNumber <= 10)) {
+        throw Errors.validation(
+          'Grades 9 and 10 do not have academic streams. Remove the stream selection and try again.',
+          undefined,
+          'STREAM_NOT_ALLOWED_FOR_GRADE',
+        );
+      }
+      if ((section as any).streamId && (section as any).streamId !== requestedStreamId) {
+        throw Errors.validation(
+          `Section ${section.name} belongs to a different academic stream.`,
+          undefined,
+          'SECTION_STREAM_MISMATCH',
+        );
+      }
+    }
+
+    const effectiveStreamId = requiresStream
+      ? ((section as any).streamId || requestedStreamId || null)
+      : null;
+
+    return { year, section, requiresStream, effectiveStreamId };
+  }
+
+  private async resolveMaxWorkload(): Promise<number> {
+    let maxLoad = 24;
+    if (typeof (this.prisma as any).systemConfig?.findUnique === 'function') {
+      const cfg = await this.prisma.systemConfig.findUnique({
+        where: { key: 'hr.max_assignments_per_teacher' },
+        select: { valueJson: true },
+      });
+      const configured = Number((cfg?.valueJson as any)?.max ?? cfg?.valueJson);
+      if (!Number.isNaN(configured) && configured > 0) {
+        maxLoad = configured;
+      }
+    }
+    return maxLoad;
+  }
+
+  private async assertSubjectInActiveCurriculum(
+    academicYearId: string,
+    section: { gradeId: string; streamId?: string | null },
+    subjectId: string,
+    effectiveStreamId: string | null,
+  ) {
+    if (typeof (this.prisma as any).curriculum?.findFirst !== 'function') return;
+    const streamFilter = effectiveStreamId
+      ? { OR: [{ streamId: null }, { streamId: effectiveStreamId }] }
+      : { streamId: null };
+    const mapped = await this.prisma.curriculum.findFirst({
+      where: {
+        academicYearId,
+        gradeId: section.gradeId,
+        subjectId,
+        isActive: true,
+        ...streamFilter,
+      },
+      select: { id: true },
+    });
+    if (!mapped) {
+      throw Errors.validation(
+        'This subject is not mapped as an active course in the grade/stream curriculum for this academic year. Ask the Registrar to register it in the Course Catalog first.',
+        undefined,
+        'SUBJECT_NOT_IN_CURRICULUM',
+      );
+    }
+  }
+
+  private async validateSubjectAndQualification(
+    subjectId: string,
+    employee: any,
+    options?: AssignmentScopeOptions,
+  ) {
+    if (typeof (this.prisma as any).subject?.findUnique !== 'function') {
+      return { subject: null, matchesQualification: true, matchesDepartment: true };
+    }
+    const subject = await this.prisma.subject.findUnique({
+      where: { id: subjectId },
+      select: { id: true, name: true, code: true, departmentId: true, isActive: true },
+    });
+    if (!subject || !subject.isActive) {
+      throw Errors.notFound(`Subject ${subjectId} not found or inactive.`);
+    }
+
+    if (options?.departmentId && subject.departmentId !== options.departmentId) {
+      throw Errors.forbidden(
+        `Subject "${subject.name}" does not belong to the selected department.`,
+        'SUBJECT_DEPARTMENT_MISMATCH',
+      );
+    }
+
+    const matchesDepartment = !employee.departmentId || subject.departmentId === employee.departmentId;
+    if (!options?.allowCrossDepartment && !matchesDepartment) {
+      throw Errors.conflict(
+        `Teacher belongs to a different academic department and cannot be assigned to "${subject.name}".`,
+        'TEACHER_DEPARTMENT_MISMATCH',
+      );
+    }
+
+    const qualifiedIds = parseStringList((employee as any).qualifiedSubjectIdsJson);
+    const teachingMajor = (employee as any).teachingMajor ? String((employee as any).teachingMajor) : '';
+    const explicitQual = qualifiedIds.includes(subjectId);
+    const majorOk = Boolean(teachingMajor && majorMatchesSubject(teachingMajor, subject.name, subject.code));
+    const matchesQualification =
+      (qualifiedIds.length === 0 && !teachingMajor) || explicitQual || majorOk;
+
+    if (!options?.allowQualificationOverride && !matchesQualification) {
+      const teacherName = `${employee.person?.firstName || ''} ${employee.person?.lastName || ''}`.trim();
+      if (qualifiedIds.length > 0) {
+        throw Errors.conflict(
+          `Teacher ${teacherName || employee.employeeCode} is not qualified for subject "${subject.name}" based on registered qualifications (major: ${teachingMajor || 'Unspecified'}).`,
+          'TEACHER_SUBJECT_QUALIFICATION_MISMATCH',
+        );
+      }
+      throw Errors.conflict(
+        `Teacher ${teacherName || employee.employeeCode} has teaching major "${teachingMajor}" which does not qualify for "${subject.name}".`,
+        'TEACHER_SUBJECT_QUALIFICATION_MISMATCH',
+      );
+    }
+
+    return { subject, matchesQualification, matchesDepartment };
   }
 
   private async notifyTeacher(
@@ -146,7 +304,7 @@ export class TeacherSubjectAssignmentService {
   async assignTeacher(
     dto: AssignTeacherDto,
     actorUserId: string,
-    options?: { departmentId?: string },
+    options?: AssignmentScopeOptions,
   ) {
     const role = dto.assignmentRole || 'Primary';
     if (!['Primary', 'CoTeacher'].includes(role)) {
@@ -157,6 +315,11 @@ export class TeacherSubjectAssignmentService {
       throw Errors.validation('A valid teacher and subject are required.');
     }
 
+    // Independent reads start together; each problem is still reported in the same order as before.
+    const classContext = this.resolveClassContext(dto);
+    classContext.catch(() => undefined);
+    const maxWorkload = this.resolveMaxWorkload();
+    maxWorkload.catch(() => undefined);
     const employee = await this.prisma.employee.findUnique({
       where: { id: dto.employeeId },
       include: { person: true },
@@ -169,76 +332,11 @@ export class TeacherSubjectAssignmentService {
       );
     }
 
-    const { section } = await this.resolveClassContext(dto);
-
-    // Ensure the subject is mapped in the active grade/stream curriculum when Curriculum table is available
-    if (typeof (this.prisma as any).curriculum?.findFirst === 'function') {
-      const streamFilter = (section as any).streamId
-        ? { OR: [{ streamId: null }, { streamId: (section as any).streamId }] }
-        : { streamId: null };
-      const mapped = await this.prisma.curriculum.findFirst({
-        where: {
-          academicYearId: dto.academicYearId,
-          gradeId: section.gradeId,
-          subjectId: dto.subjectId,
-          isActive: true,
-          ...streamFilter,
-        },
-        select: { id: true },
-      });
-      if (!mapped) {
-        throw Errors.validation(
-          'This subject is not mapped as an active course in the grade/stream curriculum for this academic year. Ask the Registrar to register it in the Course Catalog first.',
-          undefined,
-          'SUBJECT_NOT_IN_CURRICULUM',
-        );
-      }
-    }
-
-    // Subject, department, and teacher qualification validation when subject lookup is available
-    if (typeof (this.prisma as any).subject?.findUnique === 'function') {
-      const subject = await this.prisma.subject.findUnique({
-        where: { id: dto.subjectId },
-        select: { id: true, name: true, code: true, departmentId: true, isActive: true },
-      });
-      if (!subject || !subject.isActive) {
-        throw Errors.notFound(`Subject ${dto.subjectId} not found or inactive.`);
-      }
-
-      if (options?.departmentId && subject.departmentId !== options.departmentId) {
-        throw Errors.forbidden(
-          `Subject "${subject.name}" does not belong to your authorized department.`,
-          'SUBJECT_DEPARTMENT_MISMATCH',
-        );
-      }
-
-      if (employee.departmentId && subject.departmentId !== employee.departmentId) {
-        throw Errors.conflict(
-          `Teacher belongs to a different academic department and cannot be assigned to "${subject.name}".`,
-          'TEACHER_DEPARTMENT_MISMATCH',
-        );
-      }
-
-      const qualifiedIds = parseStringList((employee as any).qualifiedSubjectIdsJson);
-      if (qualifiedIds.length > 0 && !qualifiedIds.includes(dto.subjectId)) {
-        const teacherName = `${employee.person?.firstName || ''} ${employee.person?.lastName || ''}`.trim();
-        throw Errors.conflict(
-          `Teacher ${teacherName || employee.employeeCode} is not qualified for subject "${subject.name}" based on registered qualifications (major: ${(employee as any).teachingMajor || 'Unspecified'}).`,
-          'TEACHER_SUBJECT_QUALIFICATION_MISMATCH',
-        );
-      }
-
-      if (qualifiedIds.length === 0 && (employee as any).teachingMajor) {
-        const major = String((employee as any).teachingMajor);
-        if (!majorMatchesSubject(major, subject.name, subject.code)) {
-          const teacherName = `${employee.person?.firstName || ''} ${employee.person?.lastName || ''}`.trim();
-          throw Errors.conflict(
-            `Teacher ${teacherName || employee.employeeCode} has teaching major "${major}" which does not qualify for "${subject.name}".`,
-            'TEACHER_SUBJECT_QUALIFICATION_MISMATCH',
-          );
-        }
-      }
-    }
+    const { section, effectiveStreamId } = await classContext;
+    const subjectCheck = this.validateSubjectAndQualification(dto.subjectId, employee, options);
+    subjectCheck.catch(() => undefined);
+    await this.assertSubjectInActiveCurriculum(dto.academicYearId, section, dto.subjectId, effectiveStreamId);
+    const { matchesDepartment, matchesQualification } = await subjectCheck;
 
     const runCreate = async (tx: any) => {
       const db = tx?.teacherAssignment ? tx : this.prisma;
@@ -263,17 +361,7 @@ export class TeacherSubjectAssignmentService {
 
       // Workload ceiling validation using SystemConfig when available
       if (typeof db.teacherAssignment?.count === 'function') {
-        let maxLoad = 8;
-        if (typeof (this.prisma as any).systemConfig?.findUnique === 'function') {
-          const cfg = await this.prisma.systemConfig.findUnique({
-            where: { key: 'hr.max_assignments_per_teacher' },
-            select: { valueJson: true },
-          });
-          const configured = Number((cfg?.valueJson as any)?.max ?? cfg?.valueJson);
-          if (!Number.isNaN(configured) && configured > 0) {
-            maxLoad = configured;
-          }
-        }
+        const maxLoad = await maxWorkload;
 
         const currentLoad = await db.teacherAssignment.count({
           where: {
@@ -333,6 +421,8 @@ export class TeacherSubjectAssignmentService {
           subjectId: dto.subjectId,
           employeeId: dto.employeeId,
           assignmentRole: role,
+          authorizationMode:
+            matchesDepartment && matchesQualification ? 'QUALIFIED' : 'DEPT_HEAD_CROSS_SUBJECT',
         },
       };
       if (hasTx) {
@@ -355,121 +445,209 @@ export class TeacherSubjectAssignmentService {
 
     bumpSyncEpoch('academics');
     bumpSyncEpoch('students');
+    bumpSyncEpoch('results');
     this.realtime?.publish({ domain: 'academics', action: 'TEACHER_ASSIGNED' });
     this.realtime?.publish({ domain: 'students', action: 'TEACHER_ASSIGNED' });
-    await this.notifyTeacher(assignment, 'Assigned');
+    this.realtime?.publish({ domain: 'results', action: 'TEACHER_ASSIGNED' });
+    void this.notifyTeacher(assignment, 'Assigned').catch(() => undefined);
     return { ...assignment, assignmentStatus: 'ASSIGNED' as const };
   }
 
   /**
-   * Reassign or change the assignment role ('Primary' <-> 'CoTeacher') on an active teaching assignment
-   * while validating department scope, qualifications, workload, and single-primary constraints.
+   * Edit or reassign a teaching assignment (teacher, role, academic year, grade/stream/section, subject, status)
+   * while validating curriculum mapping, department scope, qualifications, workload, and single-primary constraints.
    */
   async reassignAssignment(
     assignmentId: string,
-    dto: { employeeId?: string; assignmentRole?: 'Primary' | 'CoTeacher' },
+    dto: ReassignAssignmentDto,
     actorUserId: string,
-    options?: { departmentId?: string },
+    options?: AssignmentScopeOptions,
   ) {
     const existing = await this.prisma.teacherAssignment.findUnique({ where: { id: assignmentId } });
     if (!existing) throw Errors.notFound(`Assignment ${assignmentId} not found.`);
-    if (!existing.isActive) throw Errors.conflict('Inactive assignments cannot be edited. Assign a new active assignment instead.');
+    const targetIsActive = dto.isActive !== undefined ? Boolean(dto.isActive) : existing.isActive;
+    if (!existing.isActive && !targetIsActive) {
+      throw Errors.conflict('Inactive assignments cannot be edited without reactivating them.');
+    }
 
-    const targetEmployeeId = dto.employeeId || existing.employeeId;
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const targetEmployeeId = dto.employeeId?.trim() || existing.employeeId;
+    const targetAcademicYearId = dto.academicYearId?.trim() || existing.academicYearId;
+    const targetSectionId = dto.sectionId?.trim() || existing.sectionId;
+    const targetSubjectId = dto.subjectId?.trim() || existing.subjectId;
     const targetRole = dto.assignmentRole || (existing.assignmentRole as 'Primary' | 'CoTeacher') || 'Primary';
+
+    if (!uuid.test(targetEmployeeId) || !uuid.test(targetSubjectId) || !uuid.test(targetSectionId) || !uuid.test(targetAcademicYearId)) {
+      throw Errors.validation('Valid academic year, section, subject, and teacher are required.');
+    }
     if (!['Primary', 'CoTeacher'].includes(targetRole)) {
       throw Errors.validation("Assignment role must be 'Primary' or 'CoTeacher'.");
     }
 
-    const year = await this.prisma.academicYear.findUnique({ where: { id: existing.academicYearId } });
-    if (year && CLOSED_YEAR_STATUSES.has(year.status)) {
-      throw Errors.conflict(`Academic year ${year.name} is ${year.status}; assignments cannot be altered.`, 'ACADEMIC_YEAR_CLOSED');
+    const maxWorkload = this.resolveMaxWorkload();
+    maxWorkload.catch(() => undefined);
+    const [existingYear, employee] = await Promise.all([
+      this.prisma.academicYear.findUnique({ where: { id: existing.academicYearId } }),
+      this.prisma.employee.findUnique({
+        where: { id: targetEmployeeId },
+        include: { person: true },
+      }),
+    ]);
+    if (existingYear && CLOSED_YEAR_STATUSES.has(existingYear.status)) {
+      throw Errors.conflict(`Academic year ${existingYear.name} is ${existingYear.status}; assignments cannot be altered.`, 'ACADEMIC_YEAR_CLOSED');
     }
 
-    const employee = await this.prisma.employee.findUnique({
-      where: { id: targetEmployeeId },
-      include: { person: true },
-    });
     if (!employee || employee.employmentStatus !== 'Active') {
       throw Errors.illegalState('Teacher must be an active employee to receive teaching assignments.', 'INACTIVE_EMPLOYEE');
     }
 
-    if (typeof (this.prisma as any).subject?.findUnique === 'function') {
-      const subject = await this.prisma.subject.findUnique({
-        where: { id: existing.subjectId },
-        select: { id: true, name: true, code: true, departmentId: true, isActive: true },
+    const classScopeChanged =
+      targetAcademicYearId !== existing.academicYearId ||
+      targetSectionId !== existing.sectionId ||
+      targetSubjectId !== existing.subjectId ||
+      Boolean(dto.gradeId) ||
+      Boolean(dto.streamId);
+
+    if (classScopeChanged && typeof (this.prisma as any).section?.findUnique === 'function') {
+      const { section, effectiveStreamId } = await this.resolveClassContext({
+        academicYearId: targetAcademicYearId,
+        sectionId: targetSectionId,
+        gradeId: dto.gradeId?.trim() || undefined,
+        streamId: dto.streamId ?? undefined,
       });
-      if (!subject || !subject.isActive) {
-        throw Errors.notFound(`Subject ${existing.subjectId} not found or inactive.`);
-      }
-      if (options?.departmentId && subject.departmentId !== options.departmentId) {
-        throw Errors.forbidden(`Subject "${subject.name}" does not belong to your authorized department.`, 'SUBJECT_DEPARTMENT_MISMATCH');
-      }
-      if (employee.departmentId && subject.departmentId !== employee.departmentId) {
-        throw Errors.conflict(`Teacher belongs to a different department and cannot teach "${subject.name}".`, 'TEACHER_DEPARTMENT_MISMATCH');
-      }
-      const qualifiedIds = parseStringList((employee as any).qualifiedSubjectIdsJson);
-      if (qualifiedIds.length > 0 && !qualifiedIds.includes(existing.subjectId)) {
-        throw Errors.conflict(`Teacher is not qualified for "${subject.name}".`, 'TEACHER_SUBJECT_QUALIFICATION_MISMATCH');
-      }
-      if (qualifiedIds.length === 0 && (employee as any).teachingMajor && !majorMatchesSubject(String((employee as any).teachingMajor), subject.name, subject.code)) {
-        throw Errors.conflict(`Teacher major "${(employee as any).teachingMajor}" does not qualify for "${subject.name}".`, 'TEACHER_SUBJECT_QUALIFICATION_MISMATCH');
-      }
+      await this.assertSubjectInActiveCurriculum(targetAcademicYearId, section, targetSubjectId, effectiveStreamId);
     }
 
-    if (targetEmployeeId !== existing.employeeId) {
-      const duplicate = await this.prisma.teacherAssignment.findFirst({
-        where: {
-          id: { not: assignmentId },
-          academicYearId: existing.academicYearId,
-          sectionId: existing.sectionId,
-          subjectId: existing.subjectId,
+    await this.validateSubjectAndQualification(targetSubjectId, employee, options);
+
+    const runUpdate = async (tx: any) => {
+      const db = tx?.teacherAssignment ? tx : this.prisma;
+      const hasTx = Boolean(tx?.teacherAssignment && tx !== this.prisma);
+
+      if (targetIsActive) {
+        const duplicate = await db.teacherAssignment.findFirst({
+          where: {
+            id: { not: assignmentId },
+            academicYearId: targetAcademicYearId,
+            sectionId: targetSectionId,
+            subjectId: targetSubjectId,
+            employeeId: targetEmployeeId,
+            isActive: true,
+          },
+        });
+        if (duplicate) {
+          throw Errors.conflict(
+            'Selected teacher is already actively assigned to this section and course for the selected academic year.',
+            'DUPLICATE_TEACHER_ASSIGNMENT',
+          );
+        }
+
+        const needsLoadCheck =
+          !existing.isActive ||
+          targetEmployeeId !== existing.employeeId ||
+          targetAcademicYearId !== existing.academicYearId;
+        if (needsLoadCheck && typeof db.teacherAssignment?.count === 'function') {
+          const maxLoad = await maxWorkload;
+          const currentLoad = await db.teacherAssignment.count({
+            where: {
+              id: { not: assignmentId },
+              employeeId: targetEmployeeId,
+              academicYearId: targetAcademicYearId,
+              isActive: true,
+            },
+          });
+          if (currentLoad >= maxLoad) {
+            throw Errors.conflict(
+              `Teacher has reached the maximum configured workload of ${maxLoad} active teaching assignments for this academic year.`,
+              'WORKLOAD_LIMIT_EXCEEDED',
+            );
+          }
+        }
+
+        if (targetRole === 'Primary') {
+          const otherPrimary = await db.teacherAssignment.findFirst({
+            where: {
+              id: { not: assignmentId },
+              academicYearId: targetAcademicYearId,
+              sectionId: targetSectionId,
+              subjectId: targetSubjectId,
+              assignmentRole: 'Primary',
+              isActive: true,
+            },
+          });
+          if (otherPrimary) {
+            throw Errors.conflict(
+              'This section and course already has another Primary teacher assigned.',
+              'PRIMARY_TEACHER_EXISTS',
+            );
+          }
+        }
+      }
+
+      const updated = await db.teacherAssignment.update({
+        where: { id: assignmentId },
+        data: {
           employeeId: targetEmployeeId,
-          isActive: true,
+          assignmentRole: targetRole,
+          academicYearId: targetAcademicYearId,
+          sectionId: targetSectionId,
+          subjectId: targetSubjectId,
+          isActive: targetIsActive,
         },
       });
-      if (duplicate) {
-        throw Errors.conflict('Selected teacher is already assigned to this section and course.', 'DUPLICATE_TEACHER_ASSIGNMENT');
-      }
-    }
 
-    if (targetRole === 'Primary') {
-      const otherPrimary = await this.prisma.teacherAssignment.findFirst({
-        where: {
-          id: { not: assignmentId },
+      const auditPayload = {
+        entityType: 'TeacherAssignment',
+        entityId: assignmentId,
+        action: 'UPDATE',
+        actorUserId,
+        beforeState: {
+          employeeId: existing.employeeId,
+          assignmentRole: existing.assignmentRole,
           academicYearId: existing.academicYearId,
           sectionId: existing.sectionId,
           subjectId: existing.subjectId,
-          assignmentRole: 'Primary',
-          isActive: true,
+          isActive: existing.isActive,
         },
-      });
-      if (otherPrimary) {
-        throw Errors.conflict('This section and course already has another Primary teacher assigned.', 'PRIMARY_TEACHER_EXISTS');
+        afterState: {
+          employeeId: updated.employeeId,
+          assignmentRole: updated.assignmentRole,
+          academicYearId: updated.academicYearId,
+          sectionId: updated.sectionId,
+          subjectId: updated.subjectId,
+          isActive: updated.isActive,
+        },
+      };
+      if (hasTx) {
+        await this.audit.log(auditPayload, db);
+      } else {
+        await this.audit.log(auditPayload);
       }
-    }
+      return updated;
+    };
 
-    const updated = await this.prisma.teacherAssignment.update({
-      where: { id: assignmentId },
-      data: { employeeId: targetEmployeeId, assignmentRole: targetRole },
-    });
-
-    await this.audit.log({
-      entityType: 'TeacherAssignment',
-      entityId: assignmentId,
-      action: 'UPDATE',
-      actorUserId,
-      beforeState: { employeeId: existing.employeeId, assignmentRole: existing.assignmentRole },
-      afterState: { employeeId: updated.employeeId, assignmentRole: updated.assignmentRole },
-    });
+    const updated =
+      typeof (this.prisma as any).$transaction === 'function'
+        ? await this.prisma.$transaction((tx) => runUpdate(tx))
+        : await runUpdate(this.prisma);
 
     bumpSyncEpoch('academics');
     bumpSyncEpoch('students');
+    bumpSyncEpoch('results');
     this.realtime?.publish({ domain: 'academics', action: 'TEACHER_REASSIGNED' });
     this.realtime?.publish({ domain: 'students', action: 'TEACHER_REASSIGNED' });
-    if (targetEmployeeId !== existing.employeeId) {
-      await this.notifyTeacher(existing, 'Removed');
-      await this.notifyTeacher(updated, 'Assigned');
+    this.realtime?.publish({ domain: 'results', action: 'TEACHER_REASSIGNED' });
+
+    if (
+      targetEmployeeId !== existing.employeeId ||
+      targetSectionId !== existing.sectionId ||
+      targetSubjectId !== existing.subjectId ||
+      !targetIsActive
+    ) {
+      void Promise.all([
+        this.notifyTeacher(existing, 'Removed'),
+        targetIsActive ? this.notifyTeacher(updated, 'Assigned') : Promise.resolve(),
+      ]).catch(() => undefined);
     }
     return updated;
   }
@@ -508,9 +686,11 @@ export class TeacherSubjectAssignmentService {
 
     bumpSyncEpoch('academics');
     bumpSyncEpoch('students');
+    bumpSyncEpoch('results');
     this.realtime?.publish({ domain: 'academics', action: 'TEACHER_UNASSIGNED' });
     this.realtime?.publish({ domain: 'students', action: 'TEACHER_UNASSIGNED' });
-    await this.notifyTeacher(updated, 'Removed');
+    this.realtime?.publish({ domain: 'results', action: 'TEACHER_UNASSIGNED' });
+    void this.notifyTeacher(updated, 'Removed').catch(() => undefined);
     return updated;
   }
 

@@ -1,23 +1,35 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Award, Search, RefreshCw } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
 import { ActorCode } from '@mafed/shared';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
-import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
+import { cachedJsonFetch, getCachedSnapshot, expireClientCache } from '@/lib/client-cache';
 import { AcademicYearDto, GradeDto, RegistrarStudentRow } from '@/components/registrar/types';
 import { StudentRecordsModal } from '@/components/registrar/student-records-modal';
 
 export default function RegistrarTranscriptsPage() {
-  const [students, setStudents] = useState<RegistrarStudentRow[]>([]);
-  const [years, setYears] = useState<AcademicYearDto[]>([]);
-  const [grades, setGrades] = useState<GradeDto[]>([]);
-  const [selectedStudentId, setSelectedStudentId] = useState<string>('');
+  const [students, setStudents] = useState<RegistrarStudentRow[]>(() => {
+    const snap = getCachedSnapshot<any>('/api/v1/registrar/students');
+    return snap?.success && Array.isArray(snap.students) ? snap.students : [];
+  });
+  const [years, setYears] = useState<AcademicYearDto[]>(() => {
+    const snap = getCachedSnapshot<any>('/api/v1/registrar/students');
+    return snap?.success && Array.isArray(snap.academicYears) ? snap.academicYears : [];
+  });
+  const [grades, setGrades] = useState<GradeDto[]>(() => {
+    const snap = getCachedSnapshot<any>('/api/v1/registrar/students');
+    return snap?.success && Array.isArray(snap.grades) ? snap.grades : [];
+  });
+  const [selectedStudentId, setSelectedStudentId] = useState<string>(() => {
+    const snap = getCachedSnapshot<any>('/api/v1/registrar/students');
+    return snap?.success && Array.isArray(snap.students) ? snap.students[0]?.id || '' : '';
+  });
   const [search, setSearch] = useState('');
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(() => !getCachedSnapshot<any>('/api/v1/registrar/students')?.success);
 
   const loadData = useCallback(async (silent = false, force = false) => {
     if (!silent && !getCachedSnapshot('/api/v1/registrar/students')) setIsLoading(true);
@@ -41,14 +53,16 @@ export default function RegistrarTranscriptsPage() {
   }, [loadData]);
 
   useRealtimeSync(['registrar', 'results', 'students'], () => {
-    invalidateClientCache('/api/v1/registrar/');
+    expireClientCache('/api/v1/registrar/');
     void loadData(true, true);
   });
 
-  const filtered = students.filter((s) => {
+  const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return !q || s.fullName.toLowerCase().includes(q) || s.studentCode.toLowerCase().includes(q);
-  });
+    return students.filter(
+      (s) => !q || s.fullName.toLowerCase().includes(q) || s.studentCode.toLowerCase().includes(q),
+    );
+  }, [students, search]);
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
@@ -65,7 +79,7 @@ export default function RegistrarTranscriptsPage() {
             Manage Semester 1, Semester 2, and Annual Combined numerical totals, percentages, averages, and cohort ranks (no letter grades or GPA).
           </p>
         </div>
-        <Button variant="outline" size="sm" onClick={() => void loadData(true)} className="text-xs self-start">
+        <Button variant="outline" size="sm" onClick={() => void loadData(false, true)} className="text-xs self-start">
           <RefreshCw className={`w-3.5 h-3.5 mr-1 ${isLoading ? 'animate-spin' : ''}`} /> Refresh
         </Button>
       </div>
@@ -115,7 +129,7 @@ export default function RegistrarTranscriptsPage() {
                 studentIdOrCode={selectedStudentId}
                 years={years}
                 grades={grades}
-                onSaved={() => loadData(true)}
+                onSaved={() => loadData(true, true)}
               />
             </Card>
           ) : (

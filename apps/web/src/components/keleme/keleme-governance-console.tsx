@@ -79,7 +79,7 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
   const [testLoading, setTestLoading] = useState(false);
   const [testResults, setTestResults] = useState<
     Array<{ documentId: string; documentTitle: string; sourceOffice: string; chunkIndex: number; contentText: string; relevanceScore: number }>
-  | null>(null);
+    | null>(null);
 
   // Provider configuration & health
   const [aiConfig, setAiConfig] = useState<KelemeEffectiveConfig | null>(null);
@@ -349,11 +349,10 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
 
         {aiHealth && (
           <div
-            className={`p-3.5 rounded-xl border text-xs space-y-1 ${
-              aiHealth.healthy
-                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                : 'bg-amber-50 border-amber-200 text-amber-900'
-            }`}
+            className={`p-3.5 rounded-xl border text-xs space-y-1 ${aiHealth.healthy
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              : 'bg-amber-50 border-amber-200 text-amber-900'
+              }`}
           >
             <div className="flex items-center justify-between font-bold">
               <span className="flex items-center gap-1.5">
@@ -603,15 +602,14 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
                       v{doc.versionNo} · {doc.chunkCount ?? 0} chunks
                     </span>
                     <span
-                      className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                        doc.approvalStatus === 'Approved'
-                          ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                          : doc.approvalStatus === 'Superseded'
-                            ? 'bg-purple-50 text-purple-800 border border-purple-200'
-                            : doc.approvalStatus === 'Retired'
-                              ? 'bg-slate-100 text-slate-500'
-                              : 'bg-amber-50 text-amber-800 border border-amber-200'
-                      }`}
+                      className={`px-2 py-0.5 rounded text-[10px] font-bold ${doc.approvalStatus === 'Approved'
+                        ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                        : doc.approvalStatus === 'Superseded'
+                          ? 'bg-purple-50 text-purple-800 border border-purple-200'
+                          : doc.approvalStatus === 'Retired'
+                            ? 'bg-slate-100 text-slate-500'
+                            : 'bg-amber-50 text-amber-800 border border-amber-200'
+                        }`}
                     >
                       {doc.approvalStatus}
                     </span>
@@ -817,9 +815,8 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
                   <div className="flex items-center justify-between">
                     <span className="font-mono text-[10px] text-slate-600">{getActorDisplayName(item.actorCode, 'User')} · {item.providerMode || 'ai'}</span>
                     <span
-                      className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                        item.rating === 'helpful' ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-800'
-                      }`}
+                      className={`px-2 py-0.5 rounded text-[10px] font-bold ${item.rating === 'helpful' ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-800'
+                        }`}
                     >
                       {item.rating}
                     </span>
