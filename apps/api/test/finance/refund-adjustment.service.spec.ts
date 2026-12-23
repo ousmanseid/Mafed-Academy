@@ -325,7 +325,7 @@ describe('RefundAdjustmentService (BR-024, BR-025, SC-06, SC-29, TC-046)', () =>
         subCode: 'REFUND_NOT_PENDING',
       });
       const lockSql = mockPrisma.$queryRaw.mock.calls[0][0].join('?');
-      expect(lockSql).toMatch(/FROM refund WHERE id = \? ?::uuid FOR UPDATE/);
+      expect(lockSql).toMatch(/FROM refund r JOIN payment p .* WHERE r\.id = \? ?::uuid FOR UPDATE OF r, p/);
       expect(mockPrisma.refund.update).not.toHaveBeenCalled();
       expect(mockPrisma.paymentAllocation.createMany).not.toHaveBeenCalled();
     });

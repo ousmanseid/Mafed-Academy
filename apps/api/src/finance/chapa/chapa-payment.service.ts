@@ -6,11 +6,11 @@ import { PrismaService } from '../../database/prisma.service.js';
 import { AuditLogService } from '../../audit/audit-log.service.js';
 import { RealtimeService } from '../../events/realtime.service.js';
 import type { SmisSession } from '../../auth/session.service.js';
-import { PaymentAllocationService } from '../payment-allocation.service.js';
+import { MAX_PLAN_ATTEMPTS, PaymentAllocationService } from '../payment-allocation.service.js';
 import { ReceiptService } from '../receipt.service.js';
 import * as crypto from 'crypto';
 import { ChapaClient, generateMerchantReference, type ChapaVerification } from './chapa.client.js';
-import { ADMISSION_ONLY_CATEGORIES, derivedInvoiceStatus, invoiceFigures } from '../invoice-builder.js';
+import { ADMISSION_ONLY_CATEGORIES, derivedInvoiceStatus, invoiceFigures, lockInvoicesTx } from '../invoice-builder.js';
 import {
   applicantIsExistingStudent,
   EXISTING_STUDENT_MESSAGE,
@@ -1334,23 +1334,7 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
 
     if (p.invoiceId && row.allocations === 0 && p.status !== 'Receipted') {
       try {
-        const obligations = await this.prisma.monthlyObligation.findMany({
-          where: { invoiceId: p.invoiceId, status: { in: ['Unpaid', 'PartiallyPaid'] } },
-          orderBy: [{ dueDate: 'asc' }, { periodNo: 'asc' }],
-          select: { id: true, amountDue: true, amountAllocated: true },
-          take: 60,
-        });
-        let left = Number(p.amount);
-        const items: Array<{ obligationId: string; amountEtb: number }> = [];
-        for (const o of obligations) {
-          if (left <= 0.009) break;
-          const due = round2(Number(o.amountDue) - Number(o.amountAllocated));
-          if (due <= 0) continue;
-          const amt = round2(Math.min(due, left));
-          items.push({ obligationId: o.id, amountEtb: amt });
-          left = round2(left - amt);
-        }
-        if (items.length > 0) await this.allocation.allocatePayment(p.id, items);
+        await this.allocateToInvoice(p.id, p.invoiceId, Number(p.amount));
       } catch (err: any) {
         this.logger.warn(`Allocation of Chapa payment ${p.id} deferred: ${err?.message ?? err}`);
       }
@@ -1378,6 +1362,34 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
       ...(p.applicationId ? { targetApplicationId: p.applicationId } : {}),
       ...(!p.studentId && !p.applicationId ? { broad: true } : {}),
     } as any);
+  }
+
+  /** Allocates a payment to the invoice's open months, earliest first. */
+  private async allocateToInvoice(paymentId: string, invoiceId: string, amountEtb: number, attempt = 1): Promise<void> {
+    const obligations = await this.prisma.monthlyObligation.findMany({
+      where: { invoiceId, status: { in: ['Unpaid', 'PartiallyPaid'] } },
+      orderBy: [{ dueDate: 'asc' }, { periodNo: 'asc' }],
+      select: { id: true, amountDue: true, amountAllocated: true },
+      take: 60,
+    });
+    let left = amountEtb;
+    const items: Array<{ obligationId: string; amountEtb: number }> = [];
+    for (const o of obligations) {
+      if (left <= 0.009) break;
+      const due = round2(Number(o.amountDue) - Number(o.amountAllocated));
+      if (due <= 0) continue;
+      const amt = round2(Math.min(due, left));
+      items.push({ obligationId: o.id, amountEtb: amt });
+      left = round2(left - amt);
+    }
+    if (items.length === 0) return;
+    try {
+      await this.allocation.allocatePayment(paymentId, items);
+    } catch (err: any) {
+      // Another payment covered one of these months after they were read: plan again from the new balances.
+      if (err?.subCode !== 'IC_09_EXCEEDS_DUE_AMOUNT' || attempt >= MAX_PLAN_ATTEMPTS) throw err;
+      await this.allocateToInvoice(paymentId, invoiceId, amountEtb, attempt + 1);
+    }
   }
 
   /**
@@ -1411,11 +1423,20 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
 
   private async refreshInvoiceStatus(invoiceId: string) {
     // One query (see invoice-snapshot.ts). Payments of every provider count here, as before.
-    const [inv] = await loadInvoiceSnapshots(this.prisma, null, { invoiceIds: [invoiceId], paymentLimit: 50 });
-    if (!inv || inv.status === 'Cancelled') return;
-    const { paid, remaining, discount } = this.computeBalance(inv);
-    const next = derivedInvoiceStatus(inv.status, { paid, outstanding: remaining, reductions: discount });
-    if (next !== inv.status) await this.prisma.invoice.update({ where: { id: invoiceId }, data: { status: next } });
+    const change = async (db: Prisma.TransactionClient | PrismaService) => {
+      const [inv] = await loadInvoiceSnapshots(db, null, { invoiceIds: [invoiceId], paymentLimit: 50 });
+      if (!inv || inv.status === 'Cancelled') return null;
+      const { paid, remaining, discount } = this.computeBalance(inv);
+      const next = derivedInvoiceStatus(inv.status, { paid, outstanding: remaining, reductions: discount });
+      return next !== inv.status ? next : null;
+    };
+    if (!(await change(this.prisma))) return;
+    // Decided again under the invoice lock, so an older reading never replaces the status of a newer payment.
+    await this.prisma.$transaction(async (tx) => {
+      await lockInvoicesTx(tx, { invoiceId });
+      const next = await change(tx);
+      if (next) await tx.invoice.update({ where: { id: invoiceId }, data: { status: next } });
+    });
   }
 
   /** Re-verify open attempts and finish interrupted settlements. Used by the sweep and Finance. */

@@ -436,6 +436,25 @@ export async function createInvoiceWithObligations(tx: Tx, input: CreateInvoiceI
 }
 
 /**
+ * Row-locks invoices until the transaction ends. Everything that changes a period's amounts holds the lock of its
+ * invoice BEFORE reading them; otherwise two payments (or a payment and a refund or discount) both start from the
+ * old balance and one is lost. Order: payment first, then invoices, always by id, so two writers never block
+ * each other.
+ */
+export async function lockInvoicesTx(tx: Tx, which: { invoiceId: string } | { obligationIds: string[] } | { paymentId: string }) {
+  if (typeof (tx as any).$queryRaw !== 'function') return;
+  const match =
+    'invoiceId' in which
+      ? Prisma.sql`i.id = ${which.invoiceId}::uuid`
+      : 'obligationIds' in which
+        ? Prisma.sql`i.id IN (SELECT mo.invoice_id FROM monthly_obligation mo WHERE mo.id = ANY(${which.obligationIds}::uuid[]))`
+        : Prisma.sql`(i.id IN (SELECT mo.invoice_id FROM payment_allocation pa JOIN monthly_obligation mo ON mo.id = pa.obligation_id
+                               WHERE pa.payment_id = ${which.paymentId}::uuid)
+                      OR i.id = (SELECT p.invoice_id FROM payment p WHERE p.id = ${which.paymentId}::uuid))`;
+  await tx.$queryRaw(Prisma.sql`SELECT i.id FROM invoice i WHERE ${match} ORDER BY i.id FOR UPDATE`);
+}
+
+/**
  * Saves the amount (due or allocated) and status of the periods a payment, discount or refund touches. Several
  * periods are written with one statement, all or none.
  */

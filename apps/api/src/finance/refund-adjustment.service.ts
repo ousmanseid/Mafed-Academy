@@ -6,7 +6,7 @@ import { RealtimeService } from '../events/realtime.service.js';
 import { filterRecipientsByPreference } from '../notification-preferences/notification-preference.policy.js';
 import { Errors } from '@mafed/shared';
 import { Prisma } from '@prisma/client';
-import { applyReduction, refreshInvoiceStatusTx, refreshRefundedInvoiceTx, round2, saveObligationsTx } from './invoice-builder.js';
+import { applyReduction, lockInvoicesTx, refreshInvoiceStatusTx, refreshRefundedInvoiceTx, round2, saveObligationsTx } from './invoice-builder.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** A rejection must say why (server-enforced; the browser check is only a convenience). */
@@ -241,6 +241,7 @@ export class RefundAdjustmentService {
    * allocation rows, and reopens the periods. Returns the amount reversed. Never deletes history.
    */
   private async reverseAllocationsTx(tx: Prisma.TransactionClient, paymentId: string, amountEtb: number, userId: string, refundId: string) {
+    await lockInvoicesTx(tx, { paymentId });
     const allocations = await tx.paymentAllocation.findMany({
       where: { paymentId },
       select: { obligationId: true, amount: true, obligation: { select: { periodNo: true, amountDue: true, amountAllocated: true, invoiceId: true } } },
@@ -336,8 +337,9 @@ export class RefundAdjustmentService {
 
     const reviewed = await this.prisma.$transaction(async (tx) => {
       // Row lock: a second reviewer waits here and then sees the decided status, so a refund is never reviewed
-      // (and its allocations never reversed) twice.
-      await tx.$queryRaw`SELECT id FROM refund WHERE id = ${dto.refundId}::uuid FOR UPDATE`;
+      // (and its allocations never reversed) twice. The payment is locked with it: a second refund of the same
+      // payment, or an allocation of it, waits too.
+      await tx.$queryRaw`SELECT r.id FROM refund r JOIN payment p ON p.id = r.payment_id WHERE r.id = ${dto.refundId}::uuid FOR UPDATE OF r, p`;
       const refund = await tx.refund.findUnique({
         where: { id: dto.refundId },
         include: { payment: true },

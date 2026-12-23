@@ -10,6 +10,7 @@ import {
   isApplicantFeeCategory,
   lockInvoicing,
   refreshInvoiceStatusTx,
+  lockInvoicesTx,
   saveObligationsTx,
   resolveApplicationFee,
   round2,
@@ -203,9 +204,10 @@ export async function allocateManualPaymentTx(
   paymentId: string,
   amountEtb: number,
   userId: string,
-  /** The payment was created with this invoice already set. */
+  /** The payment was created with this invoice already set, by a caller that holds the invoice's lock. */
   paymentHasInvoice = false,
 ) {
+  if (!paymentHasInvoice) await lockInvoicesTx(tx, { invoiceId });
   const obligations = await tx.monthlyObligation.findMany({
     where: { invoiceId, status: { in: ['Unpaid', 'PartiallyPaid'] } },
     orderBy: [{ dueDate: 'asc' }, { periodNo: 'asc' }],
