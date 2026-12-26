@@ -103,6 +103,9 @@ export interface CurriculumItemDto {
   academicYearId: string;
   gradeId: string;
   streamId?: string | null;
+  /** Set when the course belongs to one section only; empty for the whole grade. */
+  sectionId?: string | null;
+  sectionName?: string | null;
   subjectId: string;
   weeklyPeriods: number;
   passingMark?: number | string | null;
