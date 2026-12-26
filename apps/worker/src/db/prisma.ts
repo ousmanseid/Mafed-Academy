@@ -14,6 +14,12 @@ export interface WorkerDbClient {
   };
   systemConfig?: {
     upsert(args: any): Promise<any>;
+    findUnique?(args: any): Promise<any | null>;
+  };
+  smsMessage?: {
+    createMany(args: any): Promise<{ count: number }>;
+    findMany(args: any): Promise<any[]>;
+    updateMany(args: any): Promise<{ count: number }>;
   };
   notification: {
     create(args: any): Promise<any>;
@@ -45,6 +51,9 @@ export interface WorkerDbClient {
   student?: {
     findUnique(args: any): Promise<any | null>;
   };
+  monthlyObligation?: {
+    findMany(args: any): Promise<any[]>;
+  };
   studentEnrollment?: {
     findMany(args: any): Promise<any[]>;
   };
@@ -73,7 +82,7 @@ export interface WorkerDbClient {
     findUnique(args: any): Promise<any | null>;
   };
   notificationPreference?: {
-    findMany(args: any): Promise<Array<{ userId: string }>>;
+    findMany(args: any): Promise<Array<{ userId: string; sms?: boolean | null }>>;
   };
   auditLog: {
     create(args: any): Promise<any>;

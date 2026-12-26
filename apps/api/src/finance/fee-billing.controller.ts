@@ -6,6 +6,7 @@ import { CurrentSession, RequireActor } from '../auth/decorators/auth.decorators
 import type { SmisSession } from '../auth/session.service.js';
 import { FeeBillingService } from './fee-billing.service.js';
 import { FeeIntegrityService } from './fee-integrity.service.js';
+import { FeeReminderService } from './fee-reminder.service.js';
 import type { AssignFeesDto } from './monthly-obligation.service.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -21,6 +22,7 @@ export class FeeBillingController {
   constructor(
     private readonly billing: FeeBillingService,
     private readonly integrityService: FeeIntegrityService,
+    private readonly reminderService: FeeReminderService,
   ) {}
 
   @Get('reference')
@@ -263,6 +265,20 @@ export class FeeBillingController {
   @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_15)
   report(@Query('academicYearId') academicYearId?: string) {
     return this.billing.report(optUuid(academicYearId));
+  }
+
+  /** The automatic fee reminders: on or off, and who would be contacted now. */
+  @Get('reminders')
+  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_01)
+  reminders() {
+    return this.reminderService.getStatus();
+  }
+
+  @Post('reminders/switch')
+  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_01)
+  @HttpCode(HttpStatus.OK)
+  switchReminders(@Body() body: { enabled?: unknown }, @CurrentSession() session: SmisSession) {
+    return this.reminderService.setEnabled(body?.enabled, session.userId);
   }
 
   @Get('summary')

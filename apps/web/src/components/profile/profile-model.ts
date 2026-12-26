@@ -106,7 +106,7 @@ export const PASSWORD_POLICY_HINTS = [
   'A special character',
 ];
 
-export type NotificationChannelKey = 'inApp' | 'email';
+export type NotificationChannelKey = 'inApp' | 'email' | 'sms';
 
 export interface NotificationPreferenceItem {
   category: string;
@@ -116,6 +116,8 @@ export interface NotificationPreferenceItem {
   channels: NotificationChannelKey[];
   inApp: boolean;
   email: boolean;
+  /** Only guardians have the 'sms' channel. */
+  sms?: boolean;
 }
 
 /** Applies a single toggle; mandatory categories never change. */
@@ -135,7 +137,12 @@ export function preferencesPayload(items: NotificationPreferenceItem[]) {
   return {
     preferences: items
       .filter((item) => !item.mandatory)
-      .map((item) => ({ category: item.category, inApp: item.inApp, email: item.email })),
+      .map((item) => ({
+        category: item.category,
+        inApp: item.inApp,
+        email: item.email,
+        ...(item.channels.includes('sms') ? { sms: Boolean(item.sms) } : {}),
+      })),
   };
 }
 
@@ -143,7 +150,7 @@ export function preferencesEqual(a: NotificationPreferenceItem[], b: Notificatio
   if (a.length !== b.length) return false;
   return a.every((item, i) => {
     const other = b[i];
-    return !!other && other.category === item.category && other.inApp === item.inApp && other.email === item.email;
+    return !!other && other.category === item.category && other.inApp === item.inApp && other.email === item.email && other.sms === item.sms;
   });
 }
 

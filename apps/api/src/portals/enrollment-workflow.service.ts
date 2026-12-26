@@ -56,6 +56,8 @@ import {
   returningClearance,
 } from '../finance/enrollment-billing.js';
 import { recordManualInvoicePaymentTx } from '../finance/manual-payment.js';
+import { emitReceiptIssuedTx } from '../finance/receipt-event.js';
+import { emitAdmissionNewsTx } from './admission-event.js';
 import { filterRecipientsByPreference } from '../notification-preferences/notification-preference.policy.js';
 import {
   GUARDIAN_ID_DOCUMENT_CODE,
@@ -95,6 +97,42 @@ export function applicantEmailMatches(onFile: string | null | undefined, supplie
   return a.length > 0 && a === b;
 }
 
+
+/** What the guardian invited from an application is told about it. */
+const GUARDIAN_ADMISSION_NEWS = {
+  approved: {
+    label: 'approved',
+    title: 'Admission Approved',
+    lines: (no: string, student: string, grade: string) => [
+      `The admission application ${no} for ${student} (${grade}) has been approved by the Admissions Office.`,
+      'The Registrar completes the registration next. The student then appears in your Parent Portal.',
+    ],
+  },
+  rejected: {
+    label: 'rejected',
+    title: 'Admission Decision',
+    lines: (no: string, student: string) => [
+      `The admission application ${no} for ${student} was not accepted by the Admissions Office.`,
+      'The applicant has been emailed the details. The registration fee is non-refundable.',
+    ],
+  },
+  correction: {
+    label: 'needs a correction',
+    title: 'Correction Needed',
+    lines: (no: string, student: string) => [
+      `The admission application ${no} for ${student} needs a correction before the Admissions Office can continue.`,
+      'The applicant has been emailed what to correct and can resubmit from the application page.',
+    ],
+  },
+  waitlisted: {
+    label: 'on the waiting list',
+    title: 'Waiting List',
+    lines: (no: string, student: string) => [
+      `The admission application ${no} for ${student} was placed on the waiting list. This is not an admission.`,
+      'The Admissions Office will tell you if this changes.',
+    ],
+  },
+} as const;
 
 @Injectable()
 export class EnrollmentWorkflowService {
@@ -1424,6 +1462,7 @@ export class EnrollmentWorkflowService {
             : 'Application submitted by the applicant (this admission campaign charges no registration fee).',
         },
       });
+      await emitAdmissionNewsTx(tx, app.id, 'Submitted');
       await this.audit.log(
         {
           entityType: 'Application',
@@ -1490,10 +1529,29 @@ export class EnrollmentWorkflowService {
     }
   }
 
+  /** The applicant and the guardian learn what to correct. The SMS comes from the event saved with the decision. */
+  private tellCorrectionNeeded(
+    app: Parameters<EnrollmentWorkflowService['notifyApplicationGuardian']>[0] & { applicantEmail?: string | null },
+    reason: string,
+  ): void {
+    if (app.applicantEmail) {
+      void this.mailer
+        .sendStatusUpdateEmail({
+          toEmail: app.applicantEmail,
+          studentName: app.studentName || 'Applicant',
+          applicationNumber: app.applicationNumber,
+          status: 'Correction Requested',
+          notes: reason,
+        })
+        .catch(() => undefined);
+    }
+    void this.notifyApplicationGuardian(app, 'correction');
+  }
+
   /** Admission decision to the guardian invited from the application: in-app note and a branded email. */
   private async notifyApplicationGuardian(
     app: { guardianId?: string | null; applicationNumber: string; studentName?: string | null; gradeLevel?: string | null },
-    decision: 'approved' | 'rejected',
+    decision: keyof typeof GUARDIAN_ADMISSION_NEWS,
   ) {
     try {
       if (!app.guardianId) return;
@@ -1504,21 +1562,13 @@ export class EnrollmentWorkflowService {
       const acct = g?.person?.userAccount;
       if (!acct) return;
       const student = app.studentName || 'your child';
-      const lines =
-        decision === 'approved'
-          ? [
-            `The admission application ${app.applicationNumber} for ${student} (${app.gradeLevel ?? 'admission'}) has been approved by the Admissions Office.`,
-            'The Registrar completes the registration next. The student then appears in your Parent Portal.',
-          ]
-          : [
-            `The admission application ${app.applicationNumber} for ${student} was not accepted by the Admissions Office.`,
-            'The applicant has been emailed the details. The registration fee is non-refundable.',
-          ];
+      const news = GUARDIAN_ADMISSION_NEWS[decision];
+      const lines = news.lines(app.applicationNumber, student, app.gradeLevel ?? 'admission');
       await this.prisma.notification.create({
         data: {
           recipientUserId: acct.id,
           category: 'Announcement',
-          title: `Application ${app.applicationNumber} ${decision}`,
+          title: `Application ${app.applicationNumber} ${news.label}`,
           body: lines.join(' '),
         },
       });
@@ -1531,8 +1581,8 @@ export class EnrollmentWorkflowService {
         await this.mailer.sendGuardianNotice({
           toEmail: acct.email,
           fullName: [g?.person?.firstName, g?.person?.lastName].filter(Boolean).join(' ') || 'Parent / Guardian',
-          subject: `Admission application ${app.applicationNumber} ${decision}`,
-          title: decision === 'approved' ? 'Admission Approved' : 'Admission Decision',
+          subject: `Admission application ${app.applicationNumber} ${news.label}`,
+          title: news.title,
           paragraphs: [...lines, ...pendingNote],
           actionLabel: acct.status === 'Active' ? 'Open the Parent Portal' : 'Sign In / Activate Account',
           actionPath: '/login',
@@ -2294,6 +2344,7 @@ export class EnrollmentWorkflowService {
                 : 'Transfer clearance rejected.'),
           },
         });
+        if (!isApproved) await emitAdmissionNewsTx(tx, app.id, 'NeedsCorrection');
         await this.audit.log(
           {
             entityType: 'Application',
@@ -2309,6 +2360,7 @@ export class EnrollmentWorkflowService {
         return nextApp;
       });
 
+      if (!isApproved) this.tellCorrectionNeeded(updated, `Transfer clearance: ${reason}`);
       this.realtime?.publish({ domain: 'admissions', action: 'DOCUMENTS_VERIFIED', targetApplicationId: app.id });
       const actorNames = await this.resolveActorNamesMap([updated]);
       return { success: true, data: this.mapApplicationRow(updated, undefined, actorNames) };
@@ -2488,6 +2540,7 @@ export class EnrollmentWorkflowService {
             createdAt: transferAt,
           },
         });
+        await emitAdmissionNewsTx(tx, app.id, 'Approved');
 
         await this.audit.log(
           {
@@ -2629,6 +2682,7 @@ export class EnrollmentWorkflowService {
             reason: correctionReason,
           },
         });
+        await emitAdmissionNewsTx(tx, app.id, 'NeedsCorrection');
 
         await this.audit.log(
           {
@@ -2645,18 +2699,7 @@ export class EnrollmentWorkflowService {
         return nextApp;
       });
 
-      if (updated.applicantEmail) {
-        void this.mailer
-          .sendStatusUpdateEmail({
-            toEmail: updated.applicantEmail,
-            studentName: updated.studentName || 'Applicant',
-            applicationNumber: updated.applicationNumber,
-            status: 'Correction Requested',
-            notes: correctionReason,
-          })
-          .catch(() => undefined);
-      }
-
+      this.tellCorrectionNeeded(updated, correctionReason);
       this.realtime?.publish({ domain: 'admissions', action: 'CORRECTION_REQUESTED', targetApplicationId: app.id });
       return { success: true, data: this.mapApplicationRow(updated) };
     }
@@ -2691,6 +2734,7 @@ export class EnrollmentWorkflowService {
             reason: body.notes || 'Placed on Waiting List.',
           },
         });
+        await emitAdmissionNewsTx(tx, app.id, 'WaitingList');
         return nextApp;
       });
 
@@ -2707,6 +2751,7 @@ export class EnrollmentWorkflowService {
       }
 
       this.realtime?.publish({ domain: 'admissions', action: 'APPLICATION_WAITLISTED', targetApplicationId: app.id });
+      void this.notifyApplicationGuardian(updated, 'waitlisted');
       return { success: true, data: this.mapApplicationRow(updated) };
     }
 
@@ -2749,6 +2794,7 @@ export class EnrollmentWorkflowService {
             reason: rejectionReason,
           },
         });
+        await emitAdmissionNewsTx(tx, app.id, 'Rejected');
         await this.audit.log(
           {
             entityType: 'Application',
@@ -3282,6 +3328,16 @@ export class EnrollmentWorkflowService {
           amountEtb: new Prisma.Decimal(amountEtb.toFixed(2)),
           coveredPeriodsJson: ['AdmissionRegistrationFee'],
         },
+      });
+      // The applicant's emails are sent below, so this event is for the SMS only.
+      await emitReceiptIssuedTx(tx, {
+        paymentId: payment.id,
+        receiptId: receipt.id,
+        receiptNumber,
+        amountEtb,
+        coveredObligationIds: [],
+        issuedAt: receipt.issuedAt,
+        smsOnly: true,
       });
 
       // The application invoice (from the approved tariff) records the money too, so Finance's ledger,

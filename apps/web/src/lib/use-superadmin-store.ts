@@ -10,7 +10,8 @@ export interface TelemetryData {
   databaseConnected: boolean;
   immutableAuditTriggerActive: boolean;
   mailerConfigured: boolean;
-  smsConfigured: boolean;
+  smsState: 'NOT_SET_UP' | 'OFF' | 'ON';
+  smsProblems: string[];
   kelemeAiConfigured: boolean;
   kelemeStatus?: {
     status: string;

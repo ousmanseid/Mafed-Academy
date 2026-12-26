@@ -24,6 +24,7 @@ import { FinanceController } from './finance.controller.js';
 import { FeeBillingController } from './fee-billing.controller.js';
 import { FeeBillingService } from './fee-billing.service.js';
 import { FeeIntegrityService } from './fee-integrity.service.js';
+import { FeeReminderService } from './fee-reminder.service.js';
 import { PaymentWebhookController } from './payment-webhook.controller.js';
 
 /**
@@ -49,6 +50,7 @@ import { PaymentWebhookController } from './payment-webhook.controller.js';
     ChapaPaymentService,
     FeeBillingService,
     FeeIntegrityService,
+    FeeReminderService,
     FeeDistributionService,
   ],
   exports: [

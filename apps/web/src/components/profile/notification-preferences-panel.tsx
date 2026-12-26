@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { Bell, Mail, Lock, Loader2, AlertTriangle, Save } from 'lucide-react';
+import { Bell, Mail, MessageSquare, Lock, Loader2, AlertTriangle, Save } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import {
@@ -19,6 +19,7 @@ const PREFERENCES_URL = '/api/v1/profile/notification-preferences';
 
 interface PreferencesResponse {
   preferences: NotificationPreferenceItem[];
+  smsActive?: boolean;
   updatedAt: string | null;
 }
 
@@ -57,6 +58,7 @@ function Toggle({
 const CHANNEL_LABELS: Record<NotificationChannelKey, { label: string; icon: React.ElementType }> = {
   inApp: { label: 'In-app', icon: Bell },
   email: { label: 'Email', icon: Mail },
+  sms: { label: 'SMS', icon: MessageSquare },
 };
 
 /**
@@ -67,6 +69,7 @@ export function NotificationPreferencesPanel() {
   const [saved, setSaved] = useState<NotificationPreferenceItem[] | null>(null);
   const [draft, setDraft] = useState<NotificationPreferenceItem[]>([]);
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
+  const [smsActive, setSmsActive] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   // Only a failed load: the panel cannot work without the preferences, so it stays on screen with Retry.
@@ -76,6 +79,7 @@ export function NotificationPreferencesPanel() {
     setSaved(data.preferences);
     setDraft(data.preferences);
     setUpdatedAt(data.updatedAt);
+    setSmsActive(data.smsActive === true);
   };
 
   const load = useCallback(async () => {
@@ -100,6 +104,8 @@ export function NotificationPreferencesPanel() {
     void load();
   }, [load]);
 
+  const hasSms = draft.some((item) => item.channels.includes('sms'));
+  const shownChannels = (Object.keys(CHANNEL_LABELS) as NotificationChannelKey[]).filter((c) => c !== 'sms' || hasSms);
   const dirty = saved !== null && !preferencesEqual(saved, draft);
 
   const save = async () => {
@@ -136,6 +142,12 @@ export function NotificationPreferencesPanel() {
           <p className="text-xs text-slate-500 mt-1 max-w-2xl">
             Account and security notifications are always delivered.
           </p>
+          {hasSms && (
+            <p className="text-xs text-slate-500 mt-1 max-w-2xl">
+              SMS covers absences and payment receipts, and goes to the phone number the school has for you.
+              {!smsActive && ' The school is not sending SMS at the moment. Your choice is saved for when it does.'}
+            </p>
+          )}
           {updatedAt && <p className="text-[11px] text-slate-400 mt-1">Last changed {formatDateTime(updatedAt)}</p>}
         </div>
         <Button
@@ -172,12 +184,12 @@ export function NotificationPreferencesPanel() {
             <thead className="text-[10px] font-bold uppercase text-slate-500 border-b border-slate-200">
               <tr>
                 <th className="py-2 pr-3">Category</th>
-                {(Object.keys(CHANNEL_LABELS) as NotificationChannelKey[]).map((channel) => {
+                {shownChannels.map((channel) => {
                   const Icon = CHANNEL_LABELS[channel].icon;
                   return (
-                    <th key={channel} className="py-2 px-3 text-center w-24">
+                    <th key={channel} className="py-2 px-1 sm:px-3 text-center w-14 sm:w-24">
                       <span className="inline-flex items-center gap-1">
-                        <Icon className="w-3 h-3" /> {CHANNEL_LABELS[channel].label}
+                        <Icon className="hidden sm:block w-3 h-3" /> {CHANNEL_LABELS[channel].label}
                       </span>
                     </th>
                   );
@@ -188,7 +200,7 @@ export function NotificationPreferencesPanel() {
               {draft.map((item) => (
                 <tr key={item.category}>
                   <td className="py-3 pr-3">
-                    <div className="font-bold text-slate-900 flex items-center gap-1.5">
+                    <div className="font-bold text-slate-900 flex flex-wrap items-center gap-1.5">
                       {item.label}
                       {item.mandatory && (
                         <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase text-slate-500 bg-slate-100 border border-slate-200 rounded px-1.5 py-0.5">
@@ -198,11 +210,11 @@ export function NotificationPreferencesPanel() {
                     </div>
                     <p className="text-[11px] text-slate-500 mt-0.5 max-w-xl">{item.description}</p>
                   </td>
-                  {(Object.keys(CHANNEL_LABELS) as NotificationChannelKey[]).map((channel) => (
-                    <td key={channel} className="py-3 px-3 text-center">
+                  {shownChannels.map((channel) => (
+                    <td key={channel} className="py-3 px-1 sm:px-3 text-center">
                       {item.channels.includes(channel) ? (
                         <Toggle
-                          checked={item[channel]}
+                          checked={item[channel] === true}
                           disabled={item.mandatory || saving}
                           label={`${item.label}: ${CHANNEL_LABELS[channel].label}`}
                           onChange={(value) => {

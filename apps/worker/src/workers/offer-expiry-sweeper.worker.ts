@@ -7,6 +7,7 @@
 import { QueueService, Job } from '../queue/queue.service.js';
 import { OutboxEventType } from '@mafed/shared';
 import type { WorkerDbClient } from '../db/prisma.js';
+import { enqueueApplicantSms } from './sms-outbox.js';
 
 export interface AdmissionOfferRecord {
   id: string;
@@ -98,11 +99,6 @@ export class OfferExpirySweeperWorker {
           result.seatsReleased += 1;
         }
 
-        await this.queueService.add('notification-queue', 'send-email-sms', {
-          type: 'OFFER_EXPIRED',
-          recipientPhone: offer.parentPhone,
-          message: `MAFED Academy: The admission offer for ${offer.applicantName} has expired after 7 days. The reserved seat has been released.`,
-        });
       }
     }
 
@@ -176,10 +172,17 @@ export class OfferExpirySweeperWorker {
       result.expiredOfferIds.push(offer.id);
 
       const app = offer.application;
-      if (app?.applicantPhone || app?.applicantEmail || app?.submittedByUserId) {
+      if (app?.applicantPhone) {
+        await enqueueApplicantSms(prisma, {
+          phone: app.applicantPhone,
+          key: `offer-expired:${offer.id}`,
+          template: 'OFFER_EXPIRED',
+          body: `Mafed Academy: The admission offer for application ${app.applicationNumber || offer.applicationId} has expired.`,
+        }).catch((err: any) => console.warn(`[OfferSweeper] SMS for offer ${offer.id} not stored: ${err?.code || err?.name}`));
+      }
+      if (app?.applicantEmail || app?.submittedByUserId) {
         await this.queueService.add('notification-queue', 'send-email-sms', {
           type: 'OFFER_EXPIRED',
-          recipientPhone: app.applicantPhone || undefined,
           recipientEmail: app.applicantEmail || undefined,
           recipientUserId: app.submittedByUserId || undefined,
           category: 'Announcement',

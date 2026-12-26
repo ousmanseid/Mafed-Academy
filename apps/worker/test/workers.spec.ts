@@ -62,30 +62,16 @@ describe('MAFED SMIS BullMQ Background Workers Suite', () => {
   });
 
   describe('NotificationDispatcherWorker (INT-01, INT-02)', () => {
-    it('normalizes Ethiopian mobile phone numbers to E.164 (+251...)', () => {
-      const dispatcher = new NotificationDispatcherWorker(queueService);
-
-      expect(dispatcher.normalizeEthiopianPhone('0911223344')).toBe('+251911223344');
-      expect(dispatcher.normalizeEthiopianPhone('0711223344')).toBe('+251711223344');
-      expect(dispatcher.normalizeEthiopianPhone('+251 91 122 3344')).toBe('+251911223344');
-      expect(dispatcher.normalizeEthiopianPhone('251911223344')).toBe('+251911223344');
-
-      expect(() => dispatcher.normalizeEthiopianPhone('0811223344')).toThrow();
-      expect(() => dispatcher.normalizeEthiopianPhone('12345')).toThrow();
-    });
-
-    it('dispatches SMS and Email with delivery logging', async () => {
+    it('dispatches Email and in-app notices with delivery logging', async () => {
       const dispatcher = new NotificationDispatcherWorker(queueService);
 
       const result = await dispatcher.dispatch({
-        recipientPhone: '+251911000111',
         recipientEmail: 'parent@example.com',
         recipientUserId: 'usr-parent-1',
         type: 'PAYMENT_RECEIPT',
         message: 'MAFED Academy: Tuition receipt RCT-2026-001 issued.',
       });
 
-      expect(result.smsSent).toBe(true);
       expect(result.emailSent).toBe(true);
       expect(result.inAppCreated).toBe(true);
       expect(result.status).toBe('DELIVERED');

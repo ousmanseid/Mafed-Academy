@@ -22,7 +22,7 @@ describe('ACT-01: Super Administrator Specification & Security Governance', () =
   it('defines the official 10 dedicated Super Administrator navigation items', () => {
     // Profile entries are merged into the shared /profile account item and Keleme is a branded
     // pinned entry (KELEME_NAV_BY_ACTOR), so neither is part of the workspace list anymore.
-    expect(SUPER_ADMIN_NAV_ITEMS).toHaveLength(9);
+    expect(SUPER_ADMIN_NAV_ITEMS).toHaveLength(10);
 
     const labels = SUPER_ADMIN_NAV_ITEMS.map((item) => item.label);
     expect(labels).toContain('Dashboard');
@@ -34,6 +34,7 @@ describe('ACT-01: Super Administrator Specification & Security Governance', () =
     expect(labels).toContain('Sign-ins and Locked Accounts');
     expect(labels).toContain('Connected Services');
     expect(labels).toContain('Sent Emails');
+    expect(labels).toContain('SMS');
     expect(labels.some((l) => /keleme/i.test(l))).toBe(false);
     expect(KELEME_NAV_BY_ACTOR[ActorCode.ACT_01]?.href).toBe('/admin/super/keleme');
     expect(labels.some((l) => /profile/i.test(l))).toBe(false);

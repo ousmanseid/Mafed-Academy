@@ -12,6 +12,7 @@ import { IamMailerService } from './iam-mailer.service.js';
 import { normalizeIp } from '../config/client-ip.js';
 import { normalizePhoneOnWrite } from '../common/phone-input.js';
 import { LlmAdapterService } from '../keleme/llm-adapter.service.js';
+import { readSmsStatus, type SmsStatus } from '../communications/sms-state.js';
 
 const STAFF_EMPLOYEE_ROLES = new Set<string>([
   ActorCode.ACT_02,
@@ -1336,6 +1337,14 @@ export class IamService {
     return this.kelemeHealthCache?.value ?? null;
   }
 
+  private async smsStatus(): Promise<Pick<SmsStatus, 'state' | 'problems'>> {
+    try {
+      return await readSmsStatus(this.prisma);
+    } catch {
+      return { state: 'NOT_SET_UP', problems: ['The SMS status could not be read'] };
+    }
+  }
+
   async getTelemetry() {
     const nowMs = Date.now();
     if (this.telemetryCache && nowMs < this.telemetryCache.expiresAt) {
@@ -1446,11 +1455,13 @@ export class IamService {
       }
     }
 
+    const sms = await this.smsStatus();
     const result = {
       databaseConnected: true,
       immutableAuditTriggerActive: triggerActive,
       mailerConfigured: this.mailer.isConfigured(),
-      smsConfigured: Boolean(process.env.SMS_API_KEY?.trim()),
+      smsState: sms.state,
+      smsProblems: sms.problems,
       chapaConfigured: Boolean(process.env.CHAPA_SECRET_KEY?.trim()),
       kelemeAiConfigured: kelemeHealth
         ? kelemeHealth.healthy

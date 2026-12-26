@@ -9,6 +9,7 @@ import {
 import { Card } from '@/components/ui/card';
 import { useSuperAdminStore } from '@/lib/use-superadmin-store';
 import { toast } from '@/lib/toast';
+import { smsStateLabel } from '@/lib/sms-status';
 
 export default function SystemTelemetryPage() {
   const { telemetry, refresh } = useSuperAdminStore();
@@ -50,8 +51,8 @@ export default function SystemTelemetryPage() {
       serviceId: 'sms',
       tier: 'MESSAGING',
       serviceName: 'SMS',
-      healthy: Boolean(telemetry?.smsConfigured),
-      detail: telemetry?.smsConfigured ? 'Ready' : 'Not set up',
+      healthy: telemetry?.smsState === 'ON',
+      detail: smsStateLabel(telemetry?.smsState),
     },
     {
       serviceId: 'keleme',

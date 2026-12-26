@@ -17,9 +17,13 @@ import {
   type KelemeProviderProbeResult,
 } from '@/lib/keleme-client';
 import { toast } from '@/lib/toast';
+import { ActorCode } from '@mafed/shared';
+import { useAuthenticatedUser } from '@/components/layout/authenticated-user-context';
 import { readable } from '@/lib/display-text';
+import { smsStateDetail, smsStateLabel } from '@/lib/sms-status';
 
 export default function ApiIntegrationsPage() {
+  const isSuperAdmin = useAuthenticatedUser()?.actorCode === ActorCode.ACT_01;
   const { telemetry, refresh } = useSuperAdminStore();
   const [kelemeConfig, setKelemeConfig] = useState<KelemeEffectiveConfig | null>(null);
   const [kelemeProbe, setKelemeProbe] = useState<KelemeProviderProbeResult | null>(null);
@@ -78,13 +82,13 @@ export default function ApiIntegrationsPage() {
     {
       id: 'INT-SMS',
       name: 'SMS',
-      provider: 'Ethio Telecom / Twilio',
-      endpoint: 'Configured via SMS_PROVIDER',
+      provider: 'SMS gateway (Ethio Telecom planned)',
+      endpoint: 'Configured via SMS_GATEWAY_URL / SMS_SENDER_ID',
       authMethod: 'SMS_API_KEY',
-      healthy: Boolean(telemetry?.smsConfigured),
-      statusLabel: telemetry?.smsConfigured ? 'CONNECTED' : 'UNCONFIGURED',
-      detail: telemetry?.smsConfigured ? 'Ready to send.' : 'Not set up.',
-      manageHref: '/admin/super/telemetry',
+      healthy: telemetry?.smsState === 'ON',
+      statusLabel: smsStateLabel(telemetry?.smsState),
+      detail: telemetry?.smsProblems?.length ? `${telemetry.smsProblems.join('. ')}.` : smsStateDetail(telemetry?.smsState),
+      manageHref: isSuperAdmin ? '/admin/super/sms' : '/admin/super/telemetry',
     },
     {
       id: 'INT-CHAPA',

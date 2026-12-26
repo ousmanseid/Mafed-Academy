@@ -3,6 +3,7 @@ import { Errors } from '@mafed/shared';
 import type { AuditLogService } from '../audit/audit-log.service.js';
 import { allocateManualPaymentTx, invoiceOutstandingTx } from './admission-fee.js';
 import { nextReceiptNumber, round2 } from './invoice-builder.js';
+import { emitReceiptIssuedTx } from './receipt-event.js';
 import { applyPaymentOutcomesTx, type PaymentOutcome } from './payment-outcomes.js';
 
 /**
@@ -157,6 +158,15 @@ export async function recordManualInvoicePaymentTx(tx: Tx, audit: AuditLogServic
   await tx.payment.update({ where: { id: payment.id }, data: { status: 'Receipted' } });
   await tx.paymentEvent.create({
     data: { paymentId: payment.id, fromStatus: 'Verified', toStatus: 'Receipted', actorUserId: input.actorUserId, metadataJson: { receiptId: receipt.id, receiptNumber } },
+  });
+  // Same event as an online payment: the worker tells the family, after this transaction and without delaying it.
+  await emitReceiptIssuedTx(tx, {
+    paymentId: payment.id,
+    receiptId: receipt.id,
+    receiptNumber,
+    amountEtb,
+    coveredObligationIds: coveredPeriods.map((c) => c.obligationId),
+    issuedAt: now,
   });
   await audit.log(
     {

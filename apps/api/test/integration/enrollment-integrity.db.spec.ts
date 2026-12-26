@@ -56,6 +56,11 @@ describe.skipIf(!isIsolatedLocalDb)('enrollment integrity on real PostgreSQL (is
     });
   }
 
+  const makeFile = (name: string) =>
+    prisma.documentFile.create({
+      data: { storageKey: `${name}-${randomUUID()}`, originalFilename: `${name}.pdf`, mimeType: 'application/pdf', byteSize: 10, sha256Hex: 'a'.repeat(64), uploadedByUserId: registrarUserId },
+    });
+
   beforeAll(async () => {
     prisma = new PrismaService({ get: (k: string) => (k === 'DATABASE_URL' ? TEST_URL : undefined) } as any);
     await prisma.$connect();
@@ -93,6 +98,118 @@ describe.skipIf(!isIsolatedLocalDb)('enrollment integrity on real PostgreSQL (is
 
   afterAll(async () => {
     await prisma?.$disconnect();
+  });
+
+  it('saves one SMS-only receipt event when Finance verifies an admission payment, and none for a rejection', async () => {
+    const person = await makePerson('Payer');
+    const campaign = await prisma.admissionCampaign.create({
+      data: { academicYearId: curYear.id, name: `C ${tag}`, opensAt: new Date('2026-01-01'), closesAt: new Date('2027-01-01') } as any,
+    });
+    const make = (n: number) =>
+      prisma.application.create({
+        data: {
+          applicationNumber: `A${n}-${tag}`, campaignId: campaign.id, applicantPersonId: person.id, submittedByUserId: registrarUserId,
+          pathway: 'New', targetGradeId: g10.id, studentName: 'Payer Test', status: 'ApprovedByAdmissions',
+          paymentInfoJson: { method: 'telebirr', reference: `REF${n}-${tag}`, requiredAmountEtb: 300, amountEtb: 300 },
+        },
+      });
+    const [paid, refused] = [await make(1), await make(2)];
+    const caller = { userId: registrarUserId, actorCode: ActorCode.ACT_07 };
+    const done = await workflow.verifyAdmissionPayment({ applicationId: paid.id }, caller);
+    await workflow.verifyAdmissionPayment({ applicationId: refused.id, action: 'REJECT', rejectionReason: 'Reference not found' }, caller);
+    const payments = await prisma.payment.findMany({ where: { applicationId: { in: [paid.id, refused.id] } } });
+    const events = await prisma.outboxEvent.findMany({ where: { aggregateId: { in: payments.map((p) => p.id) } } });
+    expect(payments).toHaveLength(2);
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      aggregateId: done.payment.id, eventType: 'payment.allocated_and_receipted', status: 'Pending',
+      payload: { smsOnly: true, amountEtb: 300, receiptNumber: (done as any).receipt.receiptNumber },
+    });
+  });
+
+  it('saves an SMS event with every admission step, and tells applicant and guardian about corrections and the waiting list', async () => {
+    const statusEmail = vi.fn().mockResolvedValue({ sent: true });
+    const guardianNotice = vi.fn().mockResolvedValue({ sent: true });
+    const flow = new EnrollmentWorkflowService(
+      prisma, audit as any, {} as any,
+      { ...mailer, sendStatusUpdateEmail: statusEmail, sendGuardianNotice: guardianNotice, sendApplicationConfirmation: vi.fn().mockResolvedValue({ sent: true }) } as any,
+    );
+    const person = await makePerson('Applicant');
+    const gp = await prisma.person.create({
+      data: {
+        firstName: 'Guard', middleName: '', lastName: tag, gender: 'Female', primaryPhone: '+251911223344',
+        userAccount: { create: { username: `g-${tag}`, email: `g-${tag}@example.test`, passwordHash: 'x', status: 'Active' } },
+      },
+      include: { userAccount: true },
+    });
+    const guardian = await prisma.guardian.create({ data: { personId: gp.id } });
+    const campaign = await prisma.admissionCampaign.create({
+      data: { academicYearId: curYear.id, name: `S ${tag}`, opensAt: new Date('2026-01-01'), closesAt: new Date('2027-01-01'), applicationFeeRequired: false },
+    });
+    const email = `a-${tag}@example.test`;
+    const app = await prisma.application.create({
+      data: {
+        applicationNumber: `S1-${tag}`.toUpperCase(), campaignId: campaign.id, applicantPersonId: person.id, submittedByUserId: registrarUserId,
+        pathway: 'Transfer', targetGradeId: g10.id, gradeLevel: 'Grade 10', studentName: 'Step Test', status: 'Draft', previousSchool: 'Old School',
+        applicantEmail: email, applicantPhone: '+251922334455', guardianId: guardian.id,
+        transferRecords: { create: { previousSchoolName: 'Old School', lastGradeCompleted: 9, transcriptFileId: (await makeFile('T')).id } },
+      },
+    });
+    const officer = { userId: registrarUserId, actorCode: ActorCode.ACT_05 };
+    const act = (body: any, who: any = officer) => flow.updateApplicationWorkflow(app.id, body, who);
+    const news = async () =>
+      (await prisma.outboxEvent.findMany({ where: { aggregateId: app.id }, orderBy: { createdAt: 'asc' } })).map((e) => e.payload as any);
+
+    await flow.finalizeApplicationSubmission(app.applicationNumber, { email });
+    await flow.finalizeApplicationSubmission(app.applicationNumber, { email }); // pressed twice
+    expect((await news()).map((n) => n.admissionNews)).toEqual(['Submitted']);
+
+    // A rejected transfer clearance used to be silent.
+    await act({ action: 'VERIFY_TRANSFER_CLEARANCE', approved: false, reason: 'The stamp is missing' });
+    await vi.waitFor(() => expect(guardianNotice).toHaveBeenCalledTimes(1));
+    expect(statusEmail).toHaveBeenLastCalledWith(expect.objectContaining({ toEmail: email, status: 'Correction Requested', notes: expect.stringContaining('stamp') }));
+    await act({ action: 'REQUEST_CORRECTION', correctionNotes: 'Please upload it again' });
+    await act({ action: 'RESUBMIT', verificationEmail: email }, {});
+    await act({ action: 'REQUEST_CORRECTION', correctionNotes: 'Still not readable' });
+    await act({ action: 'RESUBMIT', verificationEmail: email }, {});
+    await act({ action: 'WAITLIST' });
+    await act({ action: 'REJECT', reason: 'No seats are left' });
+
+    const all = await news();
+    expect(all.map((n) => n.admissionNews)).toEqual(['Submitted', 'NeedsCorrection', 'NeedsCorrection', 'NeedsCorrection', 'WaitingList', 'Rejected']);
+    expect(all.every((n) => n.smsOnly === true && n.applicationId === app.id)).toBe(true);
+    // The same news of one submission shares a round; a resubmission starts a new one.
+    expect(all[1].round).toBe(all[2].round);
+    expect(all[3].round).not.toBe(all[2].round);
+    await vi.waitFor(async () =>
+      expect((await prisma.notification.findMany({ where: { recipientUserId: gp.userAccount!.id } })).map((n) => n.title.replace(/^Application \S+ /, '')).sort()).toEqual(
+        ['needs a correction', 'needs a correction', 'needs a correction', 'on the waiting list', 'rejected'],
+      ),
+    );
+  });
+
+  it('saves an approval event only when the approval itself is saved', async () => {
+    const person = await makePerson('Approved');
+    const campaign = await prisma.admissionCampaign.create({
+      data: { academicYearId: curYear.id, name: `P ${tag}`, opensAt: new Date('2026-01-01'), closesAt: new Date('2027-01-01') },
+    });
+    const file = await makeFile('I');
+    const app = await prisma.application.create({
+      data: {
+        applicationNumber: `P1-${tag}`, campaignId: campaign.id, applicantPersonId: person.id, submittedByUserId: registrarUserId, pathway: 'New',
+        targetGradeId: g10.id, gradeLevel: 'Grade 10', studentName: 'Approve Test', status: 'UnderReview', applicantEmail: `p-${tag}@example.test`,
+        applicationDocuments: { create: { docRequirementCode: 'ID', documentFileId: file.id, verificationStatus: 'Pending' } },
+      },
+    });
+    const flow = new EnrollmentWorkflowService(prisma, audit as any, {} as any, { sendStatusUpdateEmail: vi.fn().mockResolvedValue({}) } as any);
+    const approve = () => flow.updateApplicationWorkflow(app.id, { action: 'APPROVE' }, { userId: registrarUserId, actorCode: ActorCode.ACT_05 });
+    const events = () => prisma.outboxEvent.findMany({ where: { aggregateId: app.id } });
+    await expect(approve()).rejects.toThrow(/verified/);
+    expect(await events()).toHaveLength(0);
+    await prisma.applicationDocument.updateMany({ where: { applicationId: app.id }, data: { verificationStatus: 'Verified' } });
+    const results = await Promise.allSettled([approve(), approve()]); // two officers at once
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    expect((await events()).map((e) => (e.payload as any).admissionNews)).toEqual(['Approved']);
   });
 
   it('plans curriculum courses from the real schema (semester, section, active subject rules)', async () => {

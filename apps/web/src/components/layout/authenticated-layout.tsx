@@ -322,6 +322,7 @@ export const SUPER_ADMIN_NAV_ITEMS: NavItem[] = [
   { label: 'Sign-ins and Locked Accounts', href: '/admin/super/sessions', icon: Monitor, section: 'Platform Operations', allowedActors: [ActorCode.ACT_01] },
   { label: 'Connected Services', href: '/admin/super/integrations', icon: Plug, section: 'Platform Operations', allowedActors: [ActorCode.ACT_01] },
   { label: 'Sent Emails', href: '/admin/super/emails', icon: Megaphone, section: 'Platform Operations', allowedActors: [ActorCode.ACT_01] },
+  { label: 'SMS', href: '/admin/super/sms', icon: MessageSquare, section: 'Platform Operations', allowedActors: [ActorCode.ACT_01] },
 ];
 
 export const TEACHER_NAV_ITEMS: NavItem[] = [

@@ -9,6 +9,8 @@ import { OutboxPollerWorker } from './workers/outbox-poller.worker.js';
 import { NotificationDispatcherWorker } from './workers/notification-dispatcher.worker.js';
 import { AppointmentExpirySweeperWorker } from './workers/appointment-expiry-sweeper.worker.js';
 import { OfferExpirySweeperWorker } from './workers/offer-expiry-sweeper.worker.js';
+import { SmsSenderWorker } from './workers/sms-sender.worker.js';
+import { smsConfigProblems } from './workers/sms-outbox.js';
 
 const SLOW_TICK_MS = Number(process.env.SLOW_JOB_MS || '30000');
 
@@ -33,6 +35,7 @@ export async function bootstrapWorker() {
   const outboxPoller = new OutboxPollerWorker(queueService, prisma, notificationDispatcher);
   const appointmentSweeper = new AppointmentExpirySweeperWorker(queueService, prisma);
   const offerSweeper = new OfferExpirySweeperWorker(queueService, prisma);
+  const smsSender = new SmsSenderWorker(prisma);
 
   await queueService.start();
   console.log(
@@ -42,6 +45,7 @@ export async function bootstrapWorker() {
   // Guard overlapping interval runs cleanly
   let pollingBusy = false;
   let sweepBusy = false;
+  let smsBusy = false;
 
   const outboxIntervalMs = Number(process.env.OUTBOX_POLL_INTERVAL_MS || '10000');
   const sweepIntervalMs = Number(process.env.SWEEP_INTERVAL_MS || '300000');
@@ -60,6 +64,7 @@ export async function bootstrapWorker() {
             lastBatchFailed: lastFailed,
             deadLetterJobs: queueService.getDeadLetterJobs().length,
             smtpConfigured: Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS),
+            sms: { problems: smsConfigProblems(), senderId: process.env.SMS_SENDER_ID?.trim() || null },
           },
           category: 'EmailSync',
         },
@@ -73,6 +78,7 @@ export async function bootstrapWorker() {
             lastBatchFailed: lastFailed,
             deadLetterJobs: queueService.getDeadLetterJobs().length,
             smtpConfigured: Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS),
+            sms: { problems: smsConfigProblems(), senderId: process.env.SMS_SENDER_ID?.trim() || null },
           },
           category: 'EmailSync',
         },
@@ -128,11 +134,36 @@ export async function bootstrapWorker() {
     }
   };
 
+  // A tick of its own: a slow SMS provider never holds up email and in-app notices.
+  const runSmsTick = async () => {
+    if (!prisma || smsBusy) return;
+    smsBusy = true;
+    const startedAt = Date.now();
+    let ok = false;
+    try {
+      const res = await smsSender.sendDue();
+      if (res.accepted + res.retrying + res.failed + res.unknown > 0) {
+        console.log(
+          `[MAFED Worker] SMS accepted=${res.accepted} retrying=${res.retrying} failed=${res.failed} unknown=${res.unknown}`,
+        );
+      }
+      ok = true;
+    } catch (err: any) {
+      console.error(`[MAFED Worker] SMS tick failed: ${err?.code || err?.name || 'error'}`);
+    } finally {
+      reportTickDuration('sms-send', startedAt, ok);
+      smsBusy = false;
+    }
+  };
+
   void runOutboxTick();
   void runSweeps();
+  void runSmsTick();
 
   const outboxTimer = setInterval(runOutboxTick, outboxIntervalMs);
   const sweepTimer = setInterval(runSweeps, sweepIntervalMs);
+  const smsTimer = setInterval(runSmsTick, outboxIntervalMs);
+  smsTimer.unref();
   outboxTimer.unref();
   sweepTimer.unref();
 
@@ -140,8 +171,9 @@ export async function bootstrapWorker() {
     console.log(`[MAFED Worker] Received ${signal}. Shutting down background workers gracefully...`);
     clearInterval(outboxTimer);
     clearInterval(sweepTimer);
+    clearInterval(smsTimer);
     const deadline = Date.now() + 5_000;
-    while ((pollingBusy || sweepBusy) && Date.now() < deadline) {
+    while ((pollingBusy || sweepBusy || smsBusy) && Date.now() < deadline) {
       await new Promise((r) => setTimeout(r, 100));
     }
     notificationDispatcher.close();

@@ -114,7 +114,9 @@ function makeServiceWithApp(overrides: Record<string, any> = {}, txOverrides: Re
         currentApp.statusHistory = [...(currentApp.statusHistory || []), created];
         return created;
       }),
+      findFirst: vi.fn(async () => null),
     },
+    outboxEvent: { create: vi.fn() },
     invoice: {
       findFirst: vi.fn(async () => null),
       create: vi.fn(async () => ({ id: 'inv-reg-1' })),

@@ -11,6 +11,7 @@ import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { FeeReminderCard } from '@/components/finance/fee-reminder-card';
 import {
   billingGet, billingShow, billingReference,
   billingPost,
@@ -681,6 +682,8 @@ export default function StudentInvoicesPage() {
           ))}
         </div>
       )}
+
+      <FeeReminderCard />
 
       {yearId && <AssignFees yearId={yearId} onDone={(text) => { setMsg({ tone: 'ok', text }); void load(); }} />}
 

@@ -71,6 +71,7 @@ model UserAccount {
   activationTokens        ActivationToken[]
   kelemeConversations     KelemeConversation[]
   notificationPreferences NotificationPreference[]
+  smsMessages             SmsMessage[]
 
   @@index([email])
   @@index([status, createdAt])
@@ -812,8 +813,8 @@ model ApplicationDocument {
   verificationStatus String   @default("Pending") @map("verification_status") @db.VarChar(30) // Pending, Verified, Rejected
   createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz
 
-  application           Application            @relation(fields: [applicationId], references: [id], onDelete: Cascade)
-  documentFile          DocumentFile           @relation(fields: [documentFileId], references: [id], onDelete: Restrict)
+  application           Application              @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  documentFile          DocumentFile             @relation(fields: [documentFileId], references: [id], onDelete: Restrict)
   documentVerifications DocumentVerification[]
   authentications       DocumentAuthentication[]
 
@@ -1972,6 +1973,8 @@ model NotificationPreference {
   category  String   @db.VarChar(40) // Academic, Attendance, Finance, Announcement
   inApp     Boolean  @default(true) @map("in_app")
   email     Boolean  @default(true)
+  /// Null: never chosen, so the guardian's preferred channel decides.
+  sms       Boolean?
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
@@ -1979,6 +1982,37 @@ model NotificationPreference {
 
   @@unique([userId, category])
   @@map("notification_preference")
+}
+
+/// One SMS to one number. The unique key makes a second copy of the same message impossible.
+/// Accepted: the provider took it. Delivered: the provider confirmed it. Unknown: it may have gone out, never resent.
+model SmsMessage {
+  id                String    @id @default(uuid()) @db.Uuid
+  dedupeKey         String    @unique @map("dedupe_key") @db.VarChar(200)
+  sourceEventId     String?   @map("source_event_id") @db.Uuid
+  category          String    @db.VarChar(40)
+  template          String    @db.VarChar(60)
+  recipientUserId   String?   @map("recipient_user_id") @db.Uuid
+  phone             String    @db.VarChar(20)
+  body              String    @db.Text
+  status            String    @default("Pending") @db.VarChar(20) // Pending, Sending, Accepted, Delivered, Failed, Unknown, Expired
+  attempts          Int       @default(0)
+  nextAttemptAt     DateTime  @default(now()) @map("next_attempt_at") @db.Timestamptz
+  expiresAt         DateTime  @map("expires_at") @db.Timestamptz
+  claimedAt         DateTime? @map("claimed_at") @db.Timestamptz
+  providerMessageId String?   @map("provider_message_id") @db.VarChar(120)
+  lastError         String?   @map("last_error") @db.VarChar(300)
+  acceptedAt        DateTime? @map("accepted_at") @db.Timestamptz
+  deliveredAt       DateTime? @map("delivered_at") @db.Timestamptz
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  recipient UserAccount? @relation(fields: [recipientUserId], references: [id], onDelete: SetNull)
+
+  @@index([status, nextAttemptAt])
+  @@index([createdAt(sort: Desc)])
+  @@index([recipientUserId])
+  @@map("sms_message")
 }
 
 model Conversation {
