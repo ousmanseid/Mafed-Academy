@@ -76,6 +76,7 @@ describe('Student Lifecycle Integration Suite (WF-03, WF-04, WF-18, IC-01, IC-07
           returningCase: { update: vi.fn() },
           curriculum: { findMany: vi.fn().mockResolvedValue([{ subjectId: 'sub_phys', semester: 'Both', maxMarks: 100 }]) },
           subject: { findMany: vi.fn().mockResolvedValue([]) },
+          outboxEvent: { createMany: vi.fn() },
           studentCourseRegistration: {
             createMany: vi.fn().mockResolvedValue({ count: 2 }),
             updateMany: vi.fn().mockResolvedValue({ count: 0 }),

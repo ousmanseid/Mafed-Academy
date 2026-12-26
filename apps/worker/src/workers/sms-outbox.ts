@@ -7,6 +7,8 @@
 
 import { normalizeEthiopianPhone } from '@mafed/shared';
 import type { WorkerDbClient } from '../db/prisma.js';
+import { announcementSmsRecipients } from './announcement-news.js';
+import { studentNewsRecipients } from './student-news.js';
 
 /** The Super Admin's on/off switch in system_config. A missing row means off. */
 export const SMS_SWITCH_KEY = 'sms.enabled';
@@ -63,23 +65,25 @@ export interface SmsRecipient {
 export interface SmsDraft {
   /** Identifies the message without the number, e.g. `receipt:<payment id>`. */
   key: string;
-  category: 'Attendance' | 'Finance' | 'Announcement';
+  category: 'Academic' | 'Attendance' | 'Finance' | 'Announcement';
   template: string;
   body: string;
   expiresAt: Date;
   /** Not sent before this time. Default: at once. */
   sendAfter?: Date;
   sourceEventId?: string;
+  /** An emergency: also to guardians who did not choose SMS. */
+  everyone?: boolean;
 }
 
 /** The reason on an Expired row that was stopped because its message was no longer true or no longer wanted. */
 export const NO_LONGER_APPLIES = 'NO_LONGER_APPLIES';
 
 /** Each usable number once, for the recipients who want this kind of message by SMS. */
-async function wantedNumbers(prisma: WorkerDbClient, category: string, recipients: SmsRecipient[]): Promise<Map<string, SmsRecipient>> {
+export async function wantedNumbers(prisma: WorkerDbClient, category: string, recipients: SmsRecipient[], everyone = false): Promise<Map<string, SmsRecipient>> {
   const guardianIds = recipients.flatMap((r) => (r.kind === 'guardian' && r.userId ? [r.userId] : []));
   const rows =
-    guardianIds.length > 0 && prisma.notificationPreference
+    guardianIds.length > 0 && !everyone && prisma.notificationPreference
       ? await prisma.notificationPreference.findMany({
           where: { userId: { in: guardianIds }, category },
           select: { userId: true, sms: true },
@@ -89,7 +93,7 @@ async function wantedNumbers(prisma: WorkerDbClient, category: string, recipient
 
   const byPhone = new Map<string, SmsRecipient>();
   for (const r of recipients) {
-    const wants = r.kind === 'applicant' || ((r.userId ? choice.get(r.userId) : null) ?? r.preferredChannel === 'SMS');
+    const wants = everyone || r.kind === 'applicant' || ((r.userId ? choice.get(r.userId) : null) ?? r.preferredChannel === 'SMS');
     if (!wants) continue;
     const phone = normalizeEthiopianPhone(r.phone);
     if (!phone || isPlaceholderPhone(phone) || byPhone.has(phone)) continue;
@@ -102,7 +106,7 @@ async function wantedNumbers(prisma: WorkerDbClient, category: string, recipient
 export async function enqueueSms(prisma: WorkerDbClient, draft: SmsDraft, recipients: SmsRecipient[]): Promise<number> {
   if (draft.expiresAt.getTime() <= Date.now()) return 0;
 
-  const byPhone = await wantedNumbers(prisma, draft.category, recipients);
+  const byPhone = await wantedNumbers(prisma, draft.category, recipients, draft.everyone);
   if (byPhone.size === 0) return 0;
 
   const keyOf = (phone: string) => `${draft.key}:${phone}`.slice(0, 200);
@@ -129,9 +133,9 @@ export async function enqueueSms(prisma: WorkerDbClient, draft: SmsDraft, recipi
   return count + revived.count;
 }
 
-const hoursFromNow = (hours: number) => new Date(Date.now() + hours * 3_600_000);
+export const hoursFromNow = (hours: number) => new Date(Date.now() + hours * 3_600_000);
 
-const guardianLinkSelect = {
+export const guardianLinkSelect = {
   guardian: {
     select: {
       preferredChannel: true,
@@ -140,7 +144,7 @@ const guardianLinkSelect = {
   },
 };
 
-function guardianRecipients(links: any[] | undefined): SmsRecipient[] {
+export function guardianRecipients(links: any[] | undefined): SmsRecipient[] {
   return (links ?? []).map((l) => ({
     kind: 'guardian',
     phone: l.guardian?.person?.primaryPhone,
@@ -149,7 +153,7 @@ function guardianRecipients(links: any[] | undefined): SmsRecipient[] {
   }));
 }
 
-const personName = (p?: { firstName?: string | null; lastName?: string | null } | null) =>
+export const personName = (p?: { firstName?: string | null; lastName?: string | null } | null) =>
   [p?.firstName, p?.lastName].filter(Boolean).join(' ');
 
 /** Payment states that mean the school has the money. Any other state sends nothing. */
@@ -411,9 +415,10 @@ export async function enqueueAdmissionSms(
  * who may and wants to get it? A refund, a paid fee, a corrected absence, a removed link, a changed choice or a new admission
  * decision stops it.
  */
-export async function stillApplies(prisma: WorkerDbClient, row: { dedupeKey: string; category: string; phone: string }): Promise<boolean> {
-  const [kind, first = '', second = ''] = row.dedupeKey.split(':');
+export async function stillApplies(prisma: WorkerDbClient, row: { dedupeKey: string; category: string; phone: string; recipientUserId?: string | null }): Promise<boolean> {
+  const [kind, first = '', second = '', third = ''] = row.dedupeKey.split(':');
   let recipients: SmsRecipient[];
+  let everyone = false;
   if (kind === 'receipt') recipients = (await receiptAudience(prisma, first))?.recipients ?? [];
   else if (kind === 'absence') {
     const absent = await absentWithoutExcuse(prisma, first, { studentId: second });
@@ -424,6 +429,10 @@ export async function stillApplies(prisma: WorkerDbClient, row: { dedupeKey: str
   } else if (kind === 'fee-reminder') {
     const unpaid = await prisma.monthlyObligation?.findMany({ where: { id: first, ...stillUnpaid }, select: { id: true } });
     recipients = unpaid?.length ? await feeGuardians(prisma, second) : [];
+  } else if (kind === 'student') {
+    recipients = await studentNewsRecipients(prisma, first, second, third);
+  } else if (kind === 'announcement') {
+    ({ recipients, everyone } = await announcementSmsRecipients(prisma, first, row.recipientUserId));
   } else return true;
-  return (await wantedNumbers(prisma, row.category, recipients)).has(row.phone);
+  return (await wantedNumbers(prisma, row.category, recipients, everyone)).has(row.phone);
 }

@@ -1,3 +1,4 @@
+import { emitStudentNewsTx } from '../events/student-news-event.js';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
@@ -147,6 +148,8 @@ export class SectionPlacementService {
             assignedByUserId,
           )
         : 0;
+
+      await emitStudentNewsTx(tx, [{ news: 'SectionAssigned', studentEnrollmentId: enrollment.id, sectionId, sectionName: section.name }]);
 
       // Write Audit Log (SC-21)
       await this.audit.log(

@@ -45,6 +45,7 @@ describe('MarksAuditAdjustmentService (MOD-08, WF-16, BR-020, PR-05, IC-06, TC-0
         }),
         create: vi.fn().mockImplementation((args) => ({ id: 'res-new', ...args.data })),
       },
+      outboxEvent: { createMany: vi.fn() },
       correctionRequest: {
         findUnique: vi.fn(),
         create: vi.fn().mockImplementation((args) => ({ id: 'req-1', ...args.data })),

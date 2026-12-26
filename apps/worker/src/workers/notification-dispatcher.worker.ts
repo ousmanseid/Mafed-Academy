@@ -111,6 +111,17 @@ export class NotificationDispatcherWorker {
     return Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
   }
 
+  /** What the person switched off for this kind of message. A failed look-up never holds a message back. */
+  private async switchedOff(dto: DispatchNotificationDto): Promise<{ inApp: boolean; email: boolean }> {
+    const category = dto.category || 'Announcement';
+    if (!dto.recipientUserId || category === 'Security' || !this.prisma?.notificationPreference?.findMany) return { inApp: false, email: false };
+    const [row] = await this.prisma.notificationPreference
+      .findMany({ where: { userId: dto.recipientUserId, category }, select: { userId: true, inApp: true, email: true }, take: 1 })
+      .catch(() => []);
+    // Official receipts are always emailed: the preferences page says so.
+    return { inApp: row?.inApp === false, email: row?.email === false && dto.type !== 'PAYMENT_RECEIPT' };
+  }
+
   /**
    * Main dispatch routine
    */
@@ -122,9 +133,13 @@ export class NotificationDispatcherWorker {
 
     const isUnitTestWithoutDb = !this.prisma && Boolean(process.env.VITEST);
 
+    const optedOut = await this.switchedOff(dto);
+
     // 1. Persisted In-App Notification in PostgreSQL when recipientUserId & DB exist
     if (dto.recipientUserId) {
-      if (this.prisma && !dto.notificationId) {
+      if (this.prisma && !dto.notificationId && optedOut.inApp) {
+        // The person switched in-app notices of this kind off.
+      } else if (this.prisma && !dto.notificationId) {
         const created = await this.prisma.notification.create({
           data: {
             recipientUserId: dto.recipientUserId,
@@ -160,32 +175,17 @@ export class NotificationDispatcherWorker {
 
     // 2. Dispatch Email (INT-01)
     if (dto.recipientEmail && isValidEmailFormat(dto.recipientEmail)) {
-      const cat = dto.category || 'Announcement';
-      const optionalCategories = new Set(['Academic', 'Attendance', 'Finance', 'Announcement']);
-      if (
-        this.prisma?.notificationPreference?.findMany &&
-        dto.recipientUserId &&
-        optionalCategories.has(cat)
-      ) {
-        const optedOut = await this.prisma.notificationPreference
-          .findMany({
-            where: { userId: dto.recipientUserId, category: cat, email: false },
-            select: { userId: true },
-            take: 1,
-          })
-          .catch(() => []);
-        if (optedOut.length > 0) {
-          emailSent = true;
-          emailDetail = 'SUPPRESSED_BY_PREFERENCE';
-          this.dispatchedLogs.push({
-            notificationId,
-            emailSent: false,
-            inAppCreated,
-            emailDetail,
-            status: inAppCreated ? 'PARTIAL' : 'FAILED',
-          });
-          return this.dispatchedLogs[this.dispatchedLogs.length - 1]!;
-        }
+      if (optedOut.email) {
+        emailSent = true;
+        emailDetail = 'SUPPRESSED_BY_PREFERENCE';
+        this.dispatchedLogs.push({
+          notificationId,
+          emailSent: false,
+          inAppCreated,
+          emailDetail,
+          status: inAppCreated ? 'PARTIAL' : 'FAILED',
+        });
+        return this.dispatchedLogs[this.dispatchedLogs.length - 1]!;
       }
       const fromEmail = process.env.SMTP_FROM_EMAIL?.trim() || process.env.SMTP_USER?.trim() || '';
       const replyToRaw = process.env.SMTP_REPLY_TO?.trim() || '';

@@ -670,6 +670,7 @@ function createProgressionTestHarness() {
         return { count };
       }),
     },
+    outboxEvent: { createMany: vi.fn() },
     registrationAudit: {
       create: vi.fn(async ({ data }: any) => {
         state.audits.push(data);

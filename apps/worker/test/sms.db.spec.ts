@@ -393,6 +393,269 @@ describe.skipIf(!TEST_URL)('SMS from event to provider', () => {
     expect(email.sent).toBe(emails);
   });
 
+  describe('news about a student', () => {
+    const enroll = (studentId: string, data: any = {}) =>
+      db.studentEnrollment.create({ data: { studentId, academicYearId: year, gradeId: grade, status: 'Active', enrolledAt: new Date(), ...data } });
+    const news = (enrollmentId: string, payload: any) => event('student.news', 'StudentEnrollment', enrollmentId, payload);
+    const link = (studentId: string, data: any) => db.parentStudentLink.updateMany({ where: { studentId }, data });
+    const send = async (id: string) => {
+      received.length = 0;
+      await process1(id);
+      await new SmsSenderWorker(db).sendDue();
+      return received.map((m) => ({ to: m.to, text: m.text as string }));
+    };
+    const promoted = { news: 'Promoted', gradeName: 'Grade 10', yearName: '2071/2072' };
+
+    it('tells the right guardian about a promotion once, by SMS and email', async () => {
+      const [f, other] = [await family(), await family()];
+      const [e] = [await enroll(f.studentId), await enroll(other.studentId)];
+      const id = await news(e.id, promoted);
+      expect(await send(id)).toEqual([{ to: f.phone, text: 'Mafed Academy: Hana Sms is promoted to Grade 10 for 2071/2072.' }]);
+      expect(email.last).toMatchObject({ category: 'Academic', recipientUserId: f.userId, title: 'Promoted to the Next Grade' });
+      expect(email.last.dedupeKey.length).toBeLessThanOrEqual(80);
+      expect(await send(id)).toHaveLength(0);
+      expect(await messages(other.phone)).toHaveLength(0);
+      expect(await messages(f.studentPhone)).toHaveLength(0);
+    });
+
+    it('sends no SMS without permission, choice or a link, and none for something that is no longer true', async () => {
+      const cases: Array<(f: any) => Promise<unknown>> = [
+        (f) => link(f.studentId, { academicAccess: false }),
+        (f) => link(f.studentId, { notificationAccess: false }),
+        (f) => link(f.studentId, { isActive: false }),
+        (f) => link(f.studentId, { verificationStatus: 'Pending', academicAccess: false, financialAccess: false, notificationAccess: false }),
+        (f) => db.notificationPreference.create({ data: { userId: f.userId, category: 'Academic', sms: false } }),
+        (f) => db.studentEnrollment.updateMany({ where: { studentId: f.studentId }, data: { status: 'Withdrawn' } }),
+      ];
+      for (const change of cases) {
+        const f = await family();
+        const e = await enroll(f.studentId);
+        await change(f);
+        await process1(await news(e.id, promoted));
+        expect(await messages(f.phone)).toHaveLength(0);
+        // The same change after the SMS was queued stops it too.
+        const g = await family();
+        const e2 = await enroll(g.studentId);
+        await process1(await news(e2.id, promoted));
+        expect(await messages(g.phone)).toHaveLength(1);
+        await change(g);
+        received.length = 0;
+        await new SmsSenderWorker(db).sendDue();
+        expect(received).toHaveLength(0);
+      }
+    });
+
+    it('sends only the SMS when the API emails, and tells an applicant on the application number', async () => {
+      const f = await family({ channel: 'Email' });
+      const e = await enroll(f.studentId);
+      const phone = newPhone();
+      const p = await person('Applicant', phone);
+      const campaign = await db.admissionCampaign.create({ data: { academicYearId: year, name: `N${randomUUID().slice(0, 6)}`, opensAt: new Date(), closesAt: new Date('2072-01-01') } });
+      const app = await db.application.create({
+        data: { applicationNumber: `APP-${randomUUID().slice(0, 8)}`, campaignId: campaign.id, applicantPersonId: p.id, submittedByUserId: actor, pathway: 'New', targetGradeId: grade, status: 'Enrolled', applicantPhone: phone, applicantEmail: 'x@example.test' },
+      });
+      const sent = await send(await news(e.id, { news: 'Registered', gradeName: 'Grade 10', yearName: '2071/2072', applicationId: app.id, smsOnly: true }));
+      expect(sent).toEqual([{ to: phone, text: 'Mafed Academy: Hana Sms is registered in Grade 10 for 2071/2072.' }]);
+      expect(email.sent).toBe(0);
+    });
+
+    it('emails a new section without an SMS, and repeating and supplementary news within 160 characters', async () => {
+      const f = await family();
+      const section = await db.section.create({ data: { academicYearId: year, gradeId: grade, name: `A${randomUUID().slice(0, 5)}`, capacity: 40 } });
+      const e = await enroll(f.studentId, { sectionId: section.id });
+      expect(await send(await news(e.id, { news: 'SectionAssigned', sectionId: section.id, sectionName: 'Section A' }))).toHaveLength(0);
+      expect(email.last.message).toContain('is now in section A.');
+      const before = email.sent;
+      await process1(await news(e.id, { news: 'SectionAssigned', sectionId: randomUUID(), sectionName: 'B' })); // moved again since
+      expect(email.sent).toBe(before);
+
+      expect((await send(await news(e.id, { news: 'Repeating', gradeName: 'Grade 10', yearName: '2071/2072' })))[0]!.text).toContain('will repeat Grade 10');
+      const subject = await db.subject.findFirst({ select: { id: true, departmentId: true } }) ?? (await db.subject.create({
+        data: { code: `X${randomUUID().slice(0, 6)}`, name: 'Mathematics', department: { create: { code: `D${randomUUID().slice(0, 6)}`, name: `D ${randomUUID().slice(0, 6)}` } } },
+      }));
+      const decision = await db.annualAcademicDecision.create({ data: { studentEnrollmentId: e.id, studentId: f.studentId, academicYearId: year, gradeId: grade, decisionOutcome: 'Fail', status: 'SupplementaryEligible' } });
+      const record = await db.supplementaryExamRecord.create({
+        data: { annualDecisionId: decision.id, studentEnrollmentId: e.id, studentId: f.studentId, academicYearId: year, gradeId: grade, subjectId: subject.id, status: 'Scheduled', originalAnnualAverage: 40, authorizedByUserId: actor },
+      });
+      const exam = { news: 'SupplementaryExam', recordId: record.id, subjects: ['Mathematics', 'Information Technology'], examDate: '2072-07-20' };
+      expect((await send(await news(e.id, exam)))[0]!.text).toBe('Mafed Academy: Hana Sms may take a supplementary exam in Mathematics and Information Technology, on 2072-07-20.');
+      await db.supplementaryExamRecord.update({ where: { id: record.id }, data: { status: 'Cancelled' } });
+      const g = email.sent;
+      await process1(await news(e.id, exam));
+      expect(email.sent).toBe(g);
+      const [result] = await send(await news(e.id, { news: 'SupplementaryResult', recordId: record.id }));
+      expect(result!.text).not.toMatch(/pass|fail|\d/i);
+      for (const m of await messages(f.phone)) expect(m.body.length).toBeLessThanOrEqual(160);
+    });
+
+    it('texts each family once when results are published, and only the corrected student after a correction', async () => {
+      const [a, b, byEmail] = [await family(), await family(), await family({ channel: 'Email' })];
+      const enrollments = await Promise.all([a, b, byEmail].map((f) => enroll(f.studentId)));
+      const department = await db.department.create({ data: { code: `R${randomUUID().slice(0, 6)}`, name: `R ${randomUUID().slice(0, 6)}` } });
+      const subject = await db.subject.create({ data: { code: `R${randomUUID().slice(0, 6)}`, name: 'Physics', departmentId: department.id } });
+      const term = await db.term.create({ data: { academicYearId: year, name: 'Semester 1', sequenceNo: 1, startDate: new Date('2071-09-01'), endDate: new Date('2072-02-01') } });
+      const exam = await db.examination.create({ data: { academicYearId: year, termId: term.id, gradeId: grade, name: 'Final Exam', examWindowStart: new Date('2072-01-10'), examWindowEnd: new Date('2072-01-20'), status: 'Closed' } });
+      const publish = async (versionNo: number, extra: any = {}) => {
+        const pub = await db.resultPublication.create({ data: { examinationId: exam.id, gradeId: grade, versionNo, publishedByUserId: actor } });
+        await db.publishedResult.createMany({ data: enrollments.map((e) => ({ resultPublicationId: pub.id, studentEnrollmentId: e.id, subjectId: subject.id, finalScore: 61 })) });
+        return event('results.published', 'ResultPublication', pub.id, { resultPublicationId: pub.id, examinationId: exam.id, examinationName: exam.name, versionNo, ...extra });
+      };
+      const sent = await send(await publish(1));
+      expect(sent.map((m) => m.to).sort()).toEqual([a.phone, b.phone].sort());
+      expect(sent[0]!.text).toBe('Mafed Academy: The Final Exam results of Hana Sms are ready. Please see the Parent Portal.');
+      expect(email.sent).toBe(0); // the API sends these emails
+      expect(await send(await publish(2))).toHaveLength(0); // another subject of the same examination
+      const correctionRequestId = randomUUID();
+      expect(await send(await publish(3, { correctionRequestId }))).toHaveLength(0);
+      const corrected = await send(await news(enrollments[0]!.id, { news: 'ResultsCorrected', correctionRequestId, examinationName: exam.name }));
+      expect(corrected.map((m) => m.to)).toEqual([a.phone]);
+      expect(corrected[0]!.text).toContain('were corrected');
+    });
+
+    it('keeps email and SMS apart: a failed email does not repeat the SMS', async () => {
+      const f = await family();
+      const id = await news((await enroll(f.studentId)).id, promoted);
+      email.ok = false;
+      for (let i = 0; i < 3; i++) {
+        await expect(process1(id)).rejects.toThrow();
+        await new SmsSenderWorker(db).sendDue();
+      }
+      expect(received).toHaveLength(1);
+    });
+  });
+
+  describe('announcements and meetings', () => {
+    const enroll = (studentId: string, gradeId = grade) =>
+      db.studentEnrollment.create({ data: { studentId, academicYearId: year, gradeId, status: 'Active', enrolledAt: new Date() } });
+    const announce = async (audienceScope: string, audienceFilterJson: any = undefined) => {
+      const a = await db.announcement.create({ data: { title: `Notice ${randomUUID().slice(0, 8)}`, bodySanitized: 'x', audienceScope, audienceFilterJson, status: 'Published', publishedAt: new Date() } });
+      return { id: a.id as string, title: a.title as string, eventId: await event('announcement.published', 'Announcement', a.id, { announcementId: a.id, title: a.title, audienceScope }) };
+    };
+    const told = (id: string) => db.outboxEvent.findMany({ where: { eventType: 'announcement.recipient', aggregateId: id }, orderBy: { availableAt: 'asc' } });
+    const toldUsers = async (id: string) => (await told(id)).map((e: any) => e.payload.userId);
+    /** Grade 11, without the students of earlier tests. */
+    const newGrade = async () => {
+      const own = (await db.grade.findFirst({ where: { gradeNumber: 11 } })) ?? (await db.grade.create({ data: { name: 'Grade 11', gradeNumber: 11 } }));
+      await db.studentEnrollment.updateMany({ where: { gradeId: own.id }, data: { status: 'Completed' } });
+      return own.id as string;
+    };
+
+    it('tells only the families of the grade, or only staff, and nobody when the audience is unknown', async () => {
+      const own = await newGrade();
+      const [inside, outside, removed] = [await family(), await family(), await family()];
+      await enroll(inside.studentId, own);
+      await enroll(outside.studentId);
+      await enroll(removed.studentId, own);
+      await db.parentStudentLink.updateMany({ where: { studentId: removed.studentId }, data: { isActive: false } });
+      const toGrade = await announce('Grade', { gradeId: own });
+      await process1(toGrade.eventId);
+      expect(await toldUsers(toGrade.id)).toEqual([inside.userId]);
+
+      const role = (await db.role.findUnique({ where: { code: 'ACT-08' } })) ?? (await db.role.create({ data: { code: 'ACT-08', name: 'Teacher' } }));
+      const teacher = (await person('Teacher', newPhone(), true)).userAccount.id;
+      await db.userRole.create({ data: { userId: teacher, roleId: role.id } });
+      const toStaff = await announce('Role', { roleCodes: ['ACT-08'] });
+      await process1(toStaff.eventId);
+      expect(await toldUsers(toStaff.id)).toContain(teacher);
+      expect(await toldUsers(toStaff.id)).not.toContain(inside.userId);
+
+      for (const unknown of [await announce('Grade'), await announce('Role')]) {
+        await process1(unknown.eventId);
+        expect(await told(unknown.id)).toHaveLength(0);
+      }
+      expect(received).toHaveLength(0);
+    });
+
+    it('reaches more than 100 people, in steps, and tells each one on their own', async () => {
+      const own = await newGrade();
+      const f = await family();
+      await enroll(f.studentId, own);
+      const studentPeople = await Promise.all(Array.from({ length: 120 }, () => person('Many', newPhone(), true)));
+      const students = await Promise.all(studentPeople.map((p) => db.student.create({ data: { personId: p.id, studentCode: `M/${randomUUID().slice(0, 10)}`, enrolledByUserId: actor } })));
+      await db.studentEnrollment.createMany({ data: students.map((s: any) => ({ studentId: s.id, academicYearId: year, gradeId: own, status: 'Active', enrolledAt: new Date() })) });
+      const a = await announce('Grade', { gradeId: own });
+      await process1(a.eventId);
+      const events = await told(a.id);
+      expect(new Set(events.map((e: any) => e.payload.userId)).size).toBe(121);
+      expect(events.at(-1).availableAt.getTime() - events[0].availableAt.getTime()).toBe(4 * 30_000);
+
+      await process1(events[0].id);
+      expect(email.last).toMatchObject({ recipientUserId: events[0].payload.userId, category: 'Announcement', title: a.title });
+      const sent = email.sent;
+      await db.announcement.update({ where: { id: a.id }, data: { status: 'Withdrawn' } });
+      await process1(events[1].id);
+      expect(email.sent).toBe(sent);
+      await db.outboxEvent.deleteMany({ where: { aggregateId: a.id } });
+    });
+
+    it('texts only guardians who chose SMS, and in an emergency every guardian, first', async () => {
+      const own = await newGrade();
+      const [chose, didNot, refused, noNotices] = [await family(), await family({ channel: 'Email' }), await family(), await family({ notify: false })];
+      for (const f of [chose, didNot, refused, noNotices]) await enroll(f.studentId, own);
+      await db.notificationPreference.create({ data: { userId: refused.userId, category: 'Announcement', sms: false } });
+      const to = async (a: { eventId: string }) => {
+        received.length = 0;
+        await process1(a.eventId);
+        await process1(a.eventId); // the same event again
+        await new SmsSenderWorker(db).sendDue();
+        return received.map((m) => m.to);
+      };
+      expect(await to(await announce('Grade', { gradeId: own }))).toEqual([]); // no SMS was asked for
+      expect(await to(await announce('Grade', { gradeId: own, sms: { mode: 'Chosen', text: 'Sports day is on Friday.' } }))).toEqual([chose.phone]);
+      expect(received[0].text).toBe('Mafed Academy: Sports day is on Friday.');
+
+      const waiting = await family();
+      await process1(await receipt(waiting.studentId));
+      const all = await to(await announce('Grade', { gradeId: own, sms: { mode: 'Emergency', text: 'The school is closed today.' } }));
+      expect(all.slice(0, 3).sort()).toEqual([chose.phone, didNot.phone, refused.phone].sort());
+      expect(all[3]).toBe(waiting.phone);
+      expect(all).toHaveLength(4);
+    });
+
+    it('does not send an SMS of an announcement that was withdrawn, or to a link that was removed', async () => {
+      for (const stop of [
+        (a: any) => db.announcement.update({ where: { id: a.id }, data: { status: 'Withdrawn' } }),
+        (_a: any, f: any) => db.parentStudentLink.updateMany({ where: { studentId: f.studentId }, data: { isActive: false } }),
+      ]) {
+        const own = await newGrade();
+        const f = await family();
+        await enroll(f.studentId, own);
+        const a = await announce('Grade', { gradeId: own, sms: { mode: 'Emergency', text: 'The school is closed today.' } });
+        await process1(a.eventId);
+        expect(await messages(f.phone)).toHaveLength(1);
+        await stop(a, f);
+        await new SmsSenderWorker(db).sendDue();
+        expect(received).toHaveLength(0);
+      }
+    });
+
+    it('invites the guardian to a meeting, tells them when it is cancelled, and nobody else', async () => {
+      const [f, other] = [await family(), await family()];
+      await db.parentStudentLink.updateMany({ where: { studentId: f.studentId }, data: { academicAccess: false } });
+      const e = await enroll(f.studentId);
+      await enroll(other.studentId);
+      const at = new Date('2071-01-05T07:00:00Z'); // 10:00 in Addis Ababa
+      const meeting = await db.meetingRequest.create({ data: { requesterUserId: f.userId, staffUserId: actor, studentId: f.studentId, proposedSlot: at, status: 'Accepted' } });
+      const news = (kind: string, id = meeting.id) => event('student.news', 'StudentEnrollment', e.id, { news: kind, meetingId: id, at: at.toISOString() });
+      const send = async (id: string) => {
+        received.length = 0;
+        await process1(id);
+        await new SmsSenderWorker(db).sendDue();
+        return received.map((m) => ({ to: m.to, text: m.text }));
+      };
+      expect(await send(await news('MeetingCancelled'))).toEqual([]); // it is not cancelled
+      const invited = await news('MeetingScheduled');
+      expect(await send(invited)).toEqual([{ to: f.phone, text: 'Mafed Academy: You are invited to a meeting at the school about Hana Sms on 5 Jan 2071, 10:00.' }]);
+      expect(await send(invited)).toEqual([]);
+      expect(email.last).toMatchObject({ recipientUserId: f.userId, category: 'Announcement' });
+      await db.meetingRequest.update({ where: { id: meeting.id }, data: { status: 'Declined' } });
+      expect((await send(await news('MeetingCancelled')))[0]!.text).toContain('on 5 Jan 2071, 10:00 is cancelled');
+      expect(await messages(other.phone)).toHaveLength(0);
+      const past = await db.meetingRequest.create({ data: { requesterUserId: f.userId, staffUserId: actor, studentId: f.studentId, proposedSlot: new Date('2020-01-01'), status: 'Accepted' } });
+      expect(await send(await news('MeetingScheduled', past.id))).toEqual([]);
+    });
+  });
+
   it('stops at once when switched off, with messages waiting', async () => {
     const f = await family();
     await process1(await receipt(f.studentId));

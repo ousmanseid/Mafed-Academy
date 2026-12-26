@@ -322,6 +322,7 @@ describe('Marks Workflow & Security Integration Suite (MOD-08, WF-07, IC-05, IC-
           publishedResult: {
             create: vi.fn().mockImplementation((args) => ({ id: 'pr-1', ...args.data })),
           },
+          outboxEvent: { createMany: vi.fn() },
           correctionRequest: {
             create: vi.fn().mockImplementation((args) => ({ id: 'corr-req-1', ...args.data })),
             update: vi.fn().mockImplementation((args) => ({ id: args.where.id, ...args.data })),

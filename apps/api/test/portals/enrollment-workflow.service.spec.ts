@@ -101,6 +101,7 @@ function createRegistrationHarness(options?: {
       findFirst: vi.fn().mockResolvedValue(null),
       update: vi.fn(),
     },
+    outboxEvent: { createMany: vi.fn() },
     registrationAudit: {
       create: vi.fn().mockResolvedValue(registrationAudit),
     },
@@ -234,6 +235,11 @@ describe('admission Registrar registration workflow', () => {
         roleId: 'student-role-id',
       }),
     });
+
+    // The API emails the family itself: the worker adds only the SMS, after the guardian is linked.
+    const [event] = tx.outboxEvent.createMany.mock.calls[0]![0].data;
+    expect(event).toMatchObject({ eventType: 'student.news', payload: { news: 'Registered', smsOnly: true, applicationId: expect.any(String) } });
+    expect(event.availableAt.getTime()).toBeGreaterThan(Date.now() + 60_000);
 
     const activationPayload = mailer.sendStudentActivationEmail.mock.calls[0]![0];
     expect(activationPayload.toEmail).toBe('student@example.org');

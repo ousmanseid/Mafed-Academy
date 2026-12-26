@@ -4,6 +4,7 @@ import { AuditLogService } from '../audit/audit-log.service.js';
 import { OutboxService } from '../events/outbox.service.js';
 import { Errors, OutboxEventType } from '@mafed/shared';
 import { Prisma } from '@prisma/client';
+import { assertAudienceNamed, nameAudience, readableBySql } from './announcement-audience.js';
 
 export type AudienceScope = 'Public' | 'AllAuthenticated' | 'Role' | 'Grade' | 'Section';
 
@@ -12,6 +13,19 @@ export interface CreateAnnouncementDto {
   body: string;
   audienceScope: AudienceScope;
   audienceFilterJson?: Record<string, unknown>;
+}
+
+/** An SMS to the guardians of the audience. Emergency: also to guardians who did not choose SMS. */
+export interface AnnouncementSms {
+  mode: 'Chosen' | 'Emergency';
+  text: string;
+}
+
+/** The signed-in reader. Managers see every published notice. */
+export interface AnnouncementReader {
+  personId: string;
+  roleCodes: string[];
+  seesAll?: boolean;
 }
 
 /** What the public website may see of an announcement. */
@@ -94,6 +108,7 @@ export class AnnouncementService {
   async createDraft(
     dto: CreateAnnouncementDto,
     authorUserId: string,
+    sms?: AnnouncementSms,
   ): Promise<AnnouncementResult> {
     if (!dto.title || dto.title.trim().length < 5) {
       throw Errors.validation('Announcement title must be at least 5 characters.');
@@ -108,6 +123,10 @@ export class AnnouncementService {
     }
 
     const sanitizedBody = this.sanitizeContent(dto.body);
+    // Only the Director's own route may ask for an SMS, never the content of a draft.
+    const { sms: _ignored, ...given } = dto.audienceFilterJson ?? {};
+    const named = await nameAudience(this.prisma, dto.audienceScope, given);
+    const audienceFilter = sms ? { ...named, sms: { mode: sms.mode, text: sms.text } } : named;
 
     return await this.prisma.$transaction(async (tx) => {
       const announcement = await tx.announcement.create({
@@ -115,9 +134,7 @@ export class AnnouncementService {
           title: dto.title.trim(),
           bodySanitized: sanitizedBody,
           audienceScope: dto.audienceScope,
-          audienceFilterJson: dto.audienceFilterJson
-            ? (dto.audienceFilterJson as Prisma.InputJsonValue)
-            : undefined,
+          audienceFilterJson: Object.keys(audienceFilter).length > 0 ? (audienceFilter as Prisma.InputJsonValue) : undefined,
           status: 'Draft',
         },
       });
@@ -131,6 +148,7 @@ export class AnnouncementService {
           details: {
             title: announcement.title,
             audienceScope: announcement.audienceScope,
+            ...(sms ? { sms: sms.mode } : {}),
           },
         },
         tx,
@@ -163,6 +181,7 @@ export class AnnouncementService {
     if (existing.status === 'Withdrawn') {
       throw Errors.illegalState('Cannot publish a withdrawn announcement.', 'ALREADY_WITHDRAWN');
     }
+    assertAudienceNamed(existing.audienceScope, existing.audienceFilterJson);
 
     return await this.prisma.$transaction(async (tx) => {
       const now = new Date();
@@ -254,28 +273,20 @@ export class AnnouncementService {
   /**
    * Retrieve active announcements for public visitors or authenticated users
    */
-  async getAnnouncementsForFeed(options?: {
-    isPublicOnly?: boolean;
-    roleCodes?: string[];
-    gradeId?: string;
-  }) {
-    const scopes: string[] = ['Public'];
-
-    if (!options?.isPublicOnly) {
-      scopes.push('AllAuthenticated');
-      if (options?.roleCodes && options.roleCodes.length > 0) {
-        scopes.push('Role');
-      }
-      if (options?.gradeId) {
-        scopes.push('Grade');
-      }
+  async getAnnouncementsForFeed(options?: { isPublicOnly?: boolean; reader?: AnnouncementReader }) {
+    const reader = options?.isPublicOnly ? undefined : options?.reader;
+    let where: Prisma.AnnouncementWhereInput = { audienceScope: 'Public' };
+    if (reader?.seesAll) where = {};
+    else if (reader) {
+      const rows = await this.prisma.$queryRaw<Array<{ id: string }>>`
+        SELECT a.id::text AS id FROM announcement a
+         WHERE a.status = 'Published' AND ${readableBySql(reader.personId, reader.roleCodes)}
+         ORDER BY a.published_at DESC LIMIT 50`;
+      where = { id: { in: rows.map((r) => r.id) } };
     }
 
     const announcements = await this.prisma.announcement.findMany({
-      where: {
-        status: 'Published',
-        audienceScope: { in: scopes },
-      },
+      where: { status: 'Published', ...where },
       orderBy: { publishedAt: 'desc' },
       take: 50,
     });
@@ -398,6 +409,14 @@ export class AnnouncementService {
       newer: link(index[position - 1]),
       older: link(index[position + 1]),
     };
+  }
+
+  /** Is this published notice for the reader? */
+  async isReadableBy(announcementId: string, reader: AnnouncementReader): Promise<boolean> {
+    const rows = await this.prisma.$queryRaw<unknown[]>`
+      SELECT 1 FROM announcement a
+       WHERE a.id = ${announcementId}::uuid AND a.status = 'Published' AND ${readableBySql(reader.personId, reader.roleCodes)}`;
+    return rows.length > 0;
   }
 
   /**

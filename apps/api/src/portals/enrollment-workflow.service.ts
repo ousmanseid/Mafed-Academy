@@ -1,3 +1,4 @@
+import { readableBySql } from '../communications/announcement-audience.js';
 import { assertMayEnterGrade, priorYearDecision } from '../examinations/next-grade-guard.js';
 import { forwardRef, Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { cardVerifyPath } from '../student-services/digital-student-card.service.js';
@@ -58,6 +59,7 @@ import {
 import { recordManualInvoicePaymentTx } from '../finance/manual-payment.js';
 import { emitReceiptIssuedTx } from '../finance/receipt-event.js';
 import { emitAdmissionNewsTx } from './admission-event.js';
+import { afterGuardianLink, emitStudentNewsTx } from '../events/student-news-event.js';
 import { filterRecipientsByPreference } from '../notification-preferences/notification-preference.policy.js';
 import {
   GUARDIAN_ID_DOCUMENT_CODE,
@@ -4761,6 +4763,9 @@ export class EnrollmentWorkflowService {
         }
       }
 
+      await emitStudentNewsTx(tx, [
+        { news: 'Registered', studentEnrollmentId: enrollment.id, gradeName: grade.name, yearName: year.name, applicationId: app.id, smsOnly: true, availableAt: afterGuardianLink() },
+      ]);
       return { student, enrollment, userAccount, regAuditId: regAudit.id };
     }, { timeout: 30000 });
 
@@ -5229,6 +5234,9 @@ export class EnrollmentWorkflowService {
         }
       }
 
+      await emitStudentNewsTx(tx, [
+        { news: 'Registered', studentEnrollmentId: enrollment.id, gradeName: grade.name, yearName: year.name, smsOnly: true, availableAt: afterGuardianLink() },
+      ]);
       return { student, enrollment, account, regAuditId: regAudit.id };
     }, { timeout: 30000 });
 
@@ -5502,6 +5510,12 @@ export class EnrollmentWorkflowService {
         tx,
       );
 
+      // A year that is over is filled in as history: the family is not told about it.
+      if (!year.endDate || new Date(year.endDate).getTime() >= Date.now()) {
+        await emitStudentNewsTx(tx, [
+          { news: 'Registered', studentEnrollmentId: createdEnr.id, gradeName: grade.name, yearName: year.name, availableAt: afterGuardianLink() },
+        ]);
+      }
       return createdEnr;
     });
 
@@ -6210,8 +6224,8 @@ export class EnrollmentWorkflowService {
                 )
                 FROM (
                   SELECT id, title, body_sanitized, audience_scope, status, published_at, created_at
-                    FROM announcement
-                   WHERE status = 'Published'
+                    FROM announcement a
+                   WHERE status = 'Published' AND ${readableBySql(student.personId, [ActorCode.ACT_11])}
                    ORDER BY published_at DESC
                    LIMIT 10
                 ) a
@@ -6407,7 +6421,7 @@ export class EnrollmentWorkflowService {
             : Promise.resolve([]),
         () =>
           this.prisma.announcement.findMany({
-            where: { status: 'Published' },
+            where: { status: 'Published', audienceScope: { in: ['Public', 'AllAuthenticated'] } },
             orderBy: { publishedAt: 'desc' },
             take: 10,
           }),
@@ -7044,7 +7058,7 @@ export class EnrollmentWorkflowService {
       }),
     );
     const grade = await this.resolveGradeByLevel(retCase.targetGrade);
-    const caseYear = await this.prisma.academicYear.findUnique({ where: { id: retCase.academicYearId }, select: { startDate: true } });
+    const caseYear = await this.prisma.academicYear.findUnique({ where: { id: retCase.academicYearId }, select: { startDate: true, name: true } });
     assertMayEnterGrade(await priorYearDecision(this.prisma, retCase.studentId, caseYear?.startDate), grade.gradeNumber);
     const stream = await streamRead;
     const targetStreamId = grade.requiresStream ? stream?.id ?? null : null;
@@ -7126,6 +7140,9 @@ export class EnrollmentWorkflowService {
         },
         tx,
       );
+      await emitStudentNewsTx(tx, [
+        { news: 'Registered', studentEnrollmentId: yearEnrollment.id, gradeName: grade.name, yearName: caseYear?.name ?? 'the new academic year', smsOnly: true },
+      ]);
       return savedCase;
     });
 

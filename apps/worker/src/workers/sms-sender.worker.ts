@@ -83,7 +83,7 @@ export class SmsSenderWorker {
       where: { status: 'Pending', nextAttemptAt: { lte: now } },
       orderBy: { nextAttemptAt: 'asc' },
       take: BATCH_SIZE,
-      select: { id: true, phone: true, body: true, attempts: true, dedupeKey: true, category: true },
+      select: { id: true, phone: true, body: true, attempts: true, dedupeKey: true, category: true, recipientUserId: true },
     });
     for (const row of due) {
       if (!(await isSmsActive(prisma))) break; // switched off in the middle of a batch

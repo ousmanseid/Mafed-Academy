@@ -14,7 +14,9 @@ import {
   type DisciplinaryStatus,
 } from '../governance/disciplinary-case.service.js';
 import { MarksAuditAdjustmentService } from '../examinations/marks-audit-adjustment.service.js';
-import { AnnouncementService } from '../communications/announcement.service.js';
+import { AnnouncementService, type AnnouncementSms } from '../communications/announcement.service.js';
+import { STAFF_ROLE_CODES } from '../communications/announcement-audience.js';
+import { readSmsStatus } from '../communications/sms-state.js';
 import { InstitutionalRequestService } from '../communications/institutional-request.service.js';
 import { SystemConfigService } from '../config/system-config.service.js';
 import { bumpSyncEpoch } from '../common/sync-epoch.js';
@@ -51,6 +53,9 @@ function splitHiringDocket<T extends { status: string }>(docket: T[]) {
     hiringDecided: docket.filter((d) => !PENDING_HIRING_STATUSES.includes(d.status)).slice(0, 25),
   };
 }
+
+/** With "Mafed Academy: " in front it stays one SMS of 160 characters. */
+const ANNOUNCEMENT_SMS_MAX = 145;
 
 @Injectable()
 export class DirectorOpsService {
@@ -936,6 +941,8 @@ export class DirectorOpsService {
       title: a.title,
       bodySanitized: a.bodySanitized,
       audienceScope: a.audienceScope,
+      gradeName: (a.audienceFilterJson as { gradeName?: string } | null)?.gradeName ?? null,
+      sms: (a.audienceFilterJson as { sms?: { mode?: string } } | null)?.sms?.mode ?? null,
       status: a.status,
       publishedAt: a.publishedAt?.toISOString() || null,
       createdAt: a.createdAt.toISOString(),
@@ -943,21 +950,48 @@ export class DirectorOpsService {
   }
 
   async createCircular(
-    dto: { title: string; body: string; audienceScope: string; publishImmediately?: boolean },
+    dto: {
+      title: string;
+      body: string;
+      audienceScope: string;
+      gradeId?: string;
+      publishImmediately?: boolean;
+      sms?: { mode?: string; text?: string };
+    },
     session: SmisSession,
   ) {
+    const sms = dto.sms ? await this.checkAnnouncementSms(dto) : undefined;
     const draft = await this.announcements.createDraft(
       {
         title: dto.title,
         body: dto.body,
         audienceScope: dto.audienceScope as any,
+        // "Staff & faculty" and "One grade" are the two narrow audiences the Director's page offers.
+        audienceFilterJson:
+          dto.audienceScope === 'Role' ? { roleCodes: STAFF_ROLE_CODES } : dto.audienceScope === 'Grade' ? { gradeId: dto.gradeId } : undefined,
       },
       session.userId,
+      sms,
     );
     if (dto.publishImmediately) {
       return await this.announcements.publishAnnouncement(draft.id, session.userId);
     }
     return draft;
+  }
+
+  /** Refused rather than skipped: the Director must never think families were texted when they were not. */
+  private async checkAnnouncementSms(dto: { audienceScope: string; publishImmediately?: boolean; sms?: { mode?: string; text?: string } }): Promise<AnnouncementSms> {
+    const mode = dto.sms?.mode;
+    const text = String(dto.sms?.text ?? '').replace(/\s+/g, ' ').trim();
+    if (mode !== 'Chosen' && mode !== 'Emergency') throw Errors.validation('Choose who gets the SMS.');
+    if (dto.audienceScope === 'Role') throw Errors.validation('SMS goes to guardians only, so it cannot be added to a staff announcement.');
+    if (!dto.publishImmediately) throw Errors.validation('An SMS can only be added when the announcement is published.');
+    if (text.length < 10 || text.length > ANNOUNCEMENT_SMS_MAX) throw Errors.validation(`The SMS text must have 10 to ${ANNOUNCEMENT_SMS_MAX} characters.`);
+    const status = await readSmsStatus(this.prisma);
+    if (status.state !== 'ON' || !status.workerOnline) {
+      throw Errors.conflict('SMS is not available at the moment, so nothing was published. Publish without SMS, or ask the Super Admin to switch it on.', 'SMS_NOT_AVAILABLE');
+    }
+    return { mode, text };
   }
 
   async publishCircular(id: string, session: SmisSession) {

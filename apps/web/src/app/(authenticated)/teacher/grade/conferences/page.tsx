@@ -10,6 +10,7 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { toast } from '@/lib/toast';
+import { confirmDialog } from '@/components/ui/confirm-dialog';
 
 export default function TeacherGradeConferencesPage() {
   const { conferencesState, loading, error, scheduleConference, updateConferenceStatus } = useGradeHeadStore();
@@ -20,7 +21,8 @@ export default function TeacherGradeConferencesPage() {
   const [proposedSlot, setProposedSlot] = useState(() => {
     const d = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000);
     d.setHours(10, 0, 0, 0);
-    return d.toISOString().slice(0, 16);
+    // The field shows local time, so the default must be local too.
+    return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
   });
 
   useEffect(() => {
@@ -34,8 +36,13 @@ export default function TeacherGradeConferencesPage() {
     if (!studentId || !proposedSlot) return;
     setSubmitting(true);
     try {
-      await scheduleConference({ studentId, proposedSlot: new Date(proposedSlot).toISOString() });
-      toast.success('Parent conference scheduled and guardian notified.');
+      const saved: any = await scheduleConference({ studentId, proposedSlot: new Date(proposedSlot).toISOString() });
+      const invited = (saved?.data ?? saved)?.guardiansInvited;
+      toast.success(
+        invited === 0
+          ? 'Conference scheduled. No verified guardian can be told: please contact the family yourself.'
+          : 'Conference scheduled. The guardian will be told.',
+      );
       setIsAdding(false);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to schedule conference.');
@@ -46,10 +53,15 @@ export default function TeacherGradeConferencesPage() {
 
   const handleStatus = async (id: string, status: 'Accepted' | 'Declined' | 'Completed') => {
     if (submitting) return;
+    if (
+      status === 'Declined' &&
+      !(await confirmDialog({ title: 'Cancel this meeting?', message: 'The guardians will be told that it is cancelled.', confirmLabel: 'Cancel the meeting', cancelLabel: 'Keep it' }))
+    )
+      return;
     setSubmitting(true);
     try {
       await updateConferenceStatus(id, status);
-      toast.success(`Conference marked ${status}.`);
+      toast.success(status === 'Declined' ? 'Conference cancelled.' : `Conference marked ${status}.`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to update conference.');
     } finally {
@@ -165,13 +177,16 @@ export default function TeacherGradeConferencesPage() {
                 </p>
               </div>
 
-              {conf.status !== 'Completed' && (
+              {conf.status !== 'Completed' && conf.status !== 'Declined' && (
                 <div className="flex gap-2 shrink-0">
                   {conf.status === 'Pending' && (
                     <Button size="sm" variant="outline" disabled={submitting} onClick={() => handleStatus(conf.id, 'Accepted')} className="text-xs font-bold cursor-pointer">
                       Accept
                     </Button>
                   )}
+                  <Button size="sm" variant="outline" disabled={submitting} onClick={() => handleStatus(conf.id, 'Declined')} className="text-xs font-bold cursor-pointer">
+                    Cancel meeting
+                  </Button>
                   <Button size="sm" disabled={submitting} onClick={() => handleStatus(conf.id, 'Completed')} className="bg-[#0B1843] text-white text-xs font-bold cursor-pointer">
                     Mark Completed
                   </Button>

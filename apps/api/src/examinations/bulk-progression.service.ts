@@ -6,6 +6,7 @@ import { PrismaService } from '../database/prisma.service.js';
 import { hasLeftSchool } from '../student-records/student-record-policy.js';
 import { RealtimeService } from '../events/realtime.service.js';
 import { bumpSyncEpoch } from '../common/sync-epoch.js';
+import { emitStudentNewsTx } from '../events/student-news-event.js';
 import { planCurriculumCourses, type PlannedCourse } from '../academics/course-enrollment.js';
 import { billEnrollmentAfterCommit } from '../finance/enrollment-billing.js';
 
@@ -244,6 +245,7 @@ export class BulkProgressionService {
           const logs: Prisma.AuditLogCreateManyInput[] = [];
           const moved: Array<{ id: string; enrollmentId: string; gradeId: string; sectionId: string }> = [];
           const label = action === 'promote' ? 'Promoted' : 'Repeating';
+          const gradeNames = new Map(candidates.map((c) => [c.grade.id, c.grade.name]));
           const now = new Date();
 
           for (const c of candidates) {
@@ -320,6 +322,10 @@ export class BulkProgressionService {
             await tx.studentEnrollment.updateMany({ where: { id: { in: saved.map((s) => s.d.studentEnrollmentId) } }, data: { status: 'Completed' } });
             await tx.student.updateMany({ where: { id: { in: saved.map((s) => s.d.studentId) } }, data: { currentLifecycleStatus: 'Active' } });
             await tx.registrationAudit.createMany({ data: audits });
+            await emitStudentNewsTx(
+              tx,
+              moved.map((m) => ({ news: label, studentEnrollmentId: m.enrollmentId, gradeName: gradeNames.get(m.gradeId)!, yearName: targetYear!.name })),
+            );
           }
 
           if (logs.length > 0) await tx.auditLog.createMany({ data: logs });

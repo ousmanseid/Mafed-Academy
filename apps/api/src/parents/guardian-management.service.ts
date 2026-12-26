@@ -1,3 +1,4 @@
+import { readableBySql } from '../communications/announcement-audience.js';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { cardVerifyPath } from '../student-services/digital-student-card.service.js';
 import { receiptVerifyPath } from '../finance/receipt.service.js';
@@ -2030,7 +2031,7 @@ export class GuardianManagementService {
         this.prisma.section.findMany({ take: 200 }),
         this.prisma.stream.findMany({ take: 50 }),
         this.prisma.announcement.findMany({
-          where: { status: 'Published' },
+          where: { status: 'Published', audienceScope: { in: ['Public', 'AllAuthenticated'] } },
           orderBy: { publishedAt: 'desc' },
           take: 15,
         }),
@@ -2650,8 +2651,8 @@ export class GuardianManagementService {
             FROM (
               SELECT id, title, body_sanitized AS "bodySanitized", audience_scope AS "audienceScope",
                      published_at AS "publishedAt", created_at AS "createdAt"
-                FROM announcement
-               WHERE status = 'Published'
+                FROM announcement a
+               WHERE status = 'Published' AND ${readableBySql(session.personId, [ActorCode.ACT_12])}
                ORDER BY published_at DESC
                LIMIT 15
             ) an_row

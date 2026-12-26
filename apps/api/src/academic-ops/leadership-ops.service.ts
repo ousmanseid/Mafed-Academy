@@ -1,3 +1,4 @@
+import { emitStudentNewsTx } from '../events/student-news-event.js';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Prisma, type Appointment } from '@prisma/client';
 import { ActorCode, Errors } from '@mafed/shared';
@@ -11,7 +12,6 @@ import { DisciplinaryCaseService, type DisciplinarySeverity, type DisciplinarySt
 import { AttendanceAbsenceThresholdService } from '../attendance/attendance-absence-threshold.service.js';
 import { TeacherSubjectAssignmentService } from '../staff/teacher-subject-assignment.service.js';
 import { parseStringList } from '../staff/recruitment-helpers.js';
-import { allowsNotification } from '../notification-preferences/notification-preference.policy.js';
 import { semesterForTerm, syncCourseRegistrationsForScope } from '../academics/course-enrollment.js';
 import { bumpSyncEpoch } from '../common/sync-epoch.js';
 import { normalizeCurriculumSemester } from '../academics/curriculum.service.js';
@@ -3543,6 +3543,11 @@ export class LeadershipOpsService {
                 data: { sectionId: targetSection.id },
               });
             }
+            if (enrollment.sectionId !== targetSection.id) {
+              await emitStudentNewsTx(tx, [
+                { news: 'SectionAssigned', studentEnrollmentId: enrollment.id, sectionId: targetSection.id, sectionName: targetSection.name },
+              ]);
+            }
             return enr;
           })
         : await this.prisma.studentEnrollment.update({
@@ -3718,7 +3723,8 @@ export class LeadershipOpsService {
             studentCode: true,
             person: { select: { firstName: true, lastName: true } },
             parentStudentLinks: {
-              where: { verificationStatus: 'Verified' },
+              where: { verificationStatus: 'Verified', isActive: true },
+              orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
               select: { guardian: { select: { personId: true, person: { select: { firstName: true, lastName: true } } } } },
               take: 1,
             },
@@ -3779,14 +3785,18 @@ export class LeadershipOpsService {
     if (isNaN(proposedSlot.getTime())) {
       throw Errors.validation('Valid meeting date and time required.');
     }
+    if (proposedSlot.getTime() <= Date.now()) {
+      throw Errors.validation('Choose a meeting time that is not in the past.');
+    }
 
     const enrollment = await this.prisma.studentEnrollment.findFirst({
-      where: { studentId: dto.studentId, gradeId: appointment.gradeId! },
+      where: { studentId: dto.studentId, gradeId: appointment.gradeId!, status: { in: ['Active', 'Repeating'] } },
       include: {
         student: {
           include: {
             parentStudentLinks: {
-              where: { verificationStatus: 'Verified' },
+              where: { verificationStatus: 'Verified', isActive: true, notificationAccess: true },
+              orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
               include: { guardian: { include: { person: { select: { userAccount: { select: { id: true } } } } } } },
             },
           },
@@ -3797,31 +3807,25 @@ export class LeadershipOpsService {
       throw Errors.forbidden('Student does not belong to your appointed grade.');
     }
 
-    const parentUser = enrollment.student.parentStudentLinks[0]?.guardian.person?.userAccount ?? null;
-    const notifyParent$ = parentUser ? eager(() => allowsNotification(this.prisma, parentUser.id, 'Announcement')) : null;
+    const guardians = enrollment.student.parentStudentLinks;
+    const parentUser = guardians[0]?.guardian.person?.userAccount ?? null;
 
-    const meeting = await this.prisma.meetingRequest.create({
-      data: {
-        requesterUserId: parentUser?.id || session.userId,
-        staffUserId: session.userId,
-        studentId: dto.studentId,
-        proposedSlot,
-        status: 'Accepted',
-      },
-    });
-
-    if (parentUser && (await notifyParent$)) {
-      await this.prisma.notification.create({
+    // The worker tells the guardians: in-app, by email, and by SMS if they chose it.
+    const meeting = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.meetingRequest.create({
         data: {
-          recipientUserId: parentUser.id,
-          studentContextId: dto.studentId,
-          category: 'Announcement',
-          title: 'Parent-Teacher Conference Scheduled',
-          body: `A grade conference has been scheduled for ${proposedSlot.toLocaleString()}.`,
+          requesterUserId: parentUser?.id || session.userId,
+          staffUserId: session.userId,
+          studentId: dto.studentId,
+          proposedSlot,
+          status: 'Accepted',
         },
       });
-      this.realtime?.pushNotifications([parentUser.id]);
-    }
+      await emitStudentNewsTx(tx, [
+        { news: 'MeetingScheduled', studentEnrollmentId: enrollment.id, meetingId: created.id, at: proposedSlot.toISOString() },
+      ]);
+      return created;
+    });
 
     await this.audit.log({
       entityType: 'MeetingRequest',
@@ -3833,7 +3837,7 @@ export class LeadershipOpsService {
       afterState: { studentId: dto.studentId, proposedSlot: proposedSlot.toISOString() },
     });
 
-    return meeting;
+    return { ...meeting, guardiansInvited: guardians.length };
   }
 
   async updateConferenceStatus(
@@ -3845,6 +3849,8 @@ export class LeadershipOpsService {
     const appointment = await this.resolveActiveAppointment(session.personId, 'HeadOfGrade', activeAppointment);
     const existing = await this.prisma.meetingRequest.findUnique({ where: { id } });
     if (!existing) throw Errors.notFound(`Conference ${id} not found.`);
+    if (existing.status === dto.status) return existing;
+    let enrollmentId: string | null = null;
     if (existing.studentId) {
       const inGrade = await this.prisma.studentEnrollment.findFirst({
         where: {
@@ -3857,11 +3863,24 @@ export class LeadershipOpsService {
       if (!inGrade) {
         throw Errors.forbidden('Conference belongs to a student outside your appointed grade.', 'GRADE_SCOPE_MISMATCH');
       }
+      enrollmentId = inGrade.id;
     }
 
-    return await this.prisma.meetingRequest.update({
-      where: { id },
-      data: { status: dto.status },
+    return await this.prisma.$transaction(async (tx) => {
+      // Two clicks at once: only the first one changes the meeting and tells the guardians.
+      const changed = await tx.meetingRequest.updateMany({ where: { id, status: existing.status }, data: { status: dto.status } });
+      if (changed.count === 0) throw Errors.conflict('This meeting was changed in the meantime. Refresh the page.', 'MEETING_CHANGED');
+      if (enrollmentId && dto.status !== 'Completed') {
+        await emitStudentNewsTx(tx, [
+          {
+            news: dto.status === 'Accepted' ? 'MeetingScheduled' : 'MeetingCancelled',
+            studentEnrollmentId: enrollmentId,
+            meetingId: id,
+            at: existing.proposedSlot.toISOString(),
+          },
+        ]);
+      }
+      return { ...existing, status: dto.status };
     });
   }
 }

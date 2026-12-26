@@ -18,7 +18,10 @@ import {
   enqueueReceiptSms,
   isAdmissionNews,
   readFeeReminder,
+  personName,
 } from './sms-outbox.js';
+import { enqueueResultsSms, enqueueStudentNewsSms, isStudentNews, readStudentNews } from './student-news.js';
+import { ANNOUNCEMENT_RECIPIENT_EVENT, enqueueAnnouncementSms, fanOutAnnouncement, readAnnouncement, readAnnouncementReader } from './announcement-news.js';
 
 export interface OutboxEventRecord {
   id: string;
@@ -537,6 +540,29 @@ export class OutboxPollerWorker {
         break;
       }
 
+      case 'student.news': {
+        if (!this.prisma || !isStudentNews(payload.news)) break;
+        const message = await readStudentNews(this.prisma, payload.news, aggregateId, payload);
+        if (!message) break;
+        await addSms((prisma) => enqueueStudentNewsSms(prisma, message, eventId));
+        if (payload.smsOnly) break;
+        await this.deliverUniqueRecipients(
+          message.targets,
+          (r) => ({
+            type: 'STUDENT_NEWS',
+            templateId: 'STUDENT_NEWS',
+            dedupeKey: r.email ? `stu_news_${eventId}_${createHash('sha256').update(r.email.toLowerCase()).digest('hex').slice(0, 16)}` : undefined,
+            recipientUserId: r.userId,
+            recipientEmail: r.email || undefined,
+            category: message.category,
+            title: message.title,
+            message: `Dear ${r.name || 'Parent / Guardian'},\n\n${message.body}`,
+          }),
+          eventId,
+        );
+        break;
+      }
+
       // Saved by the API's fee-reminder.service.ts, which decides who is due one and how often.
       case 'fee.reminder_due': {
         if (!this.prisma) break;
@@ -714,6 +740,18 @@ export class OutboxPollerWorker {
 
       case OutboxEventType.EV_06_RESULTS_PUBLISHED:
       case 'results.published':
+        // The API sends the email and the in-app notice. A correction concerns one student: see 'student.news'.
+        if (payload.resultPublicationId && payload.examinationId && !payload.correctionRequestId) {
+          await addSms((prisma) =>
+            enqueueResultsSms(prisma, {
+              resultPublicationId: payload.resultPublicationId,
+              examinationId: payload.examinationId,
+              examinationName: payload.examinationName || 'examination',
+              sourceEventId: eventId,
+            }),
+          );
+        }
+        if (payload.smsOnly) break;
         if (recipientEmail || recipientUserId) {
           await this.deliverOrEnqueue(
             'send-email-sms',
@@ -821,41 +859,36 @@ export class OutboxPollerWorker {
             },
             eventId,
           );
-        } else if (aggregateType === 'Announcement' && typeof this.prisma?.userAccount?.findMany === 'function') {
-          const scope = String(payload.audienceScope || 'AllAuthenticated');
-          if (scope !== 'Public') {
-            const filter = (payload.audienceFilter as Record<string, any> | null) || {};
-            const users = await this.prisma.userAccount
-              .findMany({
-                where: {
-                  status: 'Active',
-                  ...(scope === 'Role' && filter.roleCode ? { userRoles: { some: { revokedAt: null, role: { code: String(filter.roleCode) } } } } : {}),
-                },
-                select: { id: true, email: true, username: true, person: { select: { firstName: true, lastName: true, primaryEmail: true } } },
-                take: 100,
-              })
-              .catch(() => []);
-            const annId = payload.announcementId || aggregateId;
-            await this.deliverUniqueRecipients(
-              users.map((u: any) => ({
-                userId: u.id,
-                email: u.email || u.person?.primaryEmail,
-                name: `${u.person?.firstName ?? ''} ${u.person?.lastName ?? ''}`.trim() || u.username || 'Member',
-              })),
-              (r) => ({
-                type: 'SCHOOL_ANNOUNCEMENT',
-                templateId: 'SCHOOL_ANNOUNCEMENT',
-                dedupeKey: `wrk_ann_${annId}_${r.userId || r.email}`,
-                recipientUserId: r.userId,
-                recipientEmail: r.email || undefined,
-                category: 'Announcement',
-                title: payload.title || 'Mafed Academy Official Announcement',
-                message: `Dear ${r.name},\n\nA new announcement has been published: "${payload.title || 'Official Notice'}". Sign in to the Mafed Academy Portal to read the full notice.`,
-              }),
-              eventId,
-            );
-          }
+        } else if (aggregateType === 'Announcement' && this.prisma) {
+          const announcement = await readAnnouncement(this.prisma, payload.announcementId || aggregateId);
+          if (!announcement) break;
+          await addSms((prisma) => enqueueAnnouncementSms(prisma, announcement, eventId));
+          if (!payload.smsOnly) await fanOutAnnouncement(this.prisma, announcement);
         }
+        break;
+      }
+
+      case ANNOUNCEMENT_RECIPIENT_EVENT: {
+        const announcement = this.prisma && (await readAnnouncement(this.prisma, aggregateId));
+        const user = announcement && (await readAnnouncementReader(this.prisma!, announcement, payload.userId));
+        if (!user) break;
+        const dedupeKey = `wrk_ann_${announcement.id}_${user.id}`;
+        if (await this.isEmailAlreadyDispatched(dedupeKey)) break;
+        await this.deliverOrEnqueue(
+          'send-email-sms',
+          {
+            notificationId,
+            type: 'SCHOOL_ANNOUNCEMENT',
+            templateId: 'SCHOOL_ANNOUNCEMENT',
+            dedupeKey,
+            recipientUserId: user.id,
+            recipientEmail: user.email || user.person?.primaryEmail || undefined,
+            category: 'Announcement',
+            title: announcement.title,
+            message: `Dear ${personName(user.person) || user.username || 'Member'},\n\nA new announcement has been published: "${announcement.title}". Sign in to the Mafed Academy Portal to read the full notice.`,
+          },
+          eventId,
+        );
         break;
       }
 

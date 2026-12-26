@@ -1,3 +1,4 @@
+import { emitStudentNewsTx } from '../events/student-news-event.js';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ActorCode, Errors } from '@mafed/shared';
 import { Prisma } from '@prisma/client';
@@ -1022,6 +1023,15 @@ export class AcademicProgressionService {
         },
         tx,
       );
+      await emitStudentNewsTx(tx, [
+        {
+          news: 'SupplementaryExam',
+          studentEnrollmentId: decision.studentEnrollmentId,
+          recordId: out.map((r) => r.id).sort()[0]!,
+          subjects: subjectIds.map((sid) => failedMap.get(sid)!.name),
+          examDate: examDate ? examDate.toISOString().slice(0, 10) : null,
+        },
+      ]);
       return out;
     });
 
@@ -1265,6 +1275,12 @@ export class AcademicProgressionService {
         },
         tx,
       );
+      // Announced once every subject is decided, not subject by subject.
+      if (finalStatus !== 'SupplementaryEligible') {
+        await emitStudentNewsTx(tx, [
+          { news: 'SupplementaryResult', studentEnrollmentId: decision.studentEnrollmentId, recordId: completed.map((r) => r.id).sort()[0]! },
+        ]);
+      }
       return savedDecision;
     });
 
@@ -1476,6 +1492,7 @@ export class AcademicProgressionService {
         tx,
       );
 
+      await emitStudentNewsTx(tx, [{ news: 'Promoted', studentEnrollmentId: newEnrollment.id, gradeName: targetGrade.name, yearName: targetYear.name }]);
       return newEnrollment;
     }, { timeout: 30000 });
 
@@ -1675,6 +1692,7 @@ export class AcademicProgressionService {
         tx,
       );
 
+      await emitStudentNewsTx(tx, [{ news: 'Repeating', studentEnrollmentId: created.id, gradeName: decision.grade.name, yearName: targetYear.name }]);
       return created;
     }, { timeout: 30000 });
 

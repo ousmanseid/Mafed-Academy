@@ -247,6 +247,7 @@ export class MarksLockService {
             examinationId: dto.examinationId,
             gradeId: dto.gradeId,
             sectionId: dto.sectionId || null,
+            examinationName: exam.name,
             versionNo: nextVersionNo,
             publishedResultCount: publishedResults.length,
             publishedByUserId: publisherUserId,
