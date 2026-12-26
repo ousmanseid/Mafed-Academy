@@ -61,9 +61,6 @@ export default function TeacherTimetablePage() {
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
             Teaching Timetable
           </h1>
-          <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Daily and weekly period allocations synchronized from centrally published timetables.
-          </p>
         </div>
 
         <div className="flex items-center gap-2">

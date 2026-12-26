@@ -4,15 +4,8 @@ import React from 'react';
 import { readable } from '@/lib/display-text';
 import Link from 'next/link';
 import {
-  Award,
   ArrowLeft,
-  TrendingUp,
   CheckCircle,
-  GraduationCap,
-  Users,
-  BookOpen,
-  Shield,
-  Layers,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -29,25 +22,14 @@ export default function BoardAcademicsPage() {
           <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
             <Link href="/board" className="hover:underline flex items-center gap-1">
               <ArrowLeft className="w-3.5 h-3.5" />
-              <span>School Board Executive Review</span>
+              <span>Board</span>
             </Link>
-            <span>/</span>
-            <span>Academic Standards & Quality</span>
           </div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Strategic Academic Performance & MoE Benchmarks
+            Academic performance
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Grade 12 national university qualification standing, pedagogical faculty qualifications, and STEM focus metrics
-          </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-bold px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1.5">
-            <GraduationCap className="w-4 h-4 text-emerald-600" />
-            <span>No ranking data yet</span>
-          </span>
-        </div>
       </div>
 
       {/* Strategic Benchmarks Grid */}
@@ -99,33 +81,6 @@ export default function BoardAcademicsPage() {
         ))}
       </div>
 
-      {/* Curriculum Distribution & Faculty Quality */}
-      <Card className="p-6 bg-white border-stitch-border space-y-4">
-        <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-          <BookOpen className="w-4 h-4 text-stitch-gold-700" />
-          Academic Cohort Stream & Faculty Ratio Analytics
-        </h3>
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
-          <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
-            <span className="text-slate-500 font-bold uppercase text-[10px] block mb-1">Student-Faculty Ratio</span>
-            <span className="text-xl font-extrabold text-slate-900">N/A</span>
-            <p className="text-slate-500 text-[11px] mt-1">Not computed by the system yet</p>
-          </div>
-
-          <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
-            <span className="text-slate-500 font-bold uppercase text-[10px] block mb-1">Laboratory Practical Hours</span>
-            <span className="text-xl font-extrabold text-stitch-primary">N/A</span>
-            <p className="text-slate-500 text-[11px] mt-1">Not computed by the system yet</p>
-          </div>
-
-          <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
-            <span className="text-slate-500 font-bold uppercase text-[10px] block mb-1">English Medium Instruction</span>
-            <span className="text-xl font-extrabold text-slate-500">N/A</span>
-            <p className="text-slate-500 text-[11px] mt-1">Not computed by the system yet</p>
-          </div>
-        </div>
-      </Card>
     </div>
   );
 }

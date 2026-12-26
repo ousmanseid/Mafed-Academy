@@ -3,6 +3,7 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { Errors } from '@mafed/shared';
 import { PrismaService } from '../database/prisma.service.js';
+import { hasLeftSchool } from '../student-records/student-record-policy.js';
 import { RealtimeService } from '../events/realtime.service.js';
 import { bumpSyncEpoch } from '../common/sync-epoch.js';
 import { planCurriculumCourses, type PlannedCourse } from '../academics/course-enrollment.js';
@@ -29,7 +30,7 @@ export interface BulkProgressionRow {
   studentCode: string | null;
   studentName: string | null;
   success: boolean;
-  outcome: 'Promoted' | 'Repeating' | 'Graduated' | null;
+  outcome: 'Promoted' | 'Repeating' | null;
   gradeName?: string | null;
   sectionName?: string | null;
   enrollmentId?: string;
@@ -65,7 +66,7 @@ export class BulkProgressionService {
       this.prisma.annualAcademicDecision.findMany({
         where: { id: { in: ids } },
         include: {
-          student: { select: { studentCode: true, person: { select: { firstName: true, middleName: true, lastName: true } } } },
+          student: { select: { studentCode: true, currentLifecycleStatus: true, person: { select: { firstName: true, middleName: true, lastName: true } } } },
           studentEnrollment: { select: { streamId: true } },
           academicYear: { select: { startDate: true } },
           grade: { select: { id: true, name: true, gradeNumber: true, requiresStream: true } },
@@ -95,18 +96,18 @@ export class BulkProgressionService {
     };
     const fail = (id: string, reason: string) => results.set(id, { ...describe(id), success: false, outcome: null, reason });
 
-    const graduates: Decision[] = [];
     const movers: Array<{ d: Decision; grade: { id: string; name: string; requiresStream: boolean } }> = [];
     for (const id of ids) {
       const d = byId.get(id);
       if (!d) fail(id, 'The annual decision was not found.');
+      else if (hasLeftSchool(d.student.currentLifecycleStatus)) fail(id, 'The student has left the school.');
       else if (d.progressionEnrollmentId || FINALIZED.has(d.status)) fail(id, 'Already confirmed for this year.');
       else if (action === 'promote' && (d.decisionOutcome !== 'Pass' || d.status !== 'Passed')) {
         fail(id, d.decisionOutcome === 'Pending' ? 'Results are not complete yet.' : 'The student did not meet the passing requirements.');
       } else if (action === 'repeat' && d.decisionOutcome !== 'Fail') {
         fail(id, d.decisionOutcome === 'Pending' ? 'Results are not complete yet.' : 'The student passed and does not repeat the grade.');
       } else if (action === 'repeat' && d.supplementaryExams.length > 0) fail(id, 'A supplementary examination is still open.');
-      else if (action === 'promote' && d.grade.gradeNumber >= 12) graduates.push(d);
+      else if (action === 'promote' && d.grade.gradeNumber >= 12) fail(id, 'Grade 12 students graduate. Send them for graduation approval.');
       else if (!targetYear) fail(id, 'Choose the next academic year.');
       else if (new Date(targetYear.startDate).getTime() <= new Date(d.academicYear.startDate).getTime()) {
         fail(id, 'The chosen academic year is not later than the year of these results.');
@@ -204,11 +205,11 @@ export class BulkProgressionService {
     }
 
     const saved: Array<{ d: Decision; enrollmentId: string }> = [];
-    if (candidates.length > 0 || graduates.length > 0) {
+    if (candidates.length > 0) {
       await this.prisma.$transaction(
         async (tx) => {
           saved.length = 0;
-          const wanted = [...candidates.map((c) => c.d.id), ...graduates.map((d) => d.id)];
+          const wanted = candidates.map((c) => c.d.id);
           // The decisions first, then the sections, always in id order: two registrars never deadlock or save twice.
           const open = new Set(
             (
@@ -321,22 +322,6 @@ export class BulkProgressionService {
             await tx.registrationAudit.createMany({ data: audits });
           }
 
-          const leaving = graduates.filter((d) => open.has(d.id));
-          for (const d of graduates) {
-            if (!open.has(d.id)) fail(d.id, 'Already confirmed by someone else, or the results changed.');
-          }
-          if (leaving.length > 0) {
-            await tx.annualAcademicDecision.updateMany({
-              where: { id: { in: leaving.map((d) => d.id) } },
-              data: { status: 'Graduated', progressionStatus: 'Graduated', progressedByUserId: caller.userId, progressedAt: now, progressionNotes: notes ?? 'Grade 12 graduation confirmed by Registrar' },
-            });
-            await tx.studentEnrollment.updateMany({ where: { id: { in: leaving.map((d) => d.studentEnrollmentId) } }, data: { status: 'Completed', graduatedAt: now } });
-            await tx.student.updateMany({ where: { id: { in: leaving.map((d) => d.studentId) } }, data: { currentLifecycleStatus: 'Graduated' } });
-            for (const d of leaving) {
-              logs.push(this.auditRow(caller, 'STUDENT_GRADUATED', d.id, { studentCode: d.student.studentCode, gradeName: d.grade.name, bulk: true }));
-              results.set(d.id, { ...describe(d.id), success: true, outcome: 'Graduated', gradeName: d.grade.name });
-            }
-          }
           if (logs.length > 0) await tx.auditLog.createMany({ data: logs });
         },
         { timeout: 60000, maxWait: 15000 },

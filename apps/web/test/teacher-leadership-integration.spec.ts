@@ -105,9 +105,9 @@ describe('Stage 2 Unified Teacher + Integrated DeptHead & HeadOfGrade Suite', ()
     const plainHtml = renderToStaticMarkup(
       React.createElement(AuthenticatedLayout, { user: plainTeacher }, React.createElement('div', null, 'Body')),
     );
-    expect(plainHtml).toContain('Period Attendance');
-    expect(plainHtml).not.toContain('Mark Moderation Docket');
-    expect(plainHtml).not.toContain('Disciplinary &amp; Pastoral Cases');
+    expect(plainHtml).toContain('Teaching Timetable');
+    expect(plainHtml).not.toContain('Mark Approval');
+    expect(plainHtml).not.toContain('Student Cases');
 
     const dualAppointedTeacher: AuthenticatedUser = {
       ...plainTeacher,
@@ -135,9 +135,9 @@ describe('Stage 2 Unified Teacher + Integrated DeptHead & HeadOfGrade Suite', ()
     const dualHtml = renderToStaticMarkup(
       React.createElement(AuthenticatedLayout, { user: dualAppointedTeacher }, React.createElement('div', null, 'Body')),
     );
-    expect(dualHtml).toContain('Period Attendance');
-    expect(dualHtml).toContain('Mark Moderation Docket');
-    expect(dualHtml).toContain('Disciplinary &amp; Pastoral Cases');
+    expect(dualHtml).toContain('Teaching Timetable');
+    expect(dualHtml).toContain('Mark Approval');
+    expect(dualHtml).toContain('Student Cases');
 
     // Expired appointments must revoke ACT-09 and ACT-10 UI navigation even if roles still list them
     const expiredAppointedTeacher: AuthenticatedUser = {
@@ -167,9 +167,9 @@ describe('Stage 2 Unified Teacher + Integrated DeptHead & HeadOfGrade Suite', ()
     const expiredHtml = renderToStaticMarkup(
       React.createElement(AuthenticatedLayout, { user: expiredAppointedTeacher }, React.createElement('div', null, 'Body')),
     );
-    expect(expiredHtml).toContain('Period Attendance');
-    expect(expiredHtml).not.toContain('Mark Moderation Docket');
-    expect(expiredHtml).not.toContain('Disciplinary &amp; Pastoral Cases');
+    expect(expiredHtml).toContain('Teaching Timetable');
+    expect(expiredHtml).not.toContain('Mark Approval');
+    expect(expiredHtml).not.toContain('Student Cases');
   });
 
   it('renders all 26 integrated Teacher, Department Head, and Head of Grade pages via SSR', () => {

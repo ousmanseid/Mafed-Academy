@@ -19,8 +19,11 @@ import { PreliminaryResultsController } from './preliminary-results.controller.j
 import { PreliminaryResultsService } from './preliminary-results.service.js';
 import { YearResultsService } from './year-results.service.js';
 import { AcademicProgressionService } from './academic-progression.service.js';
+import { DecisionRefreshService } from './decision-refresh.service.js';
 import { BulkProgressionService } from './bulk-progression.service.js';
 import { ResultRegisterService } from './result-register.service.js';
+import { StudentCaseService } from './student-case.service.js';
+import { StudentCaseController } from './student-case.controller.js';
 import { AcademicProgressionController } from './academic-progression.controller.js';
 
 @Module({
@@ -31,7 +34,7 @@ import { AcademicProgressionController } from './academic-progression.controller
     StaffModule,
     AttendanceModule,
   ],
-  controllers: [ExaminationsController, PreliminaryResultsController, AcademicProgressionController],
+  controllers: [ExaminationsController, PreliminaryResultsController, AcademicProgressionController, StudentCaseController],
   providers: [
     ExaminationSetupService,
     MarksWorkflowNotifierService,
@@ -46,8 +49,10 @@ import { AcademicProgressionController } from './academic-progression.controller
     ConsolidatedResultsService,
     PreliminaryResultsService,
     AcademicProgressionService,
+    DecisionRefreshService,
     BulkProgressionService,
     ResultRegisterService,
+    StudentCaseService,
   ],
   exports: [
     MarksWorkflowNotifierService,

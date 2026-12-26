@@ -34,7 +34,7 @@ export default function ItSupportWorkstationsPage() {
         osVersion: osVersion.trim(),
         ipAddress: ipAddress.trim() || undefined,
       });
-      toast.success('Workstation terminal registered.');
+      toast.success('Workstation registered.');
       setIsAdding(false);
       setAssetTag('');
       setHostname('');
@@ -59,15 +59,9 @@ export default function ItSupportWorkstationsPage() {
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-            Workstations
-          </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
-            Workstations &amp; Computer Lab Fleet
+            Workstations
           </h1>
-          <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Monitor campus terminal status, lab locations, OS versions, and maintenance transitions.
-          </p>
         </div>
 
         <Button
@@ -129,7 +123,7 @@ export default function ItSupportWorkstationsPage() {
                 <th className="py-3.5 px-4">Location</th>
                 <th className="py-3.5 px-4">OS / IP</th>
                 <th className="py-3.5 px-4">Status</th>
-                <th className="py-3.5 px-5 text-right">State Action</th>
+                <th className="py-3.5 px-5 text-right">Change status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">

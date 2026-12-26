@@ -28,12 +28,12 @@ describe('ACT-05: Admissions Officer Actor Specification & Intake Governance', (
 
     const labels = ADMISSIONS_NAV_ITEMS.map((item) => item.label);
     expect(labels).toContain('Dashboard');
-    expect(labels).toContain('Campaign Operations');
-    expect(labels).toContain('Applicant Intake Queue');
-    expect(labels).toContain('Document Verification');
+    expect(labels).toContain('Admission Campaigns');
+    expect(labels).toContain('Applications');
+    expect(labels).toContain('Documents');
     expect(labels.some((l) => /entrance/i.test(l))).toBe(false);
-    expect(labels).toContain('Transfer Clearances');
-    expect(labels).toContain('Decisions & Offers');
+    expect(labels).toContain('Transfers');
+    expect(labels).toContain('Decisions');
     expect(labels).toContain('Applicant Inquiries');
     expect(labels.some((l) => /keleme/i.test(l))).toBe(false);
     expect(KELEME_NAV_BY_ACTOR[ActorCode.ACT_05]?.href).toBe('/admissions/keleme');

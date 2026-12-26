@@ -1,5 +1,6 @@
 'use client';
 
+import { readable } from '@/lib/display-text';
 import { showThenRefresh } from '@/lib/client-cache';
 import { confirmDialog } from '@/components/ui/confirm-dialog';
 import React, { useState, useEffect, useCallback } from 'react';
@@ -16,10 +17,11 @@ import { Button } from '@/components/ui/button';
 import {
   AcademicHistoryList,
   HistoryRequirementsList,
+  useEntriesOutsideYearTable,
   useStudentAcademicHistory,
   type HistoryEntry,
 } from '@/components/academics/academic-record-views';
-import { SemesterResultsView } from '@/components/academics/semester-results-view';
+import { StudentYearResultsView, useStudentYearResults } from '@/components/academics/year-results-table';
 import { PreviousRecordsEditor } from './previous-records-editor';
 import {
   AcademicYearDto,
@@ -80,11 +82,8 @@ export function StudentRecordsModal({
             {history?.student.studentCode || studentIdOrCode}
           </span>
           <h3 className="text-lg font-bold text-slate-900 font-serif">
-            Numerical Academic Records — {history?.student.fullName || 'Loading...'}
+            Academic records — {history?.student.fullName || 'Loading...'}
           </h3>
-          <p className="text-[11px] text-slate-500">
-            Test, Assignment and Final Examination (out of 60) per course, totals, the semester average and one overall semester rank within the grade.
-          </p>
         </div>
         <div className="flex items-center gap-2">
           <Button variant="outline" size="sm" onClick={() => void loadHistory()}>
@@ -136,6 +135,8 @@ function RegistrarHistorySection({
   onChanged: (notice: string) => Promise<void>;
 }) {
   const { history, requirements, plan, error, isLoading, reload } = useStudentAcademicHistory(studentId);
+  const results = useStudentYearResults(studentId);
+  const elsewhere = useEntriesOutsideYearTable(history, results.data?.years, true);
   const [actionError, setActionError] = useState<string | null>(null);
   const [editing, setEditing] = useState<HistoryEntry | null>(null);
   const [savingSemester, setSavingSemester] = useState(false);
@@ -165,7 +166,7 @@ function RegistrarHistorySection({
       setActionError(firstError);
     }
     if (editing?.key === entry.key) setEditing(null);
-    await Promise.all([reload(), onChanged(`Removed ${what}.`)]);
+    await Promise.all([reload(), results.reload(), onChanged(`Removed ${what}.`)]);
   };
 
   const setAdmissionSemester = async (semester: 1 | 2) => {
@@ -184,7 +185,7 @@ function RegistrarHistorySection({
         setActionError(extractApiError(json, 'Could not save the admission semester'));
         return;
       }
-      await Promise.all([reload(), onChanged(`Admission semester recorded: Semester ${semester}.`)]);
+      await Promise.all([reload(), results.reload(), onChanged(`Admission semester recorded: Semester ${semester}.`)]);
     } finally {
       setSavingSemester(false);
     }
@@ -193,8 +194,8 @@ function RegistrarHistorySection({
   return (
     <div className="space-y-6">
       <section className="space-y-3">
-        <h3 className="text-sm font-bold text-slate-900">Semester Results</h3>
-        <SemesterResultsView studentId={studentId} />
+        <h3 className="text-sm font-bold text-slate-900">Academic results</h3>
+        <StudentYearResultsView results={results} />
       </section>
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -226,7 +227,7 @@ function RegistrarHistorySection({
         {error && <p className="text-xs text-rose-700">{error}</p>}
         {actionError && <p className="text-xs text-rose-700">{actionError}</p>}
         <AcademicHistoryList
-          entries={history}
+          entries={elsewhere}
           isLoading={isLoading}
           onDelete={(e) => void remove(e)}
           onEdit={(e) => setEditing(e)}
@@ -239,7 +240,7 @@ function RegistrarHistorySection({
         onCancelEdit={() => setEditing(null)}
         onSaved={async (text) => {
           setEditing(null);
-          await Promise.all([reload(), onChanged(text || 'Previous academic history saved.')]);
+          await Promise.all([reload(), results.reload(), onChanged(text || 'Previous academic history saved.')]);
         }}
       />
     </div>
@@ -310,7 +311,7 @@ export function ReturningAndWithdrawnPanel({
         targetGradeId,
         targetSectionId: targetSectionId || availSections[0]?.id || undefined,
         targetStreamId: targetGrade?.requiresStream ? targetStreamId || undefined : undefined,
-        remarks: remarks.trim() || 'Reactivated returning student preserving full academic history.',
+        remarks: remarks.trim() || 'Student reactivated.',
       }),
     });
     const json = await res.json().catch(() => null);
@@ -319,7 +320,7 @@ export function ReturningAndWithdrawnPanel({
       return;
     }
     onNotice(
-      `Student ${reactivatingStudent.fullName} (${reactivatingStudent.studentCode}) reactivated cleanly with all prior records preserved.`,
+      `Student ${reactivatingStudent.fullName} (${reactivatingStudent.studentCode}) reactivated.`,
     );
     setReactivatingStudent(null);
     await handleSearch();
@@ -333,9 +334,6 @@ export function ReturningAndWithdrawnPanel({
           <UserCheck className="w-4 h-4 text-[#0B1843]" />
           Withdrawn &amp; Returning Student Search &amp; Reactivation
         </h3>
-        <p className="text-slate-500 mt-0.5">
-          Search existing, previously enrolled, or withdrawn students by Student ID, Name, Email, or Phone and reactivate without duplicating student records.
-        </p>
       </div>
 
       <form onSubmit={handleSearch} className="flex gap-2">
@@ -345,7 +343,7 @@ export function ReturningAndWithdrawnPanel({
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search by Student Code (MAFED/...), Name, Email, or Phone..."
+            placeholder="Student ID, name, email or phone"
             className="w-full pl-8 pr-3 py-2 rounded-lg border border-slate-300"
           />
         </div>
@@ -373,7 +371,7 @@ export function ReturningAndWithdrawnPanel({
                       : 'bg-emerald-100 text-emerald-800'
                       }`}
                   >
-                    {st.currentLifecycleStatus}
+                    {readable(st.currentLifecycleStatus)}
                   </span>
                 </div>
                 {st.withdrawalReason && (

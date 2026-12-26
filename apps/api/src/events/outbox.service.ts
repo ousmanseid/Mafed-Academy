@@ -1,5 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { deferredWrite } from '../database/deferred-write.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { OutboxEventType } from '@mafed/shared';
 
@@ -67,11 +69,18 @@ export class OutboxService {
 
     const client = transactionClient || this.prisma;
 
-    await client.outboxEvent.create({
+    const aggregateId = params.aggregateId || '00000000-0000-0000-0000-000000000000';
+    if (transactionClient && typeof transactionClient.$executeRaw === 'function') {
+      // Same row as below; it commits with the rest of the transaction, which does not wait for it separately.
+      await deferredWrite(transactionClient, Prisma.sql`
+        INSERT INTO outbox_event (id, event_type, aggregate_type, aggregate_id, payload, status, attempts)
+        VALUES (${randomUUID()}::uuid, ${params.eventType}, ${params.aggregateType}, ${aggregateId}::uuid,
+          ${JSON.stringify(params.payload)}::jsonb, 'Pending', 0)`);
+    } else await client.outboxEvent.create({
       data: {
         eventType: params.eventType,
         aggregateType: params.aggregateType,
-        aggregateId: params.aggregateId || '00000000-0000-0000-0000-000000000000',
+        aggregateId,
         payload: params.payload as unknown as Prisma.InputJsonValue,
         status: 'Pending',
         attempts: 0,

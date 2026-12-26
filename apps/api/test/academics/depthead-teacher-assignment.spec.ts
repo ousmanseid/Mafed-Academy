@@ -459,7 +459,6 @@ describe('Department Head Teacher Assignment, Multi-Subject Rules & Full 9-Step 
       notification: delegate('notification'),
       notificationPreference: delegate('notificationPreference'),
       systemConfig: delegate('systemConfig'),
-      $executeRaw: vi.fn(async () => 1),
       $transaction: vi.fn(async (cb: any) => cb(prisma)),
     };
 

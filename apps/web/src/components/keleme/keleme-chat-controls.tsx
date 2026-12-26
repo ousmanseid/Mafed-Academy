@@ -109,7 +109,7 @@ export function KelemeConversationToolbar({
           {historyLoading && conversations.length === 0 ? (
             <p className="px-3 py-3 text-slate-500">Loading your conversations…</p>
           ) : conversations.length === 0 ? (
-            <p className="px-3 py-3 text-slate-500">No saved conversations yet. Your chats are saved here automatically.</p>
+            <p className="px-3 py-3 text-slate-500">No saved conversations yet.</p>
           ) : (
             <ul className="max-h-56 overflow-y-auto divide-y divide-slate-100" data-testid="keleme-history-items">
               {conversations.map((c) => {
@@ -292,7 +292,7 @@ export function KelemeChatComposer({
   onSend,
   onStop,
   isLoading,
-  placeholder = 'Ask Keleme anything — general help, coding, math, writing, or Mafed Academy...',
+  placeholder = 'Message Keleme...',
   compact = false,
   inputRef: externalRef,
 }: {

@@ -4,8 +4,6 @@ import React, { useState } from 'react';
 import { readable } from '@/lib/display-text';
 import Link from 'next/link';
 import {
-  Users,
-  ShieldCheck,
   PlusCircle,
   CheckCircle,
   Upload,
@@ -15,8 +13,6 @@ import {
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
-import { ActorCode } from '@mafed/shared';
 import { useParentStore } from '@/lib/use-parent-store';
 import { extractApiError } from '@/components/registrar/types';
 
@@ -97,16 +93,9 @@ export default function ParentChildrenPage() {
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-stitch-border shadow-xs">
         <div>
-          <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
-            <Users className="w-4 h-4 text-stitch-gold" />
-            <span>Parent-Student Relationship Registry</span>
-          </div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Linked Wards &amp; Verification Status
+            My children
           </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Your linked children and the Registrar’s verification decisions
-          </p>
         </div>
 
         <Button
@@ -114,19 +103,15 @@ export default function ParentChildrenPage() {
           className="bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-700"
         >
           <PlusCircle className="w-4 h-4 mr-1.5" />
-          Request Link to Student
+          Link a child
         </Button>
       </div>
 
-      <PrivilegeBanner
-        actorCode={ActorCode.ACT_12}
-        customNotice="Student academic and financial records remain locked until the Registrar approves your submitted legal guardianship proof."
-      />
 
       <div className="space-y-4">
         {wards.length === 0 ? (
           <Card className="p-8 text-center text-xs text-slate-500">
-            No student links exist yet. Click &ldquo;Request Link to Student&rdquo; using the student permanent Student ID.
+            No linked children yet. Use &ldquo;Link a child&rdquo; with the student ID.
           </Card>
         ) : (
           wards.map((ward) => {
@@ -213,7 +198,7 @@ export default function ParentChildrenPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
           <Card className="max-w-lg w-full bg-white p-6 rounded-2xl shadow-2xl border border-stitch-border text-xs">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <h3 className="text-base font-bold text-slate-900">Request Guardianship Link to Student</h3>
+              <h3 className="text-base font-bold text-slate-900">Link a child</h3>
               <button onClick={() => setLinkModalOpen(false)} className="text-slate-400 font-bold">✕</button>
             </div>
 
@@ -227,13 +212,13 @@ export default function ParentChildrenPage() {
             {linkSuccess ? (
               <div className="py-6 text-center space-y-2">
                 <CheckCircle className="w-12 h-12 text-emerald-600 mx-auto" />
-                <h4 className="text-sm font-bold text-slate-900">Link Request Submitted!</h4>
+                <h4 className="text-sm font-bold text-slate-900">Request sent</h4>
                 <p className="text-slate-500">Sent to the Registrar for verification.</p>
               </div>
             ) : (
               <form onSubmit={handleLinkSubmit} className="space-y-4 mt-4">
                 <div>
-                  <label className="block font-bold mb-1">Student Permanent Identification Number *</label>
+                  <label className="block font-bold mb-1">Student ID *</label>
                   <input
                     type="text"
                     required
@@ -259,7 +244,7 @@ export default function ParentChildrenPage() {
                 </div>
 
                 <div>
-                  <label className="block font-bold mb-1">Supporting Legal Document (Birth Cert / Kebele ID / Court Order)</label>
+                  <label className="block font-bold mb-1">Supporting document (birth certificate, Kebele ID or court order)</label>
                   <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-slate-50 font-semibold">
                     <Upload className="w-4 h-4" />
                     <span>{uploading ? 'Uploading...' : docFileName || 'Upload PDF / Image'}</span>

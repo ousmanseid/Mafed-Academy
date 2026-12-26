@@ -1,9 +1,8 @@
 'use client';
 
 import React, { useState } from 'react';
-import { readable } from '@/lib/display-text';
+import { readable, sectionLabel } from '@/lib/display-text';
 import {
-  UserCheck,
   CheckCircle,
   Clock,
   UploadCloud,
@@ -15,8 +14,6 @@ import {
 import { FilterBar, optionsFrom, useFilters } from '@/components/ui/filter-bar';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
-import { ActorCode } from '@mafed/shared';
 import { useParentStore } from '@/lib/use-parent-store';
 
 export default function ParentAttendancePage() {
@@ -116,10 +113,10 @@ export default function ParentAttendancePage() {
         <Card className="p-8 bg-amber-50/60 border-2 border-dashed border-amber-300 rounded-2xl text-center space-y-3">
           <Lock className="w-10 h-10 text-amber-700 mx-auto" />
           <h2 className="text-lg font-bold text-slate-900 font-heading">
-            Attendance Records Restricted
+            Attendance locked
           </h2>
           <p className="text-xs text-amber-800 max-w-lg mx-auto">
-            You do not have verified academic access for <strong>{activeWard.fullName}</strong>. Please ensure the guardianship link has been certified by the Registrar Office.
+            Visible after the Registrar verifies your link to <strong>{activeWard.fullName}</strong>.
           </p>
         </Card>
       </div>
@@ -131,15 +128,11 @@ export default function ParentAttendancePage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-stitch-border shadow-xs">
         <div>
-          <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
-            <UserCheck className="w-4 h-4 text-stitch-gold" />
-            <span>Ward Attendance &amp; Medical Leave Oversight</span>
-          </div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Attendance Log for {activeWard.fullName}
+            Attendance · {activeWard.fullName}
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            {activeWard.grade} · {activeWard.section} · {activeWard.stream} · Student ID: {activeWard.studentCode}
+            {activeWard.grade} · {sectionLabel(activeWard.section)} · {readable(activeWard.stream)} · Student ID: {activeWard.studentCode}
           </p>
         </div>
 
@@ -163,10 +156,6 @@ export default function ParentAttendancePage() {
         </div>
       </div>
 
-      <PrivilegeBanner
-        actorCode={ActorCode.ACT_12}
-        customNotice="Parent Attendance Portal: Parents are legally permitted to view daily presence and submit absence justifications. Official status corrections are reviewed and approved by the Discipline & Attendance Office."
-      />
 
       {/* 4 KPI Metric Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
@@ -177,7 +166,7 @@ export default function ParentAttendancePage() {
           <span className="text-2xl font-extrabold text-slate-900 font-heading mt-1 block">
             {activeWard.attendancePct.toFixed(1)}%
           </span>
-          <span className="text-[10px] font-bold text-emerald-600">MoE Exam Eligible (&ge;85%)</span>
+          <span className="text-[10px] font-bold text-emerald-600">Exams need 85% or more</span>
         </Card>
 
         <Card className="p-4 bg-white border-stitch-border">
@@ -197,7 +186,6 @@ export default function ParentAttendancePage() {
           <span className="text-2xl font-extrabold text-blue-600 font-heading mt-1 block">
             {activeWard.excusedSessions}
           </span>
-          <span className="text-[10px] text-slate-500">Medical Certificate Verified</span>
         </Card>
 
         <Card className="p-4 bg-white border-stitch-border">
@@ -207,7 +195,6 @@ export default function ParentAttendancePage() {
           <span className="text-2xl font-extrabold text-slate-800 font-heading mt-1 block">
             {activeWard.unexcusedSessions}
           </span>
-          <span className="text-[10px] text-slate-500">Zero Flagged Infractions</span>
         </Card>
       </div>
 
@@ -216,7 +203,7 @@ export default function ParentAttendancePage() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
           <div className="flex items-center gap-2">
             <Calendar className="w-4 h-4 text-stitch-gold-700" />
-            <h3 className="text-sm font-bold text-slate-900">Recorded Session Log</h3>
+            <h3 className="text-sm font-bold text-slate-900">Sessions</h3>
           </div>
 
         </div>
@@ -242,7 +229,7 @@ export default function ParentAttendancePage() {
                 <th className="py-2.5 px-3">Course</th>
                 <th className="py-2.5 px-3">Instructor</th>
                 <th className="py-2.5 px-3">Status</th>
-                <th className="py-2.5 px-3">Parent Note / Explanation</th>
+                <th className="py-2.5 px-3">Note</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -335,9 +322,9 @@ export default function ParentAttendancePage() {
             {explanationSuccess ? (
               <div className="py-6 text-center space-y-2">
                 <CheckCircle className="w-12 h-12 text-emerald-600 mx-auto" />
-                <h4 className="text-sm font-bold text-slate-900">Parent Explanation Logged!</h4>
+                <h4 className="text-sm font-bold text-slate-900">Explanation sent</h4>
                 <p className="text-xs text-slate-500">
-                  The medical note has been logged and queued for Registrar &amp; Faculty attendance review.
+                  The school will review it.
                 </p>
               </div>
             ) : (
@@ -362,7 +349,7 @@ export default function ParentAttendancePage() {
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                    Detailed Reason &amp; Explanation
+                    Reason
                   </label>
                   <textarea
                     rows={3}
@@ -433,9 +420,9 @@ export default function ParentAttendancePage() {
             {ticketSuccess ? (
               <div className="py-6 text-center space-y-2">
                 <CheckCircle className="w-12 h-12 text-emerald-600 mx-auto" />
-                <h4 className="text-sm font-bold text-slate-900">Discrepancy Logged!</h4>
+                <h4 className="text-sm font-bold text-slate-900">Report sent</h4>
                 <p className="text-xs text-slate-500">
-                  Ticket <strong className="font-mono text-slate-800">{ticketSuccess}</strong> routed to the Discipline &amp; Attendance Office.
+                  Ticket <strong className="font-mono text-slate-800">{ticketSuccess}</strong> sent to the attendance office.
                 </p>
               </div>
             ) : (

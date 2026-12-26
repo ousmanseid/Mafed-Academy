@@ -129,7 +129,7 @@ export default function TeacherLessonsPage() {
 
       if (editingMaterialId) {
         await updateMaterial(editingMaterialId, fd);
-        toast.success('Teaching material updated in secure storage.');
+        toast.success('Teaching material updated.');
       } else {
         await uploadMaterial(fd);
         toast.success('Teaching material published to assigned class students.');
@@ -160,15 +160,9 @@ export default function TeacherLessonsPage() {
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-            Curriculum Pacing &amp; Teaching Materials
-          </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
             Lesson Plans &amp; Teaching Materials
           </h1>
-          <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Author weekly instructional plans and upload verified teaching materials organized by subject, grade, and section.
-          </p>
         </div>
 
         <div className="flex flex-wrap gap-2">
@@ -184,7 +178,7 @@ export default function TeacherLessonsPage() {
             className="rounded-xl px-4 py-2 text-xs font-bold border-slate-200 flex items-center gap-2 cursor-pointer"
           >
             <Upload className="w-4 h-4 text-[#0B1843]" />
-            <span>{isUploadingMat ? 'Cancel Upload' : 'Upload Material'}</span>
+            <span>{isUploadingMat ? 'Cancel Upload' : 'Upload material'}</span>
           </Button>
           <Button
             onClick={() => setIsCreating((prev) => !prev)}
@@ -267,7 +261,7 @@ export default function TeacherLessonsPage() {
                 disabled={savingMat || !matAssignmentId}
                 className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 text-xs font-bold cursor-pointer"
               >
-                {savingMat ? 'Uploading & Scanning...' : editingMaterialId ? 'Save Changes' : 'Publish Material'}
+                {savingMat ? 'Uploading...' : editingMaterialId ? 'Save Changes' : 'Publish Material'}
               </Button>
             </div>
           </form>
@@ -282,7 +276,6 @@ export default function TeacherLessonsPage() {
               <FileText className="w-4 h-4 text-[#0B1843]" />
               <span>Published Teaching Materials ({filteredMaterials.length})</span>
             </h2>
-            <p className="text-xs text-slate-500">Organized by subject, grade, and section with secure signed downloads.</p>
           </div>
           <select
             value={matFilterSubject}
@@ -300,7 +293,7 @@ export default function TeacherLessonsPage() {
 
         {filteredMaterials.length === 0 ? (
           <p className="text-xs text-slate-500 py-4 text-center">
-            No teaching materials uploaded yet. Click Upload Material to share resources with your assigned classes.
+            No teaching materials yet.
           </p>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">

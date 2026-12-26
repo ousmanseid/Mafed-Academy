@@ -113,17 +113,34 @@ describe('welcome message', () => {
   const user = { id: 'u1', name: 'Hana Tesfaye', actorCode: 'ACT-08' } as any;
   const view = <AuthenticatedUserProvider user={user}><WelcomeMessage /></AuthenticatedUserProvider>;
 
-  it('types once per sign-in and gives screen readers the whole sentence at once', async () => {
+  const visible = () => [...host.querySelectorAll<HTMLElement>('[data-letter]')].filter((e) => e.style.opacity === '1').length;
+
+  it('types letter by letter, pauses, and starts again for as long as it is shown', async () => {
     vi.useFakeTimers();
     await render(view);
-    const h1 = () => host.querySelector('h1')!;
-    expect(h1().dataset.typing).toBe('true');
-    expect(h1().querySelector('.sr-only')!.textContent).toBe('Welcome back, Hana!');
-    await act(async () => { vi.advanceTimersByTime(3000); });
-    expect(h1().dataset.typing).toBeUndefined();
-    expect(h1().textContent).toBe('Welcome back, Hana!');
+    expect(host.querySelector('h1 .sr-only')!.textContent).toBe('Welcome back, Hana!');
+    const total = host.querySelectorAll('[data-letter]').length;
+    expect(visible()).toBe(0);
+    for (let cycle = 0; cycle < 3; cycle++) {
+      vi.advanceTimersByTime(70);
+      expect(visible()).toBe(1);
+      vi.advanceTimersByTime(70 * (total - 1));
+      expect(visible()).toBe(total);
+      vi.advanceTimersByTime(1400);
+      expect(visible()).toBe(total);
+      vi.advanceTimersByTime(30);
+    }
+    expect(vi.getTimerCount()).toBe(1);
     await render(<i />);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('stands still for people who prefer reduced motion', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => undefined, removeEventListener: () => undefined }));
     await render(view);
-    expect(h1().dataset.typing).toBeUndefined();
+    expect(visible()).toBe(host.querySelectorAll('[data-letter]').length);
+    expect(vi.getTimerCount()).toBe(0);
+    vi.unstubAllGlobals();
   });
 });

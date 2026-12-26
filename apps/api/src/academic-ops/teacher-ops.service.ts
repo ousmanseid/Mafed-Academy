@@ -1,5 +1,5 @@
 import { Injectable, Optional } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, type Examination } from '@prisma/client';
 import { Errors } from '@mafed/shared';
 import { PrismaService } from '../database/prisma.service.js';
 import { RealtimeService } from '../events/realtime.service.js';
@@ -16,10 +16,37 @@ import { bumpSyncEpoch } from '../common/sync-epoch.js';
 import { liveTimetableIdsForCurrentYears } from '../academics/grade-timetable.service.js';
 import { eager } from './eager.js';
 
+type SheetExamination = Pick<
+  Examination,
+  'id' | 'academicYearId' | 'termId' | 'gradeId' | 'name' | 'status' | 'requiredAssessments'
+>;
+
 const todayDowNow = () => {
   const js = new Date().getDay(); // 0=Sun..6=Sat -> Mon=1..Sun=7
   return js === 0 ? 7 : js;
 };
+
+/** The person's active teaching assignments with everything they are shown with. */
+const teachingScopeSql = (personId: string) => Prisma.sql`
+  SELECT ta.id, ta.employee_id, ta.academic_year_id, ta.section_id, ta.subject_id, ta.assignment_role,
+         ay.name AS year_name, ay.code AS year_code, s.name AS section_name,
+         g.id AS grade_id, g.name AS grade_name, st.name AS stream_name,
+         sub.code AS subject_code, sub.name AS subject_name, sub.department_id, d.name AS department_name,
+         COALESCE(ec.enrolled, 0)::int AS enrolled
+    FROM teacher_assignment ta
+    LEFT JOIN academic_year ay ON ay.id = ta.academic_year_id
+    LEFT JOIN section s ON s.id = ta.section_id
+    LEFT JOIN grade g ON g.id = s.grade_id
+    LEFT JOIN stream st ON st.id = s.stream_id
+    LEFT JOIN subject sub ON sub.id = ta.subject_id
+    LEFT JOIN department d ON d.id = sub.department_id
+    LEFT JOIN LATERAL (
+      SELECT COUNT(*) AS enrolled FROM student_enrollment se
+       WHERE se.section_id = ta.section_id
+         AND se.academic_year_id = ta.academic_year_id
+         AND se.status IN ('Active', 'Repeating')
+    ) ec ON TRUE
+   WHERE ta.employee_id = (SELECT e.id FROM employee e WHERE e.person_id = ${personId}::uuid) AND ta.is_active = TRUE`;
 
 @Injectable()
 export class TeacherOpsService {
@@ -56,26 +83,7 @@ export class TeacherOpsService {
       assignment_role: string; year_name: string | null; year_code: string | null; section_name: string | null;
       grade_id: string | null; grade_name: string | null; stream_name: string | null; subject_code: string | null;
       subject_name: string | null; department_id: string | null; department_name: string | null; enrolled: number;
-    }>>`
-      SELECT ta.id, ta.employee_id, ta.academic_year_id, ta.section_id, ta.subject_id, ta.assignment_role,
-             ay.name AS year_name, ay.code AS year_code, s.name AS section_name,
-             g.id AS grade_id, g.name AS grade_name, st.name AS stream_name,
-             sub.code AS subject_code, sub.name AS subject_name, sub.department_id, d.name AS department_name,
-             COALESCE(ec.enrolled, 0)::int AS enrolled
-        FROM teacher_assignment ta
-        LEFT JOIN academic_year ay ON ay.id = ta.academic_year_id
-        LEFT JOIN section s ON s.id = ta.section_id
-        LEFT JOIN grade g ON g.id = s.grade_id
-        LEFT JOIN stream st ON st.id = s.stream_id
-        LEFT JOIN subject sub ON sub.id = ta.subject_id
-        LEFT JOIN department d ON d.id = sub.department_id
-        LEFT JOIN LATERAL (
-          SELECT COUNT(*) AS enrolled FROM student_enrollment se
-           WHERE se.section_id = ta.section_id
-             AND se.academic_year_id = ta.academic_year_id
-             AND se.status IN ('Active', 'Repeating')
-        ) ec ON TRUE
-       WHERE ta.employee_id = (SELECT e.id FROM employee e WHERE e.person_id = ${personId}::uuid) AND ta.is_active = TRUE`;
+    }>>`${teachingScopeSql(personId)}`;
     return rows.map((r) => ({
       id: r.id,
       employeeId: r.employee_id,
@@ -170,7 +178,157 @@ export class TeacherOpsService {
     });
   }
 
+  /**
+   * The gradebook in one round trip, read together with the teaching scope: the examinations, terms and sections of
+   * every class the person teaches, and the mark sheet that will be shown. The sheet is chosen here in the same order
+   * of preference as in getGradebookWorkbench, which uses it only when it is the very sheet it chose itself.
+   */
+  private async loadGradebookReads(
+    personId: string,
+    filters?: { examinationId?: string; sectionId?: string; subjectId?: string; academicYearId?: string },
+  ) {
+    const wanted = { year: filters?.academicYearId || null, section: filters?.sectionId || null, subject: filters?.subjectId || null };
+    const [row] = await this.prisma.$queryRaw<
+      Array<{
+        examinations: SheetExamination[];
+        terms: Array<{ id: string; name: string; sequenceNo: number; academicYearId: string }>;
+        sections: Array<{ id: string; academicYearId: string; gradeId: string }>;
+        sheet: {
+          academicYearId: string; sectionId: string; subjectId: string; examinationId: string | null;
+          components: Array<{ id: string; name: string; maxScore: number; weightPercent: number }>;
+          submissions: Array<{
+            id: string; status: string; submittedAt: string | null;
+            markApprovals: Array<{
+              id: string; markSubmissionId: string; approvalStage: string; approverUserId: string; appointmentId: string | null;
+              decision: string; comments: string | null; createdAt: string;
+            }>;
+          }>;
+          marks: Array<{ studentEnrollmentId: string; assessmentComponentId: string; rawScore: number; status: string }>;
+          windows: Array<{ examination_id: string; category: string; opens_at: string; closes_at: string; is_active: boolean }>;
+          enrollments: Array<{
+            id: string; admissionSemester: number | null; semesters: string[] | null;
+            student: { studentCode: string; person: { firstName: string; middleName: string | null; lastName: string } };
+          }>;
+        } | null;
+      }>
+    >`
+      WITH scope AS MATERIALIZED (${teachingScopeSql(personId)}),
+      taught AS (
+        SELECT DISTINCT sc.academic_year_id AS year_id, s.id AS section_id, s.academic_year_id, s.grade_id
+          FROM scope sc JOIN section s ON s.id = sc.section_id),
+      exams AS (
+        SELECT ex.*, row_number() OVER (ORDER BY ex.exam_window_start DESC) AS row_no FROM examination ex
+         WHERE EXISTS (SELECT 1 FROM taught t WHERE t.year_id = ex.academic_year_id AND t.grade_id = ex.grade_id)),
+      class AS (
+        SELECT n.* FROM (SELECT scope.*, row_number() OVER () AS row_no FROM scope) n
+         ORDER BY ((${wanted.section}::text IS NULL OR n.section_id::text = ${wanted.section}) AND (${wanted.subject}::text IS NULL OR n.subject_id::text = ${wanted.subject})) DESC,
+                  (${wanted.year}::text IS NULL OR n.academic_year_id::text = ${wanted.year}) DESC, n.row_no
+         LIMIT 1),
+      sheet AS (
+        SELECT class.academic_year_id, class.section_id, class.subject_id,
+               (SELECT ex.id FROM exams ex
+                 WHERE ex.academic_year_id = class.academic_year_id AND ex.grade_id = class.grade_id AND ex.status <> 'Draft'
+                 ORDER BY COALESCE(ex.id::text = ${filters?.examinationId || null}::text, FALSE) DESC, (ex.status = 'Active') DESC, ex.row_no
+                 LIMIT 1) AS examination_id
+          FROM class)
+      SELECT
+        COALESCE((SELECT json_agg(json_build_object(
+          'id', ex.id, 'academicYearId', ex.academic_year_id, 'termId', ex.term_id, 'gradeId', ex.grade_id, 'name', ex.name,
+          'status', ex.status, 'requiredAssessments', ex.assessment_components) ORDER BY ex.row_no) FROM exams ex), '[]'::json) AS examinations,
+        COALESCE((SELECT json_agg(json_build_object('id', t.id, 'name', t.name, 'sequenceNo', t.sequence_no, 'academicYearId', t.academic_year_id))
+          FROM term t WHERE t.id IN (SELECT term_id FROM exams)), '[]'::json) AS terms,
+        COALESCE((SELECT json_agg(json_build_object('id', t.section_id, 'academicYearId', t.academic_year_id, 'gradeId', t.grade_id))
+          FROM taught t), '[]'::json) AS sections,
+        (SELECT json_build_object(
+          'academicYearId', sh.academic_year_id, 'sectionId', sh.section_id, 'subjectId', sh.subject_id, 'examinationId', sh.examination_id,
+          'components', COALESCE((SELECT json_agg(json_build_object('id', ac.id, 'name', ac.name, 'maxScore', ac.max_score, 'weightPercent', ac.weight_percent) ORDER BY ac.name)
+            FROM assessment_component ac WHERE ac.examination_id = sh.examination_id AND ac.subject_id = sh.subject_id), '[]'::json),
+          'submissions', COALESCE((SELECT json_agg(json_build_object('id', ms.id, 'status', ms.status, 'submittedAt', ms.submitted_at,
+              'markApprovals', COALESCE((SELECT json_agg(json_build_object(
+                  'id', ma.id, 'markSubmissionId', ma.mark_submission_id, 'approvalStage', ma.approval_stage, 'approverUserId', ma.approver_user_id,
+                  'appointmentId', ma.appointment_id, 'decision', ma.decision, 'comments', ma.comments, 'createdAt', ma.created_at) ORDER BY ma.created_at DESC)
+                FROM mark_approval ma WHERE ma.mark_submission_id = ms.id), '[]'::json)) ORDER BY ms.created_at DESC)
+            FROM mark_submission ms
+           WHERE ms.examination_id = sh.examination_id AND ms.section_id = sh.section_id AND ms.subject_id = sh.subject_id), '[]'::json),
+          'marks', COALESCE((SELECT json_agg(json_build_object('studentEnrollmentId', sm.student_enrollment_id, 'assessmentComponentId', sm.assessment_component_id,
+              'rawScore', sm.raw_score, 'status', sm.status))
+            FROM student_mark sm
+            JOIN assessment_component ac ON ac.id = sm.assessment_component_id AND ac.examination_id = sh.examination_id AND ac.subject_id = sh.subject_id
+            JOIN student_enrollment se ON se.id = sm.student_enrollment_id AND se.academic_year_id = sh.academic_year_id AND se.section_id = sh.section_id), '[]'::json),
+          'windows', COALESCE((SELECT json_agg(json_build_object('examination_id', w.examination_id, 'category', w.category, 'opens_at', w.opens_at,
+              'closes_at', w.closes_at, 'is_active', w.is_active)) FROM assessment_entry_window w WHERE w.examination_id = sh.examination_id), '[]'::json),
+          'enrollments', COALESCE((SELECT json_agg(json_build_object('id', se.id, 'admissionSemester', se.admission_semester,
+              'semesters', (SELECT json_agg(cr.semester) FROM course_registration cr
+                             WHERE cr.student_enrollment_id = se.id AND cr.subject_id = sh.subject_id AND cr.status = 'Registered'),
+              'student', json_build_object('studentCode', st.student_code,
+                'person', json_build_object('firstName', p.first_name, 'middleName', p.middle_name, 'lastName', p.last_name))))
+            FROM student_enrollment se JOIN student st ON st.id = se.student_id JOIN person p ON p.id = st.person_id
+           WHERE se.academic_year_id = sh.academic_year_id AND se.section_id = sh.section_id AND se.status IN ('Active', 'Repeating')), '[]'::json))
+          FROM sheet sh) AS sheet`;
+    return row!;
+  }
+
+  /**
+   * The parts of the dashboard that depend on who the teacher is (students taught, department name, the week's
+   * published slots, figures of the departments and grades they lead), read together with the teaching scope.
+   */
+  private async loadOverviewFacts(personId: string) {
+    const [row] = await this.prisma.$queryRaw<
+      Array<{
+        studentCount: number;
+        departmentName: string | null;
+        departments: Array<{ id: string; name: string; marks: number; lessons: number }>;
+        grades: Array<{ id: string; name: string; cases: number; reviews: number; probation: number }>;
+        slots: Array<{
+          id: string; timetableId: string; dayOfWeek: number; periodNo: number; subjectName: string; sectionName: string;
+          roomCode: string; building: string; startTime: string; endTime: string;
+        }>;
+      }>
+    >`
+      WITH me AS (SELECT id, department_id FROM employee WHERE person_id = ${personId}::uuid),
+      led AS (
+        SELECT ap.appointment_type, ap.department_id, ap.grade_id FROM appointment ap JOIN me ON me.id = ap.employee_id
+         WHERE ap.status = 'Active' AND ap.appointment_type IN ('DepartmentHead', 'HeadOfGrade'))
+      SELECT
+        (SELECT COUNT(*)::int FROM student_enrollment se
+          WHERE se.status IN ('Active', 'Repeating')
+            AND se.section_id IN (SELECT ta.section_id FROM teacher_assignment ta JOIN me ON me.id = ta.employee_id WHERE ta.is_active)) AS "studentCount",
+        (SELECT d.name FROM department d JOIN me ON me.department_id = d.id) AS "departmentName",
+        COALESCE((SELECT json_agg(json_build_object('id', d.id, 'name', d.name,
+            'marks', (SELECT COUNT(*) FROM mark_submission ms JOIN subject s ON s.id = ms.subject_id
+                       WHERE s.department_id = d.id AND ms.status = 'Submitted'),
+            'lessons', (SELECT COUNT(*) FROM lesson_plan lp
+                          JOIN teacher_assignment ta ON ta.id = lp.teacher_assignment_id
+                          JOIN subject s ON s.id = ta.subject_id
+                         WHERE s.department_id = d.id AND lp.status = 'Submitted')))
+          FROM department d WHERE d.id IN (SELECT department_id FROM led WHERE appointment_type = 'DepartmentHead')), '[]'::json) AS departments,
+        COALESCE((SELECT json_agg(json_build_object('id', g.id, 'name', g.name,
+            'cases', (SELECT COUNT(*) FROM disciplinary_case dc
+                       WHERE dc.status IN ('Open', 'Investigating', 'HearingScheduled')
+                         AND EXISTS (SELECT 1 FROM student_enrollment se WHERE se.student_id = dc.student_id AND se.grade_id = g.id)),
+            'reviews', (SELECT COUNT(*) FROM mark_submission ms JOIN section s ON s.id = ms.section_id
+                         WHERE s.grade_id = g.id AND ms.status = 'SubjectApproved'),
+            'probation', (SELECT COUNT(*) FROM academic_probation_case pc
+                           WHERE pc.grade_id = g.id AND pc.status IN ('Active', 'Monitoring'))))
+          FROM grade g WHERE g.id IN (SELECT grade_id FROM led WHERE appointment_type = 'HeadOfGrade')), '[]'::json) AS grades,
+        COALESCE((SELECT json_agg(json_build_object(
+            'id', ts.id, 'timetableId', ts.timetable_id, 'dayOfWeek', ts.day_of_week, 'periodNo', ts.period_no,
+            'subjectName', sub.name, 'sectionName', g.name || '-' || sec.name, 'roomCode', c.room_code, 'building', c.building,
+            'startTime', to_char(ts.start_time, 'HH24:MI'), 'endTime', to_char(ts.end_time, 'HH24:MI')) ORDER BY ts.start_time)
+          FROM timetable_slot ts
+          JOIN me ON me.id = ts.teacher_employee_id
+          JOIN timetable tt ON tt.id = ts.timetable_id AND tt.status = 'Published'
+          JOIN academic_year ay ON ay.id = tt.academic_year_id AND ay.is_current
+          JOIN subject sub ON sub.id = ts.subject_id
+          JOIN section sec ON sec.id = ts.section_id
+          JOIN grade g ON g.id = sec.grade_id
+          JOIN classroom c ON c.id = ts.classroom_id), '[]'::json) AS slots`;
+    return row!;
+  }
+
   async getOverview(session: SmisSession) {
+    const facts$ =
+      typeof (this.prisma as any).$queryRaw === 'function' ? eager(() => this.loadOverviewFacts(session.personId)) : null;
     // The live timetable ids do not depend on who the teacher is: start loading them straight away.
     const liveIdsPromise = eager(() => liveTimetableIdsForCurrentYears(this.prisma));
     // Everything reachable from the signed-in person starts together with the employee lookup.
@@ -210,29 +368,42 @@ export class TeacherOpsService {
     );
     const { employee, assignments } = await this.loadTeacherScope(session.personId);
     const uniqueSectionIds = [...new Set(assignments.map((a) => a.sectionId))];
+    const facts = await facts$;
 
     const studentCount$ = eager(() =>
-      uniqueSectionIds.length > 0
+      facts ? facts.studentCount : uniqueSectionIds.length > 0
         ? this.prisma.studentEnrollment.count({
             where: { sectionId: { in: uniqueSectionIds }, status: { in: ['Active', 'Repeating'] } },
           })
         : 0,
     );
     const employeeDept$ = eager(() =>
-      employee.departmentId
+      facts ? { name: facts.departmentName } : employee.departmentId
         ? this.prisma.department.findUnique({ where: { id: employee.departmentId }, select: { name: true } })
         : null,
     );
-    const activeSlots$ = eager(() =>
-      liveIdsPromise.then((liveIds) =>
-        this.prisma.timetableSlot.findMany({
-          where: { teacherEmployeeId: employee.id, timetableId: { in: liveIds } }, // the whole week: periods/week is counted from it
-          include: { subject: true, section: { include: { grade: true } }, classroom: true },
-          orderBy: [{ startTime: 'asc' }],
-          take: 200,
-        }),
-      ),
-    );
+    const activeSlots$ = eager(async () => {
+      const liveIds = await liveIdsPromise;
+      // The whole week: periods/week is counted from it.
+      if (facts) return facts.slots.filter((s) => liveIds.includes(s.timetableId)).slice(0, 200);
+      const slots = await this.prisma.timetableSlot.findMany({
+        where: { teacherEmployeeId: employee.id, timetableId: { in: liveIds } },
+        include: { subject: true, section: { include: { grade: true } }, classroom: true },
+        orderBy: [{ startTime: 'asc' }],
+        take: 200,
+      });
+      return slots.map((s) => ({
+        id: s.id,
+        dayOfWeek: s.dayOfWeek,
+        periodNo: s.periodNo,
+        subjectName: s.subject.name,
+        sectionName: `${s.section.grade.name}-${s.section.name}`,
+        roomCode: s.classroom.roomCode,
+        building: s.classroom.building,
+        startTime: s.startTime.toISOString().slice(11, 16),
+        endTime: s.endTime.toISOString().slice(11, 16),
+      }));
+    });
     const leadershipAppointments = await leadership$;
     const deptHeadAppointment = leadershipAppointments.find((a) => a.appointmentType === 'DepartmentHead') ?? null;
     const gradeHeadAppointment = leadershipAppointments.find((a) => a.appointmentType === 'HeadOfGrade') ?? null;
@@ -246,6 +417,16 @@ export class TeacherOpsService {
       pendingLessonReviews: number;
     } | null> => {
       if (deptHeadAppointment?.departmentId) {
+        const led = facts?.departments.find((d) => d.id === deptHeadAppointment.departmentId);
+        if (led) {
+          return {
+            appointmentId: deptHeadAppointment.id,
+            departmentId: led.id,
+            departmentName: led.name || 'Academic Department',
+            pendingMarkSubmissions: led.marks,
+            pendingLessonReviews: led.lessons,
+          };
+        }
         const [dept, [pending]] = await Promise.all([
           this.prisma.department.findUnique({ where: { id: deptHeadAppointment.departmentId } }),
           this.prisma.$queryRaw<Array<{ marks: number; lessons: number }>>`
@@ -279,6 +460,17 @@ export class TeacherOpsService {
       activeProbationCases: number;
     } | null> => {
       if (gradeHeadAppointment?.gradeId) {
+        const led = facts?.grades.find((g) => g.id === gradeHeadAppointment.gradeId);
+        if (led) {
+          return {
+            appointmentId: gradeHeadAppointment.id,
+            gradeId: led.id,
+            gradeName: led.name || 'Grade Cohort',
+            openDisciplinaryCases: led.cases,
+            pendingGradeMarkReviews: led.reviews,
+            activeProbationCases: led.probation,
+          };
+        }
         const [grade, openDisciplinaryCases, [pendingReviews], activeProbationCases] = await Promise.all([
           this.prisma.grade.findUnique({ where: { id: gradeHeadAppointment.gradeId } }),
           this.prisma.disciplinaryCase.count({
@@ -335,12 +527,12 @@ export class TeacherOpsService {
       .map((s) => ({
         id: s.id,
         periodNo: s.periodNo,
-        subjectName: s.subject.name,
-        sectionName: `${s.section.grade.name}-${s.section.name}`,
-        roomCode: s.classroom.roomCode,
-        building: s.classroom.building,
-        startTime: s.startTime.toISOString().slice(11, 16),
-        endTime: s.endTime.toISOString().slice(11, 16),
+        subjectName: s.subjectName,
+        sectionName: s.sectionName,
+        roomCode: s.roomCode,
+        building: s.building,
+        startTime: s.startTime,
+        endTime: s.endTime,
       }));
 
     return {
@@ -436,6 +628,10 @@ export class TeacherOpsService {
       gradeId: string | null;
     }) => void,
   ) {
+    const taught$ =
+      typeof (this.prisma as any).$queryRaw === 'function'
+        ? eager(() => this.loadGradebookReads(session.personId, filters))
+        : null;
     const { employee, assignments } = await this.loadTeacherScope(session.personId);
     if (assignments.length === 0) {
       return {
@@ -462,11 +658,18 @@ export class TeacherOpsService {
       ) ||
       assignments[0]!;
 
+    // Known already unless the assigned section is gone (then it has no grade to match examinations by).
+    const taught = taught$ && activeAssignment.gradeId ? await taught$ : null;
+    const gradeExams = (taught?.examinations ?? []).filter(
+      (e) => e.academicYearId === activeAssignment.academicYearId && e.gradeId === activeAssignment.gradeId,
+    );
     // Examinations the Registrar has opened (Active) or finished; a Draft examination is not ready for marks.
     const requestedExamId =
       filters?.examinationId && /^[0-9a-f-]{36}$/i.test(filters.examinationId) ? filters.examinationId : null;
-    const requestedExam$ = eager(() =>
-      requestedExamId
+    const requestedExam$ = eager<SheetExamination | null>(() =>
+      taught
+        ? (gradeExams.find((e) => e.id === requestedExamId && e.status !== 'Draft') ?? null)
+        : requestedExamId
         ? this.prisma.examination.findFirst({
             where: {
               id: requestedExamId,
@@ -479,21 +682,23 @@ export class TeacherOpsService {
     );
     // Read with the examinations so that only the roster and the marks themselves are left for the next trip.
     const yearTerms$ = eager(() =>
-      this.prisma.term.findMany({
+      taught?.terms ?? this.prisma.term.findMany({
         where: { academicYearId: activeAssignment.academicYearId },
         select: { id: true, name: true, sequenceNo: true, academicYearId: true },
         take: 50,
       }),
     );
     const section$ = eager(() =>
-      this.prisma.section.findUnique({
+      taught
+        ? (taught.sections.find((s) => s.id === activeAssignment.sectionId) ?? null)
+        : this.prisma.section.findUnique({
         where: { id: activeAssignment.sectionId },
         select: { id: true, academicYearId: true, gradeId: true },
       }),
     );
     // Everyone enrolled in the section this year, registered in the course or not (explains an empty roster).
     const sectionEnrolledCount$ = eager(() =>
-      this.prisma.studentEnrollment.count({
+      taught ? activeAssignment.enrolledStudentsCount : this.prisma.studentEnrollment.count({
         where: {
           academicYearId: activeAssignment.academicYearId,
           sectionId: activeAssignment.sectionId,
@@ -501,7 +706,10 @@ export class TeacherOpsService {
         },
       }),
     );
-    const [examinations, draftExaminations] = await Promise.all([
+    const [examinations, draftExaminations]: [SheetExamination[], Array<{ name: string }>] = taught ? [
+      gradeExams.filter((e) => e.status !== 'Draft').slice(0, 50),
+      gradeExams.filter((e) => e.status === 'Draft').slice(0, 10),
+    ] : await Promise.all([
       this.prisma.examination.findMany({
         where: {
           academicYearId: activeAssignment.academicYearId,
@@ -576,7 +784,32 @@ export class TeacherOpsService {
             orderBy: { name: 'asc' },
           })
         : [];
-    const [enrollments, foundComponents, submissions, sectionEnrolledCount, foundMarks, examWindows] = await Promise.all([
+    const read = taught?.sheet;
+    const sheet =
+      read &&
+      read.academicYearId === activeAssignment.academicYearId &&
+      read.sectionId === activeAssignment.sectionId &&
+      read.subjectId === activeAssignment.subjectId &&
+      read.examinationId === (activeExam?.id ?? null)
+        ? read
+        : null;
+    const [enrollments, foundComponents, submissions, sectionEnrolledCount, foundMarks, examWindows] = sheet ? [
+      // The rule of MarkEntryService.gradebookRosterWhere, on the section's enrollments already read.
+      sheet.enrollments.filter(
+        (e) =>
+          (examSemester !== 'Semester 1' || e.admissionSemester === null || e.admissionSemester < 2) &&
+          (e.semesters ?? []).some((semester) => !examSemester || semester === examSemester),
+      ),
+      sheet.components,
+      sheet.submissions.map((s) => ({
+        ...s,
+        submittedAt: s.submittedAt ? new Date(s.submittedAt) : null,
+        markApprovals: s.markApprovals.map((a) => ({ ...a, createdAt: new Date(a.createdAt) })),
+      })),
+      activeAssignment.enrolledStudentsCount,
+      sheet.marks,
+      activeExam ? await loadEntryWindows({ $queryRaw: async () => sheet.windows } as any, [activeExam.id]) : null,
+    ] as const : await Promise.all([
       this.prisma.studentEnrollment.findMany({
         where: rosterWhere,
         include: {
@@ -613,7 +846,7 @@ export class TeacherOpsService {
       activeExam ? loadEntryWindows(this.prisma, [activeExam.id]) : Promise.resolve(null),
     ]);
     // An open examination with no assessments for this subject gets the standard Test + Assignment + Final set.
-    let components = foundComponents;
+    let components: Array<{ id: string; name: string; maxScore: unknown; weightPercent: unknown }> = [...foundComponents];
     if (activeExam && activeExam.status === 'Active' && components.length === 0) {
       await this.markEntry.ensurePolicyComponents(activeExam, activeAssignment.subjectId, session.userId);
       components = await loadComponents();

@@ -14,8 +14,6 @@ import {
 import { FilterBar, matchesSearch, optionsFrom, useFilters } from '@/components/ui/filter-bar';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
-import { ActorCode } from '@mafed/shared';
 import { useStudentStore } from '@/lib/use-student-store';
 import { ServiceRequestItem } from '@/lib/student-data';
 import { AcademicDocumentRequests } from './academic-document-requests';
@@ -97,16 +95,9 @@ export default function StudentRequestsPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-stitch-border shadow-xs">
         <div>
-          <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
-            <MessageSquare className="w-4 h-4 text-stitch-gold" />
-            <span>Student Service Desk & Institutional Grievances</span>
-          </div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Requests & Complaints Portal
+            Requests & complaints
           </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Submit formal inquiries, document requisitions, attendance corrections, and academic appeals
-          </p>
         </div>
 
         <div className="flex items-center gap-2">
@@ -115,15 +106,11 @@ export default function StudentRequestsPage() {
             className="bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-700 shadow-xs"
           >
             <PlusCircle className="w-4 h-4 mr-1.5" />
-            Create Service Ticket
+            New request
           </Button>
         </div>
       </div>
 
-      <PrivilegeBanner
-        actorCode={ActorCode.ACT_11}
-        customNotice="Official Student Service Desk: All communications are permanently recorded in the institutional audit log. Standard response time is 24–48 hours during school working days."
-      />
 
       <AcademicDocumentRequests />
 
@@ -330,7 +317,7 @@ export default function StudentRequestsPage() {
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <PlusCircle className="w-5 h-5 text-stitch-primary" />
-                <h3 className="text-base font-bold text-slate-900">Create Official Service Ticket</h3>
+                <h3 className="text-base font-bold text-slate-900">New request</h3>
               </div>
               <button
                 onClick={closeNewTicketModal}

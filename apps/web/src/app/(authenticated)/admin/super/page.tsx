@@ -32,6 +32,7 @@ import { ActorCode, getActorDisplayName, isValidEthiopianPhone, ETHIOPIAN_PHONE_
 import { PhoneInput } from '@/components/ui/phone-input';
 import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache, showThenRefresh, expireClientCache } from '@/lib/client-cache';
 import { toast } from '@/lib/toast';
+import { readable } from '@/lib/display-text';
 
 export interface ActorAccount {
   id: string;
@@ -334,9 +335,9 @@ export default function SuperAdminConsolePage() {
         });
 
         if (emailSent) {
-          toast.success(`Account created for ${createdActor.fullName} (${createdActor.username}). Activation email accepted by mail server.`);
+          toast.success(`Account created for ${createdActor.fullName} (${createdActor.username}). Activation email sent.`);
         } else {
-          toast.warning(`Account created for ${createdActor.fullName} (${createdActor.username}), but activation email was NOT sent (${emailStatus}).`);
+          toast.warning(`Account created for ${createdActor.fullName} (${createdActor.username}), but the activation email was NOT sent.`);
         }
 
         setIsCreateModalOpen(false);
@@ -482,9 +483,9 @@ export default function SuperAdminConsolePage() {
         });
 
         if (emailSent) {
-          toast.success(`Reset link generated for "${activeActor.fullName}" (accepted by mail server) and prior sessions revoked.`);
+          toast.success(`Reset link emailed to ${activeActor.fullName}. Their other sessions were signed out.`);
         } else {
-          toast.warning(`Reset link generated for "${activeActor.fullName}", but the email was NOT sent (${emailStatus}).`);
+          toast.warning(`Reset link created for ${activeActor.fullName}, but the email was NOT sent.`);
         }
 
         setIsResetPasswordModalOpen(false);
@@ -605,23 +606,20 @@ export default function SuperAdminConsolePage() {
                 <h3 className="text-base font-extrabold text-emerald-950 font-heading">
                   User Account Created
                 </h3>
-                <Badge variant="verified" className="bg-emerald-700 text-white font-bold text-[10px]">
-                  Database Minted
-                </Badge>
                 {credentialCard.emailSent ? (
                   <Badge variant="verified" className="bg-[#07102E] text-white font-bold text-[10px]">
-                    <Mail className="w-3 h-3 mr-1 inline" /> Accepted by Mail Server
+                    <Mail className="w-3 h-3 mr-1 inline" /> Email sent
                   </Badge>
                 ) : (
                   <Badge variant="warning" className="bg-amber-600 text-white font-bold text-[10px]">
                     {credentialCard.emailStatus === 'SMTP_NOT_CONFIGURED'
-                      ? 'SMTP Off — Not Sent'
-                      : `Email Failed (${credentialCard.emailStatus || 'ERROR'})`}
+                      ? 'Email not set up — not sent'
+                      : 'Email not sent'}
                   </Badge>
                 )}
               </div>
               <p className="text-xs text-emerald-800">
-                Official credentials issued for <strong>{credentialCard.fullName}</strong> ({credentialCard.roleTitle}). The user activates the account from the one-time link before signing in.
+                <strong>{credentialCard.fullName}</strong> ({credentialCard.roleTitle}) must activate the account from the one-time link before signing in.
               </p>
             </div>
             <Button
@@ -634,7 +632,7 @@ export default function SuperAdminConsolePage() {
             </Button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mt-4 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 mt-4 text-xs">
             <div className="p-3 bg-white rounded-xl border border-emerald-200">
               <span className="text-slate-500 block font-medium">Full Name:</span>
               <span className="text-sm font-bold text-slate-900 mt-0.5 block">{credentialCard.fullName}</span>
@@ -656,13 +654,6 @@ export default function SuperAdminConsolePage() {
             </div>
 
             <div className="p-3 bg-white rounded-xl border border-emerald-200">
-              <span className="text-slate-500 block font-medium">Credential Policy:</span>
-              <div className="mt-1 text-xs font-bold text-emerald-800">
-                One-time /activate link ({credentialCard.emailStatus})
-              </div>
-            </div>
-
-            <div className="p-3 bg-white rounded-xl border border-emerald-200">
               <span className="text-slate-500 block font-medium">Recipient Email:</span>
               <span className="text-xs font-mono font-semibold text-slate-800 mt-1 block truncate">
                 {credentialCard.email}
@@ -672,8 +663,8 @@ export default function SuperAdminConsolePage() {
         </Card>
       )}
 
-      {/* Real Live Database Metric Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+      {/* Metric cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <Card className="p-5 bg-white border-slate-200 shadow-2xs">
           <div className="flex items-center justify-between text-slate-500 text-xs font-semibold">
             <span>Staff User Accounts</span>
@@ -683,7 +674,7 @@ export default function SuperAdminConsolePage() {
             {metrics.totalActors}
           </div>
           <p className="text-[11px] text-emerald-700 font-semibold mt-1">
-            {metrics.activeActors} Active in Database
+            {metrics.activeActors} active
           </p>
         </Card>
 
@@ -695,36 +686,16 @@ export default function SuperAdminConsolePage() {
           <div className="text-2xl font-black text-slate-900 mt-2 font-mono">
             {metrics.totalStudents}
           </div>
-          <p className="text-[11px] text-slate-500 font-medium mt-1">
-            Real Student Records
-          </p>
         </Card>
 
         <Card className="p-5 bg-white border-slate-200 shadow-2xs">
           <div className="flex items-center justify-between text-slate-500 text-xs font-semibold">
-            <span>Audit Entries (24 h)</span>
+            <span>Activity in 24 hours</span>
             <FileText className="w-4 h-4 text-blue-600" />
           </div>
           <div className="text-2xl font-black text-slate-900 mt-2 font-mono">
             {metrics.auditLogsCount}
           </div>
-          <p className="text-[11px] text-blue-700 font-semibold mt-1">
-            Tamper-Evident Ledger
-          </p>
-        </Card>
-
-        <Card className="p-5 bg-white border-slate-200 shadow-2xs">
-          <div className="flex items-center justify-between text-slate-500 text-xs font-semibold">
-            <span>System State</span>
-            <Activity className="w-4 h-4 text-purple-600" />
-          </div>
-          <div className="text-lg font-black text-emerald-700 mt-2 flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
-            <span>OPERATIONAL</span>
-          </div>
-          <p className="text-[11px] text-slate-500 font-medium mt-1">
-            Live database
-          </p>
         </Card>
       </div>
 
@@ -749,7 +720,7 @@ export default function SuperAdminConsolePage() {
             }`}
         >
           <FileText className="w-4 h-4" />
-          <span>Forensic Audit Trail ({auditLogs.length})</span>
+          <span>Audit log ({auditLogs.length})</span>
         </button>
 
         <button
@@ -760,7 +731,7 @@ export default function SuperAdminConsolePage() {
             }`}
         >
           <Shield className="w-4 h-4" />
-          <span>Role &amp; Authority Matrix</span>
+          <span>Roles</span>
         </button>
       </div>
 
@@ -869,7 +840,7 @@ export default function SuperAdminConsolePage() {
                                 <span>{actor.fullName}</span>
                                 {actor.isProtected && (
                                   <Badge className="bg-amber-100 text-amber-800 text-[9px] px-1.5 py-0 font-bold border-amber-300">
-                                    Primary Root
+                                    Primary account
                                   </Badge>
                                 )}
                               </div>
@@ -915,7 +886,7 @@ export default function SuperAdminConsolePage() {
                           ) : (
                             <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-full border border-slate-200">
                               <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
-                              {actor.status}
+                              {readable(actor.status)}
                             </span>
                           )}
                         </td>
@@ -992,13 +963,10 @@ export default function SuperAdminConsolePage() {
       {/* TAB 2: FORENSIC AUDIT TRAIL */}
       {activeTab === 'audit' && (
         <Card className="bg-white border-slate-200 overflow-hidden shadow-2xs rounded-xl">
-          <div className="p-4 border-b border-slate-100 flex items-center justify-between">
+          <div className="p-4 border-b border-slate-100">
             <h3 className="text-sm font-bold text-slate-900 font-heading">
-              Forensic Audit Events Ledger
+              Audit log
             </h3>
-            <span className="text-xs text-slate-500 font-medium">
-              Real-time audit entries recorded across all users
-            </span>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
@@ -1006,16 +974,16 @@ export default function SuperAdminConsolePage() {
                 <tr>
                   <th className="py-2.5 px-4">Timestamp</th>
                   <th className="py-2.5 px-4">User</th>
-                  <th className="py-2.5 px-4">Action Code</th>
+                  <th className="py-2.5 px-4">Action</th>
                   <th className="py-2.5 px-4">Entity</th>
-                  <th className="py-2.5 px-4">Audit Details</th>
+                  <th className="py-2.5 px-4">Details</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 font-mono text-[11px]">
                 {auditLogs.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="py-8 text-center text-slate-400 font-sans">
-                      No forensic audit entries recorded yet.
+                      No audit entries yet.
                     </td>
                   </tr>
                 ) : (
@@ -1032,13 +1000,12 @@ export default function SuperAdminConsolePage() {
                       </td>
                       <td className="py-2.5 px-4">
                         <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-800 font-bold">
-                          {log.action}
+                          {readable(log.action)}
                         </span>
                       </td>
                       <td className="py-2.5 px-4 text-slate-600">
-                        <span className="font-semibold">{(log as any).targetEntity ?? log.entityType ?? '—'}</span>
+                        <span className="font-semibold">{readable((log as any).targetEntity ?? log.entityType) || '—'}</span>
                         {(log as any).targetLabel ? <span className="block text-[10px] text-slate-500">{(log as any).targetLabel}</span> : null}
-                        <span className="block text-[10px] font-mono text-slate-400">{(log as any).targetId ?? log.entityId ?? ''}</span>
                       </td>
                       <td className="py-2.5 px-4 font-sans text-slate-700">
                         {(log as any).summary ?? log.details ?? '—'}
@@ -1056,14 +1023,13 @@ export default function SuperAdminConsolePage() {
       {activeTab === 'roles' && (
         <Card className="p-6 bg-white border-slate-200 shadow-2xs rounded-xl">
           <h3 className="text-sm font-bold text-slate-900 font-heading mb-4">
-            Institutional Role &amp; Access Authority Matrix
+            Roles
           </h3>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
             {SYSTEM_ROLE_OPTIONS.map((role) => (
               <div key={role.code} className="p-4 rounded-xl border border-slate-200 bg-slate-50/50">
                 <div className="flex items-center justify-between mb-2">
                   <span className="font-bold text-stitch-primary text-sm">{getActorDisplayName(role.code)}</span>
-                  <Badge className="bg-slate-200 text-slate-800 text-[10px] font-bold">System Role</Badge>
                 </div>
                 <h4 className="font-bold text-slate-900 text-sm">{role.title}</h4>
                 <p className="text-slate-500 text-[11px] mt-1">Department: {role.dept}</p>
@@ -1191,7 +1157,7 @@ export default function SuperAdminConsolePage() {
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-[11px] text-slate-600 flex items-start gap-2">
                 <Mail className="w-4 h-4 text-stitch-primary shrink-0 mt-0.5" />
                 <span>
-                  The account is stored as PendingActivation with a one-time activation email link sent via SMTP so the user configures their own private 12+ character password.
+                  An activation link is emailed so the user can set their own password (12+ characters).
                 </span>
               </div>
 
@@ -1210,7 +1176,7 @@ export default function SuperAdminConsolePage() {
                   disabled={isSubmitting}
                   className="bg-stitch-primary hover:bg-stitch-primary-700 text-white text-xs font-bold px-4"
                 >
-                  {isSubmitting ? 'Creating in Database...' : 'Create Account'}
+                  {isSubmitting ? 'Creating...' : 'Create Account'}
                 </Button>
               </div>
             </form>
@@ -1311,7 +1277,7 @@ export default function SuperAdminConsolePage() {
 
             <form onSubmit={handleResetPassword} className="space-y-4 text-xs">
               <p className="text-slate-600">
-                Issuing a recovery reset for <strong>@{activeActor.username}</strong> revokes all active sessions immediately and emails a 24-hour one-time password setup link to <strong>{activeActor.email}</strong>.
+                This signs <strong>@{activeActor.username}</strong> out everywhere and emails a 24-hour one-time password link to <strong>{activeActor.email}</strong>.
               </p>
 
               <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
@@ -1329,7 +1295,7 @@ export default function SuperAdminConsolePage() {
                   disabled={isSubmitting}
                   className="bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold"
                 >
-                  {isSubmitting ? 'Dispatching...' : 'Send Reset Link'}
+                  {isSubmitting ? 'Sending...' : 'Send Reset Link'}
                 </Button>
               </div>
             </form>
@@ -1352,7 +1318,7 @@ export default function SuperAdminConsolePage() {
 
             <p className="text-xs text-slate-600 mb-4 leading-relaxed">
               Are you sure you want to permanently delete the account for <strong>{activeActor.fullName}</strong> (<code>{activeActor.username}</code>)?
-              The account is removed from the database and the user is signed out at once. This cannot be undone; the deletion stays in the audit trail.
+              The user is signed out at once. This cannot be undone; the deletion stays in the audit log.
             </p>
 
             <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">

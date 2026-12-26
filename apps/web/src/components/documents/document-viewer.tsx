@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import { readable } from '@/lib/display-text';
 import {
   ZoomIn,
   ZoomOut,
@@ -186,8 +187,8 @@ export function DocumentViewer({ document: doc, onClose, title, inline = false }
                 {title || doc.fileName}
               </p>
               <p className="text-xs text-slate-400 truncate">
-                {doc.docRequirementCode || 'Uploaded Document'} &middot; {doc.mimeType}
-                {doc.verificationStatus ? ` · Status: ${doc.verificationStatus}` : ''}
+                {readable(doc.docRequirementCode) || 'Uploaded document'}
+                {doc.verificationStatus ? ` · ${readable(doc.verificationStatus)}` : ''}
               </p>
             </div>
           </div>
@@ -280,7 +281,7 @@ export function DocumentViewer({ document: doc, onClose, title, inline = false }
               className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium flex items-center gap-1 text-slate-200"
               title="Open Original in New Tab"
             >
-              <ExternalLink className="h-3.5 w-3.5" /> Tab
+              <ExternalLink className="h-3.5 w-3.5" /> Open
             </a>
             <a
               href={downloadUrl}
@@ -308,7 +309,7 @@ export function DocumentViewer({ document: doc, onClose, title, inline = false }
           {loading ? (
             <div className="flex flex-col items-center gap-3 text-slate-300">
               <Loader2 className="h-8 w-8 animate-spin text-[#B07D4F]" />
-              <p className="text-sm font-medium">Loading original quality document...</p>
+              <p className="text-sm font-medium">Loading...</p>
             </div>
           ) : error ? (
             <div className="max-w-md bg-rose-950/70 border border-rose-700/60 rounded-xl p-5 text-center space-y-2">

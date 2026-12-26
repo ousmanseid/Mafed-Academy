@@ -52,15 +52,9 @@ export default function ItSupportPasswordsPage() {
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="border-b border-slate-200 pb-5">
-        <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-          Supervised Account Recovery
-        </span>
         <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
-          Account Recovery &amp; One-Time Reset Links
+          Account recovery
         </h1>
-        <p className="text-xs sm:text-sm text-slate-600 mt-1">
-          Send a one-time link so a person can set a new password. Protected privileged accounts (Super Admin, Director) require Super Admin sign-off.
-        </p>
       </div>
 
       {error && (
@@ -89,10 +83,10 @@ export default function ItSupportPasswordsPage() {
         {loading && accounts.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
             <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
-            <span>Loading institutional directory...</span>
+            <span>Loading...</span>
           </div>
         ) : accounts.length === 0 ? (
-          <div className="p-8 text-center text-sm text-slate-500">No accounts matched your search.</div>
+          <div className="p-8 text-center text-sm text-slate-500">No accounts match.</div>
         ) : (
           <table className="w-full text-left border-collapse min-w-[780px]">
             <thead>

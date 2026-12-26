@@ -43,8 +43,8 @@ export interface KelemeWorkspaceChatController {
 export function KelemeWorkspaceChat({
   chat,
   emptyTitle = 'How can Keleme help you today?',
-  emptySubtitle = 'Ask any general question, writing or analysis task, or ask about Mafed Academy.',
-  placeholder = 'Message Keleme — general questions, writing, math, coding, or Mafed Academy...',
+  emptySubtitle = '',
+  placeholder = 'Message Keleme...',
   heightClass = 'min-h-[540px] max-h-[700px]',
   className = '',
 }: {
@@ -83,7 +83,9 @@ export function KelemeWorkspaceChat({
               <Sparkles className="w-6 h-6 text-[#DFB478]" />
             </div>
             <p className="text-sm font-bold text-[#0B1843]">{emptyTitle}</p>
-            <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto leading-relaxed">{emptySubtitle}</p>
+            {emptySubtitle ? (
+              <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto leading-relaxed">{emptySubtitle}</p>
+            ) : null}
           </div>
         )}
 

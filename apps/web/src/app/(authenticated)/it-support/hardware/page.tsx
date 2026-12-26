@@ -33,7 +33,7 @@ export default function ItSupportHardwarePage() {
         assignedLocationOrUser: assignedLocationOrUser.trim() || undefined,
         warrantyUntil: warrantyUntil || undefined,
       });
-      toast.success('Hardware peripheral registered.');
+      toast.success('Hardware added.');
       setIsAdding(false);
       setSerialNumber('');
       setModelName('');
@@ -57,15 +57,9 @@ export default function ItSupportHardwarePage() {
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-            Hardware Inventory
-          </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
-            Hardware Inventory &amp; Peripherals
+            Hardware
           </h1>
-          <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Track projectors, switches, printers, UPS backups, and laptop allocations across campus.
-          </p>
         </div>
 
         <Button
@@ -73,7 +67,7 @@ export default function ItSupportHardwarePage() {
           className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl text-xs font-bold cursor-pointer"
         >
           <Plus className="w-4 h-4 mr-1.5 text-[#B07D4F]" />
-          {isAdding ? 'Cancel' : 'Add Hardware Asset'}
+          {isAdding ? 'Cancel' : 'Add hardware'}
         </Button>
       </div>
 
@@ -126,15 +120,15 @@ export default function ItSupportHardwarePage() {
         {loading && hardware.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
             <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
-            <span>Loading hardware inventory...</span>
+            <span>Loading...</span>
           </div>
         ) : hardware.length === 0 ? (
-          <div className="p-8 text-center text-sm text-slate-500">No hardware assets logged yet.</div>
+          <div className="p-8 text-center text-sm text-slate-500">No hardware yet.</div>
         ) : (
           <table className="w-full text-left border-collapse min-w-[740px]">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold text-slate-500 uppercase tracking-wider">
-                <th className="py-3.5 px-5">Serial &amp; Model</th>
+                <th className="py-3.5 px-5">Model &amp; serial</th>
                 <th className="py-3.5 px-4">Type</th>
                 <th className="py-3.5 px-4">Assigned To</th>
                 <th className="py-3.5 px-5">Status</th>
@@ -150,7 +144,7 @@ export default function ItSupportHardwarePage() {
                     </p>
                     <p className="text-[11px] font-mono text-slate-500">{item.serialNumber}</p>
                   </td>
-                  <td className="py-3 px-4">{item.assetType}</td>
+                  <td className="py-3 px-4">{item.assetType === 'Ups' ? 'UPS' : item.assetType}</td>
                   <td className="py-3 px-4">{item.assignedLocationOrUser || 'IT Stock'}</td>
                   <td className="py-3 px-5">
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#F2F4FA] text-[#0B1843] border border-[#D4DCF0]">

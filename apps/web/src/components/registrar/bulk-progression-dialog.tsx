@@ -41,7 +41,7 @@ export function BulkProgressionDialog({
   action: 'promote' | 'repeat';
   students: BulkStudent[];
   sourceGradeName: string;
-  /** Null when Grade 12 students graduate. */
+  /** Null for Grade 12: the students are sent to the Director for graduation approval. */
   targetGrade: { id: string; name: string; requiresStream: boolean } | null;
   years: Array<{ id: string; name: string }>;
   sections: Array<{ id: string; name: string; academicYearId: string; gradeId: string; capacity: number; occupied: number }>;
@@ -81,7 +81,7 @@ export function BulkProgressionDialog({
     for (let i = 0; i < students.length; i += GROUP) {
       const group = students.slice(i, i + GROUP);
       try {
-        const res = await fetch('/api/v1/registrar/progression/bulk', {
+        const res = await fetch(graduating ? '/api/v1/student-cases/graduation' : '/api/v1/registrar/progression/bulk', {
           method: 'POST',
           credentials: 'include',
           headers: { 'content-type': 'application/json' },
@@ -116,7 +116,7 @@ export function BulkProgressionDialog({
 
   const succeeded = results?.filter((r) => r.success) ?? [];
   const failed = results?.filter((r) => !r.success) ?? [];
-  const title = graduating ? 'Confirm graduation' : action === 'promote' ? `Promote to ${targetGrade!.name}` : `Repeat ${sourceGradeName}`;
+  const title = graduating ? 'Send for graduation approval' : action === 'promote' ? `Promote to ${targetGrade!.name}` : `Repeat ${sourceGradeName}`;
   const control = 'mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900';
 
   return (
@@ -134,7 +134,7 @@ export function BulkProgressionDialog({
             <>
               <p>
                 <strong className="text-slate-900">{students.length} {students.length === 1 ? 'student' : 'students'}</strong> of {sourceGradeName}{' '}
-                {graduating ? 'will be marked as graduated.' : action === 'promote' ? `will be enrolled in ${targetGrade!.name}.` : 'will be enrolled in the same grade again.'}{' '}
+                {graduating ? 'will be sent to the Director, who approves the graduation. Each Grade 12 record is checked first.' : action === 'promote' ? `will be enrolled in ${targetGrade!.name}.` : 'will be enrolled in the same grade again.'}{' '}
                 Their results of this year stay as they are.
               </p>
               <details className="rounded-lg border border-slate-200 px-3 py-2">
@@ -194,7 +194,7 @@ export function BulkProgressionDialog({
           {results && (
             <>
               <p role="status" className="flex items-center gap-2 font-semibold text-slate-900">
-                <CheckCircle2 className="h-5 w-5 text-emerald-700" /> {succeeded.length} of {results.length} confirmed
+                <CheckCircle2 className="h-5 w-5 text-emerald-700" /> {succeeded.length} of {results.length} {graduating ? 'sent to the Director' : 'confirmed'}
               </p>
               {error && <p role="alert" className="text-xs text-rose-700">{error}</p>}
               {failed.length > 0 && (
@@ -231,7 +231,7 @@ export function BulkProgressionDialog({
             <>
               <Button variant="outline" onClick={onClose} disabled={running} className="text-sm">Cancel</Button>
               <Button onClick={() => void confirm()} disabled={!ready || running} className="bg-[#0B1843] text-white text-sm">
-                {running ? 'Saving…' : `${graduating ? 'Graduate' : action === 'promote' ? 'Promote' : 'Register'} ${students.length} ${students.length === 1 ? 'student' : 'students'}`}
+                {running ? 'Saving…' : `${graduating ? 'Send' : action === 'promote' ? 'Promote' : 'Register'} ${students.length} ${students.length === 1 ? 'student' : 'students'}`}
               </Button>
             </>
           )}

@@ -55,7 +55,7 @@ export default function DirectorCurriculumPage() {
           notes: suppNotes.trim(),
         },
       });
-      toast.success('Institutional academic and supplementary policies updated.');
+      toast.success('Academic policies updated.');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to save policy.');
     } finally {
@@ -78,15 +78,9 @@ export default function DirectorCurriculumPage() {
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="border-b border-slate-200 pb-5">
-        <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-          Academic Standards &amp; Thresholds
-        </span>
         <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
-          Academic Policies &amp; Curriculum Standards
+          Academic policies &amp; curriculum
         </h1>
-        <p className="text-xs sm:text-sm text-slate-600 mt-1">
-          Configure institutional passing percentages, supplementary examination governance, and attendance intervention alerts.
-        </p>
       </div>
 
       {error && (
@@ -97,12 +91,13 @@ export default function DirectorCurriculumPage() {
       )}
 
       <Card className="p-6 bg-white border-slate-200 shadow-sm">
-        <h2 className="text-sm font-bold text-slate-900 mb-4">Institutional Academic Threshold &amp; Supplementary Governance</h2>
+        <h2 className="text-sm font-bold text-slate-900 mb-4">Pass mark &amp; attendance thresholds</h2>
         <form onSubmit={handleSavePolicies} className="space-y-5">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
-              <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Passing Score (%)</label>
+              <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Subject Passing Score (%)</label>
               <Input type="number" min={1} max={100} value={passingScore} onChange={(e) => setPassingScore(Number(e.target.value))} />
+              <p className="mt-1 text-[11px] text-slate-500">Marks a subject as passed. Promotion is fixed: Mathematics and the overall annual average must both be above 50.</p>
             </div>
             <div>
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Absence Warning (%)</label>
@@ -118,10 +113,10 @@ export default function DirectorCurriculumPage() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-xs font-extrabold text-[#0B1843] uppercase tracking-wide">
-                  Supplementary Examination Policy (Grades 9–12 Progression)
+                  Supplementary exams (Grades 9–12)
                 </h3>
                 <p className="text-[11px] text-slate-500">
-                  Final supplementary pass/fail decisions remain blocked in Registrar progression until this institutional policy is explicitly authorized.
+                  The Registrar cannot decide supplementary pass/fail until this policy is authorized.
                 </p>
               </div>
               <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-800 bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-lg cursor-pointer">
@@ -164,15 +159,15 @@ export default function DirectorCurriculumPage() {
 
             <div className="flex flex-col md:flex-row gap-4 items-end">
               <div className="flex-1 w-full">
-                <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Policy Directive Notes</label>
+                <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Notes</label>
                 <Input
                   value={suppNotes}
                   onChange={(e) => setSuppNotes(e.target.value)}
-                  placeholder="Optional reference to Ministry / Academic Council supplementary examination rule..."
+                  placeholder="Optional"
                 />
               </div>
               <Button type="submit" disabled={saving} className="bg-[#0B1843] text-white h-10 text-xs font-bold cursor-pointer shrink-0">
-                {saving ? 'Updating...' : 'Save Policy Thresholds'}
+                {saving ? 'Updating...' : 'Save'}
               </Button>
             </div>
           </div>
@@ -197,10 +192,10 @@ export default function DirectorCurriculumPage() {
         {loading && curriculum.curricula.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
             <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
-            <span>Loading approved curriculum offerings...</span>
+            <span>Loading...</span>
           </div>
         ) : curriculum.curricula.length === 0 ? (
-          <div className="p-8 text-center text-sm text-slate-500">No curriculum offerings configured yet.</div>
+          <div className="p-8 text-center text-sm text-slate-500">No subjects configured yet.</div>
         ) : (
           <table className="w-full text-left border-collapse min-w-[780px]">
             <thead>
@@ -217,7 +212,7 @@ export default function DirectorCurriculumPage() {
                 <tr key={c.id} className="hover:bg-slate-50/70">
                   <td className="py-3 px-5 font-bold text-slate-900 flex items-center gap-2">
                     <BookOpen className="w-4 h-4 text-[#0B1843]" />
-                    <span>{c.subjectCode} · {c.subjectName}</span>
+                    <span title={c.subjectCode}>{c.subjectName}</span>
                   </td>
                   <td className="py-3 px-4 text-slate-600">{c.departmentName}</td>
                   <td className="py-3 px-4 text-slate-700">{c.gradeName} ({c.streamName})</td>

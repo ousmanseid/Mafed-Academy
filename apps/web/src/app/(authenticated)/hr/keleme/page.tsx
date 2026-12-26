@@ -19,15 +19,9 @@ export default function HrKelemePage() {
     <div className="space-y-8 max-w-6xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-            HR &amp; Recruitment Assistant
-          </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
             Keleme Human Resources Policy Advisor
           </h1>
-          <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Recruitment pipeline insight, teacher onboarding guidance, leave rules, and HR communication drafting.
-          </p>
         </div>
       </div>
 
@@ -47,9 +41,8 @@ export default function HrKelemePage() {
 
       <KelemeWorkspaceChat
         chat={chat}
-        emptyTitle="Ask Keleme about HR workflows, live onboarding, or general writing"
-        emptySubtitle="Check hiring status, contract acceptance rules, leave requests, or draft HR emails cleanly."
-        placeholder="Ask about recruitment workflows, accepted contracts, labor rules, or draft a message..."
+        emptyTitle="Ask Keleme"
+        placeholder="Ask a question..."
       />
     </div>
   );

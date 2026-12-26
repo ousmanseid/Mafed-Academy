@@ -287,6 +287,15 @@ export interface FinanceReport {
 }
 
 /** Human labels for invoice kinds (the badge next to the payer). */
+export const PROVIDER_LABEL: Record<string, string> = {
+  chapa: 'Chapa',
+  bank: 'Bank transfer',
+  telebirr: 'Telebirr',
+  cbebirr: 'CBE Birr',
+  mpesa: 'M-Pesa',
+  cash: 'Cash',
+};
+
 export const INVOICE_KIND_LABEL: Record<string, string> = {
   Student: 'Student',
   Admission: 'Applicant · application fee',

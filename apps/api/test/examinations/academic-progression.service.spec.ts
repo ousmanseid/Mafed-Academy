@@ -77,45 +77,40 @@ describe('Annual Pass/Fail Rules (Grades 9-12)', () => {
 
   it('enforces all 5 pass/fail truth-table combinations cleanly', () => {
     // 1. 65% Math, 70% Eng, 65% Overall -> Pass (other = 60% => (65+70+60)/3 = 65)
-    const c1 = evaluateAnnualProgressionRule({ subjects: buildSubjects(65, 70, 60), passingThreshold: 50 });
+    const c1 = evaluateAnnualProgressionRule({ subjects: buildSubjects(65, 70, 60) });
     expect(c1.decisionOutcome).toBe('Pass');
     expect(c1.mathPassed).toBe(true);
-    expect(c1.englishPassed).toBe(true);
     expect(c1.overallAnnualAverage).toBe(65);
     expect(c1.overallPassed).toBe(true);
 
     // 2. 45% Math, 65% Eng, 60% Overall -> Fail (other = 70% => (45+65+70)/3 = 60)
-    const c2 = evaluateAnnualProgressionRule({ subjects: buildSubjects(45, 65, 70), passingThreshold: 50 });
+    const c2 = evaluateAnnualProgressionRule({ subjects: buildSubjects(45, 65, 70) });
     expect(c2.decisionOutcome).toBe('Fail');
     expect(c2.mathPassed).toBe(false);
-    expect(c2.englishPassed).toBe(true);
     expect(c2.overallAnnualAverage).toBe(60);
     expect(c2.overallPassed).toBe(true);
 
-    // 3. 65% Math, 45% Eng, 60% Overall -> Fail (English must reach the pass mark, like Mathematics)
-    const c3 = evaluateAnnualProgressionRule({ subjects: buildSubjects(65, 45, 70), passingThreshold: 50 });
-    expect(c3.decisionOutcome).toBe('Fail');
+    // 3. 65% Math, 45% Eng, 60% Overall -> Pass (English is not a promotion requirement)
+    const c3 = evaluateAnnualProgressionRule({ subjects: buildSubjects(65, 45, 70) });
+    expect(c3.decisionOutcome).toBe('Pass');
     expect(c3.mathPassed).toBe(true);
-    expect(c3.englishPassed).toBe(false);
     expect(c3.overallAnnualAverage).toBe(60);
     expect(c3.overallPassed).toBe(true);
 
     // 4. 65% Math, 70% Eng, 45% Overall -> Fail (other = 0% => (65+70+0)/3 = 45)
-    const c4 = evaluateAnnualProgressionRule({ subjects: buildSubjects(65, 70, 0), passingThreshold: 50 });
+    const c4 = evaluateAnnualProgressionRule({ subjects: buildSubjects(65, 70, 0) });
     expect(c4.decisionOutcome).toBe('Fail');
     expect(c4.mathPassed).toBe(true);
-    expect(c4.englishPassed).toBe(true);
     expect(c4.overallAnnualAverage).toBe(45);
     expect(c4.overallPassed).toBe(false);
 
-    // 5. Boundary 50% / 50% / 50% -> Pass
-    const c5 = evaluateAnnualProgressionRule({ subjects: buildSubjects(50, 50, 50), passingThreshold: 50 });
-    expect(c5.decisionOutcome).toBe('Pass');
-    expect(c5.mathPassed).toBe(true);
-    expect(c5.englishPassed).toBe(true);
-    expect(c5.overallPassed).toBe(true);
+    // 5. Exactly 50% is not above 50% -> Fail
+    const c5 = evaluateAnnualProgressionRule({ subjects: buildSubjects(50, 50, 50) });
+    expect(c5.decisionOutcome).toBe('Fail');
+    expect(c5.mathPassed).toBe(false);
+    expect(c5.overallPassed).toBe(false);
 
-    // 6. English completely absent (e.g., Grade 9 with Math + Physics only) -> still Pass when Math >= 50% and Overall >= 50%
+    // 6. English completely absent (e.g., Grade 9 with Math + Physics only) -> still Pass when Math and Overall are above 50%
     const c6 = evaluateAnnualProgressionRule({
       subjects: [
         {
@@ -137,12 +132,10 @@ describe('Annual Pass/Fail Rules (Grades 9-12)', () => {
           semester2Registered: true,
         },
       ],
-      passingThreshold: 50,
     });
     expect(c6.complete).toBe(true);
     expect(c6.decisionOutcome).toBe('Pass');
     expect(c6.mathPassed).toBe(true);
-    expect(c6.englishPassed).toBeNull();
     expect(c6.overallPassed).toBe(true);
 
     // 7. Mathematics missing completely -> stays Pending
@@ -158,11 +151,40 @@ describe('Annual Pass/Fail Rules (Grades 9-12)', () => {
           semester2Registered: true,
         },
       ],
-      passingThreshold: 50,
     });
     expect(c7.complete).toBe(false);
     expect(c7.decisionOutcome).toBe('Pending');
     expect(c7.blockingReasons.some((r) => r.includes('Mathematics'))).toBe(true);
+  });
+
+  const course = (code: string, name: string, semester1: number | null, semester2: number | null, previous = false) => ({
+    subjectId: code, code, name, semester1, semester2,
+    semester1Registered: semester1 !== null, semester2Registered: semester2 !== null,
+    originS1: previous ? ('previous_school' as const) : ('mafed' as const), originS2: 'mafed' as const,
+  });
+
+  it.each([
+    [70, 75, 'Pass'], [45, 80, 'Fail'], [80, 45, 'Fail'], [50, 75, 'Fail'], [75, 50, 'Fail'], [50.01, 50.01, 'Pass'],
+  ])('Mathematics %d and overall %d -> %s', (math, overall, outcome) => {
+    const other = overall * 2 - math; // two courses: their mean is the overall average
+    const out = evaluateAnnualProgressionRule({ subjects: [course('MATH', 'Mathematics', math, math), course('ENG', 'English', other, other)], subjectPassMark: 40 });
+    expect(out).toMatchObject({ complete: true, mathAnnualAverage: math, overallAnnualAverage: overall, decisionOutcome: outcome });
+  });
+
+  it('averages both semesters of a transferred student, previous school included', () => {
+    const subjects = [course('MATH', 'Mathematics', 77, 92, true), course('PHYS', 'Physics', 75, 84.5, true)];
+    const out = evaluateAnnualProgressionRule({ subjects, joinedInSemester2: true });
+    expect(out.details.map((d) => d.effectiveAnnualAverage)).toEqual([84.5, 79.75]);
+    expect(out).toMatchObject({ overallAnnualAverage: 82.13, decisionOutcome: 'Pass' });
+  });
+
+  it('has no annual result while the previous school marks are missing', () => {
+    const none = evaluateAnnualProgressionRule({ subjects: [course('MATH', 'Mathematics', null, 92), course('PHYS', 'Physics', null, 84.5)], joinedInSemester2: true });
+    expect(none).toMatchObject({ decisionOutcome: 'Pending', mathAnnualAverage: null, overallAnnualAverage: null });
+    expect(none.blockingReasons).toEqual(['Semester 1 marks from the previous school are not entered yet.']);
+    const noMath = evaluateAnnualProgressionRule({ subjects: [course('MATH', 'Mathematics', null, 92), course('PHYS', 'Physics', 75, 84.5, true)], joinedInSemester2: true });
+    expect(noMath.decisionOutcome).toBe('Pending');
+    expect(noMath.blockingReasons).toEqual([expect.stringContaining('Mathematics')]);
   });
 
   it('never treats missing semester marks as zero and stays Pending until complete', () => {
@@ -187,7 +209,6 @@ describe('Annual Pass/Fail Rules (Grades 9-12)', () => {
           semester2Registered: true,
         },
       ],
-      passingThreshold: 50,
     });
     expect(out.complete).toBe(false);
     expect(out.decisionOutcome).toBe('Pending');
@@ -681,9 +702,9 @@ describe('AcademicProgressionService End-to-End Workflows', () => {
     expect(Number(passDec.overallAnnualAverage)).toBe(65);
 
     const transferDec = h.state.decisions.find((d) => d.studentEnrollmentId === UUID.enrTransfer);
-    // Transfer student: S1 TransferHistorical (60/60/60) + S2 MAFED (70/70/70) => 65/65/65 => Pass!
+    // Transfer student: the previous school's Semester 1 (60/60/60) is history only; MAFED Semester 2 (70/70/70) alone counts.
     expect(transferDec.status).toBe('Passed');
-    expect(Number(transferDec.mathAnnualAverage)).toBe(65);
+    expect(Number(transferDec.mathAnnualAverage)).toBe(65); // 60 at the previous school, 70 here
 
     const failDec = h.state.decisions.find((d) => d.studentEnrollmentId === UUID.enrFailMath);
     expect(failDec.status).toBe('Failed');
@@ -880,7 +901,7 @@ describe('AcademicProgressionService End-to-End Workflows', () => {
     ).rejects.toThrow(SmisDomainError);
   });
 
-  it('graduates passed Grade 12 students and rejects promotions into closed academic years', async () => {
+  it('refuses one-step graduation of Grade 12 and rejects promotions into closed academic years', async () => {
     const g12EnrId = '99999999-9999-4999-8999-999999999912';
     h.state.enrollments.push({
       id: g12EnrId,
@@ -931,14 +952,11 @@ describe('AcademicProgressionService End-to-End Workflows', () => {
     const g12Dec = h.state.decisions.find((d) => d.studentEnrollmentId === g12EnrId);
     expect(g12Dec.progressionStatus).toBe('EligibleForGraduation');
 
-    const grad = await h.service.confirmPromotion(
-      g12Dec.id,
-      {},
-      { userId: UUID.registrarUser, actorCode: ActorCode.ACT_04 },
-    );
-    expect(grad.action).toBe('Graduated');
-    expect(grad.decision?.progressionStatus).toBe('Graduated');
-    expect(h.state.students.find((s) => s.id === UUID.stPass)!.currentLifecycleStatus).toBe('Graduated');
+    // Graduation is the Director's decision on a case the Registrar opened, never a one-step confirmation.
+    await expect(
+      h.service.confirmPromotion(g12Dec.id, {}, { userId: UUID.registrarUser, actorCode: ActorCode.ACT_04 }),
+    ).rejects.toThrow(/graduation approval/);
+    expect(h.state.students.find((s) => s.id === UUID.stPass)!.currentLifecycleStatus).not.toBe('Graduated');
 
     // Closed target academic year must block Grade 9 -> Grade 10 promotion
     await h.service.evaluateAcademicYearGrade(UUID.yr26, UUID.g9, UUID.registrarUser);

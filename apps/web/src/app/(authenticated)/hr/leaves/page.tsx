@@ -93,7 +93,7 @@ export default function HrLeavesPage() {
     setSubmitting(true);
     try {
       await rejectLeaveRequest(rejectingId, rejectReason.trim());
-      toast.success('Leave request rejected with documented reason.');
+      toast.success('Leave request rejected.');
       setRejectingId(null);
       setRejectReason('');
     } catch (err) {
@@ -121,15 +121,9 @@ export default function HrLeavesPage() {
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-            Leave &amp; Absence Governance
-          </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
-            Faculty Leave &amp; Absence Management
+            Leave requests
           </h1>
-          <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Review employee leave requests, assign classroom substitutes, and enforce documented approval workflows.
-          </p>
         </div>
 
         <Button
@@ -153,7 +147,7 @@ export default function HrLeavesPage() {
         <Card className="p-6 bg-white border-emerald-200 shadow-sm">
           <h2 className="text-sm font-bold text-slate-900 mb-4 flex items-center gap-2">
             <CalendarX2 className="w-4 h-4 text-[#0B1843]" />
-            <span>Submit Staff Leave Request</span>
+            <span>New leave request</span>
           </h2>
           <form onSubmit={handleCreateLeave} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
             <div>
@@ -193,9 +187,9 @@ export default function HrLeavesPage() {
               <Input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} required />
             </div>
             <div className="md:col-span-3">
-              <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Justification / Notes</label>
+              <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Reason</label>
               <Input
-                placeholder="Reason for leave request..."
+                placeholder="Reason..."
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
                 required
@@ -220,7 +214,7 @@ export default function HrLeavesPage() {
           <form onSubmit={handleRejectSubmit} className="space-y-4">
             <h3 className="text-sm font-bold text-red-900 flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 text-red-600" />
-              <span>Document Leave Rejection Rationale</span>
+              <span>Reason for rejecting</span>
             </h3>
             <Input
               placeholder="e.g., Overlapping classroom coverage during the requested dates..."
@@ -231,7 +225,7 @@ export default function HrLeavesPage() {
             />
             <div className="flex items-center gap-3">
               <Button type="submit" disabled={submitting} className="bg-red-700 hover:bg-red-800 text-white text-xs font-bold">
-                {submitting ? 'Saving...' : 'Confirm Denial'}
+                {submitting ? 'Saving...' : 'Confirm rejection'}
               </Button>
               <Button
                 type="button"
@@ -270,7 +264,7 @@ export default function HrLeavesPage() {
           </Card>
         ) : leaves.length === 0 ? (
           <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500">
-            No leave requests have been logged yet.
+            No leave requests yet.
           </Card>
         ) : (
           visible.map((lv) => (

@@ -6,7 +6,8 @@ import { createRoot, type Root } from 'react-dom/client';
 
 vi.mock('@/hooks/use-realtime-sync', () => ({ useRealtimeSync: () => undefined }));
 
-import { ClassYearResults, StudentYearResults } from '../src/components/academics/year-results-table';
+import { ResultRegister } from '../src/components/academics/result-register';
+import { StudentYearTable } from '../src/components/academics/year-results-table';
 
 const SAMPLE_TABLE = {
   academicYearId: 'ay-1',
@@ -169,82 +170,71 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('Unified ClassYearResults & StudentYearResults', () => {
-  it('displays unified subject matrix, previous-school scale/label, opens student modal without losing class view, and forwards completed semester to Registrar', async () => {
+/** The transferred student after Semester 2: 45/50 and 80/100 came from the previous school, with its own rank. */
+const TRANSFER = {
+  ...SAMPLE_TABLE.students[1]!,
+  subjects: [
+    { ...SAMPLE_TABLE.students[1]!.subjects[0]!, s2: { value: 82, state: 'published', origin: 'mafed' }, average: 86 },
+    { ...SAMPLE_TABLE.students[1]!.subjects[1]!, s2: { value: 88, state: 'published', origin: 'mafed' }, average: 88 },
+  ],
+  semester1: { ...SAMPLE_TABLE.students[1]!.semester1, previousSchool: { schoolName: 'Hawassa Prep', total: 125, maxTotal: 150, average: 83.33, rank: '4' } },
+  semester2: { ...SAMPLE_TABLE.students[1]!.semester2, total: 170, average: 85, entered: 2, complete: true, gradeRank: 2, sectionRank: 2, publicationStatus: 'Published' },
+  yearly: { total: 167.33, average: 83.67, complete: true, gradeRank: 2, sectionRank: 2, averageBasis: 'with_previous_school' },
+};
+const extra = { previousSchool: null, outcome: 'Pending', promotionStatus: 'None', mathematicsAverage: null, passMark: 50, waitingFor: [] };
+const REGISTER = {
+  registers: [{ id: 'r1', academicYearId: 'ay-1', academicYearName: '2026/2027', isCurrentYear: true, gradeId: 'g-9', gradeName: 'Grade 9', students: 2 }],
+  register: { id: 'r1', academicYearId: 'ay-1', academicYearName: '2026/2027', isCurrentYear: true, gradeId: 'g-9', gradeName: 'Grade 9', students: 2 },
+  subjects: SAMPLE_TABLE.subjects,
+  allSubjects: SAMPLE_TABLE.subjects,
+  sections: SAMPLE_TABLE.sections,
+  rows: [{ ...SAMPLE_TABLE.students[0], ...extra }, { ...TRANSFER, ...extra }],
+  total: 2,
+  page: 1,
+  pageSize: 10,
+  semesters: SAMPLE_TABLE.semesters,
+  summary: { students: 2, passed: 0, failed: 0, pending: 2, published: 0 },
+};
+const cellsOf = (tr: Element) => [...tr.children].map((c) => c.textContent?.trim());
+
+describe('One results table per student', () => {
+  it('shows one register with a TOTAL and RANK per student, and sends a complete semester to the Registrar', async () => {
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
-      if (url.includes('/api/v1/gradehead/year-results')) {
-        return new Response(JSON.stringify({ success: true, data: SAMPLE_TABLE }), { status: 200 });
-      }
+      if (url.includes('/api/v1/gradehead/registers')) return new Response(JSON.stringify({ success: true, data: REGISTER }), { status: 200 });
       if (url.includes('/api/v1/gradehead/consolidated/forward') && init?.method === 'POST') {
         return new Response(JSON.stringify({ success: true, data: { forwarded: 2 } }), { status: 200 });
       }
       return new Response('{}', { status: 200 });
     });
     vi.stubGlobal('fetch', fetchMock);
-
-    await act(async () => root.render(<ClassYearResults mode="gradehead" />));
+    await act(async () => root.render(<ResultRegister mode="gradehead" />));
     await flush();
 
     const text = container.textContent ?? '';
-    expect(text).toContain('Mathematics');
-    expect(text).toContain('English');
-    expect(text).toContain('Abebe Kebede');
-    expect(text).toContain('Mekdes Hailu');
-    expect(text).toContain('45 / 50'); // previous-school original mark & scale preserved
-    expect(text).toContain('TRANSFER');
+    expect(text.split('Abebe Kebede')).toHaveLength(2);
+    expect(text.split('Mekdes Hailu')).toHaveLength(2);
+    expect(container.querySelectorAll('tr[data-total="total"]')).toHaveLength(2);
+    expect(container.querySelectorAll('tr[data-total="section"]')).toHaveLength(2);
+    expect(text).toContain('45 / 50'); // the previous school's mark on its own scale
 
-    // Open individual student record modal for Transfer student without leaving class table
-    const txRow = [...container.querySelectorAll('tbody tr')].find((tr) => tr.textContent?.includes('Mekdes Hailu')) as HTMLTableRowElement;
-    await act(async () => { txRow.click(); });
+    const forward = container.querySelector('[data-testid="forward-semester-btn"]') as HTMLButtonElement;
+    expect(forward.disabled).toBe(false);
+    await act(async () => { forward.click(); });
     await flush();
-    const modal = container.querySelector('[data-testid="student-record-modal"]')!;
-    expect(modal).toBeTruthy();
-    expect(modal.textContent).toContain('PREVIOUS SCHOOL · Hawassa Prep');
-    expect(modal.textContent).toContain('45 / 50');
-    expect(container.querySelector('[data-testid="unified-class-table"]')).toBeTruthy();
-
-    // Forward Semester 1 to Registrar
-    const fwdBtn = container.querySelector('[data-testid="forward-semester-btn"]') as HTMLButtonElement;
-    expect(fwdBtn.disabled).toBe(false);
-    await act(async () => { fwdBtn.click(); });
-    await flush();
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/api/v1/gradehead/consolidated/forward',
-      expect.objectContaining({ method: 'POST' }),
-    );
+    expect(fetchMock).toHaveBeenCalledWith('/api/v1/gradehead/consolidated/forward', expect.objectContaining({ method: 'POST' }));
   });
 
-  it('renders unified StudentYearResults with publication status and previous-school read-only badge', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () =>
-        new Response(
-          JSON.stringify({
-            success: true,
-            data: {
-              years: [{ id: 'ay-1', name: '2026/2027', isCurrent: true }],
-              table: {
-                academicYearName: '2026/2027',
-                gradeName: 'Grade 9',
-                subjects: SAMPLE_TABLE.subjects,
-                student: SAMPLE_TABLE.students[1],
-                sectionSize: 2,
-                gradeCohortSize: 2,
-              },
-            },
-          }),
-          { status: 200 },
-        ),
-      ),
-    );
-
-    await act(async () => root.render(<StudentYearResults studentId="s-tx" />));
-    await flush();
-
-    const text = container.textContent ?? '';
-    expect(text).toContain('Sem. 1: Previous School');
-    expect(text).toContain('PREVIOUS SCHOOL · Hawassa Prep');
-    expect(text).toContain('45 / 50');
-    expect(text).toContain('125 / 150');
+  it('shows a transferred student both semesters in one table, the reported total and rank, and the annual average', async () => {
+    await act(async () => root.render(<StudentYearTable row={TRANSFER as any} subjects={SAMPLE_TABLE.subjects} sectionSize={2} gradeSize={2} />));
+    expect(container.querySelectorAll('table')).toHaveLength(1);
+    expect(cellsOf(container.querySelector('thead tr')!)).toEqual(['Subject', 'Semester 1', 'Semester 2', 'Annual Average']);
+    const math = cellsOf(container.querySelector('tbody tr')!);
+    expect(math[1]).toContain('45 / 50');
+    expect(math[1]).toContain('Previous school: Hawassa Prep');
+    expect(math.slice(2)).toEqual(['82', '86']);
+    expect(cellsOf(container.querySelector('tr[data-total="total"]')!)).toEqual(['TOTAL', '125 / 150', '170', '167.33']);
+    expect(cellsOf(container.querySelector('tr[data-total="average"]')!).slice(2)).toEqual(['85', '83.67']);
+    expect(cellsOf(container.querySelector('tr[data-total="section"]')!)[1]).toContain('4');
+    expect(container.textContent).toContain('The annual average uses both semesters.');
   });
 });

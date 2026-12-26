@@ -1,19 +1,15 @@
 'use client';
 
-import { sectionLabel } from '@/lib/display-text';
+import { readable, sectionLabel } from '@/lib/display-text';
 import { promptDialog } from '@/components/ui/confirm-dialog';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { showThenRefresh } from '@/lib/client-cache';
-import { CheckCircle2, ClipboardList, Eye, Plus, RefreshCw, Send, Trash2, Undo2 } from 'lucide-react';
+import { CheckCircle2, Eye, Plus, RefreshCw, Send, Trash2, Undo2 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
-import { ActorCode } from '@mafed/shared';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { toast } from '@/lib/toast';
-import { ConsolidatedResultsView } from '@/components/academics/consolidated-results-view';
 import { ResultRegister } from '@/components/academics/result-register';
-import { ClassYearResults } from '@/components/academics/year-results-table';
 import {
   AssessmentSetEditor,
   assessmentShares,
@@ -24,6 +20,7 @@ import { MarkEntryPeriodsPanel, type EntryWindowView } from '@/components/regist
 
 interface SetupData {
   academicYearId: string | null;
+  years?: Array<{ id: string; name: string; isCurrent: boolean; examinations: number }>;
   terms: Array<{ id: string; name: string; semester: string | null }>;
   grades: Array<{ id: string; name: string }>;
   subjectsByGrade: Record<string, Array<{ id: string; code: string; name: string; semesters: string[] }>>;
@@ -106,8 +103,9 @@ async function send(url: string, method: string, body?: unknown) {
 export default function RegistrarResultsPage() {
   const [setup, setSetup] = useState<SetupData | null>(null);
   const [packages, setPackages] = useState<PackagesData | null>(null);
+  const [yearId, setYearId] = useState('');
   const [selectedExamId, setSelectedExamId] = useState('');
-  const [activeTab, setActiveTab] = useState<'register' | 'unified' | 'setup' | 'packages'>('register');
+  const [activeTab, setActiveTab] = useState<'register' | 'setup' | 'packages'>('register');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [lines, setLines] = useState<{ id: string; data: any } | null>(null);
@@ -117,37 +115,41 @@ export default function RegistrarResultsPage() {
   const [comp, setComp] = useState({ subjectId: '', name: '', maxScore: '' });
   const [presetTest, setPresetTest] = useState('20');
 
+  const seq = useRef(0);
   const load = useCallback(async () => {
+    const mine = ++seq.current;
+    const ofYear = yearId ? `?academicYearId=${yearId}` : '';
     try {
       // Each half appears when its own answer arrives; neither waits for the other.
       const [s, p] = await Promise.all([
         showThenRefresh<any>(
-          '/api/v1/registrar/examinations',
+          `/api/v1/registrar/examinations${ofYear}`,
           (body) => {
             const setupData: SetupData | null = body?.data ?? body ?? null;
-            if (!setupData?.examinations) return;
+            if (mine !== seq.current || !setupData?.examinations) return;
             setSetup(setupData);
-            setSelectedExamId((prev) => prev || setupData.examinations[0]?.id || '');
+            setSelectedExamId((prev) => (setupData.examinations.some((e) => e.id === prev) ? prev : setupData.examinations[0]?.id || ''));
             setLoading(false);
           },
           { fresh: true },
         ),
         showThenRefresh<any>(
-          '/api/v1/registrar/results/packages',
+          `/api/v1/registrar/results/packages${ofYear}`,
           (body) => {
             const pkgData: PackagesData | null = body?.data ?? body ?? null;
-            if (pkgData?.examinations) setPackages(pkgData);
+            if (mine === seq.current && pkgData?.examinations) setPackages(pkgData);
           },
           { fresh: true },
         ),
       ]);
-      if (!s.ok || !p.ok) throw new Error('read failed');
-    } catch {
-      toast.error('Could not load examinations', { description: 'Check the connection and press Refresh.' });
+      const failed = [s, p].find((r) => !r.ok) as { error?: string } | undefined;
+      if (failed && mine === seq.current) throw new Error(failed.error);
+    } catch (err) {
+      toast.error('Examinations could not be loaded', { description: (err as Error).message });
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [yearId]);
 
   useEffect(() => {
     void load();
@@ -188,30 +190,18 @@ export default function RegistrarResultsPage() {
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
-            <ClipboardList className="w-4 h-4" /> Mark Submission
-          </div>
-          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Academic Results</h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Teacher → Department Head → Head of Grade → Registrar. Results reach students only when the Registrar publishes Head-of-Grade-approved packages.
-          </p>
+          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Mark submission</h1>
         </div>
         <Button variant="outline" size="sm" onClick={() => void load()} className="text-xs self-start">
           <RefreshCw className={`w-3.5 h-3.5 mr-1 ${loading ? 'animate-spin' : ''}`} /> Refresh
         </Button>
       </div>
 
-      <PrivilegeBanner
-        actorCode={ActorCode.ACT_04}
-        customNotice="Review complete Head-of-Grade-approved class results in one unified table before publishing to students, manage examination assessments & mark-entry periods, or return an incorrect package to the Department Head."
-      />
-
       <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
         {[
-          { key: 'register', label: 'Result register' },
-          { key: 'unified', label: 'Approve and publish' },
+          { key: 'register', label: 'Results: review and publish' },
           { key: 'setup', label: 'Examinations and mark entry periods' },
-          { key: 'packages', label: 'Test, assignment and final marks' },
+          { key: 'packages', label: 'Submitted marks' },
         ].map((t) => (
           <button
             key={t.key}
@@ -230,12 +220,21 @@ export default function RegistrarResultsPage() {
 
       {activeTab === 'register' && <ResultRegister mode="registrar" />}
 
-      {activeTab === 'unified' && setup && setup.grades.length > 0 && <ClassYearResults mode="registrar" grades={setup.grades} />}
+      {['setup', 'packages'].includes(activeTab) && (setup?.years?.length ?? 0) > 1 && (
+        <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700">
+          Academic year
+          <select className={input} value={yearId || setup?.academicYearId || ''} onChange={(e) => setYearId(e.target.value)}>
+            {setup!.years!.map((y) => (
+              <option key={y.id} value={y.id}>
+                {y.name}{y.isCurrent ? ' (current)' : ''} · {y.examinations} {y.examinations === 1 ? 'examination' : 'examinations'}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
 
-      {activeTab === 'packages' && setup && setup.grades.length > 0 && <ConsolidatedResultsView mode="registrar" grades={setup.grades} />}
-
-      {!['unified', 'register'].includes(activeTab) && !loading && !setup?.academicYearId && (
-        <Card className="p-6 text-xs text-slate-600">No active academic year. Activate an academic year before configuring examinations.</Card>
+      {activeTab !== 'register' && !loading && !setup?.academicYearId && (
+        <Card className="p-6 text-xs text-slate-600">There is no academic year yet. Create one first.</Card>
       )}
 
       {(activeTab === 'setup' || activeTab === 'packages') && setup?.academicYearId && (
@@ -243,7 +242,7 @@ export default function RegistrarResultsPage() {
           <Card className="lg:col-span-5 p-4 space-y-4 text-xs">
             <h2 className="font-bold text-slate-900 text-sm">Examinations</h2>
             <div className="space-y-1.5 max-h-80 overflow-y-auto">
-              {setup.examinations.length === 0 && <p className="text-slate-500">No examinations yet for this academic year.</p>}
+              {setup.examinations.length === 0 && <p className="text-slate-500">No examinations in this academic year.</p>}
               {setup.examinations.map((e) => (
                 <button
                   key={e.id}
@@ -253,10 +252,10 @@ export default function RegistrarResultsPage() {
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-bold text-slate-900">{e.name}</span>
-                    <span className="px-1.5 py-0.5 rounded bg-slate-100 text-[10px] font-bold">{e.status}</span>
+                    <span className="px-1.5 py-0.5 rounded bg-slate-100 text-[10px] font-bold">{readable(e.status)}</span>
                   </div>
                   <div className="text-[11px] text-slate-500">
-                    {gradeName(e.gradeId)} · {e.semester || 'Semester not mapped'} · {String(e.examWindowStart).slice(0, 10)} → {String(e.examWindowEnd).slice(0, 10)}
+                    {gradeName(e.gradeId)} · {e.semester || 'No semester'} · {String(e.examWindowStart).slice(0, 10)} to {String(e.examWindowEnd).slice(0, 10)}
                   </div>
                 </button>
               ))}
@@ -268,14 +267,14 @@ export default function RegistrarResultsPage() {
                 ev.preventDefault();
                 void run(
                   () => send('/api/v1/registrar/examinations', 'POST', { ...form, assessments: newAssessments, academicYearId: setup.academicYearId }),
-                  `Examination "${form.name}" created as Draft.`,
+                  `Examination "${form.name}" created.`,
                 ).then(() => setForm({ termId: '', gradeId: '', name: '', examWindowStart: '', examWindowEnd: '' }));
               }}
             >
               <h3 className="font-bold text-slate-800 flex items-center gap-1"><Plus className="w-3.5 h-3.5" /> New examination</h3>
               {setup.terms.length === 0 && (
                 <div className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 space-y-2 text-[11px] text-amber-950">
-                  <p>No semester terms exist for the active academic year yet. Add Semester 1 and Semester 2 first so examinations and teacher assignments can run.</p>
+                  <p>This academic year has no semesters yet.</p>
                   <Button
                     type="button"
                     size="sm"
@@ -283,7 +282,7 @@ export default function RegistrarResultsPage() {
                     onClick={() =>
                       void run(
                         () => send(`/api/v1/academics/years/${setup.academicYearId}?action=semesters`, 'POST', { action: 'semesters' }),
-                        'Added Semester 1 and Semester 2 for the active academic year.',
+                        'Semester 1 and Semester 2 added.',
                       )
                     }
                     className="bg-[#0B1843] text-white text-[11px] font-bold"
@@ -297,7 +296,7 @@ export default function RegistrarResultsPage() {
                 <select required value={form.termId} onChange={(e) => setForm({ ...form, termId: e.target.value })} className={input}>
                   <option value="">Term…</option>
                   {setup.terms.map((t) => (
-                    <option key={t.id} value={t.id} disabled={!t.semester}>{t.name}{t.semester ? ` (${t.semester})` : ' (unmapped)'}</option>
+                    <option key={t.id} value={t.id} disabled={!t.semester}>{t.name}{t.semester ? ` (${t.semester})` : ''}</option>
                   ))}
                 </select>
                 <select required value={form.gradeId} onChange={(e) => setForm({ ...form, gradeId: e.target.value })} className={input}>
@@ -306,10 +305,10 @@ export default function RegistrarResultsPage() {
                     <option key={g.id} value={g.id}>{g.name}</option>
                   ))}
                 </select>
-                <label className="space-y-0.5"><span className="text-[10px] text-slate-500">Window start</span>
+                <label className="space-y-0.5"><span className="text-[10px] text-slate-500">First day</span>
                   <input required type="date" value={form.examWindowStart} onChange={(e) => setForm({ ...form, examWindowStart: e.target.value })} className={`${input} w-full`} />
                 </label>
-                <label className="space-y-0.5"><span className="text-[10px] text-slate-500">Window end</span>
+                <label className="space-y-0.5"><span className="text-[10px] text-slate-500">Last day</span>
                   <input required type="date" value={form.examWindowEnd} onChange={(e) => setForm({ ...form, examWindowEnd: e.target.value })} className={`${input} w-full`} />
                 </label>
               </div>
@@ -341,7 +340,7 @@ export default function RegistrarResultsPage() {
             {activeTab === 'setup' && exam && (
               <Card className="p-4 space-y-3 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="font-bold text-slate-900 text-sm">{exam.name} — assessment components</h2>
+                  <h2 className="font-bold text-slate-900 text-sm">{exam.name}</h2>
                   {NEXT_STATUS[exam.status] && (
                     <Button
                       size="sm"
@@ -350,7 +349,7 @@ export default function RegistrarResultsPage() {
                       onClick={() =>
                         void run(
                           () => send(`/api/v1/registrar/examinations/${exam.id}/status`, 'PATCH', { status: NEXT_STATUS[exam.status]!.to }),
-                          `${exam.name} is now ${NEXT_STATUS[exam.status]!.to}.`,
+                          `${exam.name} is now ${readable(NEXT_STATUS[exam.status]!.to).toLowerCase()}.`,
                         )
                       }
                       className="text-xs"
@@ -362,7 +361,7 @@ export default function RegistrarResultsPage() {
                 <AssessmentSetEditor examId={exam.id} status={exam.status} assessments={active} onChanged={() => void load()} />
                 {exam.status === 'Draft' && (
                   <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-950">
-                    This examination is <strong>Draft</strong> — teachers cannot enter or submit marks until you click <strong>Open for mark entry</strong> and set the mark-entry periods below.
+                    Teachers cannot enter marks until you choose <strong>Open for mark entry</strong>.
                   </div>
                 )}
                 {['Draft', 'Active'].includes(exam.status) && subjects.length > 0 && (
@@ -371,7 +370,7 @@ export default function RegistrarResultsPage() {
                       <>
                         <div className="text-[11px] text-slate-700">
                           <span className="font-bold text-slate-900">Set up every subject:</span>{' '}
-                          Test + Assignment (= {shares.sharedMax}){active.includes('final') ? ` + Final Examination (${shares.finalMax})` : ''} for subjects not yet configured.
+                          Test + Assignment (= {shares.sharedMax}){active.includes('final') ? ` + Final Examination (${shares.finalMax})` : ''}
                         </div>
                         <div className="flex items-center gap-1.5">
                           <label className="text-[10px] font-bold text-slate-600">Test</label>
@@ -384,7 +383,7 @@ export default function RegistrarResultsPage() {
                             className="w-14 px-2 py-1 rounded border border-slate-300 bg-white text-xs font-mono"
                           />
                           <span className="text-[10px] text-slate-500 font-mono">
-                            / Assign {shares.sharedMax - (Number(presetTest) || shares.sharedMax / 2)}{active.includes('final') ? ` / Final ${shares.finalMax}` : ''}
+                            / Assignment {shares.sharedMax - (Number(presetTest) || shares.sharedMax / 2)}{active.includes('final') ? ` / Final ${shares.finalMax}` : ''}
                           </span>
                           <Button
                             type="button"
@@ -400,12 +399,12 @@ export default function RegistrarResultsPage() {
                                     testMax,
                                     assignmentMax,
                                   }),
-                                `Set up Test (${testMax}) + Assignment (${assignmentMax})${active.includes('final') ? ` + Final Examination (${shares.finalMax})` : ''} for every unconfigured subject.`,
+                                `Set up Test (${testMax}) + Assignment (${assignmentMax})${active.includes('final') ? ` + Final Examination (${shares.finalMax})` : ''} for every subject without assessments.`,
                               );
                             }}
                             className="bg-[#0B1843] text-white text-[11px] font-bold"
                           >
-                            Apply Preset to All
+                            Apply to all subjects
                           </Button>
                         </div>
                       </>
@@ -421,32 +420,32 @@ export default function RegistrarResultsPage() {
                           onClick={() =>
                             void run(
                               () => send('/api/v1/registrar/examinations/components/preset', 'POST', { examinationId: exam.id }),
-                              `Set up ${describeAssessments(active)} for every unconfigured subject.`,
+                              `Set up ${describeAssessments(active)} for every subject without assessments.`,
                             )
                           }
                           className="bg-[#0B1843] text-white text-[11px] font-bold"
                         >
-                          Apply Preset to All
+                          Apply to all subjects
                         </Button>
                       </>
                     )}
                   </div>
                 )}
-                <table className="w-full">
-                  <thead className="text-[10px] uppercase text-slate-500">
-                    <tr><th className="text-left py-1">Subject</th><th className="text-left py-1">Components</th><th className="text-right py-1">Total marks</th></tr>
+                <table className="register-table">
+                  <thead>
+                    <tr><th>Subject</th><th>Assessments</th><th className="num">Total marks</th></tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody>
                     {subjects.length === 0 && (
-                      <tr><td colSpan={3} className="py-2 text-slate-500">No curriculum subjects for {gradeName(exam.gradeId)} this year.</td></tr>
+                      <tr><td colSpan={3} className="text-slate-500">No curriculum subjects for {gradeName(exam.gradeId)} this year.</td></tr>
                     )}
                     {subjects.map((s) => {
                       const comps = exam.components.filter((c) => c.subjectId === s.id);
                       const total = weightBySubject.get(s.id) ?? 0;
                       return (
                         <tr key={s.id}>
-                          <td className="py-1.5 font-semibold">{s.name} <span className="font-mono text-slate-400">{s.code}</span></td>
-                          <td className="py-1.5">
+                          <td className="font-semibold">{s.name}</td>
+                          <td>
                             <div className="flex flex-wrap gap-1">
                               {comps.length === 0 && <span className="text-slate-400">None</span>}
                               {comps.map((c) => (
@@ -515,7 +514,7 @@ export default function RegistrarResultsPage() {
                       }}
                       className={input}
                     >
-                      <option value="">Component…</option>
+                      <option value="">Assessment…</option>
                       {(['Test', 'Assignment', 'Final Examination'] as const)
                         .filter((n) => active.includes(n === 'Test' ? 'test' : n === 'Assignment' ? 'assignment' : 'final'))
                         .map((n) => {
@@ -560,21 +559,21 @@ export default function RegistrarResultsPage() {
 
             {activeTab === 'packages' && exam && (
               <Card className="p-4 space-y-3 text-xs">
-                <h2 className="font-bold text-slate-900 text-sm">Mark Submission Approval &amp; Publication — {exam.name}</h2>
+                <h2 className="font-bold text-slate-900 text-sm">{exam.name}</h2>
                 {!examPackages || examPackages.sections.length === 0 ? (
-                  <p className="text-slate-500">No sections have registered courses for this examination&apos;s semester yet.</p>
+                  <p className="text-slate-500">No students are registered for courses in this semester.</p>
                 ) : (
                   examPackages.sections.map((sec) => (
                     <div key={sec.sectionId} className="rounded-xl border border-slate-200">
                       <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 px-3 py-2">
                         <span className="font-bold text-slate-800">
                           {sectionLabel(sec.sectionName)}
-                          {sec.published && <span className="ml-2 font-normal text-slate-500">Published v{sec.published.versionNo} · {String(sec.published.publishedAt).slice(0, 10)}</span>}
+                          {sec.published && <span className="ml-2 font-normal text-slate-500">Published {String(sec.published.publishedAt).slice(0, 10)}</span>}
                         </span>
                         <Button
                           size="sm"
                           disabled={busy || !sec.readyToPublish}
-                          title={sec.readyToPublish ? 'Publish approved results to students' : 'Every subject must be approved by the Head of Grade first'}
+                          title={sec.readyToPublish ? 'Publish approved results to students' : 'The Head of Grade has not approved every subject yet'}
                           onClick={() =>
                             void run(
                               () => send('/api/v1/registrar/transcripts/publish', 'POST', { examinationId: exam.id, gradeId: exam.gradeId, sectionId: sec.sectionId }),
@@ -586,32 +585,32 @@ export default function RegistrarResultsPage() {
                           <Send className="w-3.5 h-3.5 mr-1" /> Approve &amp; publish
                         </Button>
                       </div>
-                      <table className="w-full">
-                        <thead className="text-[10px] uppercase text-slate-500">
+                      <table className="register-table">
+                        <thead>
                           <tr>
-                            <th className="text-left px-3 py-1">Subject</th>
-                            <th className="text-left py-1">Teacher</th>
-                            <th className="text-right py-1">Students</th>
-                            <th className="text-left py-1 pl-3">Status</th>
-                            <th className="text-right px-3 py-1">Actions</th>
+                            <th>Subject</th>
+                            <th>Teacher</th>
+                            <th className="num">Students</th>
+                            <th>Status</th>
+                            <th className="num">Actions</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-100">
+                        <tbody>
                           {sec.subjects.map((s) => {
                             const lastReturn = [...s.approvals].reverse().find((a) => a.decision === 'Returned');
                             return (
                               <React.Fragment key={s.subjectId}>
                                 <tr>
-                                  <td className="px-3 py-1.5 font-semibold">{s.subjectName}</td>
-                                  <td className="py-1.5">{s.teacherName || <span className="text-slate-400">—</span>}</td>
-                                  <td className="py-1.5 text-right font-mono">{s.studentLines}/{s.registeredStudents}</td>
-                                  <td className="py-1.5 pl-3">
-                                    <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${STATUS_STYLE[s.status] || 'bg-slate-100'}`}>{s.status}</span>
+                                  <td className="font-semibold">{s.subjectName}</td>
+                                  <td>{s.teacherName || <span className="text-slate-400">—</span>}</td>
+                                  <td className="num">{s.studentLines}/{s.registeredStudents}</td>
+                                  <td>
+                                    <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${STATUS_STYLE[s.status] || 'bg-slate-100'}`}>{readable(s.status)}</span>
                                     {lastReturn?.comments && s.status.startsWith('Returned') && (
                                       <div className="text-[10px] text-amber-800 mt-0.5">“{lastReturn.comments}”</div>
                                     )}
                                   </td>
-                                  <td className="px-3 py-1.5 text-right space-x-1 whitespace-nowrap">
+                                  <td className="num space-x-1 whitespace-nowrap">
                                     {s.markSubmissionId && (
                                       <button
                                         type="button"
@@ -620,6 +619,7 @@ export default function RegistrarResultsPage() {
                                           if (lines?.id === s.markSubmissionId) return setLines(null);
                                           const r = await fetch(`/api/v1/registrar/results/packages/${s.markSubmissionId}/lines`, { credentials: 'include' });
                                           const j = await r.json().catch(() => null);
+                                          if (!r.ok) return void toast.error(j?.error?.message || 'The marks could not be loaded.');
                                           setLines({ id: s.markSubmissionId!, data: j?.data ?? j });
                                         }}
                                       >
@@ -654,30 +654,29 @@ export default function RegistrarResultsPage() {
                                 </tr>
                                 {lines?.id === s.markSubmissionId && (
                                   <tr>
-                                    <td colSpan={5} className="px-3 pb-3">
+                                    <td colSpan={5} >
                                       <div className="rounded-lg border border-slate-200 bg-white max-h-64 overflow-y-auto">
-                                        <table className="w-full text-[11px]">
-                                          <thead className="bg-slate-50 text-[10px] uppercase text-slate-500">
+                                        <table className="register-table">
+                                          <thead>
                                             <tr>
-                                              <th className="px-2 py-1 text-left">Student ID</th>
-                                              <th className="py-1 text-left">Student Name</th>
-                                              <th className="py-1 text-left">Components (Test / Assignment / Final)</th>
-                                              <th className="px-2 py-1 text-right">Total / 100</th>
+                                              <th>Student ID</th>
+                                              <th>Student</th>
+                                              <th className="num">Test</th>
+                                              <th className="num">Assignment</th>
+                                              <th className="num">Final</th>
+                                              <th className="num">Total</th>
                                             </tr>
                                           </thead>
-                                          <tbody className="divide-y divide-slate-100">
+                                          <tbody>
                                             {(lines.data?.lines ?? []).map((l: any) => (
                                               <tr key={l.studentEnrollmentId}>
-                                                <td className="px-2 py-1 font-mono text-[#0B1843]">{l.studentCode}</td>
-                                                <td className="py-1">{l.studentName}</td>
-                                                <td className="py-1 text-slate-600">
-                                                  {l.componentBreakdown
-                                                    ? Object.values(l.componentBreakdown as Record<string, { name?: string; rawScore?: number; maxScore?: number }>)
-                                                      .map((b) => `${b.name || 'Comp'}: ${b.rawScore ?? 0}/${b.maxScore ?? 100}`)
-                                                      .join(' · ')
-                                                    : '—'}
-                                                </td>
-                                                <td className="px-2 py-1 text-right font-mono font-bold">{l.score}</td>
+                                                <td className="text-[#0B1843]">{l.studentCode}</td>
+                                                <td>{l.studentName}</td>
+                                                {['Test', 'Assignment', 'Final Examination'].map((name) => {
+                                                  const part = Object.values((l.componentBreakdown ?? {}) as Record<string, { name?: string; rawScore?: number; maxScore?: number }>).find((b) => b.name === name);
+                                                  return <td key={name} className="num">{part ? `${part.rawScore ?? 0} / ${part.maxScore ?? 100}` : '–'}</td>;
+                                                })}
+                                                <td className="num font-bold">{l.score}</td>
                                               </tr>
                                             ))}
                                           </tbody>

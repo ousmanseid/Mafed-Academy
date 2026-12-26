@@ -246,7 +246,10 @@ export class DirectorOpsService {
                     'gradeId', g.id,
                     'gradeName', g.name,
                     'gradeNumber', g.grade_number,
-                    'enrolledCount', COALESCE(ec.cnt, 0)
+                    'enrolledCount', COALESCE(ec.cnt, 0),
+                    'promotedCount', COALESCE(dc.promoted, 0),
+                    'notPromotedCount', COALESCE(dc.not_promoted, 0),
+                    'undecidedCount', COALESCE(dc.undecided, 0)
                   )
                   ORDER BY g.grade_number ASC
                 )
@@ -261,6 +264,18 @@ export class DirectorOpsService {
                      )
                    GROUP BY grade_id
                 ) ec ON ec.grade_id = g.id
+                LEFT JOIN (
+                  -- The stored annual decisions, the same ones the Registrar and the students see.
+                  SELECT se.grade_id,
+                         COUNT(*) FILTER (WHERE ad.decision_outcome = 'Pass')::int AS promoted,
+                         COUNT(*) FILTER (WHERE ad.decision_outcome = 'Fail')::int AS not_promoted,
+                         COUNT(*) FILTER (WHERE COALESCE(ad.decision_outcome, 'Pending') = 'Pending')::int AS undecided
+                    FROM student_enrollment se
+                    LEFT JOIN annual_academic_decision ad ON ad.student_enrollment_id = se.id
+                   WHERE se.status IN ('Active', 'Repeating', 'Completed')
+                     AND se.academic_year_id = COALESCE(${academicYearId ?? null}::uuid, (SELECT id FROM academic_year WHERE is_current = TRUE LIMIT 1))
+                   GROUP BY se.grade_id
+                ) dc ON dc.grade_id = g.id
               ),
               '[]'::json
             ) AS "gradeDistribution",

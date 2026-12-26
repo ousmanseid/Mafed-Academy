@@ -244,7 +244,7 @@ export function KelemeDashboardAssistant({ user, guest = false, fullPageHref, fo
               </span>
               <div className="min-w-0">
                 <h2 className="font-heading text-sm font-bold text-stitch-primary leading-tight">Keleme AI Assistant</h2>
-                <p className="text-[11px] text-slate-600 truncate">{focus || 'Smart assistant'} · general &amp; school help</p>
+                <p className="text-[11px] text-slate-600 truncate">{focus || 'School assistant'}</p>
               </div>
             </div>
             <div className="flex items-center gap-1 shrink-0">
@@ -307,7 +307,7 @@ export function KelemeDashboardAssistant({ user, guest = false, fullPageHref, fo
                 </div>
                 <p className="mt-3 text-sm font-bold text-slate-800">Hello{user.name ? `, ${user.name.split(/\s+/)[0]}` : ''}</p>
                 <p className="mt-1 text-xs text-slate-500 leading-relaxed">
-                  Ask general questions, get help with writing, math or coding, or ask about Mafed Academy and your own account.
+                  Ask about Mafed Academy, your account or anything else.
                 </p>
               </div>
             )}

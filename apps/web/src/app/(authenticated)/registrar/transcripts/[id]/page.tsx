@@ -4,21 +4,40 @@ import { yearLabel } from '@/lib/display-text';
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
+import { useRouter } from 'next/navigation';
+import { errorText, recordsApi } from '@/components/student-records/api';
+import { toast } from '@/lib/toast';
 import { ArrowLeft, Printer } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { approvalLabel, decisionLabel } from '@/components/academics/outcome-badge';
 import { SCHOOL_EMAIL } from '@/lib/school-contact';
 import { showThenRefresh } from '@/lib/client-cache';
-import type { HistoryEntry } from '@/components/academics/academic-record-views';
+import { HistorySummaryRows, type HistoryEntry } from '@/components/academics/academic-record-views';
+
+interface TranscriptSemester {
+  value: number | null;
+  rank: number | null;
+  cohortSize: number | null;
+  total: number | null;
+  maxTotal: number | null;
+  previousSchool: { schoolName: string | null; rank: string | null } | null;
+}
+
+interface PreviousMark {
+  score: number;
+  maxMarks: number;
+}
 
 interface TranscriptYear {
   enrollmentId: string;
   academicYear: string;
   grade: string;
   section: string | null;
-  subjects: Array<{ name: string; code: string; semester1: number | null; semester2: number | null; final: number | null }>;
+  subjects: Array<{ name: string; code: string; semester1: number | null; semester2: number | null; final: number | null; semester1Previous: PreviousMark | null; semester2Previous: PreviousMark | null }>;
   complete: boolean;
-  semester1Average: number | null;
-  semester2Average: number | null;
+  semester1: TranscriptSemester;
+  semester2: TranscriptSemester;
+  averageBasis: 'both' | 'with_previous_school' | 'awaiting_previous_school';
   annualAverage: number | null;
   annualTotal: number | null;
   annualMaximum: number;
@@ -40,8 +59,14 @@ interface Transcript {
 
 const mark = (n: number | null | undefined) => (n === null || n === undefined ? '—' : Number.isInteger(n) ? String(n) : n.toFixed(2));
 const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : '—');
-const PROMOTION: Record<string, string> = { Promoted: 'Promoted to the next grade', Repeating: 'Repeats the grade', Graduated: 'Graduated' };
-const cell = 'border border-slate-300 px-2 py-1.5';
+/** A mark of another school is printed as that school gave it, with its own scale. */
+const semesterMark = (value: number | null, previous: PreviousMark | null) =>
+  previous ? `${mark(previous.score)}${previous.maxMarks !== 100 ? ` / ${mark(previous.maxMarks)}` : ''}` : mark(value);
+const semesterTotal = (s: TranscriptSemester) => (s.previousSchool && s.maxTotal && s.total !== null ? `${mark(s.total)} / ${mark(s.maxTotal)}` : mark(s.total));
+const semesterRank = (s: TranscriptSemester) => {
+  const rank = s.previousSchool ? s.previousSchool.rank : s.rank;
+  return rank ? `${rank}${!s.previousSchool && s.cohortSize ? ` / ${s.cohortSize}` : ''}` : '—';
+};
 
 /** Marks of other schools exactly as recorded, with their own scale. */
 function PreviousSchools({ entries }: { entries: HistoryEntry[] }) {
@@ -56,24 +81,25 @@ function PreviousSchools({ entries }: { entries: HistoryEntry[] }) {
           {e.isMinistryExam && e.ministry ? (
             <p>Result: <strong>{e.ministry.score !== null ? `${mark(e.ministry.score)} / ${mark(e.ministry.maxScore)}` : 'not recorded'}</strong></p>
           ) : (
-            <table className="w-full border-collapse">
+            <table className="register-table">
               <thead>
-                <tr className="bg-slate-100 text-left">
-                  <th className={cell}>Subject</th>
-                  <th className={`${cell} w-28 text-right`}>First Semester</th>
-                  <th className={`${cell} w-28 text-right`}>Second Semester</th>
-                  <th className={`${cell} w-28 text-right`}>Year</th>
+                <tr>
+                  <th>Subject</th>
+                  <th className="mid sem w-32">Semester 1</th>
+                  <th className="mid sem w-32">Semester 2</th>
+                  <th className="mid avg w-32">Annual Average</th>
                 </tr>
               </thead>
               <tbody>
                 {e.subjects.map((s) => (
                   <tr key={s.subjectName}>
-                    <td className={cell}>{s.subjectName}</td>
-                    <td className={`${cell} text-right tabular-nums`}>{scaled(s.semester1, s.maxMarks)}</td>
-                    <td className={`${cell} text-right tabular-nums`}>{scaled(s.semester2, s.maxMarks)}</td>
-                    <td className={`${cell} text-right tabular-nums`}>{scaled(s.yearlyAverage ?? s.score, s.maxMarks)}</td>
+                    <th scope="row">{s.subjectName}</th>
+                    <td className="num sem">{scaled(s.semester1, s.maxMarks)}</td>
+                    <td className="num sem">{scaled(s.semester2, s.maxMarks)}</td>
+                    <td className="num avg">{scaled(s.yearlyAverage ?? s.score, s.maxMarks)}</td>
                   </tr>
                 ))}
+                <HistorySummaryRows entry={e} />
               </tbody>
             </table>
           )}
@@ -83,10 +109,23 @@ function PreviousSchools({ entries }: { entries: HistoryEntry[] }) {
   );
 }
 
-/** The official transcript: published results only, laid out for A4. */
+/** The student's published results for reading and checking. The official transcript is issued from a request. */
 export default function TranscriptPage({ params }: { params: { id: string } }) {
   const [data, setData] = useState<Transcript | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [requesting, setRequesting] = useState(false);
+  const router = useRouter();
+
+  const requestOfficial = async () => {
+    setRequesting(true);
+    try {
+      await recordsApi('/api/v1/student-services/documents/request', { studentId: params.id, docType: 'Transcript', purpose: 'Opened by the Registrar' });
+      router.push('/registrar/requests');
+    } catch (err) {
+      toast.error(errorText(err));
+      setRequesting(false);
+    }
+  };
 
   useEffect(() => {
     let live = true;
@@ -112,9 +151,12 @@ export default function TranscriptPage({ params }: { params: { id: string } }) {
         <Link href="/registrar/transcripts" className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#0B1843] hover:underline">
           <ArrowLeft className="h-4 w-4" /> Transcripts
         </Link>
-        <Button disabled={!data || data.years.length + data.previousSchools.length === 0 || Boolean(error)} onClick={() => window.print()} className="bg-[#0B1843] text-white text-sm">
-          <Printer className="mr-2 h-4 w-4" /> Print transcript
+        <div className="flex gap-2">
+        <Button disabled={!data || data.years.length === 0 || requesting} onClick={() => void requestOfficial()} className="text-sm">{requesting ? 'Opening…' : 'Prepare official transcript'}</Button>
+        <Button variant="outline" disabled={!data || data.years.length + data.previousSchools.length === 0 || Boolean(error)} onClick={() => window.print()} className="text-sm">
+          <Printer className="mr-2 h-4 w-4" /> Print working copy
         </Button>
+        </div>
       </div>
       {error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800" data-print-hide>{error}</p>}
       {!data && !error && <p role="status" className="rounded-xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">Loading the transcript…</p>}
@@ -127,7 +169,7 @@ export default function TranscriptPage({ params }: { params: { id: string } }) {
               <p className="font-heading text-xl font-extrabold text-[#0B1843]">Mafed Academy</p>
               <p className="text-xs text-slate-600">Bole Bulbula, Addis Ababa, Ethiopia · {SCHOOL_EMAIL}</p>
             </div>
-            <h1 className="text-right text-lg font-bold">Official<br />Academic Transcript</h1>
+            <h1 className="text-right text-lg font-bold">Academic Record<br /><span className="text-sm font-semibold text-slate-600">Working copy, not official</span></h1>
           </header>
 
           <dl className="grid grid-cols-2 gap-x-8 gap-y-1.5 py-4">
@@ -146,50 +188,65 @@ export default function TranscriptPage({ params }: { params: { id: string } }) {
           {data.years.map((y) => (
             <section key={y.enrollmentId} className="mt-4 break-inside-avoid">
               <h2 className="mb-1.5 font-bold text-[#0B1843]">{y.grade}{y.section ? `, ${y.section}` : ''} — Academic year {yearLabel(y.academicYear)}</h2>
-              <table className="w-full border-collapse">
+              <table className="register-table">
                 <thead>
-                  <tr className="bg-slate-100 text-left">
-                    <th className={cell}>Subject</th>
-                    <th className={`${cell} w-28 text-right`}>First Semester</th>
-                    <th className={`${cell} w-28 text-right`}>Second Semester</th>
-                    <th className={`${cell} w-28 text-right`}>Final mark</th>
+                  <tr>
+                    <th>Subject</th>
+                    <th className="mid sem w-32">Semester 1</th>
+                    <th className="mid sem w-32">Semester 2</th>
+                    <th className="mid avg w-32">Annual Average</th>
                   </tr>
                 </thead>
                 <tbody>
                   {y.subjects.map((s) => (
                     <tr key={s.name + s.code}>
-                      <td className={cell}>{s.name}</td>
-                      <td className={`${cell} text-right tabular-nums`}>{mark(s.semester1)}</td>
-                      <td className={`${cell} text-right tabular-nums`}>{mark(s.semester2)}</td>
-                      <td className={`${cell} text-right font-semibold tabular-nums`}>{mark(s.final)}</td>
+                      <th scope="row">{s.name}</th>
+                      <td className="num sem">{semesterMark(s.semester1, s.semester1Previous)}</td>
+                      <td className="num sem">{semesterMark(s.semester2, s.semester2Previous)}</td>
+                      <td className="num avg">{mark(s.final)}</td>
                     </tr>
                   ))}
-                  <tr className="bg-slate-50 font-semibold">
-                    <td className={cell}>Average</td>
-                    <td className={`${cell} text-right tabular-nums`}>{mark(y.semester1Average)}</td>
-                    <td className={`${cell} text-right tabular-nums`}>{mark(y.semester2Average)}</td>
-                    <td className={`${cell} text-right tabular-nums`}>{mark(y.annualAverage)}</td>
+                  <tr data-total="total" data-first="">
+                    <th scope="row">TOTAL</th>
+                    <td className="num sem">{semesterTotal(y.semester1)}</td>
+                    <td className="num sem">{semesterTotal(y.semester2)}</td>
+                    <td className="num avg">{mark(y.annualTotal)}</td>
+                  </tr>
+                  <tr data-total="average">
+                    <th scope="row">AVERAGE</th>
+                    <td className="num sem">{mark(y.semester1.value)}</td>
+                    <td className="num sem">{mark(y.semester2.value)}</td>
+                    <td className="num avg">{mark(y.annualAverage)}</td>
+                  </tr>
+                  <tr data-total="grade">
+                    <th scope="row">RANK</th>
+                    <td className="num sem">{semesterRank(y.semester1)}</td>
+                    <td className="num sem">{semesterRank(y.semester2)}</td>
+                    <td className="num avg">{y.rank?.position ? `${y.rank.position}${y.rank.of ? ` / ${y.rank.of}` : ''}` : '—'}</td>
                   </tr>
                 </tbody>
               </table>
               <p className="mt-1.5 text-xs text-slate-700">
                 {y.complete ? (
                   <>
-                    Total {mark(y.annualTotal)} of {y.annualMaximum}
-                    {y.rank?.position ? ` · Rank ${y.rank.position}${y.rank.of ? ` of ${y.rank.of}` : ''}` : ''}
-                    {' · '}Result: <strong>{y.outcome === 'Pass' ? 'Pass' : y.outcome === 'Fail' ? 'Fail' : 'Not decided yet'}</strong>
+                    Academic decision: <strong>{decisionLabel(y.outcome, y.promotion)}</strong>
                     {y.supplementaryApplied ? ' (after supplementary examination)' : ''}
-                    {PROMOTION[y.promotion] ? ` · ${PROMOTION[y.promotion]}` : ''}
+                    {` · ${approvalLabel(y.promotion)}`}
                   </>
-                ) : 'The year is not complete: a dash means that the result is not published.'}
+                ) : y.averageBasis === 'awaiting_previous_school' ? 'No annual average yet: the Semester 1 marks from the previous school are not entered.' : 'The year is not complete: a dash means that the result is not published.'}
               </p>
+              {[y.semester1, y.semester2].map((sem, n) => sem.previousSchool && (
+                <p key={n} className="mt-0.5 text-xs text-slate-700">
+                  Semester {n + 1} was completed at {sem.previousSchool.schoolName || 'the previous school'}: marks, total and rank are as reported by that school. The annual average uses both semesters.
+                </p>
+              ))}
             </section>
           ))}
 
           {data.previousSchools.length > 0 && (
             <section className="mt-6 break-inside-avoid">
               <h2 className="mb-1.5 font-bold text-[#0B1843]">Records from previous schools</h2>
-              <p className="mb-2 text-xs text-slate-600">Earned at another school. They are not part of the Mafed Academy averages.</p>
+              <p className="mb-2 text-xs text-slate-600">Complete years at another school. They are not part of the Mafed Academy averages.</p>
               <PreviousSchools entries={data.previousSchools} />
             </section>
           )}
@@ -202,12 +259,9 @@ export default function TranscriptPage({ params }: { params: { id: string } }) {
               <p className="text-xs text-slate-600">Enrolled, no published results: {data.yearsWithoutResults.map((y) => `${y.grade} (${yearLabel(y.academicYear)})`).join(', ')}.</p>
             )}
             <p className="mt-1 text-xs text-slate-600">
-              Marks are out of 100. A year is passed with at least {mark(data.passMark)} in English, in Mathematics and as the overall average.
+              Marks are out of 100. A student is promoted with a Mathematics annual average above 50 and an overall annual average above 50.
             </p>
-            <div className="mt-12 grid grid-cols-3 gap-8 text-center text-xs text-slate-600">
-              {['Registrar', 'Signature and school stamp', 'Date'].map((label) => <div key={label} className="border-t border-slate-400 pt-1">{label}</div>)}
-            </div>
-            <p className="mt-6 text-center text-[11px] text-slate-500">Issued on {day(data.generatedAt)} · Valid only with the Registrar&apos;s signature and the school stamp.</p>
+            <p className="mt-6 text-center text-[11px] text-slate-500">Working copy of {day(data.generatedAt)}. The official transcript has a document number and a verification code.</p>
           </section>
         </article>
       )}

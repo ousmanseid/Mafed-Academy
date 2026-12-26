@@ -54,7 +54,6 @@ describe('C267 - Phase 9 Super Admin & Role Portals End-to-End Integration Suite
       const html = renderToStaticMarkup(React.createElement(SuperAdminActivityCharts));
       expect(html).toContain('14-Day Authentication &amp; Sign-in Activity');
       expect(html).toContain('Account Status Breakdown');
-      expect(html).toContain('SC-02 Lockout Protection Active');
     });
 
     it('verifies system health panel active lockout unlock and backup status', () => {
@@ -77,7 +76,7 @@ describe('C267 - Phase 9 Super Admin & Role Portals End-to-End Integration Suite
       const html = renderToStaticMarkup(
         React.createElement(SuperAdminAuditLogViewer, { onExportCsv: onExport })
       );
-      expect(html).toContain('Immutable Forensic Audit Trail');
+      expect(html).toContain('Activity history');
       // Event rows come from the live audit ledger; no demo event codes are baked in.
       expect(html).not.toContain('AUD-AUTH-LOGIN');
       expect(html).not.toContain('AUD-ROLE-APPOINT');

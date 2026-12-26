@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { readable } from '@/lib/display-text';
 import Link from 'next/link';
 import {
   CheckCircle2,
@@ -23,15 +24,9 @@ export default function AdmissionsApplicantsPage() {
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-            Intake Queue &amp; Triage · Applicant Files
-          </span>
-          <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
-            Applicant Intake Dossiers &amp; Triage Queue
+          <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900">
+            Applicants
           </h1>
-          <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Applications waiting for review, newest first.
-          </p>
         </div>
         <button
           type="button"
@@ -49,11 +44,11 @@ export default function AdmissionsApplicantsPage() {
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 border-b border-slate-100 text-slate-500 font-bold uppercase tracking-wider text-[10px]">
               <tr>
-                <th className="py-4 px-6">Dossier / Application Ref</th>
+                <th className="py-4 px-6">Application</th>
                 <th className="py-4 px-4">Candidate &amp; Guardian</th>
                 <th className="py-4 px-4">Grade &amp; Pathway</th>
                 <th className="py-4 px-4">Documents</th>
-                <th className="py-4 px-4">Lifecycle Status</th>
+                <th className="py-4 px-4">Status</th>
                 <th className="py-4 px-6 text-right">Actions</th>
               </tr>
             </thead>
@@ -87,7 +82,7 @@ export default function AdmissionsApplicantsPage() {
                       </td>
                       <td className="py-4 px-4">
                         <span className="font-semibold text-slate-800 block">{app.targetGrade}</span>
-                        <span className="text-[11px] text-slate-500 block">{app.streamPreference}</span>
+                        <span className="text-[11px] text-slate-500 block">{readable(app.streamPreference)}</span>
                         <span className="text-[10px] font-bold text-[#0B1843] bg-[#F2F4FA] px-1.5 py-0.5 rounded mt-1 inline-block">
                           {app.pathway} Student
                         </span>

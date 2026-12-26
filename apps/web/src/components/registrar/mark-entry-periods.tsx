@@ -135,15 +135,15 @@ export function MarkEntryPeriodsPanel({
         between its start and end{status === 'Active' ? '.' : ', and only after the examination is opened for mark entry.'} Times are in your local time zone.
       </p>
       <div className="overflow-x-auto">
-        <table className="w-full text-xs">
+        <table className="register-table">
           <thead>
             <tr className="text-left text-[10px] uppercase tracking-wider text-slate-500">
-              <th className="py-1 pr-2">Assessment</th>
-              <th className="py-1 pr-2">Status</th>
-              <th className="py-1 pr-2">Start</th>
-              <th className="py-1 pr-2">End</th>
-              <th className="py-1 pr-2">On</th>
-              <th className="py-1" />
+              <th>Assessment</th>
+              <th>Status</th>
+              <th>Start</th>
+              <th>End</th>
+              <th>On</th>
+              <th  />
             </tr>
           </thead>
           <tbody>
@@ -152,22 +152,22 @@ export function MarkEntryPeriodsPanel({
               const st = STATE_STYLE[view?.state ?? 'not_set'];
               return (
                 <tr key={r.category} className="border-t border-slate-100">
-                  <td className="py-2 pr-2 font-bold text-slate-900">{r.label}</td>
-                  <td className="py-2 pr-2">
+                  <td className="font-bold text-slate-900">{r.label}</td>
+                  <td>
                     <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${st.cls}`} title={view?.reason ?? undefined}>
                       {st.text}
                     </span>
                   </td>
-                  <td className="py-2 pr-2">
+                  <td>
                     <input type="datetime-local" aria-label={`${r.label} start`} value={r.opensAt} disabled={!editable} onChange={(e) => set(i, { opensAt: e.target.value })} className={input} />
                   </td>
-                  <td className="py-2 pr-2">
+                  <td>
                     <input type="datetime-local" aria-label={`${r.label} end`} value={r.closesAt} disabled={!editable} onChange={(e) => set(i, { closesAt: e.target.value })} className={input} />
                   </td>
-                  <td className="py-2 pr-2">
+                  <td>
                     <input type="checkbox" aria-label={`${r.label} switched on`} checked={r.isActive} disabled={!editable} onChange={(e) => set(i, { isActive: e.target.checked })} />
                   </td>
-                  <td className="py-2">
+                  <td>
                     <button type="button" disabled={!editable} onClick={() => openNow(i, 7)} className="inline-flex items-center gap-1 text-[10px] font-bold text-stitch-primary hover:underline disabled:opacity-40">
                       <Zap className="w-3 h-3" /> Open now · 7 days
                     </button>

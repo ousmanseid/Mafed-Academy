@@ -272,9 +272,6 @@ export default function AdmissionOfficerConsolePage() {
             Pending Review
           </span>
           <span className="text-2xl font-black text-slate-900 mt-1 block">{countPending}</span>
-          <span className="text-[10px] text-amber-600 font-semibold mt-0.5 block">
-            Awaiting Decision
-          </span>
         </Card>
 
         <Card className="p-4 bg-white border-stitch-border rounded-xl shadow-2xs">
@@ -282,9 +279,6 @@ export default function AdmissionOfficerConsolePage() {
             With Finance
           </span>
           <span className="text-2xl font-black text-slate-900 mt-1 block">{countAwaitingFinance}</span>
-          <span className="text-[10px] text-emerald-600 font-semibold mt-0.5 block">
-            Admission Approved
-          </span>
         </Card>
 
         <Card className="p-4 bg-white border-stitch-border rounded-xl shadow-2xs">
@@ -292,9 +286,6 @@ export default function AdmissionOfficerConsolePage() {
             On Waitlist
           </span>
           <span className="text-2xl font-black text-slate-900 mt-1 block">{countWaitlist}</span>
-          <span className="text-[10px] text-sky-600 font-semibold mt-0.5 block">
-            Eligible Reserve
-          </span>
         </Card>
 
         <Card className="p-4 bg-white border-stitch-border rounded-xl shadow-2xs">
@@ -302,9 +293,6 @@ export default function AdmissionOfficerConsolePage() {
             Needs Correction
           </span>
           <span className="text-2xl font-black text-slate-900 mt-1 block">{countCorrections}</span>
-          <span className="text-[10px] text-rose-600 font-semibold mt-0.5 block">
-            Awaiting Re-upload
-          </span>
         </Card>
 
         <Card className="p-4 bg-white border-stitch-border rounded-xl shadow-2xs">
@@ -312,9 +300,6 @@ export default function AdmissionOfficerConsolePage() {
             Verified / Enrolled
           </span>
           <span className="text-2xl font-black text-slate-900 mt-1 block">{countEnrolled}</span>
-          <span className="text-[10px] text-slate-500 font-semibold mt-0.5 block">
-            Cleared Pipeline
-          </span>
         </Card>
       </div>
 
@@ -351,7 +336,7 @@ export default function AdmissionOfficerConsolePage() {
                   <td colSpan={9} className="py-12 text-center text-slate-400">
                     {isLoading
                       ? 'Loading applications...'
-                      : 'No applicant dossiers matching filter criteria.'}
+                      : 'No applications match.'}
                   </td>
                 </tr>
               ) : (
@@ -390,7 +375,7 @@ export default function AdmissionOfficerConsolePage() {
                       </td>
                       <td className="py-3 px-3 text-slate-600">
                         <span className="font-bold text-slate-800">{app.targetGrade}</span>
-                        <span className="text-slate-400 block text-[10px]">{app.streamPreference}</span>
+                        <span className="text-slate-400 block text-[10px]">{readable(app.streamPreference)}</span>
                       </td>
                       <td className="py-3 px-3 text-slate-500 font-mono text-[11px]">
                         {new Date(app.submittedAt).toLocaleDateString()}
@@ -405,8 +390,8 @@ export default function AdmissionOfficerConsolePage() {
                             }`}
                         >
                           {totalDocCount === 0
-                            ? '0 Docs'
-                            : `${verifiedDocCount}/${totalDocCount} Docs Verified`}
+                            ? 'No documents'
+                            : `${verifiedDocCount}/${totalDocCount} verified`}
                         </span>
                       </td>
                       <td className="py-3 px-3">
@@ -486,7 +471,7 @@ export default function AdmissionOfficerConsolePage() {
                   className="px-3 py-1.5 rounded-lg bg-[#0B1843] text-white text-xs font-bold inline-flex items-center gap-1"
                 >
                   <FolderOpen className="w-3.5 h-3.5 text-[#B07D4F]" />
-                  Open Full Dossier Page
+                  Open application
                 </Link>
                 <button
                   onClick={() => setSelectedApp(null)}
@@ -507,7 +492,7 @@ export default function AdmissionOfficerConsolePage() {
               <div>
                 <span className="text-slate-500 block font-semibold">Target Placement:</span>
                 <span className="font-bold text-slate-900">
-                  {selectedApp.targetGrade} ({selectedApp.streamPreference})
+                  {selectedApp.targetGrade} ({readable(selectedApp.streamPreference)})
                 </span>
               </div>
               <div>
@@ -534,7 +519,7 @@ export default function AdmissionOfficerConsolePage() {
               <div>
                 <span className="text-slate-500 block font-semibold">Required Application Fee:</span>
                 <span className="font-bold text-slate-900">
-                  {selectedApp.paymentRequiredEtb.toLocaleString()} ETB ({selectedApp.financeStatus})
+                  {selectedApp.paymentRequiredEtb.toLocaleString()} ETB ({readable(selectedApp.financeStatus)})
                 </span>
               </div>
             </div>
@@ -543,7 +528,7 @@ export default function AdmissionOfficerConsolePage() {
               <div className="p-4 rounded-xl bg-purple-50 border border-purple-200 space-y-1 text-xs">
                 <div className="flex items-center gap-1.5 text-purple-900 font-bold">
                   <School className="w-4 h-4 text-purple-700" />
-                  <span>Previous School Record</span>
+                  <span>Previous school</span>
                 </div>
                 <p className="text-purple-950 font-semibold">
                   {selectedApp.previousSchoolName}
@@ -556,7 +541,7 @@ export default function AdmissionOfficerConsolePage() {
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 font-heading">
-                  Submitted Supporting Documents ({selectedApp.documents.length})
+                  Documents ({selectedApp.documents.length})
                 </h4>
                 <Button
                   variant="outline"
@@ -584,7 +569,7 @@ export default function AdmissionOfficerConsolePage() {
                         <div className="min-w-0">
                           <span className="font-bold text-slate-900 block truncate">{doc.fileName}</span>
                           <span className="text-[11px] text-slate-500">
-                            {doc.docRequirementCode} ·{' '}
+                            {readable(doc.docRequirementCode)} ·{' '}
                             <strong className={doc.verificationStatus === 'Verified' ? 'text-emerald-700' : 'text-amber-700'}>
                               {readable(doc.verificationStatus)}
                             </strong>
@@ -723,7 +708,7 @@ export default function AdmissionOfficerConsolePage() {
       {viewerDoc && (
         <DocumentViewer
           document={viewerDoc}
-          title={viewerDoc.docRequirementCode}
+          title={readable(viewerDoc.docRequirementCode)}
           onClose={() => setViewerDoc(null)}
         />
       )}
@@ -733,10 +718,10 @@ export default function AdmissionOfficerConsolePage() {
           <div className="bg-white rounded-xl max-w-md w-full p-5 space-y-4 shadow-xl">
             <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5 font-heading">
               <XCircle className="w-4 h-4 text-rose-600" />
-              <span>Official Rejection Notice</span>
+              <span>Reject application</span>
             </h3>
             <p className="text-xs text-slate-500">
-              Record an official reason for rejecting application {selectedApp.applicationNumber}.
+              Reason for rejecting {selectedApp.applicationNumber}
             </p>
             <textarea
               rows={3}
@@ -768,10 +753,10 @@ export default function AdmissionOfficerConsolePage() {
           <div className="bg-white rounded-xl max-w-md w-full p-5 space-y-4 shadow-xl">
             <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5 font-heading">
               <AlertTriangle className="w-4 h-4 text-amber-600" />
-              <span>Request Prerequisite Corrections</span>
+              <span>Request correction</span>
             </h3>
             <p className="text-xs text-slate-500">
-              Specify what missing documents or corrected files the applicant must provide.
+              What is missing or needs correcting?
             </p>
             <textarea
               rows={3}
@@ -805,9 +790,6 @@ export default function AdmissionOfficerConsolePage() {
               <Clock className="w-4 h-4 text-blue-600" />
               <span>Place on Waiting List</span>
             </h3>
-            <p className="text-xs text-slate-500">
-              Candidate will be placed on the official admissions reserve list.
-            </p>
             <textarea
               rows={3}
               placeholder="e.g., Target section at capacity. Candidate eligible for next open seat."

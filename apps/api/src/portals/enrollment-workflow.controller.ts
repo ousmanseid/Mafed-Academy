@@ -512,23 +512,6 @@ export class RegistrarWorkflowController {
     };
   }
 
-  @Post('students/:id/withdraw')
-  @HttpCode(HttpStatus.OK)
-  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
-  async withdrawStudent(
-    @Param('id') studentId: string,
-    @Body() body: { withdrawalDate?: string; reason: string; remarks?: string },
-    @CurrentSession() session: SmisSession,
-  ) {
-    if (!this.academicRecords) {
-      throw Errors.internal('Academic records service unavailable.');
-    }
-    return await this.academicRecords.withdrawStudent(studentId, body, {
-      userId: session.userId,
-      actorCode: session.actorCode,
-    });
-  }
-
   @Get('returning/withdrawn')
   @RequireActor(ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_02, ActorCode.ACT_01)
   async searchWithdrawn(@Query('q') q?: string) {
@@ -660,12 +643,18 @@ export class StudentWorkflowController {
     @CurrentSession() session: SmisSession,
     @Query('studentId') studentId?: string,
     @Query('academicYearId') academicYearId?: string,
+    @Query('all') all?: string,
   ) {
-    const id = await this.results.resolveStudentForSession(session, studentId);
     if (academicYearId && !/^[0-9a-f-]{36}$/i.test(academicYearId)) {
       throw Errors.validation('academicYearId must be a UUID.');
     }
-    return { success: true, data: await this.yearResults.forStudent(id, academicYearId) };
+    // A student's own enrollments are read while the account is matched to the student record.
+    const [id, early] = await Promise.all([
+      this.results.resolveStudentForSession(session, studentId),
+      session.actorCode === ActorCode.ACT_11 ? this.yearResults.studentYears({ userId: session.userId }).catch(() => undefined) : undefined,
+    ]);
+    // `all=1`: one register for every grade the student attended.
+    return { success: true, data: all === '1' ? await this.yearResults.forStudentAll(id, early) : await this.yearResults.forStudent(id, academicYearId, early) };
   }
 
   /**
@@ -680,11 +669,7 @@ export class StudentWorkflowController {
     @Query('academicYearId') academicYearId?: string,
     @Query('semester') semester?: string,
   ) {
-    const student = await this.results.resolveStudentEnrollments(session, studentId);
-    if (academicYearId && !/^[0-9a-f-]{36}$/i.test(academicYearId)) {
-      throw Errors.validation('academicYearId must be a UUID.');
-    }
-    return { success: true, data: await this.results.getSemesterResults(student.id, { academicYearId, semester }, student) };
+    return { success: true, data: await this.results.getSemesterResultsForSession(session, studentId, { academicYearId, semester }) };
   }
 
   @Get('me/academic-history')

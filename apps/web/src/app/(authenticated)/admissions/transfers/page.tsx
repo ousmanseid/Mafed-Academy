@@ -5,7 +5,6 @@ import { readable } from '@/lib/display-text';
 import Link from 'next/link';
 import {
   Building,
-  ShieldCheck,
   FolderOpen,
   RefreshCw,
 } from 'lucide-react';
@@ -51,30 +50,15 @@ export default function AdmissionsTransfersPage() {
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-            Transfer Governance · Grade 10+ Intake
-          </span>
-          <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
-            Transfer Admissions &amp; Prior School Clearance
+          <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900" title="Grade 10–12 transfers need verified Grade 8 results, prior transcripts and transfer clearance.">
+            Transfer applications
           </h1>
-          <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Inspect Grade 8 Ministry certificates, prior secondary transcripts, and inter-school transfer clearance documents.
-          </p>
         </div>
         <Button variant="outline" size="sm" onClick={() => void loadTransfers(false, true)} className="text-xs self-start">
           <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${isLoading ? 'animate-spin' : ''}`} /> Refresh
         </Button>
       </div>
 
-      <Card className="p-5 bg-gradient-to-r from-[#F2F4FA] to-blue-50/60 border border-emerald-200/80 rounded-3xl text-xs text-slate-800 space-y-2">
-        <div className="flex items-center gap-2 font-bold text-[#0B1843]">
-          <ShieldCheck className="w-4 h-4 text-emerald-700" />
-          <span>Transfer Verification Rule</span>
-        </div>
-        <p className="text-slate-600 leading-relaxed text-[11px]">
-          Transfer students entering Grade 10, 11, or 12 require verified Grade 8 Ministry results, prior school transcripts, and transfer clearance before Registrar matriculates and enters historical Semester 1 &amp; 2 numerical records.
-        </p>
-      </Card>
 
       <ApplicationFilterBar list={list} show={['status', 'grade', 'from', 'to']} />
 
@@ -113,7 +97,7 @@ export default function AdmissionsTransfersPage() {
                   <div className="text-xs text-slate-600 pt-1 flex items-center gap-2">
                     <Building className="w-3.5 h-3.5 text-slate-400" />
                     <span>
-                      Originating School: <strong>{tr.previousSchoolName || 'Not Specified'}</strong> ({tr.lastGradeCompleted || 'Prior Grade'}) → Target: <strong>{tr.targetGrade}</strong>
+                      From: <strong>{tr.previousSchoolName || 'Not Specified'}</strong> ({tr.lastGradeCompleted || 'Prior Grade'}) → Target: <strong>{tr.targetGrade}</strong>
                     </span>
                   </div>
                 </div>
@@ -123,7 +107,7 @@ export default function AdmissionsTransfersPage() {
                     href={`/admissions/applications/${encodeURIComponent(tr.applicationNumber)}`}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-bold"
                   >
-                    <FolderOpen className="w-3.5 h-3.5" /> Open Dossier
+                    <FolderOpen className="w-3.5 h-3.5" /> Open
                   </Link>
                   {['Submitted', 'UnderReview', 'WaitingList'].includes(tr.status) &&
                     (!tr.transferRecord ||

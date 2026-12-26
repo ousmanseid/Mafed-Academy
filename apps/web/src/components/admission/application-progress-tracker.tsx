@@ -156,7 +156,7 @@ export function computeTrackerStages({
               ? 'Approved by Admission'
               : 'Waiting for Admission Review',
       description:
-        'Admission Officer examines Ministry exam results / transcripts at original quality.',
+        'The Admission Officer checks your results and transcripts.',
       status: isRejected
         ? 'Rejected'
         : isNeedsCorrection
@@ -178,7 +178,7 @@ export function computeTrackerStages({
         : isPaymentVerified || feePaidEarly
           ? 'Payment Verified'
           : 'Waiting for the online fee payment',
-      description: `Registration fee${paymentRequiredEtb > 0 ? ` (${paymentRequiredEtb.toLocaleString()} ETB)` : ''} is paid online with Chapa. It counts once the school has verified the payment with Chapa; the receipt is issued at once.`,
+      description: `Registration fee${paymentRequiredEtb > 0 ? ` (${paymentRequiredEtb.toLocaleString()} ETB)` : ''} paid online with Chapa.`,
       status: isRejected
         ? 'Pending'
         : isFinanceRejected
@@ -201,7 +201,7 @@ export function computeTrackerStages({
       id: 'registrar_routing',
       name: 'Sent to Registrar',
       description:
-        'Application transferred automatically to Office of the Registrar for grade/section & course placement.',
+        'The Registrar assigns your grade, section and courses.',
       status: isEnrolled
         ? 'Completed'
         : isPaymentVerified
@@ -213,7 +213,7 @@ export function computeTrackerStages({
       id: 'registration_completed',
       name: 'Registration Completed',
       description:
-        'Permanent MAFED Student ID assigned and Student Portal credentials sent to registered email.',
+        'Your student ID and portal sign-in are sent by email.',
       status: isEnrolled ? 'Completed' : 'Pending',
       notes: isEnrolled
         ? `Student ID: ${officialStudentId || 'Assigned'}${accountUsername ? ` · Username: ${accountUsername}` : ''}${enrolledAt ? ` · Completed ${new Date(enrolledAt).toLocaleDateString()}` : ''}`
@@ -300,7 +300,7 @@ export const ApplicationProgressTracker: React.FC<ApplicationProgressTrackerProp
       <div className="bg-[#0B1843] text-white p-5 flex flex-wrap items-center justify-between gap-4">
         <div>
           <p className="text-[11px] uppercase tracking-wider text-[#B07D4F] font-bold">
-            Official Application Progress
+            Application progress
           </p>
           <h3 className="text-lg font-bold mt-0.5">
             {studentFullName} &middot; {applicationNumber}

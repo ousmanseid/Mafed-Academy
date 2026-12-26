@@ -1,3 +1,4 @@
+import { assertMayEnterGrade, priorYearDecision } from '../examinations/next-grade-guard.js';
 import { forwardRef, Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { cardVerifyPath } from '../student-services/digital-student-card.service.js';
 import * as crypto from 'node:crypto';
@@ -15,12 +16,14 @@ import {
   normalizeEthiopianPhone,
 } from '@mafed/shared';
 import { PrismaService, runWithConcurrency } from '../database/prisma.service.js';
+import { assertStudying } from '../student-records/student-record-policy.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { AccountService } from '../auth/account.service.js';
 import { IamMailerService } from '../iam/iam-mailer.service.js';
 import { PrivateStorageAdapter } from '../storage/private-storage.adapter.js';
 import { FileValidationService } from '../storage/file-validation.service.js';
 import { ClamavScannerService } from '../storage/clamav-scanner.service.js';
+import { DocumentAuthenticationService, type DocumentAuthenticationView } from '../document-authentication/document-authentication.service.js';
 import { RealtimeService } from '../events/realtime.service.js';
 import { getSyncEpoch } from '../common/sync-epoch.js';
 import { AcademicRecordsService, type AcademicRecordContext } from './academic-records.service.js';
@@ -69,6 +72,9 @@ function generateTemporaryPassword(): string {
   return `Mafed#${token}9`;
 }
 
+/** Who sees what was read from an applicant's documents. */
+const ADMISSION_REVIEWERS = new Set<string>([ActorCode.ACT_05, ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01]);
+
 const ANONYMOUS_UPLOAD_USER_ID = '00000000-0000-0000-0000-000000000000';
 
 /** Rejects a grade that is not an enrollment grade (Mafed Academy enrolls Grades 9–12 only). */
@@ -107,6 +113,7 @@ export class EnrollmentWorkflowService {
     @Optional()
     @Inject(forwardRef(() => GuardianManagementService))
     private readonly guardianMgmt?: GuardianManagementService,
+    @Optional() private readonly documentChecks?: DocumentAuthenticationService,
   ) { }
 
   /** Starts a read now so several run together; its error is reported only where it is awaited. */
@@ -375,23 +382,7 @@ export class EnrollmentWorkflowService {
     const fileName = String(doc.originalName || doc.fileName || 'supporting-document.pdf').slice(0, 255);
 
     if (!base64Raw) {
-      const fallbackBuf = Buffer.from('%PDF-1.4\n%MAFED Academy Document\n');
-      const stored = this.storage ? await this.storage.save(fallbackBuf, fileName) : null;
-      const hash =
-        stored?.sha256Checksum ??
-        crypto.createHash('sha256').update(`${fileName}:${Date.now()}`).digest('hex');
-      const created = await this.prisma.documentFile.create({
-        data: {
-          storageKey: stored?.storageKey ?? `file_${Date.now()}_${hash.slice(0, 12)}.pdf`,
-          originalFilename: fileName,
-          mimeType: declaredMime,
-          byteSize: BigInt(stored?.sizeBytes ?? fallbackBuf.length),
-          sha256Hex: hash,
-          scanStatus: 'Clean',
-          uploadedByUserId: uploaderUserId,
-        },
-      });
-      return { documentFileId: created.id, docRequirementCode: reqCode, fileName };
+      throw Errors.fileValidation(`The file "${fileName}" is empty. Please upload it again.`, 'EMPTY_FILE');
     }
 
     const buffer = Buffer.from(base64Raw, 'base64');
@@ -481,6 +472,8 @@ export class EnrollmentWorkflowService {
     applicantUserId?: string;
     orderByUpdated?: boolean;
     limit?: number;
+    /** For the staff list: without payments, and of the history only the approval that sent the application on. */
+    forList?: boolean;
   }): Promise<any[] | null> {
     if (typeof (this.prisma as any).$queryRaw !== 'function') {
       return null;
@@ -646,7 +639,9 @@ export class EnrollmentWorkflowService {
               )
               ORDER BY sh.created_at ASC
             )
-            FROM application_status_history sh
+            FROM ${options?.forList
+        ? Prisma.sql`(SELECT * FROM application_status_history WHERE application_id = a.id AND to_status = 'ApprovedByAdmissions' ORDER BY created_at DESC LIMIT 1)`
+        : Prisma.sql`application_status_history`} sh
             LEFT JOIN user_account sua ON sua.id = sh.actor_user_id
             LEFT JOIN person sp ON sp.id = sua.person_id
             WHERE sh.application_id = a.id
@@ -676,7 +671,7 @@ export class EnrollmentWorkflowService {
             )
             FROM payment p
             LEFT JOIN receipt rc ON rc.payment_id = p.id
-            WHERE p.application_id = a.id
+            WHERE p.application_id = a.id ${options?.forList ? Prisma.sql`AND FALSE` : Prisma.empty}
           ),
           '[]'::json
         ) AS "paymentRows"
@@ -722,7 +717,12 @@ export class EnrollmentWorkflowService {
     return map;
   }
 
-  private mapApplicationRow(row: any, paymentRows?: any[], actorNames?: Map<string, string>) {
+  private mapApplicationRow(
+    row: any,
+    paymentRows?: any[],
+    actorNames?: Map<string, string>,
+    documentChecks?: Map<string, DocumentAuthenticationView>,
+  ) {
     const personal = (row.personalInfoJson as Record<string, any> | null) || {};
     const parent = (row.parentContactJson as Record<string, any> | null) || {};
     const payment = (row.paymentInfoJson as Record<string, any> | null) || {};
@@ -775,6 +775,7 @@ export class EnrollmentWorkflowService {
       viewUrl: `/api/v1/files/${d.documentFileId}/view`,
       downloadUrl: `/api/v1/files/${d.documentFileId}/download`,
       createdAt: d.createdAt,
+      check: documentChecks?.get(d.id) ?? null,
     }));
 
     return {
@@ -1230,8 +1231,8 @@ export class EnrollmentWorkflowService {
           actorUserId: applicantAccountId,
           reason:
             app.status === 'Draft'
-              ? `New ${pathway} admission application saved (${savedDocs.length} document(s) attached). Waiting for the non-refundable registration fee before it can be submitted.`
-              : `New ${pathway} admission application submitted (${savedDocs.length} document(s) attached).`,
+              ? `${pathway === 'Transfer' ? 'Transfer' : 'New'} admission application saved (${savedDocs.length} document(s) attached). Waiting for the non-refundable registration fee before it can be submitted.`
+              : `${pathway === 'Transfer' ? 'Transfer' : 'New'} admission application submitted (${savedDocs.length} document(s) attached).`,
         },
       });
 
@@ -1273,6 +1274,8 @@ export class EnrollmentWorkflowService {
       fields: ['applicationNumber'],
       regenerate: async () => undefined,
     });
+
+    this.documentChecks?.checkNewDocuments(created.id);
 
     if (created.status === 'Draft') {
       // Nothing is announced yet: Admissions and Finance hear of the application once it is submitted.
@@ -1809,20 +1812,39 @@ export class EnrollmentWorkflowService {
     filters?: { status?: string; search?: string; pathway?: string },
     session?: SmisSession,
   ) {
+    const checksRead = ADMISSION_REVIEWERS.has(session?.actorCode ?? '') ? this.documentChecks?.latestStatuses() : undefined;
+    const isApplicant = session?.actorCode === ActorCode.ACT_13;
     const rawRows = await this.fetchHydratedApplicationsSql({
-      applicantUserId: session?.actorCode === ActorCode.ACT_13 ? session.userId : undefined,
+      applicantUserId: isApplicant ? session.userId : undefined,
+      forList: !isApplicant,
       statusIn: filters?.status && filters.status !== 'ALL' ? [filters.status] : undefined,
       pathway: filters?.pathway,
       searchQuery: filters?.search,
       limit: 250,
     });
     if (rawRows) {
+      // The list shows the result only; what was read from a document is on the application's own page.
+      const checks = await checksRead;
       return {
         success: true,
-        // Half of the list's size was each application's full history, which only the application's own page shows.
+        // Most of the list's size was each application's history, payments and raw form, which only the
+        // application's own page (getApplicationDetail) shows.
         data: rawRows.map((r) => {
-          const row = this.mapApplicationRow(r, r.paymentRows || []);
-          return session?.actorCode === ActorCode.ACT_13 ? row : { ...row, statusHistory: [] };
+          const row = this.mapApplicationRow(r, r.paymentRows || [], undefined, checks);
+          if (isApplicant) return row;
+          const { payments: _payments, paymentInfo: _paymentInfo, personalInfo: _personalInfo, parentContact, documents, ...listed } = row;
+          return {
+            ...listed,
+            parentContact: {
+              guardianFullName: parentContact.guardianFullName,
+              guardianEmail: parentContact.guardianEmail,
+              guardianPhone: parentContact.guardianPhone,
+              guardianRelationship: parentContact.guardianRelationship,
+            },
+            // The web app builds the view and download addresses from documentFileId.
+            documents: documents.map(({ documentType: _type, viewUrl: _view, downloadUrl: _download, createdAt: _at, ...doc }: any) => doc),
+            statusHistory: [],
+          };
         }),
       };
     }
@@ -1917,15 +1939,17 @@ export class EnrollmentWorkflowService {
       throw Errors.forbidden('Applicants can only open their own application dossier.');
     }
 
-    const [payments, actorNames] = await Promise.all([
+    const reviewsDocuments = ADMISSION_REVIEWERS.has(session?.actorCode ?? '');
+    const [payments, actorNames, documentChecks] = await Promise.all([
       this.prisma.payment.findMany({
         where: { applicationId: app.id },
         include: { receipt: true, paymentEvents: { orderBy: { createdAt: 'desc' } } },
         orderBy: { createdAt: 'desc' },
       }),
       this.resolveActorNamesMap([app]),
+      reviewsDocuments ? this.documentChecks?.latest(app.id) : undefined,
     ]);
-    const mapped = this.mapApplicationRow(app, payments, actorNames);
+    const mapped = this.mapApplicationRow(app, payments, actorNames, documentChecks);
     if (!mapped.paymentVerified && mapped.paymentRequiredEtb <= 0 && (app.campaign as any)?.applicationFeeRequired !== false) {
       const owed = await this.applicationAmountOwed(app);
       if (owed != null && owed > 0) mapped.paymentRequiredEtb = owed;
@@ -2081,6 +2105,7 @@ export class EnrollmentWorkflowService {
         return nextApp;
       });
 
+      this.documentChecks?.checkNewDocuments(app.id);
       this.realtime?.publish({ domain: 'admissions', action: 'APPLICATION_RESUBMITTED', targetApplicationId: app.id });
       return { success: true, data: this.mapApplicationRow(updated) };
     }
@@ -5272,6 +5297,7 @@ export class EnrollmentWorkflowService {
       include: { person: { include: { userAccount: true } } },
     });
     if (!student) throw Errors.notFound('Existing student record not found.');
+    assertStudying(student.currentLifecycleStatus);
 
     const year = await yearRead;
     const grade = await gradeRead;
@@ -5291,6 +5317,7 @@ export class EnrollmentWorkflowService {
         ...(directAdmissionSem === 2 ? { semesters: ['Semester 2'] } : {}),
       }),
     );
+    assertMayEnterGrade(await priorYearDecision(this.prisma, student.id, year.startDate), grade.gradeNumber);
     // Strictly prevent duplicate registration in the same academic year (preserving permanent Student ID)
     const existingYearEnrollment = await this.prisma.studentEnrollment.findUnique({
       where: {
@@ -6801,6 +6828,10 @@ export class EnrollmentWorkflowService {
       ? await this.prisma.grade.findUnique({ where: { id: student.enrollments[0].gradeId } })
       : null;
 
+    // The promotion status comes from the annual decision, never from the request.
+    const prior = await priorYearDecision(this.prisma, student.id, year.startDate);
+    assertMayEnterGrade(prior, Number((String(body.targetGrade ?? '').match(/\d+/) ?? ['0'])[0]));
+
     const seq = (await caseCountRead) + 1;
     const caseCode = `RET-${new Date().getFullYear()}-${String(seq).padStart(4, '0')}`;
 
@@ -6811,7 +6842,7 @@ export class EnrollmentWorkflowService {
         academicYearId: year.id,
         currentGrade: body.currentGrade || prevGrade?.name || 'Grade 9',
         targetGrade: body.targetGrade,
-        promotionStatus: body.promotionStatus || 'Promoted',
+        promotionStatus: prior ? { Pass: 'Promoted', Fail: 'Retained', Pending: 'Pending' }[prior.outcome] : 'Not decided',
         streamRequested: body.streamRequested || null,
         financeStatus: 'Pending',
         registrarStatus: 'PendingFinance',
@@ -6936,6 +6967,7 @@ export class EnrollmentWorkflowService {
       },
     });
     if (!retCase) throw Errors.notFound('Returning case not found.');
+    assertStudying((await this.prisma.student.findUnique({ where: { id: retCase.studentId }, select: { currentLifecycleStatus: true } }))?.currentLifecycleStatus, { returning: true });
     if (!retCase.financeCleared) {
       // An authorized waiver or discount may have cleared it without a payment.
       const re = await this.prisma.$transaction((tx) =>
@@ -6956,6 +6988,8 @@ export class EnrollmentWorkflowService {
       }),
     );
     const grade = await this.resolveGradeByLevel(retCase.targetGrade);
+    const caseYear = await this.prisma.academicYear.findUnique({ where: { id: retCase.academicYearId }, select: { startDate: true } });
+    assertMayEnterGrade(await priorYearDecision(this.prisma, retCase.studentId, caseYear?.startDate), grade.gradeNumber);
     const stream = await streamRead;
     const targetStreamId = grade.requiresStream ? stream?.id ?? null : null;
 

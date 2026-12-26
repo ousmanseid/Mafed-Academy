@@ -93,7 +93,7 @@ describe('dashboard sidebar', () => {
     expect(aside.getAttribute('data-collapsed')).toBe('false');
     expect(aside.className).toContain('lg:w-72');
     expect(aside.className).not.toContain('w-68');
-    expect(container.textContent).toContain('Fee Tariffs & Schedules');
+    expect(container.textContent).toContain('Fee Tariffs');
     expect(container.textContent).toContain('Billing');
   });
 

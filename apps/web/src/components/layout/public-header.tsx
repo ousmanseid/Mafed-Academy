@@ -254,6 +254,7 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
                 roleTitle: data.user.roleTitle,
                 avatarInitials: initials || 'MA',
                 dashboardUrl: data.user.dashboardUrl,
+                roles: Array.isArray(data.user.roles) ? data.user.roles : [data.user.actorCode],
               }),
             );
           } catch { }

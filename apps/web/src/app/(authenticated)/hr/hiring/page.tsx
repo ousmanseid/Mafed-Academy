@@ -9,7 +9,6 @@ import {
   CheckCircle2,
   XCircle,
   Clock,
-  ShieldCheck,
   Building,
   AlertTriangle,
   Loader2,
@@ -55,17 +54,17 @@ function stageLabel(item: HrCandidateRecord): { label: string; tone: string } {
         : { label: 'Contract Sent — Awaiting Candidate', tone: 'bg-sky-50 text-sky-800 border-sky-200' };
     case 'OfferAccepted':
       return {
-        label: 'Contract Accepted — Awaiting Teacher Registration',
+        label: 'Contract accepted — awaiting registration',
         tone: 'bg-emerald-50 text-emerald-800 border-emerald-200',
       };
     case 'OfferDeclined':
-      return { label: 'Contract Declined by Candidate', tone: 'bg-red-50 text-red-700 border-red-200' };
+      return { label: 'Contract declined', tone: 'bg-red-50 text-red-700 border-red-200' };
     case 'Hired':
       return { label: 'Teacher Registered', tone: 'bg-emerald-50 text-emerald-800 border-emerald-200' };
     case 'Rejected':
       return { label: 'Rejected', tone: 'bg-red-50 text-red-700 border-red-200' };
     default:
-      return { label: item.status, tone: 'bg-slate-100 text-slate-800 border-slate-200' };
+      return { label: readable(item.status), tone: 'bg-slate-100 text-slate-800 border-slate-200' };
   }
 }
 
@@ -86,7 +85,7 @@ function defaultForm(item: HrCandidateRecord): ContractForm {
 function deliveryText(res: any, sentText: string): string {
   const d = res?.emailDelivery;
   if (d?.sent) return sentText;
-  return `Email not confirmed by the mail provider (${d?.status || 'SMTP not configured'}). Use "Resend" once email is configured.`;
+  return 'The email was not sent. Use "Resend" once email is set up.';
 }
 
 export default function HrHiringDocketPage() {
@@ -162,7 +161,7 @@ export default function HrHiringDocketPage() {
       flash(
         `Contract version ${res?.contract?.versionNo ?? ''} sent. ${deliveryText(
           res,
-          'The mail provider accepted the contract email.',
+          'Email sent.',
         )}`,
         res,
       );
@@ -178,7 +177,7 @@ export default function HrHiringDocketPage() {
     try {
       const res = await resendContractOffer(appId);
       noteLinkWarning(res);
-      flash(`New contract link issued; previous links no longer work. ${deliveryText(res, 'Email accepted by the mail provider.')}`, res);
+      flash(`New contract link issued; previous links no longer work. ${deliveryText(res, 'Email sent.')}`, res);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to resend the contract.');
     } finally {
@@ -192,9 +191,9 @@ export default function HrHiringDocketPage() {
       const res = await onboardHiredCandidate(appId);
       noteLinkWarning(res);
       flash(
-        `Registered as Teacher (${res?.employee?.employeeCode || ''}), username "${res?.username}" with one-time temporary password. Status: awaiting Department Head assignment. ${deliveryText(
+        `Registered as Teacher (${res?.employee?.employeeCode || ''}), username "${res?.username}". Awaiting Department Head assignment. ${deliveryText(
           res,
-          'Teacher credentials email accepted for delivery.',
+          'Sign-in email sent.',
         )}`,
         res,
       );
@@ -213,7 +212,7 @@ export default function HrHiringDocketPage() {
       flash(
         `New temporary password & setup link sent to ${res?.email || item.email}; previous temporary credentials no longer work. ${deliveryText(
           res,
-          'Email accepted by the mail provider.',
+          'Email sent.',
         )}`,
         res,
       );
@@ -239,21 +238,11 @@ export default function HrHiringDocketPage() {
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-            Hiring · Contract &amp; Onboarding
-          </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
-            Hiring Docket &amp; Contract Management
+            Hiring
           </h1>
-          <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Director approval → HR sends the contract → candidate accepts → HR creates the teacher account.
-          </p>
         </div>
 
-        <div className="bg-amber-50 border border-amber-200 px-3 py-2 rounded-xl text-xs font-bold text-amber-800 flex items-center gap-2">
-          <ShieldCheck className="w-4 h-4 text-[#B07D4F]" />
-          <span>One Director approval — no second approval after acceptance</span>
-        </div>
       </div>
 
       {error && (
@@ -273,7 +262,7 @@ export default function HrHiringDocketPage() {
         </Card>
         <Card className="p-5 bg-white border-slate-200 shadow-sm flex items-center justify-between">
           <div>
-            <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Approved / Contract / Hired</p>
+            <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Approved or hired</p>
             <p className="text-2xl font-serif font-black text-emerald-700 mt-1">{approvedCount}</p>
           </div>
           <CheckCircle2 className="w-6 h-6 text-emerald-600" />
@@ -287,7 +276,7 @@ export default function HrHiringDocketPage() {
         </Card>
         <Card className="p-5 bg-white border-slate-200 shadow-sm flex items-center justify-between">
           <div>
-            <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Total Hiring Dossiers</p>
+            <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">All candidates</p>
             <p className="text-2xl font-serif font-black text-slate-900 mt-1">{hiringDocket.length}</p>
           </div>
           <Award className="w-6 h-6 text-[#0B1843]" />
@@ -299,11 +288,8 @@ export default function HrHiringDocketPage() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-serif font-black text-emerald-950 uppercase tracking-wider flex items-center gap-2">
               <UserCheck className="w-4 h-4 text-emerald-700" />
-              Accepted Contracts — Awaiting Teacher Registration ({acceptedAwaitingRegistration.length})
+              Accepted — awaiting registration ({acceptedAwaitingRegistration.length})
             </h2>
-            <span className="text-[11px] text-emerald-800 font-medium">
-              Click Register as Teacher to provision employee ID, username &amp; one-time temporary password
-            </span>
           </div>
           <div className="grid grid-cols-1 gap-3">
             {acceptedAwaitingRegistration.map((item) => {
@@ -326,11 +312,9 @@ export default function HrHiringDocketPage() {
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-5 gap-y-1 text-xs text-slate-700 pt-1">
                         <span><strong>Position:</strong> {c?.positionTitle || item.vacancyTitle}</span>
-                        <span><strong>Employer Email:</strong> {item.email || '—'}</span>
+                        <span><strong>Email:</strong> {item.email || '—'}</span>
                         <span><strong>Acceptance Date:</strong> {acceptedAt ? new Date(acceptedAt).toLocaleString() : 'Recorded'}</span>
-                        <span><strong>Teacher Registration:</strong> Pending HR Action</span>
-                        <span><strong>Account Creation:</strong> Not Created Yet</span>
-                        <span><strong>Salary / Type:</strong> {typeof c?.salaryEtb === 'number' ? `${c.salaryEtb.toLocaleString()} ETB · ${c.contractType}` : 'On file'}</span>
+                        <span><strong>Salary / Type:</strong> {typeof c?.salaryEtb === 'number' ? `${c.salaryEtb.toLocaleString()} ETB · ${readable(c.contractType)}` : 'On file'}</span>
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -387,11 +371,11 @@ export default function HrHiringDocketPage() {
         {loading && hiringDocket.length === 0 ? (
           <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
             <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
-            <span>Loading hiring docket...</span>
+            <span>Loading...</span>
           </Card>
         ) : hiringDocket.length === 0 ? (
           <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500">
-            No candidates are currently in the hiring docket.
+            No candidates yet.
           </Card>
         ) : (
           <div className="grid grid-cols-1 gap-4">
@@ -404,11 +388,11 @@ export default function HrHiringDocketPage() {
                 ? 'Not Created'
                 : item.hiredAccountStatus === 'Active'
                   ? item.hiredMustChangePassword
-                    ? 'Active (Temp Password — Must Change)'
+                    ? 'Active (must change password)'
                     : 'Active'
                   : item.hiredAccountStatus === 'PendingActivation'
                     ? 'Pending Password Setup'
-                    : item.hiredAccountStatus || 'Created';
+                    : readable(item.hiredAccountStatus) || 'Created';
               return (
                 <Card key={item.id} className="p-5 bg-white border-slate-200 shadow-sm space-y-4">
                   <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -605,7 +589,7 @@ export default function HrHiringDocketPage() {
                           className="bg-[#0B1843] text-white text-xs font-bold rounded-xl"
                         >
                           {busy ? <Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" /> : <Send className="w-3.5 h-3.5 mr-1 text-[#B07D4F]" />}
-                          Send Contract to Candidate
+                          Send contract
                         </Button>
                         <Button
                           size="sm"

@@ -59,15 +59,9 @@ export default function ItSupportNetworkPage() {
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-            Campus Network
-          </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
-            Network &amp; Wi-Fi Access Points
+            Wi-Fi &amp; network
           </h1>
-          <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Track campus routers, VLANs, wireless AP status, and network latency incidents.
-          </p>
         </div>
 
         <Button
@@ -75,7 +69,7 @@ export default function ItSupportNetworkPage() {
           className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl text-xs font-bold cursor-pointer"
         >
           <Plus className="w-4 h-4 mr-1.5 text-[#B07D4F]" />
-          {isAdding ? 'Cancel' : 'Register / Update AP'}
+          {isAdding ? 'Cancel' : 'Add or update access point'}
         </Button>
       </div>
 
@@ -89,7 +83,7 @@ export default function ItSupportNetworkPage() {
       {isAdding && (
         <Card className="p-6 bg-white border-emerald-200 shadow-sm">
           <form onSubmit={handleSave} className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <Input placeholder="AP Code (e.g. AP-BLDG-A1)" value={apCode} onChange={(e) => setApCode(e.target.value)} required />
+            <Input placeholder="Access point code (e.g. AP-BLDG-A1)" value={apCode} onChange={(e) => setApCode(e.target.value)} required />
             <Input placeholder="SSID" value={ssid} onChange={(e) => setSsid(e.target.value)} required />
             <Input placeholder="Building / Hall Location" value={location} onChange={(e) => setLocation(e.target.value)} required />
             <Input placeholder="VLAN Tag" value={vlanTag} onChange={(e) => setVlanTag(e.target.value)} />
@@ -127,11 +121,11 @@ export default function ItSupportNetworkPage() {
       {loading && networkAps.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
           <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
-          <span>Loading network nodes...</span>
+          <span>Loading...</span>
         </Card>
       ) : networkAps.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500">
-          No wireless access points or network nodes registered yet.
+          No access points yet.
         </Card>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">

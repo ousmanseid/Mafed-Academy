@@ -93,10 +93,8 @@ export function AdjustmentsBoard({ canCreate = true }: { canCreate?: boolean }) 
         <div>
           <h2 className="text-sm font-bold text-slate-800">Discounts and exemptions</h2>
           <p className="text-xs text-slate-500">
-            Every reduction recorded on an invoice, newest first. Records are never edited or deleted.
             {page && page.total != null && page.total > 0 && (
               <>
-                {' '}
                 {page.total} in this view, {ETB(page.totalEtb)} in total.
               </>
             )}
@@ -112,12 +110,6 @@ export function AdjustmentsBoard({ canCreate = true }: { canCreate?: boolean }) 
           </Link>
         )}
       </div>
-      {canCreate && (
-        <p className="text-[11px] text-slate-500">
-          To record one, open the student’s invoice on Student Invoices and use “Authorized discount or exemption”: the amount is checked
-          against what is still owed on that invoice.
-        </p>
-      )}
       <FilterBar
         filters={filters}
         resultCount={page?.total ?? undefined}

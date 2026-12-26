@@ -1,6 +1,6 @@
 'use client';
 
-import { sectionLabel } from '@/lib/display-text';
+import { readable, sectionLabel } from '@/lib/display-text';
 import { confirmDialog, promptDialog } from '@/components/ui/confirm-dialog';
 import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { showThenRefresh } from '@/lib/client-cache';
@@ -156,6 +156,8 @@ export function ConsolidatedResultsView({
   const [busy, setBusy] = useState(false);
   const [comments, setComments] = useState('');
   const [search, setSearch] = useState('');
+  const [showParts, setShowParts] = useState(false);
+  const headerRows = showParts ? 2 : 1;
 
   useEffect(() => {
     if (!gradeId && grades?.[0]) setGradeId(grades[0].id);
@@ -323,11 +325,7 @@ export function ConsolidatedResultsView({
   return (
     <Card className="p-5 bg-white border-slate-200 shadow-sm space-y-4" data-testid="consolidated-results">
       <div>
-        <h2 className="text-base font-bold text-slate-900">Consolidated class results</h2>
-        <p className="text-xs text-slate-600 mt-1">
-          Every student and every registered course of the class. Marks appear once the Department Head has approved them;
-          missing or unapproved courses are never counted as zero. One overall semester rank per student (no subject ranks).
-        </p>
+        <h2 className="text-base font-bold text-slate-900">Submitted marks of the class</h2>
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3">
@@ -392,7 +390,7 @@ export function ConsolidatedResultsView({
             {examChoices.map((e) => (
               <option key={e.id} value={e.id}>
                 {e.name}
-                {e.status !== 'Active' ? ` (${e.status})` : ''}
+                {e.status !== 'Active' ? ` (${readable(e.status).toLowerCase()})` : ''}
               </option>
             ))}
           </select>
@@ -429,8 +427,8 @@ export function ConsolidatedResultsView({
           >
             <option value="">All students</option>
             <option value="Complete">Complete</option>
-            <option value="Incomplete">Missing or unapproved courses</option>
-            <option value="NeedsReview">Marks need review</option>
+            <option value="Incomplete">Incomplete</option>
+            <option value="NeedsReview">Needs review</option>
           </select>
         </label>
       </div>
@@ -445,23 +443,23 @@ export function ConsolidatedResultsView({
         <>
           <div className="flex flex-wrap gap-2 text-[11px]">
             <span className="px-2 py-1 rounded bg-slate-100 font-bold text-slate-700">
-              {data.grade.name} · {data.academicYear.name} · {data.semester ?? 'Semester ?'} · {data.examination.name}
+              {data.grade.name} · {data.academicYear.name} · {data.semester ?? 'No semester'} · {data.examination.name}
             </span>
             <span className="px-2 py-1 rounded bg-slate-100 text-slate-700">{data.students.length} students</span>
             <span className={`px-2 py-1 rounded font-bold ${incompleteCount === 0 ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-900'}`}>
-              {incompleteCount === 0 ? 'All courses approved' : `${incompleteCount} student(s) with missing or unapproved courses`}
+              {incompleteCount === 0 ? 'All courses approved' : `${incompleteCount} ${incompleteCount === 1 ? 'student has' : 'students have'} incomplete results`}
             </span>
             <span className={`px-2 py-1 rounded font-bold ${data.ranking.final ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-900'}`}>
               {data.ranking.final
-                ? `Ranking final (${data.ranking.rankedStudents} students in the grade)`
-                : `Ranking provisional: ${data.ranking.rankedStudents} of ${data.ranking.studentsInGrade} students in the grade complete`}
+                ? 'Ranking final'
+                : `Ranking provisional: ${data.ranking.rankedStudents} of ${data.ranking.studentsInGrade} students complete`}
             </span>
           </div>
 
           {(data.outstanding?.length ?? 0) > 0 && (
             <div className="border border-amber-200 bg-amber-50/60 rounded-lg p-3 space-y-2" data-testid="outstanding-submissions">
               <p className="text-xs font-bold text-amber-900">
-                Outstanding before these results can go to the Registrar ({data.outstanding!.reduce((n, t) => n + t.courses.length, 0)} course sheet(s))
+                Still needed before these results can go to the Registrar
               </p>
               <ul className="space-y-1 text-[11px] text-slate-800">
                 {data.outstanding!.map((t) => (
@@ -477,37 +475,37 @@ export function ConsolidatedResultsView({
           {/* Course sheets of the class: teacher and approval stage. */}
           <details className="border border-slate-200 rounded-lg" open={incompleteCount > 0}>
             <summary className="cursor-pointer px-3 py-2 text-xs font-bold text-slate-800">
-              Course mark sheets ({data.courseSheets.length}) — {data.courseSheets.filter((c) => c.stage !== 'DepartmentApproved' && c.stage !== 'GradeApproved' && c.stage !== 'Published').length} not yet approved by the Department Head
+              Subjects and teachers ({data.courseSheets.length})
             </summary>
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 text-[10px] uppercase text-slate-500">
+              <table className="register-table">
+                <thead>
                   <tr>
-                    <th className="py-2 px-3">Section</th>
-                    <th className="py-2 px-3">Course</th>
-                    <th className="py-2 px-3">Teacher</th>
-                    <th className="py-2 px-3">Students</th>
-                    <th className="py-2 px-3">Stage</th>
-                    {mode === 'gradehead' && <th className="py-2 px-3">Action</th>}
+                    <th>Section</th>
+                    <th>Subject</th>
+                    <th>Teacher</th>
+                    <th className="num">Students</th>
+                    <th>Status</th>
+                    {mode === 'gradehead' && <th>Action</th>}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody>
                   {data.courseSheets.map((c) => (
                     <tr key={`${c.sectionId}|${c.subjectId}`}>
-                      <td className="py-1.5 px-3">{c.sectionName}</td>
-                      <td className="py-1.5 px-3 font-semibold">{c.subjectName}</td>
-                      <td className="py-1.5 px-3">{c.teacherName ?? 'No teacher assigned'}</td>
-                      <td className="py-1.5 px-3">{c.students}</td>
-                      <td className="py-1.5 px-3">
+                      <td>{c.sectionName}</td>
+                      <td className="font-semibold">{c.subjectName}</td>
+                      <td>{c.teacherName ?? 'No teacher assigned'}</td>
+                      <td className="num">{c.students}</td>
+                      <td>
                         <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${STAGE_STYLE[c.stage]}`}>{STAGE_TEXT[c.stage]}</span>
                         {(c.studentsWithIssues ?? 0) > 0 && (
                           <span className="ml-1 px-2 py-0.5 rounded text-[10px] font-bold bg-red-100 text-red-800">
-                            {c.studentsWithIssues} incomplete line(s)
+                            {c.studentsWithIssues} incomplete
                           </span>
                         )}
                       </td>
                       {mode === 'gradehead' && (
-                        <td className="py-1.5 px-3">
+                        <td>
                           {c.sheetStatus === 'SubjectApproved' && c.markSubmissionId ? (
                             <button
                               type="button"
@@ -537,64 +535,78 @@ export function ConsolidatedResultsView({
               aria-label="Search students"
               className="max-w-xs h-8 text-xs"
             />
-            <span className="text-[11px] text-slate-500">Cells: course total /100 · T = Test, A = Assignment, F = Final (/60)</span>
+            <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-700">
+              <input type="checkbox" checked={showParts} onChange={(e) => setShowParts(e.target.checked)} className="accent-[#0B1843]" />
+              Show test, assignment and final marks
+            </label>
           </div>
 
           {data.columns.length === 0 ? (
             <p className="text-xs text-slate-500">No students of this class are registered in any course for this semester.</p>
           ) : (
             <div className="overflow-x-auto border border-slate-200 rounded-lg">
-              <table className="w-full text-left text-xs" data-testid="consolidated-table">
-                <thead className="bg-slate-50 text-[10px] uppercase text-slate-500">
+              <table className="register-table" data-testid="consolidated-table">
+                <thead>
                   <tr>
-                    <th className="py-2 px-2">Rank</th>
-                    <th className="py-2 px-2">Student</th>
-                    {!sectionId && <th className="py-2 px-2">Section</th>}
+                    <th rowSpan={headerRows} className="mid">Rank</th>
+                    <th rowSpan={headerRows}>Student</th>
+                    <th rowSpan={headerRows}>Student ID</th>
+                    {!sectionId && <th rowSpan={headerRows}>Section</th>}
                     {columnsInView.map((c) => (
-                      <th key={c.subjectId} className="py-2 px-2 text-right whitespace-nowrap" title={c.name}>
-                        {c.name}
-                      </th>
+                      <th key={c.subjectId} colSpan={showParts ? 4 : 1} className={showParts ? 'mid' : 'num'}>{c.name}</th>
                     ))}
-                    <th className="py-2 px-2 text-right">Total</th>
-                    <th className="py-2 px-2 text-right">Average</th>
-                    <th className="py-2 px-2">Status</th>
+                    <th rowSpan={headerRows} className="num">Total</th>
+                    <th rowSpan={headerRows} className="num">Average</th>
+                    <th rowSpan={headerRows}>Status</th>
                   </tr>
+                  {showParts && (
+                    <tr>
+                      {columnsInView.map((c) => (
+                        <React.Fragment key={c.subjectId}>
+                          <th className="num">Test</th>
+                          <th className="num">Assignment</th>
+                          <th className="num">Final</th>
+                          <th className="num">Total</th>
+                        </React.Fragment>
+                      ))}
+                    </tr>
+                  )}
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody>
                   {drawnRows.map((s) => (
-                    <tr key={s.studentEnrollmentId} className={s.complete ? '' : 'bg-amber-50/40'}>
-                      <td className="py-1.5 px-2 font-bold text-[#0B1843]">{s.rank ?? '—'}</td>
-                      <td className="py-1.5 px-2">
-                        <p className="font-semibold text-slate-900">{s.studentName}</p>
-                        <p className="text-[10px] font-mono text-slate-500">{s.studentCode}</p>
-                      </td>
-                      {!sectionId && <td className="py-1.5 px-2">{s.sectionName ?? '—'}</td>}
+                    <tr key={s.studentEnrollmentId}>
+                      <td className="mid font-bold">{s.rank ?? '–'}</td>
+                      <th scope="row">{s.studentName}</th>
+                      <td className="whitespace-nowrap">{s.studentCode}</td>
+                      {!sectionId && <td>{s.sectionName ?? '—'}</td>}
                       {columnsInView.map((c) => {
                         const cell = s.cells[c.subjectId];
-                        if (!cell) return <td key={c.subjectId} className="py-1.5 px-2 text-right text-slate-300">n/a</td>;
                         return (
-                          <td key={c.subjectId} className="py-1.5 px-2 text-right align-top">
-                            {cell.total !== null ? (
+                          <React.Fragment key={c.subjectId}>
+                            {showParts && (
                               <>
-                                <span className={`font-mono font-bold ${cell.issues?.length ? 'text-red-700' : ''}`} title={cell.issues?.join('\n')}>
-                                  {fmt(cell.total)}
-                                  {cell.issues?.length ? ' !' : ''}
-                                </span>
-                                <span className="block text-[9px] text-slate-500 font-mono">
-                                  T{fmt(cell.test)} A{fmt(cell.assignment)} F{fmt(cell.finalExam)}
-                                </span>
+                                <td className="num">{cell ? fmt(cell.test) : '–'}</td>
+                                <td className="num">{cell ? fmt(cell.assignment) : '–'}</td>
+                                <td className="num">{cell ? fmt(cell.finalExam) : '–'}</td>
                               </>
-                            ) : (
-                              <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${STAGE_STYLE[cell.status]}`}>{STAGE_TEXT[cell.status]}</span>
                             )}
-                          </td>
+                            <td className="num font-bold">
+                              {!cell ? (
+                                '–'
+                              ) : cell.total !== null ? (
+                                <span className={cell.issues?.length ? 'text-red-700 underline decoration-dotted' : ''} title={cell.issues?.join('\n')}>{fmt(cell.total)}</span>
+                              ) : (
+                                <span className="text-[11px] font-normal text-slate-500">{STAGE_TEXT[cell.status]}</span>
+                              )}
+                            </td>
+                          </React.Fragment>
                         );
                       })}
-                      <td className="py-1.5 px-2 text-right font-mono font-bold">
+                      <td className="num font-bold">
                         {s.totalMarks !== null ? `${fmt(s.totalMarks)} / ${s.maxMarks}` : '—'}
                       </td>
-                      <td className="py-1.5 px-2 text-right font-mono">{fmt(s.average)}</td>
-                      <td className="py-1.5 px-2">
+                      <td className="num">{fmt(s.average)}</td>
+                      <td>
                         {rowStatus(s) === 'Complete' ? (
                           <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-100 text-emerald-800">Complete</span>
                         ) : (
@@ -616,14 +628,12 @@ export function ConsolidatedResultsView({
           {/* Section action: forward (Head of Grade) or publish (Registrar). */}
           {!sectionId ? (
             <p className="text-xs text-slate-600">
-              Choose a section to {mode === 'gradehead' ? 'approve and forward its results to the Registrar' : 'finalize and publish its results'}.
+              Choose a section to {mode === 'gradehead' ? 'approve its results' : 'publish its results'}.
             </p>
           ) : readiness ? (
             <div className="border-t border-slate-100 pt-3 space-y-2 text-xs">
               <p className="text-slate-700">
-                {sectionLabel(readiness.sectionName)}: {readiness.completeStudents} of {readiness.students} students complete ·{' '}
-                {readiness.sheetsNotReady} course sheet(s) not yet approved by the Department Head · {readiness.sheetsAwaitingHeadOfGrade} waiting for the
-                Head of Grade · {readiness.sheetsWithRegistrar} with the Registrar · {readiness.sheetsPublished} published
+                {sectionLabel(readiness.sectionName)}: {readiness.completeStudents} of {readiness.students} students complete
               </p>
               {mode === 'gradehead' ? (
                 <div className="flex flex-col sm:flex-row gap-2">
@@ -638,7 +648,7 @@ export function ConsolidatedResultsView({
                     disabled={busy || !readiness.readyToForward}
                     className="bg-[#0B1843] text-white text-xs font-bold whitespace-nowrap"
                   >
-                    <Send className="w-4 h-4 mr-1" /> Approve and forward to Registrar
+                    <Send className="w-4 h-4 mr-1" /> Approve and send to Registrar
                   </Button>
                 </div>
               ) : (
@@ -647,13 +657,13 @@ export function ConsolidatedResultsView({
                   disabled={busy || !readiness.readyToPublish}
                   className="bg-[#0B1843] text-white text-xs font-bold"
                 >
-                  <Send className="w-4 h-4 mr-1" /> Finalize and publish section results
+                  <Send className="w-4 h-4 mr-1" /> Publish results
                 </Button>
               )}
               {mode === 'gradehead' && !readiness.readyToForward && (
                 <p className="text-[11px] text-slate-500">
                   {readiness.completeStudents < readiness.students
-                    ? 'Forwarding is available once every student has every course approved by the Department Head.'
+                    ? 'The Department Head has not approved every course yet.'
                     : 'Nothing is waiting for you in this section.'}
                 </p>
               )}
@@ -661,7 +671,7 @@ export function ConsolidatedResultsView({
                 <p className="text-[11px] text-slate-500">
                   {readiness.sheetsPublished > 0 && readiness.sheetsWithRegistrar === 0 && readiness.sheetsAwaitingHeadOfGrade === 0 && readiness.sheetsNotReady === 0
                     ? 'This section is already published.'
-                    : 'Publishing is available once the Head of Grade has approved every course of the section.'}
+                    : 'The Head of Grade has not approved every course yet.'}
                 </p>
               )}
             </div>

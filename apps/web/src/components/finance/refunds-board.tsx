@@ -225,8 +225,7 @@ export function RefundsBoard({ mode }: { mode: 'finance' | 'director' }) {
         <Card className="p-4 space-y-3">
           <h2 className="text-sm font-bold text-slate-800">Request a refund</h2>
           <p className="text-xs text-slate-500">
-            Find the verified payment by receipt number, invoice number, student or payment reference. The Director decides;
-            you cannot approve your own request.
+            The Director decides; you cannot approve your own request.
           </p>
           <div className="flex gap-2">
             <input

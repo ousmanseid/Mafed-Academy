@@ -65,9 +65,6 @@ export default function TeacherDepartmentLessonReviewsPage() {
         <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900">
           Lesson Plan Reviews
         </h1>
-        <p className="text-xs sm:text-sm text-slate-600 mt-1">
-          Inspect weekly lesson plans submitted by department faculty and verify curriculum alignment.
-        </p>
       </div>
 
       {error && (
@@ -80,7 +77,7 @@ export default function TeacherDepartmentLessonReviewsPage() {
       {revisingId && (
         <Card className="p-6 bg-amber-50 border-amber-200 shadow-sm">
           <form onSubmit={handleRevisionSubmit} className="space-y-3">
-            <h3 className="text-sm font-bold text-slate-900">Specify Pedagogical Revision Feedback</h3>
+            <h3 className="text-sm font-bold text-slate-900">What needs to be revised?</h3>
             <Input
               value={reviewComment}
               onChange={(e) => setReviewComment(e.target.value)}
@@ -117,7 +114,7 @@ export default function TeacherDepartmentLessonReviewsPage() {
       {loading && lessonReviews.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
           <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
-          <span>Loading department lesson plans...</span>
+          <span>Loading lesson plans...</span>
         </Card>
       ) : lessonReviews.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500">

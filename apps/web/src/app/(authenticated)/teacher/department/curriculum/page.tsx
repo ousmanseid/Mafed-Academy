@@ -96,9 +96,6 @@ export default function TeacherDepartmentCurriculumPage() {
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900">
             Department Curriculum &amp; Syllabi
           </h1>
-          <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Manage subject mappings, weekly period allocations, and passing marks within your department scope.
-          </p>
         </div>
 
         <Button
@@ -106,7 +103,7 @@ export default function TeacherDepartmentCurriculumPage() {
           className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl text-xs font-bold cursor-pointer"
         >
           <Plus className="w-4 h-4 mr-1.5 text-[#B07D4F]" />
-          {isAdding ? 'Cancel' : 'Map Subject to Grade'}
+          {isAdding ? 'Cancel' : 'Add subject to grade'}
         </Button>
       </div>
 
@@ -225,7 +222,7 @@ export default function TeacherDepartmentCurriculumPage() {
 
             <div className="md:col-span-3 flex justify-end">
               <Button type="submit" disabled={submitting} className="bg-[#0B1843] text-white text-xs font-bold px-6 cursor-pointer">
-                {submitting ? 'Saving...' : 'Save Curriculum Mapping'}
+                {submitting ? 'Saving...' : 'Save'}
               </Button>
             </div>
           </form>

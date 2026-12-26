@@ -2,17 +2,10 @@
 
 import React from 'react';
 import {
-  Sparkles,
-  BookOpen,
-  CreditCard,
-  UserCheck,
   Lightbulb,
-  ShieldCheck,
   GraduationCap,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
-import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
-import { ActorCode } from '@mafed/shared';
 import { useParentStore } from '@/lib/use-parent-store';
 import { useKelemeChat } from '@/lib/use-keleme-chat';
 import { KelemeWorkspaceChat } from '@/components/keleme/keleme-workspace-chat';
@@ -29,7 +22,7 @@ const INITIAL_MESSAGES = [
   {
     id: 'm1',
     sender: 'keleme' as const,
-    text: `Hello! I'm Keleme, your Family Academic & School Advisor at Mafed Academy. I can help you review your verified children's results, attendance, and fees — and help with study explanations, messages, or general questions.`,
+    text: `Hello! I'm Keleme. Ask me about your children's results, attendance or fees.`,
     timestamp: 'Just now',
   },
 ];
@@ -44,21 +37,10 @@ export default function ParentKelemePage() {
 
   return (
     <div className="space-y-6">
-      <PrivilegeBanner
-        actorCode={ActorCode.ACT_12}
-        customNotice="Keleme Family Advisor shows information strictly for your verified linked children alongside general educational assistance."
-      />
 
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-[#07102E]/40 p-6 rounded-2xl border border-[#0B1843]/40 backdrop-blur-md">
         <div>
-          <div className="flex items-center gap-2 text-[#DFB478] text-sm font-semibold mb-1">
-            <Sparkles className="w-4 h-4" />
-            <span>Family Academic &amp; School Guidance</span>
-          </div>
-          <h1 className="text-2xl font-bold text-white tracking-tight">Keleme Family Academic Advisor</h1>
-          <p className="text-slate-200/80 text-sm mt-1">
-            Clarification on school policies, your verified children’s progress, fees, and everyday help.
-          </p>
+          <h1 className="text-2xl font-bold text-white tracking-tight">Keleme</h1>
         </div>
 
         <div className="flex items-center gap-2 bg-[#07102E]/60 p-2 rounded-xl border border-[#DFB478]/40">
@@ -85,9 +67,9 @@ export default function ParentKelemePage() {
           <KelemeWorkspaceChat
             chat={chat}
             heightClass="h-[620px]"
-            emptyTitle="Ask Keleme about your linked children or general topics"
-            emptySubtitle={`Check results, fees, attendance, or get help supporting ${activeWard.firstName}'s studies.`}
-            placeholder={`Ask about ${activeWard.firstName}'s records, school fees, study tips, or write a message...`}
+            emptyTitle="Ask Keleme about your children"
+            emptySubtitle=""
+            placeholder={`Ask about ${activeWard.firstName}'s results, attendance or fees...`}
           />
         </div>
 
@@ -108,27 +90,6 @@ export default function ParentKelemePage() {
                   {q}
                 </button>
               ))}
-            </div>
-          </Card>
-
-          <Card className="bg-[#07102E]/30 border-[#0B1843]/40 p-5 rounded-2xl space-y-3">
-            <h3 className="text-white font-semibold flex items-center gap-2 text-sm">
-              <ShieldCheck className="w-4 h-4 text-[#DFB478]" />
-              <span>Family Portal Quick Guide</span>
-            </h3>
-            <div className="space-y-1.5 text-xs text-slate-200">
-              <div className="flex items-center gap-2">
-                <BookOpen className="w-3.5 h-3.5 text-[#DFB478]" />
-                <span>Test + Assignment + Final Exam (/60)</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <CreditCard className="w-3.5 h-3.5 text-[#DFB478]" />
-                <span>10-Month Tuition Schedule</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <UserCheck className="w-3.5 h-3.5 text-[#DFB478]" />
-                <span>Verified Guardian Link Protection</span>
-              </div>
             </div>
           </Card>
         </div>

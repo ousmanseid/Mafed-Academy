@@ -1,5 +1,6 @@
 'use client';
 
+import { readable } from '@/lib/display-text';
 import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useDeptHeadStore } from '@/lib/use-depthead-store';
@@ -123,9 +124,6 @@ export default function TeacherDepartmentModerationPage() {
         <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900">
           Mark Sheet Review
         </h1>
-        <p className="text-xs sm:text-sm text-slate-600 mt-1">
-          Check each submitted mark sheet: every student needs Test, Assignment and Final Examination. Approve to send it to the Head of Grade, or return it to the teacher with a correction comment.
-        </p>
       </div>
 
       {error && (
@@ -250,7 +248,7 @@ export default function TeacherDepartmentModerationPage() {
                                 <Button
                                   size="sm"
                                   disabled={submitting || incomplete > 0}
-                                  title={incomplete > 0 ? 'Every student needs all three components before approval.' : undefined}
+                                  title={incomplete > 0 ? 'Some students have missing marks.' : undefined}
                                   onClick={() => handleApprove(batch.id)}
                                   className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
                                 >
@@ -277,33 +275,33 @@ export default function TeacherDepartmentModerationPage() {
                         <div className="pt-3 border-t border-slate-100 space-y-3 text-xs">
                           {lines.length > 0 ? (
                             <div className="overflow-x-auto">
-                              <table className="w-full text-left border border-slate-200 rounded-lg">
-                                <thead className="bg-slate-50 text-[10px] font-bold uppercase text-slate-500">
+                              <table className="register-table">
+                                <thead>
                                   <tr>
-                                    <th className="py-2 px-3">Student ID</th>
-                                    <th className="py-2 px-3">Name</th>
+                                    <th>Student ID</th>
+                                    <th>Name</th>
                                     {comps.map((c) => (
-                                      <th key={c.id} className="py-2 px-3 text-right">
+                                      <th key={c.id} className="num">
                                         {c.name} ({c.maxScore})
                                       </th>
                                     ))}
-                                    <th className="py-2 px-3 text-right">Total (100)</th>
+                                    <th className="num">Total</th>
                                   </tr>
                                 </thead>
-                                <tbody className="divide-y divide-slate-100">
+                                <tbody>
                                   {lines.map((line) => (
                                     <tr key={line.id}>
-                                      <td className="py-2 px-3 font-mono font-bold">{line.studentCode}</td>
-                                      <td className="py-2 px-3">{line.studentName}</td>
+                                      <td className="font-bold">{line.studentCode}</td>
+                                      <td>{line.studentName}</td>
                                       {comps.map((c) => {
                                         const v = cellFor(line, c.id, c.name);
                                         return (
-                                          <td key={c.id} className={`py-2 px-3 text-right font-mono ${v === null ? 'text-red-600 font-bold' : ''}`}>
-                                            {v === null ? 'missing' : v}
+                                          <td key={c.id} className={`num ${v === null ? 'text-red-600 font-bold' : ''}`}>
+                                            {v === null ? 'Missing' : v}
                                           </td>
                                         );
                                       })}
-                                      <td className="py-2 px-3 text-right font-mono font-bold text-[#0B1843]">{line.totalWeightedScore}</td>
+                                      <td className="num font-bold text-[#0B1843]">{line.totalWeightedScore}</td>
                                     </tr>
                                   ))}
                                 </tbody>
@@ -318,7 +316,7 @@ export default function TeacherDepartmentModerationPage() {
                               <p className="font-bold text-slate-700">Review history</p>
                               {batch.approvals.map((app, aIdx) => (
                                 <p key={app.id || aIdx} className="text-[11px] text-slate-600">
-                                  <strong>{app.approvalStage}</strong> ({app.approverName || 'Reviewer'}): <strong>{app.decision}</strong>
+                                  <strong>{readable(app.approvalStage)}</strong> ({app.approverName || 'Reviewer'}): <strong>{app.decision}</strong>
                                   {app.comments ? ` — "${app.comments}"` : ''} · {new Date(app.createdAt).toLocaleString()}
                                 </p>
                               ))}

@@ -18,6 +18,7 @@ import {
   INVOICE_STATUS_LABEL,
   INVOICE_STATUS_STYLE,
   INVOICE_KIND_LABEL,
+  PROVIDER_LABEL,
   type BillingReference,
   type BillingSummary,
   type InvoiceDetail,
@@ -154,13 +155,8 @@ function AssignFees({ yearId, onDone }: { yearId: string; onDone: (msg: string) 
     <Card className="p-5 border-slate-200 bg-white space-y-4">
       <div className="flex items-center gap-2">
         <FilePlus2 className="w-4 h-4 text-slate-700" />
-        <h2 className="text-base font-bold text-slate-900">Bill one student from the published tariff</h2>
+        <h2 className="text-base font-bold text-slate-900">Bill one student</h2>
       </div>
-      <p className="text-[11px] text-slate-500">
-        Students are billed automatically when a tariff is published and when they enroll. Use this only to catch up one
-        student (for example after a late enrollment): every fee of the published tariff for their grade that is not billed yet
-        is invoiced at the tariff amount.
-      </p>
       <Notice msg={msg} onClose={() => setMsg(null)} />
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <div>
@@ -265,10 +261,6 @@ function AssignFees({ yearId, onDone }: { yearId: string; onDone: (msg: string) 
                       Bill from published tariff
                     </Button>
                   </div>
-                  <p className="text-[10px] text-slate-400">
-                    Amounts come only from the published tariff and are computed by the server; a fee already invoiced to this student is
-                    never billed twice. Authorized discounts and exemptions are recorded on the invoice afterwards (audited).
-                  </p>
                 </>
               )}
             </div>
@@ -335,7 +327,7 @@ function InvoicePanel({ invoiceId, onClose, onChanged }: { invoiceId: string; on
               {[
                 ['Original', d.originalAmountEtb],
                 ['Discounts', d.discountEtb],
-                ['Paid (verified)', d.amountPaidEtb],
+                ['Paid', d.amountPaidEtb],
                 ['Outstanding', d.outstandingEtb],
               ].map(([k, v]) => (
                 <div key={k as string} className="p-2.5 rounded-lg bg-slate-50 border border-slate-100">
@@ -347,7 +339,7 @@ function InvoicePanel({ invoiceId, onClose, onChanged }: { invoiceId: string; on
             <div className="flex items-center gap-2">
               <StatusBadge status={d.status} />
               {d.pendingOnlinePayments > 0 && (
-                <span className="text-[11px] text-amber-700">{d.pendingOnlinePayments} online payment(s) pending verification (not revenue)</span>
+                <span className="text-[11px] text-amber-700">{d.pendingOnlinePayments} online payment(s) awaiting confirmation</span>
               )}
             </div>
 
@@ -400,14 +392,14 @@ function InvoicePanel({ invoiceId, onClose, onChanged }: { invoiceId: string; on
                   {d.payments.map((p) => (
                     <li key={p.paymentId} className="px-3 py-2 flex justify-between gap-2">
                       <span>
-                        <span className="font-semibold">{p.provider === 'chapa' ? 'Chapa' : p.provider}</span>
+                        <span className="font-semibold">{PROVIDER_LABEL[p.provider] ?? readable(p.provider)}</span>
                         <span className="block font-mono text-[10px] text-slate-500">{p.reference}</span>
                         {p.failureReason && <span className="block text-[10px] text-rose-600">{p.failureReason}</span>}
                       </span>
                       <span className="text-right">
                         <span className="font-mono block">{ETB(p.amountEtb)}</span>
                         <span className={`text-[10px] ${p.verified ? 'text-emerald-700' : p.status === 'Failed' ? 'text-rose-600' : 'text-amber-700'}`}>
-                          {p.verified ? 'Verified' : p.status}
+                          {p.verified ? 'Verified' : readable(p.status)}
                         </span>
                         {p.receiptId && (
                           <Link href={`/payments/receipts/${p.receiptId}`} className="block text-[10px] underline text-slate-700">
@@ -458,7 +450,7 @@ function InvoicePanel({ invoiceId, onClose, onChanged }: { invoiceId: string; on
                   <div className="md:col-span-5">
                     <p className="font-bold text-slate-700">Record a verified bank or mobile-money payment</p>
                     <p className="text-[10px] text-slate-500">
-                      Only after checking the money arrived. Online (Chapa) payments are confirmed by the server with Chapa and are never recorded here.
+                      Record only after checking the money arrived. Chapa payments are recorded automatically.
                     </p>
                   </div>
                   <select value={manual.provider} onChange={(e) => setManual({ ...manual, provider: e.target.value })} className="px-2 py-1.5 border border-slate-200 rounded-lg" aria-label="Payment channel">
@@ -495,7 +487,7 @@ function InvoicePanel({ invoiceId, onClose, onChanged }: { invoiceId: string; on
                 >
                   <p className="font-bold text-slate-700">Authorized discount or exemption</p>
                   <p className="text-[10px] text-slate-500">
-                    Lowers what this payer still owes (audited). Extra charges are never typed here: add the fee to the school tariff and publish it.
+                    Lowers what this payer owes. Extra charges go in the school tariff.
                   </p>
                   <select value={adj.type} onChange={(e) => setAdj({ ...adj, type: e.target.value })} className="w-full px-2 py-1.5 border border-slate-200 rounded-lg" aria-label="Adjustment type">
                     <option value="Credit">Discount</option>
@@ -638,9 +630,6 @@ export default function StudentInvoicesPage() {
             </Link>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900 font-serif">Student Invoices &amp; Billing</h1>
           </div>
-          <p className="text-sm text-slate-500 mt-1">
-            Invoices billed from the published school tariff to applicants and students, and their balances.
-          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <select aria-label="Academic year" value={yearId} onChange={(e) => {
@@ -746,7 +735,7 @@ export default function StudentInvoicesPage() {
                         {r.kind && r.kind !== 'Student' && (
                           <span className="ml-1 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
                             {INVOICE_KIND_LABEL[r.kind] ?? r.kind}
-                            {r.applicationStatus ? ` · ${r.applicationStatus}` : ''}
+                            {r.applicationStatus ? ` · ${readable(r.applicationStatus)}` : ''}
                             {r.returningCaseCode ? ` · ${r.returningCaseCode}` : ''}
                           </span>
                         )}

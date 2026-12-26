@@ -134,8 +134,7 @@ export function NotificationPreferencesPanel() {
             Notification preferences
           </h2>
           <p className="text-xs text-slate-500 mt-1 max-w-2xl">
-            Choose which notifications you receive in the portal and by email. Changes apply to everything sent
-            after you save. Account and security notifications are always delivered.
+            Account and security notifications are always delivered.
           </p>
           {updatedAt && <p className="text-[11px] text-slate-400 mt-1">Last changed {formatDateTime(updatedAt)}</p>}
         </div>

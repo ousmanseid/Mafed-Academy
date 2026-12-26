@@ -1,5 +1,6 @@
 'use client';
 
+import { readable } from '@/lib/display-text';
 import { Pager } from '@/components/academics/result-register';
 import React, { useRef, useState, useEffect, useCallback, useMemo } from 'react';
 import { toast, toastResult } from '@/lib/toast';
@@ -30,6 +31,7 @@ import {
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { LeavingDialog } from '@/components/student-records/leaving-dialog';
 import { Badge } from '@/components/ui/badge';
 import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
@@ -95,7 +97,6 @@ export default function RegistrarConsolePage() {
   const [rosterError, setRosterError] = useState(false);
   const rosterSeq = useRef(0);
   const [assigningStudentId, setAssigningStudentId] = useState<string | null>(null);
-  const [withdrawing, setWithdrawing] = useState(false);
 
   // Modals
   const [enrollModalState, setEnrollModalState] = useState<{
@@ -108,8 +109,6 @@ export default function RegistrarConsolePage() {
   const [editStudent, setEditStudent] = useState<RegistrarStudentRow | null>(null);
   const [addYearStudent, setAddYearStudent] = useState<RegistrarStudentRow | null>(null);
   const [withdrawStudentTarget, setWithdrawStudentTarget] = useState<RegistrarStudentRow | null>(null);
-  const [withdrawReason, setWithdrawReason] = useState('');
-  const [withdrawDate, setWithdrawDate] = useState(new Date().toISOString().slice(0, 10));
 
   // Registration Result Banner (No plaintext password storage)
   const [enrollmentResult, setEnrollmentResult] = useState<{
@@ -237,8 +236,8 @@ export default function RegistrarConsolePage() {
         );
         toastResult(
           d.emailSent
-            ? `Portal credentials email dispatched to ${d.toEmail || identifier}.`
-            : `Credential delivery failed for ${identifier}: ${d.credentialsDeliveryStatus || d.emailStatus || 'unknown'}${d.emailError ? ` (${d.emailError})` : ''}`,
+            ? `Sign-in email sent to ${d.toEmail || identifier}.`
+            : `The sign-in email for ${identifier} was not sent.${d.emailError ? ` (${d.emailError})` : ''}`,
         );
         await refreshAll();
       } else {
@@ -268,39 +267,6 @@ export default function RegistrarConsolePage() {
       }
     } finally {
       setAssigningStudentId(null);
-    }
-  };
-
-  const handleWithdrawConfirm = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!withdrawStudentTarget || withdrawReason.trim().length < 3 || withdrawing) return;
-    setWithdrawing(true);
-    try {
-      const res = await fetch(
-        `/api/v1/registrar/students/${encodeURIComponent(withdrawStudentTarget.id)}/withdraw`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'include',
-          body: JSON.stringify({
-            withdrawalDate: withdrawDate,
-            reason: withdrawReason.trim(),
-          }),
-        },
-      );
-      const json = await res.json().catch(() => null);
-      if (res.ok && json?.success !== false) {
-        toast.success(
-          `Student ${withdrawStudentTarget.fullName} (${withdrawStudentTarget.studentCode}) withdrawn while preserving full academic history.`,
-        );
-        setWithdrawStudentTarget(null);
-        setWithdrawReason('');
-        await refreshAll();
-      } else {
-        toast.error(`${extractApiError(json, 'Failed to withdraw student')}`);
-      }
-    } finally {
-      setWithdrawing(false);
     }
   };
 
@@ -429,9 +395,9 @@ export default function RegistrarConsolePage() {
               <span className="font-mono font-bold text-slate-900 block">{enrollmentResult.username}</span>
             </div>
             <div className="p-3 bg-white rounded-xl border border-emerald-200">
-              <span className="text-slate-500 block">Credential Security Policy:</span>
+              <span className="text-slate-500 block">Account:</span>
               <span className="font-semibold text-emerald-900 block">
-                Mode: {enrollmentResult.accountManagementMode || 'Self'} · {enrollmentResult.accountStatus || 'Active'}
+                {enrollmentResult.accountManagementMode === 'Guardian' ? 'Guardian-managed' : 'Self-managed'} · {readable(enrollmentResult.accountStatus || 'Active')}
               </span>
             </div>
           </div>
@@ -444,7 +410,7 @@ export default function RegistrarConsolePage() {
                 </strong>{' '}
                 <span className="font-mono">{enrollmentResult.guardianResult.guardian?.username}</span> ·{' '}
                 {enrollmentResult.guardianResult.guardian?.email} (
-                {enrollmentResult.guardianResult.link?.verificationStatus || 'Pending'})
+                {readable(enrollmentResult.guardianResult.link?.verificationStatus || 'Pending')})
               </div>
               <span
                 className={`px-2 py-0.5 rounded font-bold text-[10px] ${
@@ -455,7 +421,7 @@ export default function RegistrarConsolePage() {
               >
                 {enrollmentResult.guardianResult.emailSent
                   ? 'Guardian Activation Email Sent'
-                  : `Guardian Email: ${enrollmentResult.guardianResult.emailStatus || 'CHECK_SMTP'}`}
+                  : 'Guardian email not sent'}
               </span>
             </div>
           )}
@@ -544,7 +510,7 @@ export default function RegistrarConsolePage() {
                 Applications ready for registration
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                Applications verified by Admissions and Finance. Choose the grade, section and subjects to register the student. This creates the student ID and sends the sign-in details.
+                Registering creates the student ID and sends the sign-in details.
               </p>
             </div>
             <Badge variant="neutral" className="bg-sky-50 text-sky-800 border-sky-300 text-xs">
@@ -558,37 +524,37 @@ export default function RegistrarConsolePage() {
                 No verified applications currently awaiting Registrar enrollment.
               </div>
             ) : (
-              <table className="w-full text-left text-xs">
+              <table className="register-table">
                 <thead>
                   <tr className="border-b border-slate-100 bg-slate-50/70 text-slate-500 font-semibold uppercase tracking-wider text-[10px]">
-                    <th className="py-2.5 px-3">Application No.</th>
-                    <th className="py-2.5 px-3">Candidate Name</th>
-                    <th className="py-2.5 px-3">Pathway &amp; Grade</th>
-                    <th className="py-2.5 px-3">Finance Receipt</th>
-                    <th className="py-2.5 px-3">Registration Fees</th>
-                    <th className="py-2.5 px-3 text-right">Actions</th>
+                    <th>Application No.</th>
+                    <th>Candidate Name</th>
+                    <th>Pathway &amp; Grade</th>
+                    <th>Finance Receipt</th>
+                    <th>Registration Fees</th>
+                    <th className="num">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody>
                   {pendingVerificationQueue.map((app) => (
                     <tr key={app.id} className="hover:bg-slate-50/50">
-                      <td className="py-3 px-3 font-mono font-bold text-stitch-primary">
+                      <td className="font-bold text-stitch-primary">
                         {app.applicationNumber}
                       </td>
-                      <td className="py-3 px-3">
+                      <td>
                         <span className="font-semibold text-slate-900 block">{app.studentName}</span>
                         <span className="text-[10px] text-slate-400">{app.email || app.phone}</span>
                       </td>
-                      <td className="py-3 px-3">
+                      <td>
                         <span className="font-bold text-slate-800 block">{app.gradeLevel}</span>
                         <span className="text-[10px] text-slate-500">{app.pathway} Student</span>
                       </td>
-                      <td className="py-3 px-3">
+                      <td>
                         <span className="font-mono font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
                           {app.payments?.[0]?.receiptNumber || 'VERIFIED'}
                         </span>
                       </td>
-                      <td className="py-3 px-3">
+                      <td>
                         {app.registrationFees ? (
                           <span
                             className={`font-semibold px-2 py-0.5 rounded border ${
@@ -606,7 +572,7 @@ export default function RegistrarConsolePage() {
                           <span className="text-[10px] text-slate-500">None invoiced</span>
                         )}
                       </td>
-                      <td className="py-3 px-3 text-right">
+                      <td className="num">
                         <div className="flex items-center justify-end gap-2">
                           <Link
                             href={`/admissions/applications/${encodeURIComponent(app.applicationNumber)}`}
@@ -706,27 +672,27 @@ export default function RegistrarConsolePage() {
                 className="p-1.5 rounded-lg border border-slate-300 bg-white"
               >
                 <option value="ALL">Self &amp; Guardian</option>
-                <option value="Self">Self Mode</option>
-                <option value="Guardian">Guardian Mode</option>
+                <option value="Self">Self-managed</option>
+                <option value="Guardian">Guardian-managed</option>
               </select>
             </div>
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 border-b text-[10px] uppercase text-slate-500">
+            <table className="register-table">
+              <thead>
                 <tr>
-                  <th className="py-2.5 px-3">Student ID</th>
-                  <th className="py-2.5 px-3">Name &amp; Username</th>
-                  <th className="py-2.5 px-3">Grade / Section</th>
-                  <th className="py-2.5 px-3">Status &amp; Email</th>
-                  <th className="py-2.5 px-3 text-right">Actions</th>
+                  <th>Student ID</th>
+                  <th>Name &amp; Username</th>
+                  <th>Grade / Section</th>
+                  <th>Status &amp; Email</th>
+                  <th className="num">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody>
                 {rosterStudents.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="py-8 text-center text-slate-400">
+                    <td colSpan={5} className="mid text-slate-400">
                       {rosterError ? 'The students could not be loaded.' : roster ? 'No registered students found matching criteria.' : 'Loading students…'}
                     </td>
                   </tr>
@@ -737,14 +703,14 @@ export default function RegistrarConsolePage() {
                     );
                     return (
                       <tr key={st.id} className="hover:bg-slate-50/70">
-                        <td className="py-3 px-3 font-mono font-bold text-[#0B1843]">{st.studentCode}</td>
-                        <td className="py-3 px-3">
+                        <td className="font-bold text-[#0B1843]">{st.studentCode}</td>
+                        <td>
                           <span className="font-bold text-slate-900 block">{st.fullName}</span>
                           <span className="text-[11px] font-mono text-slate-500">
                             {st.username} · {st.email}
                           </span>
                         </td>
-                        <td className="py-3 px-3">
+                        <td>
                           <span className="font-semibold text-slate-800 block">
                             {st.latestEnrollment?.gradeName || 'Unassigned'} ({st.latestEnrollment?.academicYear || ''})
                           </span>
@@ -762,7 +728,7 @@ export default function RegistrarConsolePage() {
                             ))}
                           </select>
                         </td>
-                        <td className="py-3 px-3">
+                        <td>
                           <span
                             className={`px-2 py-0.5 rounded text-[10px] font-bold inline-block ${
                               st.lifecycleStatus === 'Withdrawn'
@@ -770,7 +736,7 @@ export default function RegistrarConsolePage() {
                                 : 'bg-emerald-100 text-emerald-800'
                             }`}
                           >
-                            {st.lifecycleStatus}
+                            {readable(st.lifecycleStatus)}
                           </span>
                           <span className="text-[10px] text-slate-500 block mt-0.5">
                             Credentials: {st.credentialsDeliveryStatus || (st.emailSent === true ? 'Credentials Sent' : st.emailSent === false ? 'Retry Needed' : 'Unknown')}
@@ -779,7 +745,7 @@ export default function RegistrarConsolePage() {
                             Activation: {st.studentActivationStatus || (st.mustChangePassword ? 'Awaiting First Login' : 'Student Activated')}
                           </span>
                         </td>
-                        <td className="py-3 px-3 text-right">
+                        <td className="num">
                           <div className="flex flex-wrap items-center justify-end gap-1">
                             <Button
                               size="sm"
@@ -822,14 +788,14 @@ export default function RegistrarConsolePage() {
                             >
                               <Mail className="w-3 h-3 mr-1" /> Resend Email
                             </Button>
-                            {st.lifecycleStatus !== 'Withdrawn' && (
+                            {!['Withdrawn', 'Transferred_Out', 'Graduated'].includes(st.lifecycleStatus) && (
                               <Button
                                 size="sm"
                                 variant="outline"
                                 onClick={() => setWithdrawStudentTarget(st)}
                                 className="text-[11px] text-rose-700 border-rose-200 hover:bg-rose-50"
                               >
-                                <UserX className="w-3 h-3 mr-1" /> Withdraw
+                                <UserX className="w-3 h-3 mr-1" /> Transfer / withdraw
                               </Button>
                             )}
                           </div>
@@ -965,49 +931,7 @@ export default function RegistrarConsolePage() {
       )}
 
       {withdrawStudentTarget && (
-        <div className="fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4">
-          <form
-            onSubmit={handleWithdrawConfirm}
-            className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl border border-slate-200 text-xs"
-          >
-            <h3 className="text-base font-bold text-slate-900">
-              Withdraw Student ({withdrawStudentTarget.studentCode})
-            </h3>
-            <p className="text-slate-600">
-              All historical enrollment and numerical academic records for{' '}
-              <strong>{withdrawStudentTarget.fullName}</strong> remain permanently preserved.
-            </p>
-            <div>
-              <label className="font-bold block mb-1">Withdrawal Date</label>
-              <input
-                type="date"
-                required
-                value={withdrawDate}
-                onChange={(e) => setWithdrawDate(e.target.value)}
-                className="w-full p-2 rounded border border-slate-300"
-              />
-            </div>
-            <div>
-              <label className="font-bold block mb-1">Mandatory Withdrawal Reason</label>
-              <textarea
-                rows={3}
-                required
-                value={withdrawReason}
-                onChange={(e) => setWithdrawReason(e.target.value)}
-                placeholder="e.g. Family relocation to Bahir Dar..."
-                className="w-full p-2 rounded border border-slate-300"
-              />
-            </div>
-            <div className="flex justify-end gap-2">
-              <Button type="button" variant="outline" disabled={withdrawing} onClick={() => setWithdrawStudentTarget(null)}>
-                Cancel
-              </Button>
-              <Button type="submit" disabled={withdrawing} className="bg-rose-600 text-white font-bold disabled:opacity-50">
-                {withdrawing ? 'Withdrawing...' : 'Confirm Withdrawal'}
-              </Button>
-            </div>
-          </form>
-        </div>
+        <LeavingDialog student={withdrawStudentTarget} onClose={() => setWithdrawStudentTarget(null)} onSent={() => { setWithdrawStudentTarget(null); void refreshAll(); }} />
       )}
     </div>
   );

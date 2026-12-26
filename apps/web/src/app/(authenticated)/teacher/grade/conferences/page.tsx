@@ -71,14 +71,11 @@ export default function TeacherGradeConferencesPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
           <Link href="/teacher/grade" className="text-xs font-bold text-[#0B1843] hover:underline inline-flex items-center gap-1 mb-2">
-            <ArrowLeft className="w-3.5 h-3.5" /> Grade Cohort Overview
+            <ArrowLeft className="w-3.5 h-3.5" /> Grade Overview
           </Link>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900">
-            Parent Conferences Docket
+            Parent conferences
           </h1>
-          <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Schedule and track pastoral and academic parent conferences for students in your grade.
-          </p>
         </div>
 
         <Button
@@ -147,7 +144,7 @@ export default function TeacherGradeConferencesPage() {
         </Card>
       ) : conferencesState.conferences.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500">
-          No parent conferences scheduled yet in this grade.
+          No parent conferences yet.
         </Card>
       ) : (
         <div className="space-y-4">
@@ -164,7 +161,7 @@ export default function TeacherGradeConferencesPage() {
                   </span>
                 </div>
                 <p className="text-xs text-slate-600 mt-1">
-                  Guardian: <strong>{conf.guardianName}</strong> · Slot: {new Date(conf.proposedSlot).toLocaleString()}
+                  Guardian: <strong>{conf.guardianName}</strong> · Time: {new Date(conf.proposedSlot).toLocaleString()}
                 </p>
               </div>
 

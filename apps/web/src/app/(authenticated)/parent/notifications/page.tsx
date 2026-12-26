@@ -158,14 +158,7 @@ export default function ParentNotificationsPage() {
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-stitch-border shadow-xs">
         <div>
-          <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
-            <Bell className="w-4 h-4 text-stitch-gold" />
-            <span>Parent notifications</span>
-          </div>
-          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Notification Center</h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            School notifications sent to your account and the status of your links to your children.
-          </p>
+          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Notifications</h1>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

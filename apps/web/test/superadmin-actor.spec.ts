@@ -26,14 +26,14 @@ describe('ACT-01: Super Administrator Specification & Security Governance', () =
 
     const labels = SUPER_ADMIN_NAV_ITEMS.map((item) => item.label);
     expect(labels).toContain('Dashboard');
-    expect(labels).toContain('Audit Trail & Forensic Logs');
-    expect(labels).toContain('RBAC Roles & Permissions');
-    expect(labels).toContain('Security & Cryptographic Keys');
-    expect(labels).toContain('Database Backups & Disaster');
-    expect(labels).toContain('Infrastructure Telemetry');
-    expect(labels).toContain('Lockouts & Session Controls');
-    expect(labels).toContain('API Integrations & Webhooks');
-    expect(labels).toContain('Email Delivery Log');
+    expect(labels).toContain('Activity History');
+    expect(labels).toContain('Roles and Permissions');
+    expect(labels).toContain('Security');
+    expect(labels).toContain('Backups');
+    expect(labels).toContain('System Health');
+    expect(labels).toContain('Sign-ins and Locked Accounts');
+    expect(labels).toContain('Connected Services');
+    expect(labels).toContain('Sent Emails');
     expect(labels.some((l) => /keleme/i.test(l))).toBe(false);
     expect(KELEME_NAV_BY_ACTOR[ActorCode.ACT_01]?.href).toBe('/admin/super/keleme');
     expect(labels.some((l) => /profile/i.test(l))).toBe(false);

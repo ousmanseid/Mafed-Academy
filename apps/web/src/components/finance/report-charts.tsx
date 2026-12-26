@@ -6,7 +6,7 @@ import { ETB } from '@/components/finance/billing-client';
 /**
  * Dependency-free charts for the financial report (SVG). Colours are the validated categorical palette in fixed
  * order (never cycled): more than eight slices fold into "Other". Every chart has a title, a legend with values
- * and percentages, a one-sentence explanation, an accessible label carrying the numbers, and an empty state.
+ * and percentages, a one-sentence explanation (tooltip), an accessible label carrying the numbers, and an empty state.
  * The tables on the report page stay as the exact-figures view.
  */
 export const SERIES = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'];
@@ -36,8 +36,7 @@ function ChartFrame({ title, explanation, children }: { title: string; explanati
   return (
     <figure className="space-y-2 break-inside-avoid">
       <figcaption>
-        <h3 className="text-sm font-bold text-slate-800">{title}</h3>
-        <p className="text-xs text-slate-500">{explanation}</p>
+        <h3 className="text-sm font-bold text-slate-800" title={explanation}>{title}</h3>
       </figcaption>
       {children}
     </figure>

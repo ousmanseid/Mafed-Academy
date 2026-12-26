@@ -27,10 +27,7 @@ export default function RefundsAdjustmentsPage() {
           </Link>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 font-serif">Refunds &amp; Adjustments</h1>
         </div>
-        <p className="text-sm text-slate-500 mt-1">
-          Refunds need the Director’s approval. Approval reverses the payment’s allocations and reopens the invoice
-          balance; the original payment and receipt are kept. Discounts and exemptions lower what a payer still owes.
-        </p>
+          <p className="text-sm text-slate-500 mt-1">Approval by the Director reverses the payment and reopens the invoice balance.</p>
       </div>
       <div role="tablist" aria-label="Refunds and adjustments" className="flex gap-1 border-b border-slate-200">
         {TABS.map((t) => (

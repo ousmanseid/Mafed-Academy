@@ -2,7 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Shield } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { useBoardStore } from '@/lib/use-board-store';
 
@@ -22,19 +22,11 @@ export default function BoardPoliciesPage() {
           <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
             <Link href="/board" className="hover:underline flex items-center gap-1">
               <ArrowLeft className="w-3.5 h-3.5" />
-              <span>School Board Executive Review</span>
+              <span>Board</span>
             </Link>
-            <span>/</span>
-            <span>Statutory Governance</span>
           </div>
-          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Institutional Policy & Statutory Ratification Docket</h1>
-          <p className="text-xs text-slate-500 mt-1">Policy approvals recorded on the governance decisions register</p>
+          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Approved policies</h1>
         </div>
-
-        <span className="text-xs font-bold px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1.5 self-start md:self-center">
-          <Shield className="w-4 h-4 text-emerald-600" />
-          <span>{policies.length === 0 ? 'No policy approvals on record' : `${policies.length} Policy approvals on record`}</span>
-        </span>
       </div>
 
       {loadError && (
@@ -43,7 +35,7 @@ export default function BoardPoliciesPage() {
 
       {isLoaded && policies.length === 0 && !loadError && (
         <Card className="p-6 bg-white border-stitch-border text-xs text-slate-500">
-          No policy approvals have been recorded. A policy approval can be recorded from the{' '}
+          No policy approvals yet. Record one in the{' '}
           <Link href="/board/governance" className="font-bold text-stitch-primary hover:underline">
             decisions register
           </Link>
@@ -72,4 +64,4 @@ export default function BoardPoliciesPage() {
       </div>
     </div>
   );
-}
+} 

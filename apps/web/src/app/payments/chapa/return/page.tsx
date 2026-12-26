@@ -145,8 +145,7 @@ function ReturnInner() {
     <main className="min-h-screen flex items-center justify-center bg-slate-50 p-4">
       <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-sm p-8 text-center space-y-4">
         <p className="text-[11px] text-slate-500 text-left">
-          If Chapa&apos;s checkout opened in another tab, finish the payment there; this page shows the result once the school has
-          verified it with Chapa.
+          If Chapa opened in another tab, finish the payment there.
         </p>
         <div className="flex justify-center">{icon}</div>
         <h1 className="text-lg font-bold text-slate-900">
@@ -170,7 +169,7 @@ function ReturnInner() {
         )}
         {networkIssue === 'stopped' && (
           <div className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-2 space-y-2" role="status">
-            <p>The payment status could not be checked because of a network problem. Nothing is lost: the school keeps verifying it with Chapa.</p>
+            <p>Network problem. The school keeps checking this payment with Chapa.</p>
             <button type="button" onClick={() => { setNetworkIssue(null); setPolls(0); setRound((r) => r + 1); }} className="font-bold px-3 py-1.5 rounded-lg border border-amber-300 bg-white">Check again</button>
           </div>
         )}
@@ -266,7 +265,7 @@ function ReturnInner() {
         </div>
         {view && (view.verified || view.status === 'Failed') && (
           <p className="text-[11px] text-slate-500" data-testid="close-tab-hint">
-            Your MAFED Academy tab has been updated automatically. You can close this tab and return to it.
+            You can close this tab and return to MAFED Academy.
           </p>
         )}
       </div>

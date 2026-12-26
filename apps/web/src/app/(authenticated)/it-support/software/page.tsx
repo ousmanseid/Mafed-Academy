@@ -35,7 +35,7 @@ export default function ItSupportSoftwarePage() {
         seatsAssigned: Number(seatsAssigned),
         expiresAt: expiresAt || undefined,
       });
-      toast.success('Software license entitlement saved.');
+      toast.success('License saved.');
       setIsAdding(false);
       setProductName('');
       setVendor('');
@@ -59,15 +59,9 @@ export default function ItSupportSoftwarePage() {
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-            Software Licenses
-          </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
-            Software Licenses &amp; Seat Compliance
+            Software licenses
           </h1>
-          <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Audit campus software seats, renewals, and educational site subscriptions.
-          </p>
         </div>
 
         <Button
@@ -128,7 +122,7 @@ export default function ItSupportSoftwarePage() {
       {loading && software.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
           <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
-          <span>Loading software licenses...</span>
+          <span>Loading...</span>
         </Card>
       ) : software.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500">

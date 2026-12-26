@@ -1,3 +1,4 @@
+import { maskEmail, safeDiagnostic } from './email-privacy.js';
 import { createHash } from 'node:crypto';
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -759,8 +760,7 @@ export class IamMailerService implements OnModuleInit, OnModuleDestroy {
            WHERE target_entity = 'EmailDelivery'
              ${status ? Prisma.sql`AND after_redacted->>'deliveryStatus' = ${status}` : Prisma.empty}
              AND (
-               COALESCE(after_redacted->>'recipientEmail', '') ILIKE ${`%${q}%`}
-               OR COALESCE(after_redacted->>'subject', '') ILIKE ${`%${q}%`}
+               LOWER(after_redacted->>'recipientEmail') = ${q.toLowerCase()}
                OR COALESCE(after_redacted->>'templateType', '') ILIKE ${`%${q}%`}
              )
            ORDER BY created_at DESC
@@ -813,18 +813,15 @@ export class IamMailerService implements OnModuleInit, OnModuleDestroy {
       );
       return {
         id: row.id,
-        targetId: row.target_id,
         action: row.action,
         templateType: after.templateType || 'GENERAL',
-        recipientEmail: after.recipientEmail || '',
+        recipientEmail: maskEmail(after.recipientEmail),
         senderEmail: after.senderEmail || OFFICIAL_SCHOOL_EMAIL,
         replyToEmail: after.replyToEmail || this.getReplyToEmail(),
-        subject: after.subject || '',
-        bodyPreview: after.bodyPreview || '',
         deliveryStatus,
         providerMessageId: after.providerMessageId || null,
-        providerResponse: after.providerResponse || null,
-        errorMessage: after.errorMessage || row.reason || null,
+        providerResponse: safeDiagnostic(after.providerResponse),
+        errorMessage: safeDiagnostic(after.errorMessage || row.reason),
         retryable: Boolean(after.retryable && after.retryPayload && !resolvedByRetry),
         // Activation / credential emails are never replayed (their links are single-use); they are re-issued.
         sensitive: Boolean(after.sensitiveCredential),
@@ -2753,12 +2750,11 @@ export class IamMailerService implements OnModuleInit, OnModuleDestroy {
     if (validFrom) clauses.push(Prisma.sql`created_at >= ${validFrom}`);
     if (validTo) clauses.push(Prisma.sql`created_at <= ${validTo}`);
     if (q) {
+      // A person is found by their whole address only, so the log cannot be used to look addresses up.
       const like = `%${q}%`;
       clauses.push(Prisma.sql`(
-        COALESCE(after_redacted->>'recipientEmail', '') ILIKE ${like}
-        OR COALESCE(after_redacted->>'subject', '') ILIKE ${like}
+        LOWER(after_redacted->>'recipientEmail') = ${q.toLowerCase()}
         OR COALESCE(after_redacted->>'templateType', '') ILIKE ${like}
-        OR COALESCE(target_id, '') ILIKE ${like}
         OR COALESCE(after_redacted->>'errorMessage', '') ILIKE ${like}
       )`);
     }
@@ -2822,25 +2818,22 @@ export class IamMailerService implements OnModuleInit, OnModuleDestroy {
           ? {
               kind: bounceMatch.kind,
               code: bounceMatch.code,
-              reason: bounceMatch.reason,
+              reason: safeDiagnostic(bounceMatch.reason) ?? '',
               detectedAt: bounceMatch.detectedAt,
             }
           : null;
       return {
         id: row.id,
-        targetId: row.target_id,
         action: row.action,
         templateType: after.templateType || 'GENERAL',
-        recipientEmail,
+        recipientEmail: maskEmail(recipientEmail),
         senderEmail: after.senderEmail || OFFICIAL_SCHOOL_EMAIL,
         replyToEmail: after.replyToEmail || this.getReplyToEmail(),
         fromName: after.fromName || OFFICIAL_SCHOOL_NAME,
-        subject: after.subject || '',
-        bodyPreview: after.bodyPreview || '',
         deliveryStatus,
         providerMessageId: after.providerMessageId || null,
-        providerResponse: after.providerResponse || null,
-        errorMessage: after.errorMessage || row.reason || null,
+        providerResponse: safeDiagnostic(after.providerResponse),
+        errorMessage: safeDiagnostic(after.errorMessage || row.reason),
         retryable: Boolean(after.retryable && after.retryPayload && !resolvedByRetry),
         sensitive: Boolean(after.sensitiveCredential),
         failureKind: kind,
@@ -2899,7 +2892,7 @@ export class IamMailerService implements OnModuleInit, OnModuleDestroy {
     return map;
   }
 
-  /** Safe detail view (never exposes passwords, SMTP secrets, or raw activation tokens). */
+  /** One delivery and its attempts: status and technical answers, never the message (see email-privacy.ts). */
   public async getEmailDeliveryById(auditId: string) {
     if (!this.prisma || !/^[0-9a-f-]{36}$/i.test(auditId)) return null;
     const row = await this.prisma.auditLog.findUnique({ where: { id: auditId } });
@@ -2916,19 +2909,16 @@ export class IamMailerService implements OnModuleInit, OnModuleDestroy {
     const isSensitive = Boolean(after.sensitiveCredential);
     return {
       id: row.id,
-      targetId: row.targetId,
       action: row.action,
       templateType: after.templateType || 'GENERAL',
-      recipientEmail: after.recipientEmail || '',
+      recipientEmail: maskEmail(after.recipientEmail),
       senderEmail: after.senderEmail || OFFICIAL_SCHOOL_EMAIL,
       replyToEmail: after.replyToEmail || this.getReplyToEmail(),
       fromName: after.fromName || OFFICIAL_SCHOOL_NAME,
-      subject: after.subject || '',
-      bodyPreview: isSensitive ? '[REDACTED — Credential/activation email content withheld]' : (after.bodyPreview || ''),
       deliveryStatus: after.deliveryStatus || (row.action.includes('SENT') ? 'SENT' : 'SEND_FAILED'),
       providerMessageId: after.providerMessageId || null,
-      providerResponse: after.providerResponse || null,
-      errorMessage: after.errorMessage || row.reason || null,
+      providerResponse: safeDiagnostic(after.providerResponse),
+      errorMessage: safeDiagnostic(after.errorMessage || row.reason),
       failureKind: after.failureKind || null,
       sensitive: isSensitive,
       retryable: Boolean(after.retryable && after.retryPayload && !isSensitive),
@@ -2940,8 +2930,8 @@ export class IamMailerService implements OnModuleInit, OnModuleDestroy {
           id: t.id,
           action: t.action,
           deliveryStatus: ta.deliveryStatus || null,
-          errorMessage: ta.errorMessage || t.reason || null,
-          providerResponse: ta.providerResponse || null,
+          errorMessage: safeDiagnostic(ta.errorMessage || t.reason),
+          providerResponse: safeDiagnostic(ta.providerResponse),
           providerMessageId: ta.providerMessageId || null,
           retryAttempt: Number(ta.retryAttempt ?? 0),
           createdAt: t.createdAt,
@@ -2981,8 +2971,9 @@ export class IamMailerService implements OnModuleInit, OnModuleDestroy {
       },
       heartbeat: (hbRow?.valueJson as Record<string, unknown> | null) ?? null,
       recentBounces: [...bounceMap.entries()].slice(0, 10).map(([email, b]) => ({
-        recipientEmail: email,
         ...b,
+        recipientEmail: maskEmail(email),
+        reason: safeDiagnostic(b.reason) ?? '',
       })),
     };
   }
@@ -3027,8 +3018,8 @@ export class IamMailerService implements OnModuleInit, OnModuleDestroy {
           attempts: r.attempts,
           availableAt: r.availableAt,
           createdAt: r.createdAt,
-          lastError: reasonMap.get(r.id) || null,
-          recipientPreview: p.recipientEmail || p.applicantEmail || p.parentEmail || null,
+          lastError: safeDiagnostic(reasonMap.get(r.id)),
+          recipientPreview: maskEmail(p.recipientEmail || p.applicantEmail || p.parentEmail) || null,
         };
       }),
       total,

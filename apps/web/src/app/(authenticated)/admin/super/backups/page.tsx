@@ -72,13 +72,9 @@ export default function DatabaseBackupsPage() {
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
-            <Database className="w-4 h-4" />
-            <span>Database backup</span>
-          </div>
-          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Database Backup &amp; Disaster Recovery</h1>
+          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Database backups</h1>
           <p className="text-xs text-slate-500 mt-1">
-            Encrypted copies of all school records in the database. Uploaded files are stored separately and are not part of a snapshot.
+            Uploaded files are not included in snapshots.
           </p>
         </div>
         <button
@@ -90,7 +86,7 @@ export default function DatabaseBackupsPage() {
           className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-600 shadow-sm transition-colors disabled:opacity-50"
         >
           {running || starting === 'new' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
-          <span>{running ? 'Snapshot in progress' : 'Trigger Encrypted Snapshot'}</span>
+          <span>{running ? 'Snapshot in progress' : 'Create snapshot'}</span>
         </button>
       </div>
 
@@ -115,9 +111,7 @@ export default function DatabaseBackupsPage() {
             <HardDrive className="w-4 h-4 text-stitch-gold-700" />
             <span>Snapshot history</span>
           </h3>
-          <p className="text-xs text-slate-500 mt-0.5">
-            The latest 50. Files stay on the server; keep a copy somewhere else as well, in case the server itself is lost.
-          </p>
+          <p className="text-xs text-slate-500 mt-0.5">Latest 50. Keep a copy off the server too.</p>
         </div>
 
         <div className="overflow-x-auto">
@@ -245,7 +239,7 @@ function LastCheck({ backup: b }: { backup: BackupEntry }) {
   if (b.status !== 'Completed') return <span className="text-slate-400">—</span>;
   if (!b.check) {
     return b.integrityVerifiedAt ? (
-      <span className="text-slate-600">Read back and checked when it was made. Restoring has not been tested.</span>
+      <span className="text-slate-600">Checked when made. Restore not tested.</span>
     ) : (
       <span className="text-slate-500">Not checked</span>
     );

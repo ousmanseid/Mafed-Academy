@@ -85,7 +85,7 @@ export const SuperAdminAuditLogViewer: React.FC<AuditLogViewerProps> = ({
         <div>
           <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 text-stitch-gold-700" />
-            Immutable Forensic Audit Trail
+            Activity history
           </h3>
           <p className="text-xs text-slate-500 mt-0.5">
             Cryptographically sealed event logs with non-repudiation SHA-256 hash linkage

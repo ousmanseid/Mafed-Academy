@@ -205,7 +205,7 @@ describe('Teacher gradebook page', () => {
     await flush();
     expect(input('Test for Abebe Kebede').disabled).toBe(true);
     expect(button(/Save draft|All marks saved/)).toBeUndefined();
-    expect(container.textContent).toContain('view only');
+    expect(container.textContent).toContain('You can view the marks only');
   });
 
   it('tells the teacher clearly when an examination is still in Draft status', async () => {
@@ -221,6 +221,6 @@ describe('Teacher gradebook page', () => {
     await act(async () => root.render(<TeacherGradebookPage />));
     await flush();
     expect(container.textContent).toContain('Semester 1 Final Examination');
-    expect(container.textContent).toContain('still in Draft status');
+    expect(container.textContent).toContain('is not open yet');
   });
 });

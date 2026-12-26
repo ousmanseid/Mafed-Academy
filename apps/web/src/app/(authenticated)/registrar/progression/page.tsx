@@ -1,10 +1,10 @@
 'use client';
 
+import { readable } from '@/lib/display-text';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { showThenRefresh } from '@/lib/client-cache';
-import { useProgressiveRows } from '@/lib/use-progressive-rows';
+import { usePagedRows } from '@/lib/use-paged-rows';
 import Link from 'next/link';
-import { ActorCode } from '@mafed/shared';
 import {
   AlertCircle,
   AlertTriangle,
@@ -14,20 +14,18 @@ import {
   ClipboardCheck,
   Clock,
   Eye,
-  GraduationCap,
   Loader2,
   RefreshCw,
   RotateCcw,
   Search,
-  ShieldCheck,
   X,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { toast } from '@/lib/toast';
+import { DecisionBadge, approvalLabel, type ResultOutcome } from '@/components/academics/outcome-badge';
 import { BulkProgressionDialog } from '@/components/registrar/bulk-progression-dialog';
 
 type ProgressionTab = 'ELIGIBLE' | 'FAILED' | 'PENDING';
@@ -55,12 +53,9 @@ interface CalculationSubjectRow {
   name: string;
   semester1: number | null;
   semester2: number | null;
-  annualAverage: number | null;
+  effectiveAnnualAverage: number | null;
   passed: boolean | null;
   isMath: boolean;
-  isEnglish: boolean;
-  requiredForS1: boolean;
-  requiredForS2: boolean;
 }
 
 interface ProgressionDecisionRow {
@@ -70,6 +65,8 @@ interface ProgressionDecisionRow {
   studentCode: string;
   studentName: string;
   lifecycleStatus: string;
+  /** Transfer, Withdrawal or Graduation waiting for the Director. */
+  awaitingApproval: string | null;
   enrollmentStatus: string;
   admissionSemester: number;
   streamId: string | null;
@@ -85,8 +82,6 @@ interface ProgressionDecisionRow {
   progressionStatus: string;
   mathAnnualAverage: number | null;
   mathPassed: boolean | null;
-  englishAnnualAverage: number | null;
-  englishPassed: boolean | null;
   overallAnnualAverage: number | null;
   overallPassed: boolean | null;
   passingThresholdUsed: number;
@@ -146,18 +141,6 @@ interface ProgressionWorkspaceData {
 function fmt(n: number | null | undefined): string {
   if (n === null || n === undefined) return '—';
   return Number.isInteger(n) ? `${n}%` : `${n.toFixed(2)}%`;
-}
-
-function statusBadgeCls(status: string, progressionStatus: string): string {
-  if (progressionStatus === 'Promoted' || progressionStatus === 'Graduated') {
-    return 'bg-indigo-100 text-indigo-950 border-indigo-300';
-  }
-  if (status === 'Passed') return 'bg-emerald-50 text-emerald-900 border-emerald-200';
-  if (status === 'SupplementaryPending' || status === 'SupplementaryEligible') {
-    return 'bg-amber-50 text-amber-900 border-amber-200';
-  }
-  if (status === 'Failed') return 'bg-rose-50 text-rose-900 border-rose-200';
-  return 'bg-slate-100 text-slate-700 border-slate-200';
 }
 
 export default function RegistrarProgressionPage() {
@@ -311,7 +294,7 @@ export default function RegistrarProgressionPage() {
       if (!res.ok) throw new Error(body?.error?.message || body?.message || 'Evaluation failed.');
       const d = body?.data;
       toast.success(
-        `Evaluated ${d?.evaluated ?? 0} students: ${d?.passed ?? 0} Passed, ${d?.failed ?? 0} Failed, ${d?.pending ?? 0} Pending.`,
+        `Evaluated ${d?.evaluated ?? 0} students: ${d?.passed ?? 0} promoted, ${d?.failed ?? 0} not promoted, ${d?.pending ?? 0} not decided.`,
       );
       await loadWorkspace();
     } catch (err) {
@@ -370,30 +353,21 @@ export default function RegistrarProgressionPage() {
     if (!promoteRow || busyAction) return;
     setBusyAction(`promote-${promoteRow.id}`);
     try {
-      const isGraduating = promoteRow.gradeNumber >= 12;
       const res = await fetch(`/api/v1/registrar/progression/decisions/${promoteRow.id}/promote`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify(
-          isGraduating
-            ? { notes: actionNotes.trim() || undefined }
-            : {
-                targetAcademicYearId: targetYearId,
-                targetGradeId: workspace?.nextGrade?.id,
-                targetSectionId,
-                targetStreamId: workspace?.nextGrade?.requiresStream ? targetStreamId : undefined,
-                notes: actionNotes.trim() || undefined,
-              },
-        ),
+        body: JSON.stringify({
+          targetAcademicYearId: targetYearId,
+          targetGradeId: workspace?.nextGrade?.id,
+          targetSectionId,
+          targetStreamId: workspace?.nextGrade?.requiresStream ? targetStreamId : undefined,
+          notes: actionNotes.trim() || undefined,
+        }),
       });
       const body = await res.json().catch(() => null);
       if (!res.ok) throw new Error(body?.error?.message || body?.message || 'Promotion failed.');
-      toast.success(
-        isGraduating
-          ? `${promoteRow.studentName} marked as Graduated.`
-          : `${promoteRow.studentName} promoted and enrolled for next academic year.`,
-      );
+      toast.success(`${promoteRow.studentName} promoted and enrolled for next academic year.`);
       setPromoteRow(null);
       await loadWorkspace();
     } catch (err) {
@@ -512,8 +486,8 @@ export default function RegistrarProgressionPage() {
       const outcome = body?.data?.decision?.decisionOutcome;
       toast.success(
         outcome === 'Pass'
-          ? `${row.studentName} now meets annual promotion criteria after supplementary evaluation.`
-          : `${row.studentName} remains Failed after supplementary evaluation and is eligible to repeat.`,
+          ? `${row.studentName} now meets the promotion rule after supplementary evaluation.`
+          : `${row.studentName} is still not promoted after supplementary evaluation and is eligible to repeat.`,
       );
       await loadWorkspace();
     } catch (err) {
@@ -524,20 +498,20 @@ export default function RegistrarProgressionPage() {
   };
 
   const summary = workspace?.summary ?? { eligibleCount: 0, failedCount: 0, pendingCount: 0, totalCount: 0 };
-  const suppPolicy = workspace?.policy?.supplementaryPolicy;
   const rowsToShow =
     tab === 'ELIGIBLE'
       ? workspace?.eligibleForPromotion ?? []
       : tab === 'FAILED'
         ? workspace?.failedNotEligible ?? []
         : workspace?.pendingResults ?? [];
-  const drawnRows = useProgressiveRows(rowsToShow);
+  const { shown: drawnRows, pager } = usePagedRows(rowsToShow, [tab, academicYearId, gradeId, sectionId, debouncedSearch].join('|'));
 
   // Bulk confirmation: students whose promotion (or repeating) can be confirmed right now.
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkStudents, setBulkStudents] = useState<ProgressionDecisionRow[] | null>(null);
   const canSelect = (r: ProgressionDecisionRow) =>
     !r.progressionEnrollmentId &&
+    !r.awaitingApproval &&
     (tab === 'ELIGIBLE' ? r.status === 'Passed' : tab === 'FAILED' ? r.status === 'Failed' : false);
   const selectable = rowsToShow.filter(canSelect);
   const chosen = selectable.filter((r) => selected.has(r.id));
@@ -550,16 +524,9 @@ export default function RegistrarProgressionPage() {
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-stitch-border shadow-xs">
         <div className="min-w-0">
-          <div className="flex items-center gap-2 text-[11px] font-bold text-[#0B1843] uppercase tracking-wider mb-1">
-            <GraduationCap className="w-4 h-4 text-[#0B1843] shrink-0" />
-            <span>Annual Academic Progression &amp; Enrollment Registry</span>
-          </div>
-          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
+          <h1 title="A student is promoted when the Mathematics annual average and the overall annual average are both above 50, with the results of both semesters. Missing marks are never counted as zero." className="text-2xl font-extrabold text-slate-900 font-heading">
             Student Promotion and Re-registration
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Promote eligible students to the next grade, manage authorized supplementary examinations, and register repeating students for the next academic year while preserving complete history.
-          </p>
         </div>
 
         <div className="flex flex-wrap md:flex-nowrap items-center gap-2 shrink-0">
@@ -594,43 +561,12 @@ export default function RegistrarProgressionPage() {
         </div>
       </div>
 
-      <PrivilegeBanner
-        actorCode={ActorCode.ACT_04}
-        customNotice="MAFED Grades 9–12 Pass Rule: A student passes only after both Semester 1 and Semester 2 official results are published and the English average, the Mathematics average and the overall average are each at least 50%. Missing marks are never treated as zero."
-      />
-
-      {/* Supplementary Governance Banner */}
-      {workspace && (
-        <div
-          className={`p-4 rounded-xl border text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
-            suppPolicy?.configured
-              ? 'bg-emerald-50/70 border-emerald-200 text-emerald-950'
-              : 'bg-amber-50/70 border-amber-200 text-amber-950'
-          }`}
-        >
-          <div className="flex items-start gap-2">
-            {suppPolicy?.configured ? (
-              <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
-            ) : (
-              <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-            )}
-            <div>
-              <span className="font-bold block">
-                {suppPolicy?.configured
-                  ? `Approved Supplementary Examination Policy Active (Pass Mark: ${suppPolicy.passingMark}% · Max Attempts: ${suppPolicy.maxAttempts} · Max Subjects: ${suppPolicy.maxFailedSubjectsAllowed})`
-                  : 'Supplementary Final Decision Policy Not Yet Authorized by Director'}
-              </span>
-              <span className="text-[11px] opacity-90">
-                {suppPolicy?.configured
-                  ? `Calculation rule: ${suppPolicy.scoreCalculationRule}${suppPolicy.notes ? ` · ${suppPolicy.notes}` : ''}`
-                  : 'Authorized supplementary eligibility and scores can be recorded, but final supplementary pass/fail recalculation requires institutional policy authorization under Director → Academic Policies.'}
-              </span>
-            </div>
-          </div>
-          <Link href="/director/curriculum" className="text-[11px] font-bold underline shrink-0">
-            Policy Settings
-          </Link>
-        </div>
+      {/* The promotion rules are set by the Director; the Registrar only applies them. */}
+      {workspace && !workspace.policy?.supplementaryPolicy?.configured && (
+        <p className="p-3 rounded-xl border border-amber-200 bg-amber-50 text-xs text-amber-950 flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+          Students with a supplementary examination cannot be decided yet: the Director has not approved a rule for it.
+        </p>
       )}
 
       {/* Filters */}
@@ -773,7 +709,7 @@ export default function RegistrarProgressionPage() {
           <span className="flex items-center gap-3">
             <span role="status" className="text-slate-600">{chosen.length} selected</span>
             <Button size="sm" disabled={chosen.length === 0} onClick={() => setBulkStudents(chosen)} className="bg-[#0B1843] text-white text-xs font-bold">
-              {tab === 'FAILED' ? 'Repeat this grade' : sourceGrade && sourceGrade.gradeNumber >= 12 ? 'Confirm graduation' : 'Confirm promotion'}
+              {tab === 'FAILED' ? 'Repeat this grade' : sourceGrade && sourceGrade.gradeNumber >= 12 ? 'Send for graduation approval' : 'Confirm promotion'}
             </Button>
           </span>
         </div>
@@ -835,22 +771,21 @@ export default function RegistrarProgressionPage() {
             )}
           </div>
         ) : (
-          <table className="w-full text-left border-collapse min-w-[920px] text-xs">
+          <table className="register-table">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold uppercase text-slate-500 tracking-wider">
-                {selectable.length > 0 && <th className="py-3 pl-4 w-8"><span className="sr-only">Select</span></th>}
-                <th className="py-3 px-4">Student</th>
-                <th className="py-3 px-3">Grade / Section</th>
-                <th className="py-3 px-3 text-center">English average</th>
-                <th className="py-3 px-3 text-center">Mathematics average</th>
-                <th className="py-3 px-3 text-center">Overall average</th>
-                <th className="py-3 px-3">
+                {selectable.length > 0 && <th className="w-8"><span className="sr-only">Select</span></th>}
+                <th>Student</th>
+                <th>Grade / Section</th>
+                <th className="mid">Mathematics annual average</th>
+                <th className="mid">Overall annual average</th>
+                <th>
                   {tab === 'FAILED' ? 'Failed Subjects & Supp. Status' : tab === 'PENDING' ? 'Blocking Reasons' : 'Decision & Placement'}
                 </th>
-                <th className="py-3 px-4 text-right">Actions</th>
+                <th className="num">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody>
               {drawnRows.map((row) => {
                 const isAlreadyProgressed = Boolean(row.progressionEnrollmentId) || ['Promoted', 'Repeating', 'Graduated'].includes(row.progressionStatus);
                 const hasAuthorizedSupp = row.supplementaryExams.some((s) => ['Authorized', 'Scheduled'].includes(s.status));
@@ -859,7 +794,7 @@ export default function RegistrarProgressionPage() {
                 return (
                   <tr key={row.id} className="hover:bg-slate-50/70 align-top">
                     {selectable.length > 0 && (
-                      <td className="py-3 pl-4">
+                      <td>
                         {canSelect(row) && (
                           <input
                             type="checkbox"
@@ -877,36 +812,30 @@ export default function RegistrarProgressionPage() {
                         )}
                       </td>
                     )}
-                    <td className="py-3 px-4">
+                    <td>
                       <div className="font-bold text-slate-900">{row.studentName}</div>
                       <div className="text-[11px] font-mono text-slate-500">{row.studentCode}</div>
                     </td>
-                    <td className="py-3 px-3">
+                    <td>
                       <div className="font-semibold text-slate-800">{row.gradeName}</div>
                       <div className="text-[11px] text-slate-500">
-                        {row.sectionName || 'Unassigned'} · {row.enrollmentStatus}
+                        {row.sectionName || 'Unassigned'} · {readable(row.enrollmentStatus)}
                       </div>
                     </td>
-                    <td className="py-3 px-3 text-center font-mono font-bold">
-                      <span className={row.englishPassed === false ? 'text-rose-700' : row.englishPassed === true ? 'text-emerald-700' : 'text-slate-400'}>
-                        {fmt(row.englishAnnualAverage)}
-                      </span>
-                    </td>
-                    <td className="py-3 px-3 text-center font-mono font-bold">
+                    <td className="mid font-bold">
                       <span className={row.mathPassed === false ? 'text-rose-700' : row.mathPassed === true ? 'text-emerald-700' : 'text-slate-400'}>
                         {fmt(row.mathAnnualAverage)}
                       </span>
                     </td>
-                    <td className="py-3 px-3 text-center font-mono font-bold">
+                    <td className="mid font-bold">
                       <span className={row.overallPassed === false ? 'text-rose-700' : row.overallPassed === true ? 'text-emerald-700' : 'text-slate-400'}>
                         {fmt(row.overallAnnualAverage)}
                       </span>
                     </td>
-                    <td className="py-3 px-3 space-y-1.5">
+                    <td className="space-y-1.5">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${statusBadgeCls(row.status, row.progressionStatus)}`}>
-                          {row.progressionStatus !== 'None' ? row.progressionStatus : row.status}
-                        </span>
+                        <DecisionBadge outcome={row.decisionOutcome as ResultOutcome} progression={row.progressionStatus} />
+                        <span className="text-[11px] text-slate-600">{approvalLabel(row.progressionStatus, row.status)}</span>
                         {row.supplementaryApplied && (
                           <span className="px-2 py-0.5 rounded-full border bg-blue-50 text-blue-900 border-blue-200 text-[10px] font-bold">
                             After Supplementary
@@ -941,7 +870,7 @@ export default function RegistrarProgressionPage() {
                               className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded px-2 py-1 text-[10px]"
                             >
                               <span>
-                                <strong>{sx.subjectName}</strong> (Att. {sx.attemptNo}) · {sx.status}
+                                <strong>{sx.subjectName}</strong> (attempt {sx.attemptNo}) · {readable(sx.status)}
                                 {sx.supplementaryScore !== null ? ` · Score ${sx.supplementaryScore}/${sx.maxMarks}` : ''}
                               </span>
                               {['Authorized', 'Scheduled'].includes(sx.status) && !isAlreadyProgressed && (
@@ -970,7 +899,7 @@ export default function RegistrarProgressionPage() {
                         </ul>
                       )}
                     </td>
-                    <td className="py-3 px-4 text-right space-y-1.5 whitespace-nowrap">
+                    <td className="num space-y-1.5 whitespace-nowrap">
                       <div className="flex flex-wrap justify-end gap-1.5">
                         <Button
                           size="sm"
@@ -982,14 +911,15 @@ export default function RegistrarProgressionPage() {
                           Results
                         </Button>
 
-                        {tab === 'ELIGIBLE' && !isAlreadyProgressed && (
+                        {row.awaitingApproval && <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-bold text-amber-900">{row.awaitingApproval} with the Director</span>}
+                        {tab === 'ELIGIBLE' && !isAlreadyProgressed && !row.awaitingApproval && (
                           <Button
                             size="sm"
-                            onClick={() => openPromoteModal(row)}
+                            onClick={() => (row.gradeNumber >= 12 ? setBulkStudents([row]) : openPromoteModal(row))}
                             className="bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] h-7 px-2.5 font-bold"
                           >
                             <ArrowUpRight className="w-3 h-3 mr-1" />
-                            {row.gradeNumber >= 12 ? 'Confirm Graduation' : 'Confirm Promotion'}
+                            {row.gradeNumber >= 12 ? 'Send for graduation' : 'Confirm Promotion'}
                           </Button>
                         )}
 
@@ -1043,6 +973,7 @@ export default function RegistrarProgressionPage() {
           </table>
         )}
       </Card>
+      {pager}
 
       {/* Annual Results Inspection Modal */}
       {detailRow && (
@@ -1064,40 +995,40 @@ export default function RegistrarProgressionPage() {
 
             <div className="grid grid-cols-2 gap-3 text-xs">
               <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
-                <span className="text-slate-500 block">Math Annual Avg (min {detailRow.passingThresholdUsed}%)</span>
+                <span className="text-slate-500 block">Mathematics annual average (above 50)</span>
                 <strong className="font-mono text-sm text-slate-900">{fmt(detailRow.mathAnnualAverage)}</strong>
               </div>
               <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
-                <span className="text-slate-500 block">Overall Annual Avg (min {detailRow.passingThresholdUsed}%)</span>
+                <span className="text-slate-500 block">Overall annual average (above 50)</span>
                 <strong className="font-mono text-sm text-slate-900">{fmt(detailRow.overallAnnualAverage)}</strong>
               </div>
             </div>
 
-            <table className="w-full text-left text-xs border-collapse border border-slate-200">
+            <table className="register-table">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold uppercase text-slate-500">
-                  <th className="py-2 px-3">Subject</th>
-                  <th className="py-2 px-3 text-center">Sem 1 (%)</th>
-                  <th className="py-2 px-3 text-center">Sem 2 (%)</th>
-                  <th className="py-2 px-3 text-center">Annual Avg (%)</th>
-                  <th className="py-2 px-3 text-center">Status</th>
+                  <th>Subject</th>
+                  <th className="mid">Sem 1 (%)</th>
+                  <th className="mid">Sem 2 (%)</th>
+                  <th className="mid">Annual Avg (%)</th>
+                  <th className="mid">Status</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
-                {!detailSubjects && <tr><td colSpan={9} className="p-4 text-center text-slate-500">Loading subject results…</td></tr>}
+              <tbody>
+                {!detailSubjects && <tr><td colSpan={9} className="mid text-slate-500">Loading subject results…</td></tr>}
                 {(detailSubjects ?? []).map((c) => (
                   <tr key={c.subjectId}>
-                    <td className="py-2 px-3 font-semibold text-slate-900">
+                    <td className="font-semibold text-slate-900">
                       {c.name} <span className="text-[10px] font-mono text-slate-500">({c.code})</span>
                     </td>
-                    <td className="py-2 px-3 text-center font-mono">{c.semester1 !== null ? `${c.semester1}` : '—'}</td>
-                    <td className="py-2 px-3 text-center font-mono">{c.semester2 !== null ? `${c.semester2}` : '—'}</td>
-                    <td className="py-2 px-3 text-center font-mono font-bold">{c.annualAverage !== null ? `${c.annualAverage}` : '—'}</td>
-                    <td className="py-2 px-3 text-center">
+                    <td className="mid">{c.semester1 !== null ? `${c.semester1}` : '—'}</td>
+                    <td className="mid">{c.semester2 !== null ? `${c.semester2}` : '—'}</td>
+                    <td className="mid font-bold">{c.effectiveAnnualAverage ?? '—'}</td>
+                    <td className="mid">
                       {c.passed === true ? (
                         <span className="text-emerald-700 font-bold">Pass</span>
                       ) : c.passed === false ? (
-                        <span className="text-rose-700 font-bold">Below {detailRow.passingThresholdUsed}%</span>
+                        <span className="text-rose-700 font-bold">Not passed</span>
                       ) : (
                         <span className="text-slate-400">Incomplete</span>
                       )}
@@ -1120,18 +1051,14 @@ export default function RegistrarProgressionPage() {
           <Card className="max-w-lg w-full bg-white p-6 rounded-2xl shadow-2xl border border-stitch-border space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="text-base font-extrabold text-slate-900">
-                {promoteRow.gradeNumber >= 12 ? 'Confirm Graduation' : 'Confirm Student Promotion'} — {promoteRow.studentName}
+                Confirm Student Promotion — {promoteRow.studentName}
               </h3>
               <button type="button" onClick={() => setPromoteRow(null)} className="text-slate-400 hover:text-slate-700">
                 <X className="w-4 h-4" />
               </button>
             </div>
             <form onSubmit={submitPromotion} className="space-y-3 text-xs">
-              {promoteRow.gradeNumber >= 12 ? (
-                <p className="text-slate-600">
-                  Confirm that <strong>{promoteRow.studentName}</strong> ({promoteRow.studentCode}) has satisfied all Grade 12 requirements and completed secondary studies cleanly while preserving permanent student records.
-                </p>
-              ) : (workspace?.targetAcademicYears?.length ?? 0) === 0 ? (
+              {(workspace?.targetAcademicYears?.length ?? 0) === 0 ? (
                 <p className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 font-semibold">
                   No open future academic year is available yet for next-grade enrollment. Configure an active or upcoming target academic year first.
                 </p>
@@ -1139,7 +1066,7 @@ export default function RegistrarProgressionPage() {
                 <>
                   <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-950">
                     Promoting from <strong>{promoteRow.gradeName} ({promoteRow.academicYearName})</strong> into{' '}
-                    <strong>{workspace?.nextGrade?.name || 'Next Grade'}</strong>. Student ID <strong>{promoteRow.studentCode}</strong> and Grade history remain intact.
+                    <strong>{workspace?.nextGrade?.name || 'Next Grade'}</strong>. Student ID <strong>{promoteRow.studentCode}</strong> and grade history are kept.
                   </div>
                   <div>
                     <label className="block font-bold text-slate-700 mb-1">Next Academic Year</label>
@@ -1158,7 +1085,7 @@ export default function RegistrarProgressionPage() {
                     >
                       {(workspace?.targetAcademicYears ?? []).map((y) => (
                         <option key={y.id} value={y.id}>
-                          {y.name || y.code} ({y.status})
+                          {y.name || y.code} ({readable(y.status)})
                         </option>
                       ))}
                     </select>
@@ -1222,7 +1149,7 @@ export default function RegistrarProgressionPage() {
                   type="submit"
                   disabled={
                     Boolean(busyAction) ||
-                    (promoteRow.gradeNumber < 12 && (!targetYearId || !targetSectionId))
+                    !targetYearId || !targetSectionId
                   }
                   className="bg-emerald-700 hover:bg-emerald-800 text-white font-bold"
                 >
@@ -1274,7 +1201,7 @@ export default function RegistrarProgressionPage() {
                     >
                       {(workspace?.targetAcademicYears ?? []).map((y) => (
                         <option key={y.id} value={y.id}>
-                          {y.name || y.code} ({y.status})
+                          {y.name || y.code} ({readable(y.status)})
                         </option>
                       ))}
                     </select>

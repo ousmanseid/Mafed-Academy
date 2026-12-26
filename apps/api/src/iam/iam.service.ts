@@ -1,3 +1,4 @@
+import { redactAuditSnapshot, redactAuditText } from './email-privacy.js';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
 import { Prisma } from '@prisma/client';
@@ -1019,7 +1020,13 @@ export class IamService {
 
     return {
       actor: user,
-      auditEntries,
+      auditEntries: auditEntries.map((e) => ({
+        ...e,
+        targetId: redactAuditText(e.targetEntity, e.targetId),
+        reason: redactAuditText(e.targetEntity, e.reason),
+        beforeRedacted: redactAuditSnapshot(e.targetEntity, e.beforeRedacted),
+        afterRedacted: redactAuditSnapshot(e.targetEntity, e.afterRedacted),
+      })),
       loginAttempts,
     };
   }

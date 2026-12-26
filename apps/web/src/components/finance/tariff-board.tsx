@@ -393,9 +393,6 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
         </div>
       </Card>
 
-      <p className="text-[11px] text-slate-500" data-testid="tariff-policy-note">
-        One fee per category and grade. Changes to a published tariff go to the School Director as a revision; issued invoices keep their amounts.
-      </p>
 
       {mode === 'finance' && <FeeIntegrityCard onResolved={load} />}
 
@@ -426,7 +423,7 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
         <Card className="p-5 border-slate-200 bg-white">
           <h2 className="text-sm font-bold text-slate-900 mb-1">New tariff (draft) for {year?.name}</h2>
           <p className="text-xs text-slate-500 mb-3" data-testid="tariff-scope-note">
-            A tariff holds all of the year&apos;s fees. Start from the published fees so none is dropped.
+            Start from the published fees so none is dropped.
           </p>
           <form onSubmit={propose} className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
             <label className="flex flex-col gap-1">
@@ -912,7 +909,7 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
                     ) : (
                       <tr key={i.id}>
                         <td className="py-2 px-3 font-semibold text-slate-800">
-                          {i.category}
+                          {readable(i.category)}
                           {i.description ? `: ${i.description}` : ''}
                           {i.admissionOnly && (
                             <span className="ml-2 text-[10px] font-normal text-slate-400">new applicants only</span>

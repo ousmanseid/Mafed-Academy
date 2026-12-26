@@ -72,14 +72,11 @@ export default function TeacherGradeProbationPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
           <Link href="/teacher/grade" className="text-xs font-bold text-[#0B1843] hover:underline inline-flex items-center gap-1 mb-2">
-            <ArrowLeft className="w-3.5 h-3.5" /> Grade Cohort Overview
+            <ArrowLeft className="w-3.5 h-3.5" /> Grade Overview
           </Link>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900">
             Academic Probation &amp; At-Risk Plans
           </h1>
-          <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Monitor students with failing averages or excessive absences and manage structured academic interventions.
-          </p>
         </div>
 
         <Button
@@ -117,9 +114,7 @@ export default function TeacherGradeProbationPage() {
             </div>
             <div>
               <span className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Semester Average</span>
-              <p className="h-10 flex items-center px-3 rounded-lg border border-dashed border-slate-200 text-xs text-slate-500 bg-slate-50">
-                Calculated automatically from the student&apos;s published results
-              </p>
+                <p className="text-xs text-slate-500">From published results</p>
             </div>
             <div className="md:col-span-2">
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Trigger Reason</label>
@@ -162,11 +157,11 @@ export default function TeacherGradeProbationPage() {
       {loading && probation.cases.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
           <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
-          <span>Loading academic probation docket...</span>
+          <span>Loading...</span>
         </Card>
       ) : probation.cases.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500">
-          No students are currently on academic probation in this grade.
+          No students on probation.
         </Card>
       ) : (
         <div className="space-y-4">

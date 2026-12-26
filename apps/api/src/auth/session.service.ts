@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { normalizeIp } from '../config/client-ip.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { CookieOptions } from 'express';
+import { Prisma } from '@prisma/client';
 import { ActorCode, Errors } from '@mafed/shared';
 import { PrismaService } from '../database/prisma.service.js';
 import { isDateOnlyRangeActive } from '../common/date-only.js';
@@ -61,6 +62,9 @@ const SESSION_APPOINTMENT_SELECT = {
   status: true,
 } as const;
 
+/** Changes whenever the permissions of any role are edited (roles are saved by replacing their permission rows). */
+const PERMISSION_VERSION_SQL = Prisma.sql`(SELECT count(*)::text || '/' || COALESCE(max(rpv.granted_at)::text, '') FROM role_permission rpv)`;
+
 const ROLE_DASHBOARD_MAP: Record<string, string> = {
   [ActorCode.ACT_01]: '/admin/super',
   [ActorCode.ACT_02]: '/admin',
@@ -105,13 +109,20 @@ export class SessionService {
    * on every request.
    */
   private readonly resolvedCacheTtlMs = 30_000;
+  /**
+   * A session resolved together with its access version (`permsFp`) is reused for longer: every request still reads
+   * the live session, account, roles, appointments and permission version, and any difference resolves it again.
+   * With only the 30 seconds above, everyone who read a page for half a minute paid a full resolution, and lost the
+   * parallel confirmation, on the next click.
+   */
+  private readonly verifiedCacheTtlMs = 15 * 60_000;
   /** lastActivityAt is persisted at most once per interval (idle timeout granularity: 30 min). */
   private readonly activityTouchIntervalMs = 60_000;
   private readonly resolvedCache = new Map<
     string,
-    { session: SmisSession; cachedAt: number; roleFingerprint: string }
+    { session: SmisSession; cachedAt: number; roleFingerprint: string; permsFp?: string }
   >();
-  private readonly inFlight = new Map<string, Promise<{ session: SmisSession; roleFingerprint: string }>>();
+  private readonly inFlight = new Map<string, Promise<{ session: SmisSession; roleFingerprint: string; permsFp?: string }>>();
   private readonly liveCheckInFlight = new Map<
     string,
     Promise<{
@@ -124,6 +135,7 @@ export class SessionService {
       status: string;
       mustChangePassword: boolean;
       roleFingerprint: string;
+      permsFp?: string;
       username?: string;
       name?: string;
       email?: string;
@@ -360,7 +372,7 @@ export class SessionService {
     const cached = this.resolvedCache.get(tokenHash);
     if (cached) {
       const expiresAtMs = cached.session.expiresAt?.getTime() ?? 0;
-      if (nowMs - cached.cachedAt <= this.resolvedCacheTtlMs && nowMs < expiresAtMs) {
+      if (nowMs - cached.cachedAt <= this.cacheTtlOf(cached) && nowMs < expiresAtMs) {
         // Cross-instance consistency: coalesced single-roundtrip SQL confirms live session
         // revocation, expiry, idle timeout, account status, and role/appointment fingerprints.
         const live = await this.readLiveSessionState(tokenHash);
@@ -392,7 +404,10 @@ export class SessionService {
           );
           throw Errors.unauthorized('Session expired due to inactivity (30 minutes).');
         }
-        if (live.roleFingerprint === cached.roleFingerprint) {
+        if (
+          live.roleFingerprint === cached.roleFingerprint &&
+          (cached.permsFp === undefined || live.permsFp === undefined || live.permsFp === cached.permsFp)
+        ) {
           if (
             live.sessionId &&
             live.lastActivityAt &&
@@ -435,10 +450,10 @@ export class SessionService {
     const resolution = this.resolveSessionFromDatabase(sessionToken, tokenHash);
     this.inFlight.set(tokenHash, resolution);
     try {
-      const { session, roleFingerprint } = await resolution;
+      const { session, roleFingerprint, permsFp } = await resolution;
       if (epochAtStart === this.invalidationEpoch) {
         this.pruneResolvedCache(nowMs);
-        this.resolvedCache.set(tokenHash, { session, roleFingerprint, cachedAt: Date.now() });
+        this.resolvedCache.set(tokenHash, { session, roleFingerprint, permsFp, cachedAt: Date.now() });
       }
       return { ...session };
     } finally {
@@ -464,17 +479,21 @@ export class SessionService {
     const cached = this.resolvedCache.get(this.hashToken(sessionToken));
     if (!cached || cached.session.accountStatus !== 'Active') return null;
     const nowMs = Date.now();
-    if (nowMs - cached.cachedAt > this.resolvedCacheTtlMs || nowMs >= (cached.session.expiresAt?.getTime() ?? 0)) return null;
+    if (nowMs - cached.cachedAt > this.cacheTtlOf(cached) || nowMs >= (cached.session.expiresAt?.getTime() ?? 0)) return null;
     const used = { ...cached.session };
     const confirmed = this.getSession(sessionToken);
     confirmed.catch(() => undefined); // reported when the interceptor awaits it
     return { used, confirmed };
   }
 
+  private cacheTtlOf(entry: { permsFp?: string }): number {
+    return entry.permsFp === undefined ? this.resolvedCacheTtlMs : this.verifiedCacheTtlMs;
+  }
+
   private pruneResolvedCache(nowMs: number): void {
     if (this.resolvedCache.size < 500) return;
     for (const [key, entry] of this.resolvedCache) {
-      if (nowMs - entry.cachedAt > this.resolvedCacheTtlMs) this.resolvedCache.delete(key);
+      if (nowMs - entry.cachedAt > this.cacheTtlOf(entry)) this.resolvedCache.delete(key);
     }
   }
 
@@ -506,6 +525,7 @@ export class SessionService {
     status: string;
     mustChangePassword: boolean;
     roleFingerprint: string;
+    permsFp?: string;
     username?: string;
     name?: string;
     email?: string;
@@ -546,6 +566,7 @@ export class SessionService {
               primary_email: string | null;
               roles_fp: string | null;
               apts_fp: string | null;
+              perms_fp?: string | null;
             }>
           >`SELECT s.id AS session_id, s.revoked_at, s.revoke_reason,
                    s.expires_at, s.created_at, s.last_activity_at,
@@ -555,7 +576,9 @@ export class SessionService {
                    (SELECT COALESCE(string_agg(ur.id::text, ',' ORDER BY ur.id::text), '')
                       FROM user_role ur
                      WHERE ur.user_id = u.id AND ur.revoked_at IS NULL) AS roles_fp,
-                   (SELECT COALESCE(string_agg(a.id::text, ',' ORDER BY a.id::text), '')
+                   ${PERMISSION_VERSION_SQL} AS perms_fp,
+                   (SELECT COALESCE(string_agg(concat_ws(':', a.id::text, a.appointment_type, COALESCE(a.department_id::text, ''),
+                             COALESCE(a.grade_id::text, ''), COALESCE(a.section_id::text, '')), ',' ORDER BY a.id::text), '')
                       FROM appointment a
                       JOIN employee e ON e.id = a.employee_id
                      WHERE e.person_id = u.person_id
@@ -584,6 +607,7 @@ export class SessionService {
           status: row.status,
           mustChangePassword: Boolean(row.must_change_password),
           roleFingerprint: `${row.roles_fp ?? ''}|${row.apts_fp ?? ''}`,
+          permsFp: row.perms_fp ?? undefined,
           username: row.username,
           name: fullName,
           email: row.email || row.primary_email || '',
@@ -630,7 +654,7 @@ export class SessionService {
 
   private accessFingerprintOf(
     userRoles: Array<{ id?: string }> | undefined,
-    appointments: Array<{ id?: string }> | undefined = [],
+    appointments: Array<Partial<ActiveAppointmentSummary>> | undefined = [],
   ): string {
     const rolesPart = (userRoles ?? [])
       .map((ur) => String(ur.id ?? ''))
@@ -638,8 +662,8 @@ export class SessionService {
       .sort()
       .join(',');
     const aptsPart = (appointments ?? [])
-      .map((apt) => String(apt.id ?? ''))
-      .filter(Boolean)
+      .filter((apt) => apt.id)
+      .map((apt) => [apt.id, apt.appointmentType ?? '', apt.departmentId ?? '', apt.gradeId ?? '', apt.sectionId ?? ''].join(':'))
       .sort()
       .join(',');
     return `${rolesPart}|${aptsPart}`;
@@ -648,7 +672,7 @@ export class SessionService {
   private async resolveSessionFromDatabase(
     sessionToken: string,
     tokenHash: string,
-  ): Promise<{ session: SmisSession; roleFingerprint: string }> {
+  ): Promise<{ session: SmisSession; roleFingerprint: string; permsFp?: string }> {
     // Full resolution runs on the first request after the short resolved-session cache lapses, so it
     // is on the critical path of most navigations. Prisma resolves a nested include one relation level
     // at a time (session -> user -> person -> user_role -> role -> role_permission -> permission, then
@@ -919,7 +943,7 @@ export class SessionService {
   private async resolveSessionFromRawSql(
     sessionToken: string,
     tokenHash: string,
-  ): Promise<{ session: SmisSession; roleFingerprint: string }> {
+  ): Promise<{ session: SmisSession; roleFingerprint: string; permsFp?: string }> {
     const rows = await this.withDbRetry(() =>
       this.prisma.$queryRaw<
         Array<{
@@ -949,12 +973,14 @@ export class SessionService {
           roles_json: Array<{ id: string; roleCode: string; roleName: string }>;
           permissions_json: Array<{ roleCode: string; permissionCode: string }>;
           appointments_json: ActiveAppointmentSummary[];
+          perms_fp?: string | null;
         }>
       >`SELECT s.id AS session_id, s.user_id, s.ip_address, s.user_agent,
                s.expires_at, s.last_activity_at, s.revoked_at, s.revoke_reason, s.created_at,
                u.person_id, u.username, u.email, u.phone, u.department,
                u.status AS account_status, u.must_change_password, u.mfa_enabled, u.last_login_at,
                p.first_name, p.middle_name, p.last_name, p.primary_phone, p.primary_email,
+               ${PERMISSION_VERSION_SQL} AS perms_fp,
                COALESCE((
                  SELECT json_agg(json_build_object(
                    'id', ur.id,
@@ -1140,6 +1166,7 @@ export class SessionService {
 
     return {
       session,
+      permsFp: row.perms_fp ?? undefined,
       roleFingerprint: this.accessFingerprintOf(
         activeRoles.map((r) => ({ id: r.id })),
         activeAppointments,

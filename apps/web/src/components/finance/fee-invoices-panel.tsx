@@ -448,7 +448,7 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
               <PaymentMethodPicker methods={online?.methods ?? []} value={method} onChange={setMethod} />
             </fieldset>
             <SecuredByChapa />
-            <p className="text-[11px] text-slate-500">Chapa opens in a new tab. This page stays open and the invoice updates once Chapa confirms the payment.</p>
+            <p className="text-[11px] text-slate-500">Chapa opens in a new tab.</p>
             {paying && (
               <div className="text-xs bg-sky-50 border border-sky-200 text-sky-900 rounded-lg p-2.5 flex gap-2" role="status" aria-live="polite">
                 <Loader2 className="w-4 h-4 shrink-0 animate-spin" />

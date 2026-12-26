@@ -28,12 +28,12 @@ describe('ACT-07: Accountant / Finance Officer Specification & Fiduciary Ledger'
 
     const labels = FINANCE_NAV_ITEMS.map((item) => item.label);
     expect(labels).toContain('Dashboard');
-    expect(labels).toContain('Fee Tariffs & Schedules');
+    expect(labels).toContain('Fee Tariffs');
     expect(labels).toContain('Student Invoices');
     expect(labels).toContain('Payment Verification');
     expect(labels).toContain('Official Receipts');
     expect(labels).toContain('Refunds & Adjustments');
-    expect(labels).toContain('Obligation Ledgers');
+    expect(labels).toContain('Student Balances');
     expect(labels).toContain('Financial Reports');
     expect(labels.some((l) => /keleme/i.test(l))).toBe(false);
     expect(KELEME_NAV_BY_ACTOR[ActorCode.ACT_07]?.href).toBe('/finance/keleme');

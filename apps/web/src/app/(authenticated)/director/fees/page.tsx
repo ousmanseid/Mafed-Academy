@@ -15,8 +15,7 @@ export default function DirectorFeeApprovalsPage() {
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 font-serif">Fee Tariff Approvals</h1>
         </div>
         <p className="text-sm text-slate-500 mt-1">
-          Review the fees Finance proposes for each academic year. Once approved, a tariff is the only source of
-          the amounts students and guardians are billed, and it cannot be changed.
+          Once approved, a tariff sets what students are billed and cannot be changed.
         </p>
       </div>
       <TariffBoard mode="director" />

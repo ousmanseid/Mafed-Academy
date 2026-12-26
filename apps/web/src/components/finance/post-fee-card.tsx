@@ -71,7 +71,7 @@ export function PostFeeCard({
     <Card className="p-5 border-slate-200 bg-white" data-testid="post-fee-card">
       <h2 className="text-sm font-bold text-slate-900">Post a fee for {yearName ?? 'this academic year'}</h2>
       <p className="text-xs text-slate-500 mt-1 mb-3">
-        Posting a fee the tariff already has (same category and grade) changes that fee; it is never added twice. Applies after the School Director approves.
+        An existing fee with the same category and grade is updated. Needs School Director approval.
       </p>
       {blockedReason && (
         <p role="note" className="mb-3 p-2.5 rounded-lg border border-amber-200 bg-amber-50 text-[11px] text-amber-800">

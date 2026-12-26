@@ -1,5 +1,6 @@
 'use client';
 
+import { PROVIDER_LABEL } from '@/components/finance/billing-client';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { Printer, ArrowLeft, RefreshCw, Shield } from 'lucide-react';
@@ -93,12 +94,9 @@ export default function OfficialReceiptsRegisterPage() {
               <ArrowLeft className="w-5 h-5" />
             </Link>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900 font-serif">
-              Official Receipts Register
+              Receipts
             </h1>
           </div>
-          <p className="text-sm text-slate-500 mt-1">
-            Official institutional payment receipts issued for verified admission and tuition payments
-          </p>
         </div>
 
         <div className="flex items-center gap-2">
@@ -123,12 +121,12 @@ export default function OfficialReceiptsRegisterPage() {
           <table className="w-full text-left text-xs text-slate-600">
             <thead className="bg-slate-50 text-slate-700 font-semibold uppercase tracking-wider text-[10px] border-b border-slate-200">
               <tr>
-                <th className="py-2.5 px-3">Receipt Serial</th>
+                <th className="py-2.5 px-3">Receipt number</th>
                 <th className="py-2.5 px-3">Issued To</th>
                 <th className="py-2.5 px-3">Amount (ETB)</th>
                 <th className="py-2.5 px-3">Channel &amp; Reference</th>
                 <th className="py-2.5 px-3">Issued Date</th>
-                <th className="py-2.5 px-3 text-right">Voucher</th>
+                <th className="py-2.5 px-3 text-right">Receipt</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -147,7 +145,7 @@ export default function OfficialReceiptsRegisterPage() {
                       ETB {Number(r.payment?.amount || 0).toLocaleString()}
                     </td>
                     <td className="py-3 px-3">
-                      <span className="font-medium text-slate-800 block">{r.payment?.provider || 'N/A'}</span>
+                      <span className="font-medium text-slate-800 block">{PROVIDER_LABEL[r.payment?.provider ?? ''] ?? r.payment?.provider ?? 'N/A'}</span>
                       <span className="text-[10px] font-mono text-slate-400">
                         {r.payment?.providerReference || 'N/A'}
                       </span>
@@ -161,7 +159,7 @@ export default function OfficialReceiptsRegisterPage() {
                         onClick={() => setSelectedReceipt(r)}
                         className="px-2.5 py-1 rounded border border-slate-200 text-xs font-bold text-[#0B1843] hover:bg-slate-50"
                       >
-                        View Voucher
+                        View
                       </button>
                     </td>
                   </tr>
@@ -185,7 +183,7 @@ export default function OfficialReceiptsRegisterPage() {
             </div>
             <div className="space-y-2 text-xs">
               <div className="flex justify-between">
-                <span className="text-slate-500">Receipt Serial:</span>
+                <span className="text-slate-500">Receipt number:</span>
                 <strong className="font-mono">{selectedReceipt.receiptNumber}</strong>
               </div>
               <div className="flex justify-between">
@@ -201,7 +199,7 @@ export default function OfficialReceiptsRegisterPage() {
               <div className="flex justify-between">
                 <span className="text-slate-500">Method / Ref:</span>
                 <span className="font-mono">
-                  {selectedReceipt.payment?.provider} · {selectedReceipt.payment?.providerReference}
+                  {PROVIDER_LABEL[selectedReceipt.payment?.provider ?? ''] ?? selectedReceipt.payment?.provider} · {selectedReceipt.payment?.providerReference}
                 </span>
               </div>
               <div className="flex justify-between">
@@ -222,7 +220,7 @@ export default function OfficialReceiptsRegisterPage() {
                   target="_blank"
                   className="text-[11px] font-bold text-[#0B1843] hover:underline"
                 >
-                  Open public receipt verification
+                  Verify receipt
                 </Link>
               </div>
             </div>

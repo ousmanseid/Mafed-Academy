@@ -1,5 +1,6 @@
 'use client';
 
+import { readable } from '@/lib/display-text';
 import { promptDialog } from '@/components/ui/confirm-dialog';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
@@ -19,11 +20,9 @@ import {
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
-import { ActorCode } from '@mafed/shared';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { getCachedSnapshot, invalidateClientCache, showThenRefresh, expireClientCache } from '@/lib/client-cache';
-import { useProgressiveRows } from '@/lib/use-progressive-rows';
+import { usePagedRows } from '@/lib/use-paged-rows';
 import { QrCodeSvg } from '@/components/registrar/qr-code-svg';
 import {
   AcademicYearDto,
@@ -76,7 +75,6 @@ interface IdCardRegistryItem {
 export default function RegistrarIdCardsPage() {
   const searchParams = useSearchParams();
   const [items, setItems] = useState<IdCardRegistryItem[]>([]);
-  const drawnItems = useProgressiveRows(items);
   const [stats, setStats] = useState({ totalEligible: 0, activeCards: 0, unissuedCards: 0, revokedCards: 0 });
   const [years, setYears] = useState<AcademicYearDto[]>([]);
   const [grades, setGrades] = useState<GradeDto[]>([]);
@@ -94,6 +92,7 @@ export default function RegistrarIdCardsPage() {
   const [sectionFilter, setSectionFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [cardStatusFilter, setCardStatusFilter] = useState('ALL');
+  const { shown: drawnItems, pager } = usePagedRows(items, [debouncedSearch, yearFilter, gradeFilter, sectionFilter, statusFilter, cardStatusFilter].join('|'));
 
   const [selectedId, setSelectedId] = useState<string>('');
   const [isLoading, setIsLoading] = useState(true);
@@ -280,16 +279,9 @@ export default function RegistrarIdCardsPage() {
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 print:hidden" data-print-hide>
         <div>
-          <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
-            <QrCode className="w-4 h-4" />
-            <span>Student ID cards</span>
-          </div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Student ID Cards Registry &amp; Issuance
+            Student ID cards
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Issue, reissue, revoke and print student ID cards with a QR code for verification
-          </p>
         </div>
 
         <div className="flex items-center gap-2">
@@ -308,10 +300,6 @@ export default function RegistrarIdCardsPage() {
       </div>
 
       <div className="print:hidden">
-        <PrivilegeBanner
-          actorCode={ActorCode.ACT_04}
-          customNotice="Registrar Authority: Issue, reissue, revoke, download, and verify digital Student ID cards backed by live enrollment records."
-        />
       </div>
 
       {feedbackNotice && (
@@ -352,7 +340,7 @@ export default function RegistrarIdCardsPage() {
           <Card className="p-5 bg-white border-stitch-border shadow-xs space-y-4">
             <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-2 print:hidden">
               <CreditCard className="w-4 h-4 text-stitch-gold-700" />
-              <span>Official Digital ID Card Preview</span>
+              <span>Card preview</span>
             </h3>
 
             {selectedItem ? (
@@ -407,7 +395,7 @@ export default function RegistrarIdCardsPage() {
                     </div>
                     <div>
                       <span className="text-slate-400 block">Card Status:</span>
-                      <span className="font-semibold text-stitch-gold">{selectedItem.cardStatus}</span>
+                      <span className="font-semibold text-stitch-gold">{readable(selectedItem.cardStatus)}</span>
                     </div>
                     <div>
                       <span className="text-slate-400 block">Issue Date:</span>
@@ -422,7 +410,7 @@ export default function RegistrarIdCardsPage() {
                   <div className="pt-2 flex items-center justify-between gap-2 border-t border-white/10">
                     <div className="space-y-0.5 min-w-0">
                       <div className="text-[8px] text-slate-400 font-mono uppercase">
-                        Public QR Verification Link
+                        Verification link
                       </div>
                       <div className="text-[9px] text-stitch-gold font-mono truncate">
                         {selectedItem.card
@@ -492,7 +480,7 @@ export default function RegistrarIdCardsPage() {
                 {selectedItem.cardHistory && selectedItem.cardHistory.length > 0 && (
                   <div className="pt-3 border-t border-slate-100 space-y-1.5 text-[11px] print:hidden">
                     <div className="font-bold text-slate-700 flex items-center gap-1">
-                      <History className="w-3.5 h-3.5" /> Card Issuance History
+                      <History className="w-3.5 h-3.5" /> Card history
                     </div>
                     {selectedItem.cardHistory.map((h) => (
                       <div key={h.id} className="flex justify-between items-center text-slate-600 bg-slate-50 px-2.5 py-1.5 rounded">
@@ -503,7 +491,7 @@ export default function RegistrarIdCardsPage() {
                             : 'bg-rose-100 text-rose-800'
                             }`}
                         >
-                          {h.status}
+                          {readable(h.status)}
                         </span>
                       </div>
                     ))}
@@ -626,7 +614,7 @@ export default function RegistrarIdCardsPage() {
                         </td>
                         <td className="py-3 px-3">
                           <div className="font-medium text-slate-800">{item.gradeName} ({item.sectionName})</div>
-                          <div className="text-[10px] text-slate-500">{item.academicYear} · {item.enrollmentStatus}</div>
+                          <div className="text-[10px] text-slate-500">{item.academicYear} · {readable(item.enrollmentStatus)}</div>
                         </td>
                         <td className="py-3 px-3 font-mono text-slate-700">
                           {item.card?.cardSerial || <span className="text-slate-400 italic">Not Issued</span>}
@@ -640,7 +628,7 @@ export default function RegistrarIdCardsPage() {
                                 : 'bg-rose-50 text-rose-700 border-rose-200'
                               }`}
                           >
-                            {item.cardStatus}
+                            {readable(item.cardStatus)}
                           </span>
                         </td>
                         <td className="py-3 px-3 text-right">
@@ -692,6 +680,7 @@ export default function RegistrarIdCardsPage() {
                 </tbody>
               </table>
             </div>
+            {pager && <div className="border-t border-slate-200 px-4 py-3">{pager}</div>}
           </Card>
         </div>
       </div>

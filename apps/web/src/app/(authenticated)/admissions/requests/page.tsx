@@ -216,7 +216,7 @@ export default function AdmissionsRequestsPage() {
       if (!res.ok || !payload?.success) {
         throw new Error(payload?.message || body?.error?.message || 'Reply could not be sent.');
       }
-      toast.success(`Reply accepted by mail server for ${inq.senderEmail}.`);
+      toast.success(`Reply sent to ${inq.senderEmail}.`);
       setOpenReplyRef(null);
       setReplyMessage('');
       await load();
@@ -240,7 +240,7 @@ export default function AdmissionsRequestsPage() {
       if (!res.ok || !payload?.success) {
         throw new Error(payload?.message || body?.error?.message || 'Retry failed.');
       }
-      toast.success(`Reply accepted by mail server for ${inq.senderEmail}.`);
+      toast.success(`Reply sent to ${inq.senderEmail}.`);
       await load();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Retry failed.');
@@ -256,15 +256,7 @@ export default function AdmissionsRequestsPage() {
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-            Applicant Communications
-          </span>
-          <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">Website Inquiries</h1>
-          <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Messages sent through the school website contact form. Reply directly to the sender from{' '}
-            <span className="font-mono font-semibold">{SCHOOL_EMAIL}</span>; matching
-            visitor email replies also appear here.
-          </p>
+          <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900">Website Inquiries</h1>
         </div>
           <button
             type="button"
@@ -416,11 +408,11 @@ export default function AdmissionsRequestsPage() {
                           <span className="inline-flex items-center gap-1 font-bold">
                             {rep.sent ? (
                               <span className="text-emerald-700 inline-flex items-center gap-1">
-                                <CheckCircle2 className="w-3 h-3" /> Accepted by mail server
+                                <CheckCircle2 className="w-3 h-3" /> Sent
                               </span>
                             ) : (
                               <span className="text-rose-700 inline-flex items-center gap-1">
-                                <AlertCircle className="w-3 h-3" /> Failed ({rep.status})
+                                <AlertCircle className="w-3 h-3" /> Not sent
                               </span>
                             )}
                             <span className="text-slate-400 font-normal ml-1">
@@ -469,7 +461,7 @@ export default function AdmissionsRequestsPage() {
                               {m.from || m.fromEmail}
                             </span>
                             <span className="text-[10px] font-bold text-indigo-700">
-                              RECEIVED · {m.receivedAt ? new Date(m.receivedAt).toLocaleString() : ''}
+                              Received · {m.receivedAt ? new Date(m.receivedAt).toLocaleString() : ''}
                             </span>
                           </div>
                           <p className="text-[11px] font-semibold text-slate-700">{m.subject}</p>
@@ -514,8 +506,8 @@ export default function AdmissionsRequestsPage() {
                     }}
                   >
                     <div className="text-[11px] text-slate-600 bg-slate-50 px-3 py-2 rounded-lg border border-slate-200">
-                      Sending to <span className="font-mono font-bold">{inq.senderEmail}</span> with{' '}
-                      <span className="font-mono">From / Reply-To: {inq.destinationEmail || SCHOOL_EMAIL}</span>
+                      To <span className="font-mono font-bold">{inq.senderEmail}</span>,{' '}
+                      <span className="font-mono">from {inq.destinationEmail || SCHOOL_EMAIL}</span>
                     </div>
                     <div>
                       <label className="block text-[11px] font-bold text-slate-700 mb-1">Subject</label>

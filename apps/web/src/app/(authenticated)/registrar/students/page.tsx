@@ -8,13 +8,14 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { FilterBar, useFilters } from '@/components/ui/filter-bar';
 import { RowMenu } from '@/components/ui/row-menu';
-import { confirmDialog, promptDialog } from '@/components/ui/confirm-dialog';
-import { OutcomeBadge } from '@/components/academics/outcome-badge';
+import { confirmDialog } from '@/components/ui/confirm-dialog';
+import { DecisionBadge, decisionLabel } from '@/components/academics/outcome-badge';
 import { Pager } from '@/components/academics/result-register';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { cachedJsonFetch, expireClientCache, getCachedSnapshot, invalidateClientCache, showThenRefresh } from '@/lib/client-cache';
 import { readable, yearLabel } from '@/lib/display-text';
 import { toast } from '@/lib/toast';
+import { LeavingDialog } from '@/components/student-records/leaving-dialog';
 import {
   AcademicYearDto,
   CurriculumItemDto,
@@ -151,25 +152,7 @@ export default function RegistrarStudentsPage() {
     }
   };
 
-  const withdraw = async (student: RosterStudentRow) => {
-    const reason = await promptDialog({
-      title: `Withdraw ${student.fullName}?`,
-      message: 'The student leaves the active class lists. Their academic and payment history is kept.',
-      label: 'Reason for withdrawal',
-      required: true,
-      minLength: 3,
-      confirmLabel: 'Withdraw student',
-      tone: 'danger',
-    });
-    if (reason === null) return;
-    const done = await send(
-      student,
-      `${API}/${encodeURIComponent(student.id)}/withdraw`,
-      { withdrawalDate: new Date().toISOString().slice(0, 10), reason: reason.trim() },
-      'The student could not be withdrawn.',
-    );
-    if (done) toast.success(`${student.fullName} is withdrawn.`);
-  };
+  const [leaving, setLeaving] = useState<RosterStudentRow | null>(null);
 
   const resend = async (student: RosterStudentRow) => {
     const sure = await confirmDialog({
@@ -199,7 +182,6 @@ export default function RegistrarStudentsPage() {
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Student roster</h1>
-          <p className="text-sm text-slate-500 mt-1">Every student with their class, enrollment and result of the year.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2" data-print-hide>
           <Link href="/registrar/sections"><Button variant="outline" size="sm" className="text-xs"><ArrowRightLeft className="w-3.5 h-3.5 mr-1.5" /> Sections</Button></Link>
@@ -219,7 +201,7 @@ export default function RegistrarStudentsPage() {
           { id: 'year', type: 'select', label: 'Academic year', options: (data?.academicYears ?? []).map((y) => ({ value: y.id, label: y.name })) },
           { id: 'grade', type: 'select', label: 'Grade', options: (data?.grades ?? []).map((g) => ({ value: g.id, label: g.name })) },
           { id: 'section', type: 'select', label: 'Section', options: sections.map((s) => ({ value: s.id, label: filters.values.grade ? s.name : `${s.name} (${s.grade?.name ?? ''})` })) },
-          { id: 'outcome', type: 'select', label: 'Result', options: ['Pass', 'Fail', 'Pending'].map((v) => ({ value: v, label: v })) },
+          { id: 'outcome', type: 'select', label: 'Academic decision', options: ['Pass', 'Fail', 'Pending'].map((v) => ({ value: v, label: decisionLabel(v) })) },
           { id: 'status', type: 'select', label: 'Status', options: [['Active', 'Active'], ['Repeating', 'Repeating'], ['Completed', 'Completed'], ['Withdrawn', 'Withdrawn'], ['TransferredOut', 'Transferred out']].map(([value, label]) => ({ value: value!, label: label! })) },
           { id: 'type', type: 'select', label: 'Student type', options: [['New', 'New'], ['Transfer', 'Transfer'], ['Returning', 'Returning'], ['Direct', 'Registered directly']].map(([value, label]) => ({ value: value!, label: label! })) },
           { id: 'semester', type: 'select', label: 'Semester', options: [{ value: 'Semester 1', label: 'First Semester' }, { value: 'Semester 2', label: 'Second Semester' }] },
@@ -231,29 +213,29 @@ export default function RegistrarStudentsPage() {
 
       <Card className="bg-white border-slate-200 overflow-hidden">
         <div className={`overflow-x-auto transition-opacity ${loading && data ? 'opacity-60' : ''}`} aria-busy={loading}>
-          <table className="w-full text-left text-sm" data-testid="student-roster">
-            <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
+          <table className="register-table" data-testid="student-roster">
+            <thead>
               <tr>
                 {['Student', 'Student ID', 'Grade', 'Section', 'Academic year', 'Enrollment', 'Result'].map((h) => (
-                  <th key={h} scope="col" className="px-3 py-3 font-semibold whitespace-nowrap">{h}</th>
+                  <th key={h} scope="col" className="whitespace-nowrap">{h}</th>
                 ))}
-                <th scope="col" className="px-3 py-3 text-right font-semibold" data-print-hide>Actions</th>
+                <th scope="col" className="num" data-print-hide>Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody>
               {(!data || data.students.length === 0) && (
                 <tr>
-                  <td colSpan={8} className="px-4 py-12 text-center text-slate-500">
+                  <td colSpan={8} className="mid text-slate-500">
                     {loading ? 'Loading students…' : filters.active ? 'No student matches these filters.' : 'No students are registered yet.'}
                   </td>
                 </tr>
               )}
               {data?.students.map((st) => {
                 const e = st.rosterEnrollment ?? st.latestEnrollment;
-                const status = st.lifecycleStatus === 'Withdrawn' ? 'Withdrawn' : e?.status ?? st.lifecycleStatus;
+                const status = ['Withdrawn', 'Transferred_Out', 'Graduated'].includes(st.lifecycleStatus) ? st.lifecycleStatus : e?.status ?? st.lifecycleStatus;
                 return (
                   <tr key={st.id} className="hover:bg-slate-50/70">
-                    <td className="px-3 py-3">
+                    <td>
                       <div className="flex items-center gap-3">
                         <span aria-hidden className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#0B1843]/10 text-xs font-bold text-[#0B1843]">{initials(st.fullName)}</span>
                         <span className="min-w-0 max-w-[210px]">
@@ -262,18 +244,18 @@ export default function RegistrarStudentsPage() {
                         </span>
                       </div>
                     </td>
-                    <td className="px-3 py-3 whitespace-nowrap text-slate-700">{st.studentCode}</td>
-                    <td className="px-3 py-3 whitespace-nowrap text-slate-700">{e?.gradeName ?? '—'}</td>
-                    <td className="px-3 py-3 whitespace-nowrap text-slate-700">{e?.sectionName ?? '—'}</td>
-                    <td className="px-3 py-3 whitespace-nowrap text-slate-700">{yearLabel(e?.academicYearName || e?.academicYear) || '—'}</td>
-                    <td className="px-3 py-3">
+                    <td className="whitespace-nowrap text-slate-700">{st.studentCode}</td>
+                    <td className="whitespace-nowrap text-slate-700">{e?.gradeName ?? '—'}</td>
+                    <td className="whitespace-nowrap text-slate-700">{e?.sectionName ?? '—'}</td>
+                    <td className="whitespace-nowrap text-slate-700">{yearLabel(e?.academicYearName || e?.academicYear) || '—'}</td>
+                    <td>
                       <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${STATUS_STYLE[status] ?? 'bg-slate-50 text-slate-700 border-slate-200'}`}>{readable(status)}</span>
                     </td>
-                    <td className="px-3 py-3 whitespace-nowrap">
-                      <OutcomeBadge outcome={st.resultOutcome} />
+                    <td className="whitespace-nowrap">
+                      <DecisionBadge outcome={st.resultOutcome} progression={st.progressionStatus} />
                       {st.resultOutcome !== 'Pending' && st.annualAverage !== null && <span className="ml-2 text-xs tabular-nums text-slate-500">{st.annualAverage}%</span>}
                     </td>
-                    <td className="px-3 py-3 text-right" data-print-hide>
+                    <td className="num" data-print-hide>
                       <RowMenu
                         label={`Actions for ${st.fullName}`}
                         items={[
@@ -281,12 +263,12 @@ export default function RegistrarStudentsPage() {
                           { label: 'Edit student', icon: Edit3, onSelect: () => void open('edit', st) },
                           { label: 'Add to next year', icon: CalendarPlus, onSelect: () => void open('year', st) },
                           { label: 'View records', icon: FileText, onSelect: () => void open('records', st) },
-                          { label: 'Print transcript', icon: Printer, onSelect: () => router.push(`/registrar/transcripts/${st.id}`) },
+                          { label: 'Transcript', icon: Printer, onSelect: () => router.push(`/registrar/transcripts/${st.id}`) },
                           { label: 'Guardians', icon: ShieldCheck, onSelect: () => router.push(`/registrar/guardians?q=${encodeURIComponent(st.studentCode)}`) },
                           { label: 'ID card', icon: QrCode, onSelect: () => router.push(`/registrar/id-cards?q=${encodeURIComponent(st.studentCode)}`) },
                           { label: busy === st.id ? 'Working…' : 'Resend email', icon: Mail, disabled: busy !== null, onSelect: () => void resend(st) },
-                          ...(st.lifecycleStatus !== 'Withdrawn'
-                            ? [{ label: 'Withdraw', icon: UserX, danger: true, disabled: busy !== null, onSelect: () => void withdraw(st) }]
+                          ...(!['Withdrawn', 'Transferred_Out', 'Graduated'].includes(st.lifecycleStatus)
+                            ? [{ label: 'Transfer or withdraw', icon: UserX, danger: true, disabled: busy !== null, onSelect: () => setLeaving(st) }]
                             : []),
                         ]}
                       />
@@ -340,6 +322,7 @@ export default function RegistrarStudentsPage() {
           <span className="rounded-xl bg-white px-5 py-3 text-sm font-semibold text-slate-700 shadow-lg">Opening…</span>
         </div>
       )}
+      {leaving && <LeavingDialog student={leaving} onClose={() => setLeaving(null)} onSent={() => { setLeaving(null); void load(true); }} />}
     </div>
   );
 }

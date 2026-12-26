@@ -10,7 +10,6 @@ import {
   DollarSign,
   Calendar,
   CheckCircle2,
-  Search,
   Plus,
   AlertTriangle,
   Loader2,
@@ -92,15 +91,9 @@ export default function HrContractsPage() {
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-            Contracts &amp; Payroll Registry
-          </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
-            Employment Contracts &amp; Tenure Registry
+            Contracts
           </h1>
-          <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Track versioned salary structures, fixed-term renewals, probationary contracts, and base payroll commitments.
-          </p>
         </div>
 
         <Button
@@ -124,7 +117,7 @@ export default function HrContractsPage() {
         <Card className="p-6 bg-white border-emerald-200 shadow-sm">
           <h2 className="text-sm font-bold text-slate-900 mb-4 flex items-center gap-2">
             <FileText className="w-4 h-4 text-[#0B1843]" />
-            <span>Issue Versioned Employment Contract</span>
+            <span>Issue contract</span>
           </h2>
           <form onSubmit={handleIssueContract} className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
@@ -149,7 +142,7 @@ export default function HrContractsPage() {
                 className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs font-medium bg-white"
               >
                 <option value="Permanent">Permanent</option>
-                <option value="FixedTerm">FixedTerm</option>
+                <option value="FixedTerm">Fixed term</option>
                 <option value="Probation">Probation</option>
               </select>
             </div>
@@ -177,7 +170,7 @@ export default function HrContractsPage() {
                 disabled={submitting || !employeeId}
                 className="w-full h-10 bg-[#0B1843] text-white hover:bg-[#0B1843]/90 text-xs font-bold rounded-xl cursor-pointer"
               >
-                {submitting ? 'Persisting Contract...' : 'Save Contract Version'}
+                {submitting ? 'Saving...' : 'Save contract'}
               </Button>
             </div>
           </form>
@@ -211,9 +204,6 @@ export default function HrContractsPage() {
           <p className="text-2xl font-serif font-black text-amber-600 mt-1">
             {contractSummary.fixedTermCount} Contract{contractSummary.fixedTermCount === 1 ? '' : 's'}
           </p>
-          <span className="text-[11px] text-slate-500 mt-1 inline-block">
-            Tracked for renewal cycles
-          </span>
         </Card>
       </div>
 
@@ -223,10 +213,10 @@ export default function HrContractsPage() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-serif font-black text-emerald-950 flex items-center gap-2">
               <UserCheck className="w-4 h-4 text-emerald-700" />
-              Accepted Contracts — Awaiting Teacher Registration ({acceptedAwaitingRegistration.length})
+              Accepted — awaiting registration ({acceptedAwaitingRegistration.length})
             </h2>
             <Link href="/hr/hiring" className="text-xs font-bold text-[#0B1843] hover:underline">
-              Open full Hiring Docket →
+              Open hiring →
             </Link>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -297,11 +287,11 @@ export default function HrContractsPage() {
         {loading && contracts.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
             <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
-            <span>Loading employment contracts...</span>
+            <span>Loading...</span>
           </div>
         ) : filtered.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500">
-            No employment contracts matched your filter.
+            No contracts match.
           </div>
         ) : (
           <table className="w-full text-left border-collapse min-w-[780px]">
@@ -310,7 +300,7 @@ export default function HrContractsPage() {
                 <th className="py-3.5 px-5">Staff Member</th>
                 <th className="py-3.5 px-4">Version &amp; Type</th>
                 <th className="py-3.5 px-4">Tenure Dates</th>
-                <th className="py-3.5 px-4">Gross Monthly Base</th>
+                <th className="py-3.5 px-4">Monthly salary</th>
                 <th className="py-3.5 px-5">Status</th>
               </tr>
             </thead>

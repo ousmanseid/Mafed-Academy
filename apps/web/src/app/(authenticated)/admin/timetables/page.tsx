@@ -2,7 +2,6 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { showThenRefresh } from '@/lib/client-cache';
-import { Clock } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { useAdminStore } from '@/lib/use-admin-store';
 import { extractApiError } from '@/lib/api-error';
@@ -91,16 +90,7 @@ export default function MasterTimetablesPage() {
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
-            <Clock className="w-4 h-4" />
-            <span>Master Timetable</span>
-          </div>
-          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Section Weekly Timetable</h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Periods, subjects and rooms from the latest published timetable
-            {sections.length ? ` · ${sections.length} active sections` : ''}
-            {profile.academicYear ? ` · ${profile.academicYear}` : ''}
-          </p>
+          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Weekly timetable</h1>
         </div>
         <div className="flex items-center gap-2">
           <span className="text-xs font-bold text-slate-700">Section:</span>
@@ -136,12 +126,12 @@ export default function MasterTimetablesPage() {
         </div>
 
         {isLoaded && sections.length === 0 && !loadError && (
-          <p className="p-4 text-xs text-slate-500">No active sections are configured.</p>
+          <p className="p-4 text-xs text-slate-500">No active sections.</p>
         )}
         {slotsLoading && <p className="p-4 text-xs text-slate-500">Loading timetable…</p>}
         {!slotsLoading && selectedSectionId && !slotsError && slots.length === 0 && (
           <p className="p-4 text-xs text-slate-500">
-            No published timetable slots exist for this section.
+            No timetable published yet.
           </p>
         )}
 

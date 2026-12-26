@@ -69,7 +69,7 @@ describe('SmisExceptionFilter (SC-08, SC-13, ERR-01..15)', () => {
       expect(statusMock).toHaveBeenCalledWith(HttpStatus.SERVICE_UNAVAILABLE);
       const body = jsonMock.mock.calls[0]![0];
       expect(body.error.subCode).toBe('DATABASE_SCHEMA_OUTDATED');
-      expect(body.error.message).toMatch(/migration/i);
+      expect(body.error.message).toMatch(/database update/i);
       expect(JSON.stringify(body)).not.toContain('offer_token_hash');
     }
   });
@@ -101,7 +101,7 @@ describe('SmisExceptionFilter (SC-08, SC-13, ERR-01..15)', () => {
       expect.objectContaining({
         error: expect.objectContaining({
           code: ApiErrorCode.ERR_15,
-          message: 'An unexpected internal error occurred. Please contact IT Support.',
+          message: expect.stringContaining('This could not be completed.'),
         }),
       }),
     );

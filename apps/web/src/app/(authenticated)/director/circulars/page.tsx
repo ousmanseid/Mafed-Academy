@@ -67,7 +67,7 @@ export default function DirectorCircularsPage() {
       });
       toast.success(
         publishImmediately
-          ? 'Official School Director circular published across institutional feed.'
+          ? 'Circular published.'
           : 'Circular saved as Draft.',
       );
       setIsCreating(false);
@@ -95,15 +95,9 @@ export default function DirectorCircularsPage() {
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-            Executive Communications
-          </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
-            Official Director Circulars &amp; Directives
+            Circulars
           </h1>
-          <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Broadcast sanitized executive notices to faculty, families, students, or the public portal.
-          </p>
         </div>
 
         <Button
@@ -111,7 +105,7 @@ export default function DirectorCircularsPage() {
           className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl text-xs font-bold cursor-pointer"
         >
           <Plus className="w-4 h-4 mr-1.5 text-[#B07D4F]" />
-          {isCreating ? 'Cancel' : 'Issue Official Circular'}
+          {isCreating ? 'Cancel' : 'New circular'}
         </Button>
       </div>
 
@@ -142,21 +136,21 @@ export default function DirectorCircularsPage() {
                   onChange={(e) => setAudienceScope(e.target.value)}
                   className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs bg-white"
                 >
-                  <option value="AllAuthenticated">All Authenticated Users</option>
-                  <option value="Public">Public Portal &amp; Parents</option>
+                  <option value="AllAuthenticated">Everyone signed in</option>
+                  <option value="Public">Public website &amp; parents</option>
                   <option value="Role">Staff &amp; Faculty</option>
                   <option value="Grade">Specific Grade Cohort</option>
                 </select>
               </div>
             </div>
             <div>
-              <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Directive Body</label>
+              <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Message</label>
               <textarea
                 rows={4}
                 value={body}
                 onChange={(e) => setBody(e.target.value)}
                 required
-                placeholder="Official executive announcement details..."
+                placeholder="Write the circular..."
                 className="w-full p-3 rounded-lg border border-slate-200 text-xs"
               />
             </div>
@@ -195,11 +189,11 @@ export default function DirectorCircularsPage() {
       {loading && circulars.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
           <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
-          <span>Loading institutional circulars...</span>
+          <span>Loading...</span>
         </Card>
       ) : circulars.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500">
-          No official circulars drafted or published yet.
+          No circulars yet.
         </Card>
       ) : (
         <div className="space-y-4">

@@ -14,6 +14,11 @@ export default function DirectorAnalyticsPage() {
     if (!analytics) return;
     const rows = [
       ...analytics.gradeDistribution.map((g) => ['GradeEnrollment', g.gradeName, String(g.enrolledCount)]),
+      ...analytics.gradeDistribution.flatMap((g) => [
+        ['Promoted', g.gradeName, String(g.promotedCount ?? 0)],
+        ['NotPromoted', g.gradeName, String(g.notPromotedCount ?? 0)],
+        ['NotDecided', g.gradeName, String(g.undecidedCount ?? 0)],
+      ]),
       ...analytics.departmentMetrics.map((d) => [
         'DepartmentFaculty',
         d.name,
@@ -28,15 +33,9 @@ export default function DirectorAnalyticsPage() {
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-            Institutional Reporting
-          </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
-            Institutional Analytics &amp; MoE Telemetry
+            Analytics
           </h1>
-          <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Live grade distribution, departmental staffing ratios, finance collections, and exportable compliance reports.
-          </p>
         </div>
 
         <Button
@@ -89,7 +88,7 @@ export default function DirectorAnalyticsPage() {
                   {analytics.overview.attendance?.averageAttendanceRatePercent ?? 0}%
                 </p>
                 <p className="text-[11px] text-slate-500 mt-1">
-                  {analytics.overview.attendance?.totalRecordsEvaluated ?? 0} logged sessions
+                  {analytics.overview.attendance?.totalRecordsEvaluated ?? 0} attendance records
                 </p>
               </Card>
               <Card className="p-5 bg-white border-slate-200 shadow-sm">
@@ -107,13 +106,18 @@ export default function DirectorAnalyticsPage() {
             <Card className="p-6 bg-white border-slate-200 shadow-sm space-y-4">
               <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
                 <Activity className="w-4 h-4 text-[#0B1843]" />
-                <span>Active Enrollment by Grade</span>
+                <span>Active Enrollment and Promotion Decisions by Grade</span>
               </h2>
               <div className="space-y-2.5">
                 {(analytics?.gradeDistribution || []).map((g) => (
                   <div key={g.gradeId} className="p-3 rounded-xl border border-slate-200 flex items-center justify-between text-xs">
                     <span className="font-bold text-slate-900">{g.gradeName}</span>
-                    <span className="font-mono font-bold text-[#0B1843]">{g.enrolledCount} Students</span>
+                    <span className="text-right">
+                      <span className="block font-mono font-bold text-[#0B1843]">{g.enrolledCount} Students</span>
+                      <span className="block text-[11px] text-slate-600">
+                        {g.promotedCount ?? 0} {g.gradeNumber >= 12 ? 'passed' : 'promoted'} · {g.notPromotedCount ?? 0} not promoted · {g.undecidedCount ?? 0} not decided
+                      </span>
+                    </span>
                   </div>
                 ))}
               </div>
@@ -129,7 +133,6 @@ export default function DirectorAnalyticsPage() {
                   <div key={d.departmentId} className="p-3 rounded-xl border border-slate-200 flex items-center justify-between text-xs">
                     <div>
                       <p className="font-bold text-slate-900">{d.name}</p>
-                      <p className="text-slate-500">{d.code}</p>
                     </div>
                     <span className="font-mono font-bold text-slate-700">
                       {d.assignedFacultyCount} Teacher(s) · {d.subjectsCount} Subject(s)

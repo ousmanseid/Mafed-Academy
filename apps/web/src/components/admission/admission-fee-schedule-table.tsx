@@ -106,7 +106,7 @@ export function AdmissionFeeScheduleTable({
                     {line.description && line.description !== line.name ? (
                       <span className="text-[11px] text-slate-500">{line.description}</span>
                     ) : (
-                      <span className="text-[11px] text-slate-500">{line.category}</span>
+                      <span className="text-[11px] text-slate-500">{readable(line.category)}</span>
                     )}
                     {line.dueDate ? <span className="block text-[11px] text-slate-500">Deadline {line.dueDate}</span> : null}
                   </td>

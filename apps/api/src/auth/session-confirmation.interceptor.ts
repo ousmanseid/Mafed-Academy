@@ -7,7 +7,8 @@ import { SmisAuthzGuard } from './guards/smis-authz.guard.js';
 /** Set by the guard on a read whose session is being confirmed in the database while the read runs. */
 export interface PendingSessionRequest extends Request {
   userSession?: SmisSession;
-  pendingSession?: { used: SmisSession; confirmed: Promise<SmisSession> };
+  /** `optional`: a public route, which is answered without a session when the session is over. */
+  pendingSession?: { used: SmisSession; confirmed: Promise<SmisSession>; optional?: boolean };
 }
 
 /** The confirmed session grants exactly what the read was authorised with. */
@@ -47,13 +48,22 @@ export class SessionConfirmationInterceptor implements NestInterceptor {
   }
 
   private async run(context: ExecutionContext, request: PendingSessionRequest, next: CallHandler): Promise<unknown> {
-    const { used, confirmed } = request.pendingSession!;
+    const { used, confirmed, optional } = request.pendingSession!;
     const read = () => lastValueFrom(next.handle(), { defaultValue: undefined });
     const outcome = read().then(
       (value) => ({ ok: true as const, value }),
       (error: unknown) => ({ ok: false as const, error }),
     );
-    const session = await confirmed; // throws when the session is no longer valid
+    let session: SmisSession;
+    try {
+      session = await confirmed; // throws when the session is no longer valid
+    } catch (error) {
+      if (!optional) throw error;
+      await outcome;
+      request.pendingSession = undefined;
+      request.userSession = undefined;
+      return read();
+    }
     request.pendingSession = undefined;
     if (sameAccess(used, session)) {
       const done = await outcome;

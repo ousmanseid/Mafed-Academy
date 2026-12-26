@@ -97,7 +97,8 @@ export class StudentServicesService {
 
   /** Who the caller may see: every request (registry staff) or only their own / their children's. */
   private async resolveRequestScope(session: SmisSession): Promise<RequestScope> {
-    if (REGISTRY_ACTORS.has(session.actorCode)) return { kind: 'all' };
+    // The Director approves transcripts and certificates, so sees the requests too; only registry staff handle them.
+    if (REGISTRY_ACTORS.has(session.actorCode) || session.actorCode === ActorCode.ACT_03) return { kind: 'all' };
     if (session.actorCode === ActorCode.ACT_11) {
       const student = await this.prisma.student.findUnique({
         where: { personId: session.personId },
@@ -138,7 +139,7 @@ export class StudentServicesService {
     en.grade_name AS "gradeName",
     en.section_name AS "sectionName",
     dr.doc_type AS "docType",
-    (dr.doc_type IN ('Transcript', 'EnrollmentCertificate', 'Recommendation')) AS "isAcademicDocument",
+    (dr.doc_type IN ('Transcript', 'GraduationCertificate', 'EnrollmentCertificate', 'Recommendation')) AS "isAcademicDocument",
     dr.purpose,
     dr.status,
     dr.decision_note AS "decisionNote",
@@ -153,6 +154,10 @@ export class StudentServicesService {
     COALESCE(dr.handled_by_user_id, dr.issued_by_user_id) AS "handledByUserId",
     NULLIF(trim(concat_ws(' ', hp.first_name, NULLIF(hp.middle_name, ''), hp.last_name)), '') AS "handledByName",
     dr.issued_file_id IS NOT NULL AS "hasIssuedFile",
+    od.id AS "officialDocumentId",
+    od.document_number AS "documentNumber",
+    od.status AS "documentStatus",
+    dr.verified_at AS "verifiedAt",
     dr.created_at AS "createdAt",
     dr.processing_started_at AS "processingStartedAt",
     dr.issued_at AS "issuedAt",
@@ -166,6 +171,7 @@ export class StudentServicesService {
     LEFT JOIN person rp ON rp.id = ru.person_id
     LEFT JOIN user_account hu ON hu.id = COALESCE(dr.handled_by_user_id, dr.issued_by_user_id)
     LEFT JOIN person hp ON hp.id = hu.person_id
+    LEFT JOIN official_document od ON od.document_request_id = dr.id
     LEFT JOIN LATERAL (
       SELECT g.name AS grade_name, sec.name AS section_name
         FROM student_enrollment e
@@ -197,8 +203,8 @@ export class StudentServicesService {
       }
       conds.push(Prisma.sql`dr.doc_type = ${filters.docType}`);
     }
-    if (filters.category === 'academic') conds.push(Prisma.sql`dr.doc_type IN ('Transcript', 'EnrollmentCertificate', 'Recommendation')`);
-    else if (filters.category === 'inquiry') conds.push(Prisma.sql`dr.doc_type NOT IN ('Transcript', 'EnrollmentCertificate', 'Recommendation')`);
+    if (filters.category === 'academic') conds.push(Prisma.sql`dr.doc_type IN ('Transcript', 'GraduationCertificate', 'EnrollmentCertificate', 'Recommendation')`);
+    else if (filters.category === 'inquiry') conds.push(Prisma.sql`dr.doc_type NOT IN ('Transcript', 'GraduationCertificate', 'EnrollmentCertificate', 'Recommendation')`);
     const q = (filters.q ?? '').trim().slice(0, 100);
     if (q) {
       const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
@@ -211,7 +217,7 @@ export class StudentServicesService {
 
     let statusCond = Prisma.sql`TRUE`;
     if (filters.status && filters.status !== 'All') {
-      if (filters.status === 'Open') statusCond = Prisma.sql`b.status IN ('Submitted', 'Processing')`;
+      if (filters.status === 'Open') statusCond = Prisma.sql`b.status IN ('Submitted', 'Processing', 'Verified')`;
       else if (isDocumentRequestStatus(filters.status)) statusCond = Prisma.sql`b.status = ${filters.status}`;
       else throw Errors.validation(`Unknown status '${filters.status}'.`);
     }
@@ -244,7 +250,7 @@ export class StudentServicesService {
         ), '[]'::json) AS items`;
 
     const result = rows[0] ?? { total: 0, counts: {}, items: [] };
-    const counts: Record<string, number> = { Submitted: 0, Processing: 0, Issued: 0, Rejected: 0 };
+    const counts: Record<string, number> = { Submitted: 0, Processing: 0, Verified: 0, Issued: 0, Rejected: 0 };
     for (const [k, v] of Object.entries(result.counts ?? {})) counts[k] = Number(v) || 0;
     return {
       items: (result.items ?? []).map((r) => this.decorateRow(r as DocumentRequestRow)),
@@ -261,7 +267,7 @@ export class StudentServicesService {
       ...row,
       reference: `DOC-${String(row.id).slice(0, 8).toUpperCase()}`,
       docTypeLabel: documentTypeLabel(row.docType),
-      allowedNextStatuses: allowedNextStatuses(row.status),
+      allowedNextStatuses: allowedNextStatuses(row.status, row.docType),
     };
   }
 
@@ -298,7 +304,7 @@ export class StudentServicesService {
   async requestDocument(dto: RequestOfficialDocumentDto, session: SmisSession) {
     if (!isAcademicDocumentType(dto?.docType)) {
       throw Errors.validation(
-        `Invalid document type '${String(dto?.docType)}'. Use Transcript, EnrollmentCertificate or Recommendation.`,
+        `Invalid document type '${String(dto?.docType)}'. Use Transcript, GraduationCertificate, EnrollmentCertificate or Recommendation.`,
       );
     }
     const docType = dto.docType;
@@ -308,15 +314,15 @@ export class StudentServicesService {
 
     const readFacts = (id: string) =>
       Promise.all([
-        this.prisma.$queryRaw<Array<{ id: string; name: string; code: string }>>`
-          SELECT s.id, s.student_code AS code,
+        this.prisma.$queryRaw<Array<{ id: string; name: string; code: string; lifecycle: string }>>`
+          SELECT s.id, s.student_code AS code, s.current_lifecycle_status AS lifecycle,
                  trim(concat_ws(' ', p.first_name, NULLIF(p.middle_name, ''), p.last_name)) AS name
             FROM student s JOIN person p ON p.id = s.person_id
            WHERE s.id = ${id}::uuid`,
         this.prisma.$queryRaw<Array<{ id: string; status: string }>>`
           SELECT id, status FROM document_request
            WHERE student_id = ${id}::uuid AND doc_type = ${docType}
-             AND status IN ('Submitted', 'Processing')
+             AND status IN ('Submitted', 'Processing', 'Verified')
            LIMIT 1`,
       ]);
     // Read together with the guardian link check; used only once the caller is authorized for this student.
@@ -357,6 +363,9 @@ export class StudentServicesService {
     const [student, open] = await (guardianFacts ?? readFacts(studentId));
     if (!student[0]) throw Errors.notFound(`Student ${studentId} not found.`);
     if (open[0]) throw this.duplicateRequestError(docType, open[0]);
+    if (docType === 'GraduationCertificate' && student[0].lifecycle !== 'Graduated') {
+      throw Errors.conflict('A graduation certificate can be requested once the graduation is approved.', 'NOT_GRADUATED');
+    }
 
     let created: { id: string; createdAt: Date };
     try {
@@ -446,7 +455,7 @@ export class StudentServicesService {
       const current = locked[0];
       if (!current) throw Errors.notFound('Document request not found.');
 
-      const note = assertDocumentRequestTransition(current.status, to, body?.note);
+      const note = assertDocumentRequestTransition(current.status, to, body?.note, current.docType);
       const target = to as DocumentRequestStatus;
 
       if (issuedFileId) {
@@ -505,7 +514,7 @@ export class StudentServicesService {
       decisionNote: outcome.decisionNote,
       hasIssuedFile: target === 'Issued' ? Boolean(issuedFileId) : undefined,
       updatedAt: outcome.updatedAt,
-      allowedNextStatuses: allowedNextStatuses(target),
+      allowedNextStatuses: allowedNextStatuses(target, current.docType),
     };
   }
 

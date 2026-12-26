@@ -89,7 +89,7 @@ export const SuperAdminActivityCharts: React.FC<ActivityChartsProps> = ({
     return (
       <Card className="p-6 bg-amber-50 border-amber-200 text-center">
         <Lock className="w-8 h-8 text-amber-600 mx-auto mb-2" />
-        <h4 className="text-sm font-bold text-amber-900">Restricted Security Telemetry</h4>
+        <h4 className="text-sm font-bold text-amber-900">Restricted information</h4>
         <p className="text-xs text-amber-700 mt-1">Sign-in history requires Super Admin authorization.</p>
       </Card>
     );

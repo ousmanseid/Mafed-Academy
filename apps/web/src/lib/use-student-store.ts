@@ -6,6 +6,7 @@ import { notifyNotificationsChanged } from '@/lib/notification-badge';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { createSharedRoleStore } from './shared-role-store';
+import { useOptionalPathname } from './route-scope';
 import { extractApiError } from './api-error';
 import {
   StudentProfile,
@@ -329,7 +330,25 @@ function mapRequest(r: any): ServiceRequestItem {
   };
 }
 
+type StudentSlice = 'assignments' | 'timetable' | 'announcements' | 'notifications' | 'requests' | 'feeTotals' | 'profile';
+const ALL_SLICES: StudentSlice[] = ['profile', 'feeTotals', 'timetable', 'assignments', 'announcements', 'notifications', 'requests'];
+/** What each page shows. The rest is loaded when its page is opened: browsers send only a few requests at a time. */
+const PAGE_SLICES: Record<string, StudentSlice[]> = {
+  '/student': ['profile', 'feeTotals', 'timetable', 'assignments', 'announcements', 'notifications'],
+  '/student/announcements': ['announcements'],
+  '/student/assignments': ['assignments'],
+  '/student/attendance': ['profile'],
+  '/student/notifications': ['notifications'],
+  '/student/requests': ['requests'],
+  '/student/results': ['profile'],
+  '/student/timetable': ['timetable', 'profile'],
+};
+
 function useStudentStoreState(enabled = true) {
+  const pathname = useOptionalPathname();
+  const pathnameRef = useRef(pathname);
+  pathnameRef.current = pathname;
+  const loadedSlices = useRef<Set<StudentSlice>>(new Set());
   const [profile, setProfileState] = useState<StudentProfile>(getInitialProfile);
   const [timetable, setTimetableState] = useState<TimetablePeriod[]>(() =>
     getStored('timetable', [])
@@ -374,10 +393,7 @@ function useStudentStoreState(enabled = true) {
   const [feeTotals, setFeeTotals] = useState<{ outstandingEtb: number; paidEtb: number } | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isLoaded, setIsLoaded] = useState(false);
-  const reloadRef = useRef<Partial<Record<
-    'assignments' | 'timetable' | 'announcements' | 'notifications' | 'requests' | 'feeTotals' | 'profile',
-    () => Promise<void>
-  >> | null>(null);
+  const reloadRef = useRef<Partial<Record<StudentSlice, () => Promise<void>>> | null>(null);
 
   // Authenticated Student Session & Live PostgreSQL Synchronization
   useEffect(() => {
@@ -506,15 +522,13 @@ function useStudentStoreState(enabled = true) {
       profile: () => fetchMyStudentProfile().then(() => undefined),
     };
 
-    fetchMyStudentProfile().finally(() => {
+    const first = PAGE_SLICES[pathnameRef.current ?? ''] ?? ALL_SLICES;
+    loadedSlices.current = new Set(first);
+    const started = first.map((slice) => reloadRef.current![slice]!());
+    const main = first.indexOf('profile');
+    void (main >= 0 ? started[main]! : Promise.all(started)).finally(() => {
       if (active) setIsLoading(false);
     });
-    void fetchFeeTotals();
-    void loadTimetable();
-    void loadAssignments();
-    void loadAnnouncements();
-    void loadNotifications();
-    void loadRequests();
 
     // Live SSE (useRealtimeSync) updates changed domains immediately and handles tab-focus revalidation,
     // so no redundant 5-endpoint 60s background poll is needed here.
@@ -522,6 +536,16 @@ function useStudentStoreState(enabled = true) {
       active = false;
     };
   }, [enabled]);
+
+  // Another page of the portal was opened: load what it shows and nothing that is already here.
+  useEffect(() => {
+    if (!enabled) return;
+    for (const slice of PAGE_SLICES[pathname ?? ''] ?? ALL_SLICES) {
+      if (loadedSlices.current.has(slice)) continue;
+      loadedSlices.current.add(slice);
+      void reloadRef.current?.[slice]?.();
+    }
+  }, [enabled, pathname]);
 
   // Sync to localStorage
   const setProfile = useCallback((updater: (prev: StudentProfile) => StudentProfile) => {
@@ -588,10 +612,11 @@ function useStudentStoreState(enabled = true) {
     });
   }, []);
 
-  const reload = useCallback(async (...keys: Array<'assignments' | 'timetable' | 'announcements' | 'notifications' | 'requests' | 'feeTotals' | 'profile'>) => {
+  const reload = useCallback(async (...keys: StudentSlice[]) => {
     const loaders = reloadRef.current;
     if (!loaders) return;
-    await Promise.all(keys.map((k) => loaders[k]?.()));
+    // A part no page has shown yet is read fresh when its page is opened.
+    await Promise.all(keys.filter((k) => loadedSlices.current.has(k)).map((k) => loaders[k]?.()));
   }, []);
   // Live server events refresh only the slices affected by each domain, and only on the owning store instance.
   useRealtimeSync(['notifications'], () => void reload('notifications'), enabled);

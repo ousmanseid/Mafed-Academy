@@ -348,6 +348,97 @@ input:is([type='checkbox'], [type='radio']):active:not(:disabled, .ui-motion-non
  * mobile bar, Keleme, toasts, buttons and anything marked data-print-hide are left out; an open dialog marked
  * data-print-modal (a receipt, for example) prints on its own.
  */
+/*
+ * The one table of every academic record: register, class results, marks, transcripts. Full row and column lines.
+ * :where() keeps the cell rules weak, so a single utility class on a cell still wins.
+ */
+.register-table {
+  position: relative;
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  border: 2px solid #64739c;
+  background: #fff;
+  font-size: 13px;
+  line-height: 1.35;
+  color: #1e293b;
+}
+:where(.register-table) :where(th, td) {
+  height: 38px;
+  padding: 7px 12px;
+  border-right: 1px solid #cbd2e1;
+  border-bottom: 1px solid #cbd2e1;
+  background: #fff;
+  text-align: left;
+  vertical-align: middle;
+}
+:where(.register-table) :where(thead th) {
+  background: #dfe6f3;
+  color: #0b1843;
+  border-color: #9aa7c7;
+  font-weight: 700;
+  font-size: 12px;
+  white-space: nowrap;
+}
+:where(.register-table) :where(tbody th) {
+  font-weight: 600;
+}
+:where(.register-table) :where(tfoot th, tfoot td) {
+  background: #eef1f8;
+  font-weight: 700;
+}
+:where(.register-table) :where(.num) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+:where(.register-table) :where(.mid) {
+  text-align: center;
+}
+:where(.register-table:not([data-grouped])) :where(tbody tr:nth-child(even) > *),
+:where(.register-table[data-grouped]) :where(tbody tr[data-band] > *) {
+  background: #f6f8fc;
+}
+/* Results: a heavier line before each semester and the average, a tinted average column, total and rank set apart. */
+.register-table .sem {
+  border-left: 1px solid #8e9abb;
+}
+.register-table .avg {
+  border-left: 1px solid #8e9abb;
+  background: #eef2fa;
+  font-weight: 700;
+}
+.register-table thead .avg {
+  background: #d3dcee;
+}
+.register-table tbody tr[data-total] > * {
+  background: #e3e9f5;
+  color: #0b1843;
+  font-weight: 700;
+}
+.register-table tbody tr[data-first] > * {
+  border-top: 2px solid #64739c;
+}
+.register-table tbody tr[data-total='section'] > *,
+.register-table tbody tr[data-total='grade'] > * {
+  background: #fbf3dc;
+}
+.register-table tbody tr[data-student]:not(:first-child) > * {
+  border-top: 2px solid #64739c;
+}
+
+/* The typing mark after the newest letter of the welcome message. */
+[data-letter][data-caret]::after {
+  content: '';
+  position: absolute;
+  left: 100%;
+  top: 0.15em;
+  margin-left: 2px;
+  width: 2px;
+  height: 0.9em;
+  background: #c9a227;
+}
+
 @media print {
   @page {
     margin: 12mm;

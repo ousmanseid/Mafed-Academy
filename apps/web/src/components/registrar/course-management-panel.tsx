@@ -282,7 +282,6 @@ function SubjectManager({
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div>
             <h3 className="text-sm font-bold text-slate-900">Subjects ({visible.length}{visible.length !== subjects.length ? ` of ${subjects.length}` : ''})</h3>
-            <p className="text-[11px] text-slate-500">Archiving keeps every mark and result; an archived subject cannot be registered again until it is restored.</p>
           </div>
           <div className="flex flex-wrap gap-2">
             <select value={filterGrade} onChange={(e) => setFilterGrade(e.target.value)} className="p-2 rounded-lg border border-slate-300 bg-white" aria-label="Filter subjects by grade">
@@ -693,11 +692,10 @@ function CourseStorage({
     <Card className="p-5 bg-white border-slate-200 space-y-4 text-xs" data-testid="course-storage">
       <div>
         <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-          <BookOpen className="w-4 h-4 text-[#B07D4F]" /> 3. Course registration &amp; course storage
+          <BookOpen className="w-4 h-4 text-[#B07D4F]" /> 3. Course registration
         </h3>
         <p className="text-slate-500 mt-0.5">
-          Choose the year and grade, then register the grade&apos;s subjects: drag them into the course list (or tick and register), arrange the order, and save.
-          Students enrolled in the grade receive the courses automatically; courses with marks or published results keep every record.
+          Drag subjects into the course list, or tick and register, then save.
         </p>
       </div>
 

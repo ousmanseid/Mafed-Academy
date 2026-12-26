@@ -4,7 +4,6 @@ import { confirmDialog } from '@/components/ui/confirm-dialog';
 import React, { useState } from 'react';
 import { getActorDisplayName } from '@mafed/shared';
 import {
-  UserX,
   Unlock,
   CheckCircle,
   ShieldAlert,
@@ -12,6 +11,7 @@ import {
 import { Card } from '@/components/ui/card';
 import { useSuperAdminStore } from '@/lib/use-superadmin-store';
 import { toast } from '@/lib/toast';
+import { readable } from '@/lib/display-text';
 import { IpAddress } from '@/components/consoles/super-admin/ip-address';
 
 export default function AccountLockoutsPage() {
@@ -46,46 +46,36 @@ export default function AccountLockoutsPage() {
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
       <div>
-        <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
-          <UserX className="w-4 h-4" />
-          <span>Sign-in protection</span>
-        </div>
         <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-          Account Lockouts &amp; Active Session Controls
+          Lockouts &amp; sessions
         </h1>
-        <p className="text-xs text-slate-500 mt-1">
-          Accounts are locked after 5 failed sign-ins in a row. End any open session here.
-        </p>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <Card className="p-4 bg-white border-stitch-border">
-          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Lockouts / Throttled</span>
+          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider" title="Accounts lock after 5 failed sign-ins in a row">Locked accounts</span>
           <div className="flex items-baseline justify-between mt-2">
             <span className="text-2xl font-extrabold text-red-600 font-heading">
-              {lockouts.filter((l) => l.status === 'Locked' || l.failedLoginCount >= 5).length} Accounts
+              {lockouts.filter((l) => l.status === 'Locked' || l.failedLoginCount >= 5).length}
             </span>
-            <span className="text-[10px] bg-red-50 text-red-700 font-bold px-2 py-0.5 rounded">DB Checked</span>
           </div>
         </Card>
 
         <Card className="p-4 bg-white border-stitch-border">
-          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Logged Auth Failures</span>
+          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Failed sign-ins</span>
           <div className="flex items-baseline justify-between mt-2">
             <span className="text-2xl font-extrabold text-amber-600 font-heading">
-              {recentFailures.length} Attempts
+              {recentFailures.length}
             </span>
-            <span className="text-[10px] bg-amber-50 text-amber-700 font-bold px-2 py-0.5 rounded">LoginHistory</span>
           </div>
         </Card>
 
         <Card className="p-4 bg-white border-stitch-border">
-          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Active User Sessions</span>
+          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Active sessions</span>
           <div className="flex items-baseline justify-between mt-2">
             <span className="text-2xl font-extrabold text-emerald-600 font-heading">
               {sessions.length}
             </span>
-            <span className="text-[10px] bg-emerald-50 text-emerald-700 font-bold px-2 py-0.5 rounded">HttpOnly DB</span>
           </div>
         </Card>
       </div>
@@ -94,7 +84,7 @@ export default function AccountLockoutsPage() {
         <div className="p-4 border-b border-slate-100">
           <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
             <ShieldAlert className="w-4 h-4 text-red-600" />
-            <span>Locked or Throttled Accounts</span>
+            <span>Locked accounts</span>
           </h3>
         </div>
 
@@ -115,7 +105,7 @@ export default function AccountLockoutsPage() {
               {lockouts.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="p-8 text-center text-slate-400">
-                    Zero locked or throttled accounts in the database.
+                    No locked accounts.
                   </td>
                 </tr>
               ) : (
@@ -132,7 +122,7 @@ export default function AccountLockoutsPage() {
                     <td className="p-3.5 font-mono text-slate-500 text-[11px]">
                       {l.lockedUntil ? new Date(l.lockedUntil).toLocaleString() : '—'}
                     </td>
-                    <td className="p-3.5">{l.status}</td>
+                    <td className="p-3.5">{readable(l.status)}</td>
                     <td className="p-3.5 text-right whitespace-nowrap">
                       {l.status === 'Locked' || l.failedLoginCount > 0 ? (
                         <button
@@ -161,7 +151,7 @@ export default function AccountLockoutsPage() {
 
       <Card className="bg-white border-stitch-border overflow-hidden">
         <div className="p-4 border-b border-slate-100">
-          <h3 className="text-sm font-bold text-slate-900">Active Database Sessions</h3>
+          <h3 className="text-sm font-bold text-slate-900">Active sessions</h3>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
@@ -178,7 +168,7 @@ export default function AccountLockoutsPage() {
               {sessions.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="p-6 text-center text-slate-400">
-                    No active sessions returned.
+                    No active sessions.
                   </td>
                 </tr>
               ) : (

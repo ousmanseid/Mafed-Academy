@@ -192,8 +192,8 @@ describe('Connected Academic UI Controls', () => {
     );
     expect(returnBtn).toBeTruthy();
     await act(async () => returnBtn!.click());
-    expect(container.textContent).toContain('Return Batch to Department Head');
-    expect(container.textContent).not.toContain('Return Batch to Teacher');
+    expect(container.textContent).toContain('Return to the Department Head');
+    expect(container.textContent).not.toContain('Return to the Teacher');
   });
 
   it('exposes Not Submitted filter and Return for Revision action on Teacher Submissions', async () => {

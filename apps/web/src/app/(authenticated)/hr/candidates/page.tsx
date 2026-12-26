@@ -6,8 +6,6 @@ import React, { Suspense, useState, useEffect } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useHrStore, HrCandidateRecord } from '@/lib/use-hr-store';
 import {
-  Search,
-  Award,
   Send,
   UserPlus,
   Calendar,
@@ -188,10 +186,11 @@ function HrCandidatesContent() {
   const notifyResult = (msg: string, emailDelivery?: any) => {
     let suffix = '';
     if (emailDelivery && !emailDelivery.sent) {
-      const missing = emailDelivery.missingConfig?.join(', ');
-      suffix = ` (Email status: ${emailDelivery.status}${missing ? ` — configure ${missing}` : ''})`;
+      suffix = emailDelivery.missingConfig?.length
+        ? ' (The email was not sent: email is not set up.)'
+        : ` (Email: ${readable(emailDelivery.status)})`;
     } else if (emailDelivery?.sent) {
-      suffix = ' (Email notification dispatched to applicant.)';
+      suffix = ' (Email sent to the applicant.)';
     }
     (emailDelivery && !emailDelivery.sent ? toast.warning : toast.success)(`${msg}${suffix}`);
   };
@@ -215,7 +214,7 @@ function HrCandidatesContent() {
       setPhone('');
       setQualifications('');
       setCvFile(null);
-      notifyResult('Candidate CV scanned, stored privately, and application recorded.');
+      notifyResult('Application recorded.');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Candidate registration failed.');
     } finally {
@@ -251,15 +250,9 @@ function HrCandidatesContent() {
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-            Recruitment Pipeline
-          </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
-            Candidate Screening, Review &amp; Onboarding
+            Candidates
           </h1>
-          <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Review real vacancy applications, download verified documents, schedule interviews, submit hiring recommendations for Director sign-off, issue offers, and onboard teachers.
-          </p>
         </div>
 
         <Button
@@ -281,7 +274,7 @@ function HrCandidatesContent() {
       {showRegister && (
         <Card className="p-6 bg-white border border-slate-200/80 rounded-3xl shadow-lg space-y-4">
           <h2 className="text-base font-serif font-black text-slate-900 border-b border-slate-100 pb-2">
-            Register Walk-In Applicant &amp; Upload Scanned CV (PDF/Image)
+            Register walk-in applicant
           </h2>
           <form onSubmit={handleRegister} className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -378,7 +371,7 @@ function HrCandidatesContent() {
               <div className="space-y-3 bg-slate-50 rounded-2xl p-4 border border-slate-100">
                 <h3 className="font-bold text-slate-900 flex items-center gap-1.5">
                   <FileText className="w-4 h-4 text-[#0B1843]" />
-                  <span>Submitted Documents &amp; Internal HR Notes</span>
+                  <span>Documents &amp; notes</span>
                 </h3>
                 <p className="text-slate-700"><strong>Qualification Summary:</strong> {activeApp.degree}</p>
                 {activeApp.personalSummary && (
@@ -417,7 +410,7 @@ function HrCandidatesContent() {
                     value={notesInput}
                     onChange={(e) => setNotesInput(e.target.value)}
                     rows={2}
-                    placeholder="Internal HR notes (strictly confidential, never exposed to applicants)..."
+                    placeholder="Private HR notes (applicants never see these)"
                     className="w-full p-2.5 rounded-xl border border-slate-200 bg-white text-xs"
                   />
                   <div className="flex flex-wrap gap-2">
@@ -474,7 +467,7 @@ function HrCandidatesContent() {
                     onClick={() =>
                       void runAction(
                         () => resendApplicationNotification(activeApp.id),
-                        `Triggered latest (${activeApp.status}) email notification.`,
+                        `${readable(activeApp.status)} email sent again.`,
                       )
                     }
                     className="text-[11px] font-bold rounded-lg h-7 px-2.5 gap-1"
@@ -484,7 +477,7 @@ function HrCandidatesContent() {
                   </Button>
                 </div>
                 <p className="text-[11px] text-slate-500">
-                  Replies route directly to <strong className="text-slate-700">{activeApp.hrContactEmail || SCHOOL_EMAIL}</strong>.
+                  Replies go to <strong className="text-slate-700">{activeApp.hrContactEmail || SCHOOL_EMAIL}</strong>.
                 </p>
                 <Input
                   value={emailSubject}
@@ -511,7 +504,7 @@ function HrCandidatesContent() {
                       );
                       setEmailMessage('');
                       return res;
-                    }, `Direct email logged for ${activeApp.email}.`)
+                    }, `Message to ${activeApp.email} saved.`)
                   }
                   className="bg-[#0B1843] text-white text-xs font-bold rounded-xl gap-1.5"
                 >
@@ -558,7 +551,7 @@ function HrCandidatesContent() {
                             undefined,
                             notesInput || undefined,
                           ),
-                        `Application status updated to ${targetStatus}.`,
+                        `Application status updated to ${readable(targetStatus)}.`,
                       )
                     }
                     className="bg-[#0B1843] text-white text-xs font-bold rounded-xl"
@@ -714,7 +707,7 @@ function HrCandidatesContent() {
                 <div className="p-4 rounded-2xl border border-emerald-200 bg-emerald-50 space-y-2">
                   <h4 className="font-bold text-emerald-900">Director Approved — Send Employment Contract</h4>
                   <p className="text-[11px] text-emerald-800">
-                    No further Director approval is needed. The candidate receives a secure, single-use contract link.
+                    The candidate receives a single-use contract link.
                   </p>
                   <div className="grid grid-cols-3 gap-2">
                     <Input type="number" min={1} value={offerSalary} onChange={(e) => setOfferSalary(Number(e.target.value))} placeholder="Salary ETB" className="text-xs bg-white rounded-xl" />
@@ -782,7 +775,7 @@ function HrCandidatesContent() {
                     <span>Contract Accepted — Register as Teacher</span>
                   </h4>
                   <p className="text-[11px] text-emerald-800">
-                    Registers this candidate as a Teacher, creates their unique username and one-time temporary password (Argon2id-hashed with mandatory first-login password change), and sends their official credentials email.
+                    Creates the teacher account and emails a username and one-time password, which must be changed at first sign-in.
                   </p>
                   <Button
                     type="button"
@@ -856,8 +849,8 @@ function HrCandidatesContent() {
                 {activeApp.statusHistory.map((h) => (
                   <div key={h.id} className="py-2 flex items-center justify-between gap-2">
                     <span>
-                      <strong>{h.fromStatus ? `${h.fromStatus} → ${h.toStatus}` : h.toStatus}</strong>{' '}
-                      by <span className="font-semibold text-slate-800">{h.changedByName || (h.changedByActorCode ? getActorDisplayName(h.changedByActorCode, 'Staff') : 'SYSTEM')}</span>
+                      <strong>{h.fromStatus ? `${readable(h.fromStatus)} → ${readable(h.toStatus)}` : readable(h.toStatus)}</strong>{' '}
+                      by <span className="font-semibold text-slate-800">{h.changedByName || (h.changedByActorCode ? getActorDisplayName(h.changedByActorCode, 'Staff') : 'System')}</span>
                       {h.comment ? ` — ${h.comment}` : ''}
                     </span>
                     <span className="text-slate-400 shrink-0">
@@ -873,11 +866,11 @@ function HrCandidatesContent() {
           <div className="pt-3 border-t border-slate-100 space-y-2">
             <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
               <Mail className="w-3.5 h-3.5" />
-              <span>Email Notification Delivery Log ({activeApp.emailLogs?.length || 0})</span>
+              <span>Emails ({activeApp.emailLogs?.length || 0})</span>
             </h4>
             {!activeApp.emailLogs || activeApp.emailLogs.length === 0 ? (
               <p className="text-[11px] text-slate-400 bg-slate-50 rounded-xl p-3 border border-slate-100">
-                No email notification events logged yet for this application.
+                No emails yet.
               </p>
             ) : (
               <div className="max-h-48 overflow-y-auto divide-y divide-slate-100 bg-slate-50 rounded-xl px-3 border border-slate-100 text-[11px]">
@@ -898,13 +891,13 @@ function HrCandidatesContent() {
                         </span>
                         <span className="font-bold text-slate-800">{log.subject}</span>
                         <span className="text-slate-500">
-                          → {log.recipientType}: {log.recipientEmail}
+                          → {readable(log.recipientType)}: {log.recipientEmail}
                         </span>
                       </div>
                       <p className="text-[10px] text-slate-500">
-                        Template: {log.templateType} · Triggered by: {log.triggeredByName || 'System'}
+                        {readable(log.templateType)} · Sent by: {log.triggeredByName || 'System'}
                         {log.replyToEmail ? ` · Reply-To: ${log.replyToEmail}` : ''}
-                        {log.errorMessage ? ` · Notice: ${log.errorMessage}` : ''}
+                        {log.errorMessage ? ` · ${log.errorMessage}` : ''}
                       </p>
                     </div>
                     <span className="text-slate-400 shrink-0 text-[10px]">
@@ -932,13 +925,6 @@ function HrCandidatesContent() {
         />
       )}
 
-      {/* Statutory Hiring Boundary Banner */}
-      <Card className="p-4 bg-gradient-to-r from-[#F2F4FA] to-amber-50/60 border border-emerald-200/80 rounded-2xl text-xs text-slate-800 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 font-bold text-[#0B1843]">
-          <Award className="w-4 h-4 text-emerald-700 shrink-0" />
-          <span>The School Director approves final hiring recommendations before HR issues formal offers.</span>
-        </div>
-      </Card>
 
       {loading ? (
         <div className="py-12 flex justify-center text-slate-400">
@@ -987,7 +973,7 @@ function HrCandidatesContent() {
                   onClick={() => openApplicationReview(candidate)}
                   className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 text-xs font-bold rounded-xl px-4 py-2 shrink-0"
                 >
-                  Open Review &amp; Actions
+                  Review
                 </Button>
               </div>
 

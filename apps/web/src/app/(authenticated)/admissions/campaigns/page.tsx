@@ -196,15 +196,9 @@ export default function AdmissionsCampaignsPage() {
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-            Campaign Governance · Live Cycle Control
-          </span>
-          <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
-            Admission Campaign Operations &amp; Intake Control
+          <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900">
+            Admission campaigns
           </h1>
-          <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Create admission cycles and switch public online student applications ON or OFF anytime.
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 self-start">
@@ -243,17 +237,12 @@ export default function AdmissionsCampaignsPage() {
               className={`w-4 h-4 ${isAdmissionOpen ? 'text-emerald-700' : 'text-slate-600'}`}
             />
             <span className="text-sm font-bold text-slate-900">
-              Public Application Portal Status:{' '}
+              Online applications:{' '}
               <span className={isAdmissionOpen ? 'text-emerald-700' : 'text-rose-700'}>
-                {isAdmissionOpen ? 'ON (OPEN — Accepting Applications)' : 'OFF (CLOSED)'}
+                {isAdmissionOpen ? 'Open' : 'Closed'}
               </span>
             </span>
           </div>
-          <p className="text-slate-600 text-[11px] leading-relaxed max-w-2xl">
-            Turning admissions <strong>ON</strong> opens the public Apply portal and re-activates the
-            most recent campaign (or creates one for the active Academic Year). Turning admissions{' '}
-            <strong>OFF</strong> pauses new submissions without affecting existing applicant dossiers.
-          </p>
         </div>
 
         <Button
@@ -304,11 +293,11 @@ export default function AdmissionsCampaignsPage() {
                 className="w-full p-2 rounded-lg border border-slate-300 bg-white"
               >
                 {academicYears.length === 0 ? (
-                  <option value="">Active Academic Year (Auto)</option>
+                  <option value="">Current year</option>
                 ) : (
                   academicYears.map((y) => (
                     <option key={y.id} value={y.id}>
-                      {y.name} ({y.code}){y.isCurrent ? ' · Current' : ''}
+                      {y.name}{y.isCurrent ? ' · Current' : ''}
                     </option>
                   ))
                 )}
@@ -373,7 +362,7 @@ export default function AdmissionsCampaignsPage() {
             <p>
               {isLoading
                 ? 'Loading campaigns...'
-                : 'No admission campaigns exist yet. Click "Turn Admissions ON" or "New Campaign" above to open intake.'}
+                : 'No campaigns yet.'}
             </p>
           </Card>
         ) : (
@@ -408,7 +397,7 @@ export default function AdmissionsCampaignsPage() {
                             : 'bg-amber-100 text-amber-800'
                           }`}
                       >
-                        {camp.status.toUpperCase()}
+                        {camp.status}
                       </span>
                     </div>
                     <h2 className="text-lg font-serif font-black text-slate-900 mt-2">{camp.name}</h2>
@@ -446,10 +435,10 @@ export default function AdmissionsCampaignsPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-100">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
-                      Configured Seat Quota
+                      Seat quota
                     </span>
                     <span className="text-xl font-bold font-serif text-slate-900 mt-1 block">
-                      {seatQuotaTotal > 0 ? `${seatQuotaTotal} Seats` : 'Dynamic Section Capacity'}
+                      {seatQuotaTotal > 0 ? `${seatQuotaTotal} Seats` : 'By section capacity'}
                     </span>
                   </div>
                   <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-100">
@@ -457,7 +446,7 @@ export default function AdmissionsCampaignsPage() {
                       Applications Received
                     </span>
                     <span className="text-xl font-bold font-serif text-slate-900 mt-1 block">
-                      {camp.applicationCount ?? appCount} Dossiers
+                      {camp.applicationCount ?? appCount}
                     </span>
                   </div>
                   <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-100">
@@ -465,7 +454,7 @@ export default function AdmissionsCampaignsPage() {
                       Approved / Verified / Enrolled
                     </span>
                     <span className="text-xl font-bold font-serif text-emerald-700 mt-1 block">
-                      {camp.approvedCount ?? approvedCount} Applicants
+                      {camp.approvedCount ?? approvedCount}
                     </span>
                   </div>
                 </div>

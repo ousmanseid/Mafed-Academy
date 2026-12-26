@@ -55,7 +55,7 @@ export default function TeacherGradeCasesPage() {
     setSubmitting(true);
     try {
       await transitionCase(caseId, newStatus, `Updated by Head of Grade to ${newStatus}`);
-      toast.success(`Case status updated to ${newStatus}.`);
+      toast.success(`Case status updated to ${readable(newStatus)}.`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to transition case.');
     } finally {
@@ -76,14 +76,11 @@ export default function TeacherGradeCasesPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
           <Link href="/teacher/grade" className="text-xs font-bold text-[#0B1843] hover:underline inline-flex items-center gap-1 mb-2">
-            <ArrowLeft className="w-3.5 h-3.5" /> Grade Cohort Overview
+            <ArrowLeft className="w-3.5 h-3.5" /> Grade Overview
           </Link>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900">
             Disciplinary &amp; Pastoral Cases
           </h1>
-          <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Scoped strictly to students enrolled in your appointed grade cohort.
-          </p>
         </div>
 
         <Button
@@ -167,11 +164,11 @@ export default function TeacherGradeCasesPage() {
       {loading && cases.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
           <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
-          <span>Loading grade disciplinary cases...</span>
+          <span>Loading cases...</span>
         </Card>
       ) : cases.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500">
-          No disciplinary cases logged in your grade cohort.
+          No disciplinary cases.
         </Card>
       ) : (
         <div className="space-y-4">

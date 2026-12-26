@@ -1,5 +1,6 @@
 'use client';
 
+import { readable } from '@/lib/display-text';
 import React, { useState, useEffect, useMemo } from 'react';
 import { confirmDialog } from '@/components/ui/confirm-dialog';
 import Link from 'next/link';
@@ -268,7 +269,7 @@ export default function TeacherDepartmentFacultyPage() {
         employeeId,
         assignmentRole,
       });
-      toast.success('Teacher assigned successfully. Teacher & Grade Head dashboards updated.');
+      toast.success('Teacher assigned.');
       setSubjectId('');
       setEmployeeId('');
     } catch (err) {
@@ -449,7 +450,7 @@ export default function TeacherDepartmentFacultyPage() {
         assignmentRole: editRole,
         isActive: editActive,
       });
-      toast.success('Teaching assignment updated cleanly across dashboards.');
+      toast.success('Teaching assignment updated.');
       setEditingRow(null);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to update assignment.');
@@ -509,7 +510,6 @@ export default function TeacherDepartmentFacultyPage() {
             Teacher, Subject, Grade &amp; Section Assignments
           </h1>
           <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Assign active school faculty across Grades 9–12, academic streams (11–12 only), sections, and curriculum subjects from the school’s records.
             {assignmentOptions?.departmentName && (
               <span className="ml-2 inline-flex items-center px-2 py-0.5 rounded bg-slate-100 text-[#0B1843] font-semibold text-[11px]">
                 Appointed Dept: {assignmentOptions.departmentName}
@@ -603,13 +603,10 @@ export default function TeacherDepartmentFacultyPage() {
               <UserPlus className="w-4 h-4 text-[#0B1843]" />
               <span>Assign Teacher to Course &amp; Section</span>
             </h2>
-            <p className="text-[11px] text-slate-500 mt-0.5">
-              A teacher can teach multiple sections of the same grade, multiple grades (9–12), and multiple authorized subjects. Exact duplicates are prevented.
-            </p>
           </div>
           {selectedYear && (
             <span className="text-[11px] font-mono px-2.5 py-1 rounded-lg bg-[#F2F4FA] text-[#0B1843] font-bold">
-              {selectedYear.name} {selectedYear.status ? `· ${selectedYear.status}` : ''}
+              {selectedYear.name} {selectedYear.status ? `· ${readable(selectedYear.status)}` : ''}
             </span>
           )}
         </div>
@@ -629,7 +626,7 @@ export default function TeacherDepartmentFacultyPage() {
             >
               {(assignmentOptions?.academicYears || []).map((y) => (
                 <option key={y.id} value={y.id}>
-                  {y.name} {y.isActive ? '(Current)' : y.status ? `(${y.status})` : ''}
+                  {y.name} {y.isActive ? '(Current)' : y.status ? `(${readable(y.status)})` : ''}
                 </option>
               ))}
             </select>
@@ -846,17 +843,13 @@ export default function TeacherDepartmentFacultyPage() {
           {/* Diagnostics & Helpful Notices */}
           {selectedCourse && !canManageSelectedDept && (
             <div className="md:col-span-2 lg:col-span-4 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">
-              <strong>Read-only scope notice:</strong> <strong>{selectedCourse.subjectName}</strong> belongs to{' '}
-              <strong>{selectedCourse.departmentName || 'another department'}</strong>, which is outside your active Department Head appointment(s). To assign teachers or review marks for this department under Mafed permissions, the School Director must grant an active <strong>DepartmentHead</strong> appointment for it.
+              <strong>View only:</strong> {selectedCourse.subjectName} belongs to {selectedCourse.departmentName || 'another department'}. The School Director must appoint you as its Department Head to assign teachers.
             </div>
           )}
 
           {selectedCourse && canManageSelectedDept && matchedTeachers.length === 0 && (
             <div className="md:col-span-2 lg:col-span-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950">
-              <strong>Qualification rule:</strong> No active teacher currently belongs to{' '}
-              <strong>{selectedCourse.departmentName || 'this department'}</strong> with{' '}
-              <strong>{selectedCourse.subjectName}</strong> authorized in their HR profile. Assign or update a teacher&apos;s Department and{' '}
-              <strong>Qualified Subjects</strong> via <strong>HR &rarr; Employees</strong> before assigning classes.
+              No teacher in {selectedCourse.departmentName || 'this department'} is qualified for {selectedCourse.subjectName}. Update the teacher&apos;s qualified subjects in <strong>HR &rarr; Employees</strong>.
             </div>
           )}
 
@@ -867,8 +860,7 @@ export default function TeacherDepartmentFacultyPage() {
                 {needsStream && effectiveStreamId
                   ? ` (${assignmentOptions?.streams?.find((s) => s.id === effectiveStreamId)?.name || 'Selected Stream'})`
                   : ''}{' '}
-                in {selectedYear?.name || 'this academic year'}. Ask the Registrar to create sections for this grade in{' '}
-                <strong>Registrar → Sections</strong> so teachers can be assigned. Active courses for {selectedGrade?.name} are still previewable in the Subject list.
+                in {selectedYear?.name || 'this academic year'}. Ask the Registrar to create them in <strong>Registrar → Sections</strong>.
               </span>
             </div>
           )}
@@ -919,11 +911,8 @@ export default function TeacherDepartmentFacultyPage() {
             <div>
               <h2 className="text-sm font-bold text-amber-950 flex items-center gap-2">
                 <Layers className="w-4 h-4 text-amber-700" />
-                <span>Unassigned Subjects &amp; Uncovered Section Slots ({coverage.uncoveredSlots.length})</span>
+                <span>Subjects without a teacher ({coverage.uncoveredSlots.length})</span>
               </h2>
-              <p className="text-[11px] text-amber-900/80 mt-0.5">
-                Active curriculum subjects in active sections that do not yet have an assigned teacher. Click Assign Now to load the slot directly into the form.
-              </p>
             </div>
             <Button
               type="button"
@@ -974,14 +963,11 @@ export default function TeacherDepartmentFacultyPage() {
             <div>
               <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
                 <Users className="w-4 h-4 text-[#0B1843]" />
-                <span>Teaching Assignments Registry</span>
+                <span>Teaching assignments</span>
                 <span className="text-xs font-mono font-normal text-slate-500">
                   ({filteredAssignments.length} shown)
                 </span>
               </h2>
-              <p className="text-[11px] text-slate-500">
-                Search, filter, edit/reassign, or deactivate teaching assignments across academic years, grades, streams, sections, and courses.
-              </p>
             </div>
             {(searchQuery || filterDepartmentId || filterGradeId || filterSectionId || filterSubjectId || filterTeacherId || filterStatus !== 'Active') && (
               <Button
@@ -1225,11 +1211,8 @@ export default function TeacherDepartmentFacultyPage() {
       <div className="space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="text-base font-bold text-slate-900">
-            Teacher Workload &amp; Multi-Class Overview ({effectiveFaculty.length})
+            Teacher workload ({effectiveFaculty.length})
           </h2>
-          <p className="text-[11px] text-slate-500">
-            View multi-grade, multi-section, and multi-subject distribution per teacher.
-          </p>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -1333,9 +1316,6 @@ export default function TeacherDepartmentFacultyPage() {
                   <CheckCircle2 className="w-4 h-4 text-[#0B1843]" />
                   <span>Edit / Reassign Teaching Assignment</span>
                 </h3>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  Reassign this subject to another teacher, update the role, or move the assignment to another valid grade/section/course.
-                </p>
               </div>
               <button
                 type="button"

@@ -90,7 +90,9 @@ function getCacheScope(path: string): string | null {
     };
     if (!session.id || !session.actorCode) return null;
 
-    const roles = Array.isArray(session.roles) ? [...session.roles].sort().join(',') : '';
+    // An account always holds at least its main role: a profile stored without a role list must give the same key as
+    // the one the console stores a moment later, or everything already loaded is asked for a second time.
+    const roles = [...new Set(session.roles?.length ? session.roles : [session.actorCode])].sort().join(',');
     return `${session.id}:${session.actorCode}:${roles}`;
   } catch {
     return null;

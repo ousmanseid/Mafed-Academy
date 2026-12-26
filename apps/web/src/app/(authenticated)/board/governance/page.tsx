@@ -1,4 +1,5 @@
 'use client';
+import { readable } from '@/lib/display-text';
 
 import React, { useState } from 'react';
 import Link from 'next/link';
@@ -65,15 +66,10 @@ export default function BoardGovernancePage() {
           <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
             <Link href="/board" className="hover:underline flex items-center gap-1">
               <ArrowLeft className="w-3.5 h-3.5" />
-              <span>School Board Executive Review</span>
+              <span>Board</span>
             </Link>
-            <span>/</span>
-            <span>Governance & Trustees</span>
           </div>
-          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Board Resolutions & Decisions Register</h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Governance decisions recorded on the institutional register, with their decision numbers and dates
-          </p>
+          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Board decisions</h1>
         </div>
 
         <div className="flex items-center gap-2 self-start md:self-center">
@@ -124,10 +120,6 @@ export default function BoardGovernancePage() {
       {showForm && (
         <Card className="p-6 bg-white border-stitch-border">
           <h3 className="text-sm font-bold text-slate-900 mb-1">Record a governance decision</h3>
-          <p className="text-[11px] text-slate-500 mb-4">
-            Record a decision the board has already adopted. The register stores the decision number, type, summary and
-            date; vote tallies are not captured by the system.
-          </p>
           <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
             <div>
               <label className="block font-bold text-slate-700 mb-1">Decision number *</label>
@@ -193,7 +185,7 @@ export default function BoardGovernancePage() {
         </div>
 
         {isLoaded && resolutions.length === 0 && !loadError && (
-          <p className="mt-4 text-xs text-slate-500">No governance decisions have been recorded yet.</p>
+          <p className="mt-4 text-xs text-slate-500">No decisions recorded yet.</p>
         )}
 
         <div className="mt-4 divide-y divide-slate-100">
@@ -214,7 +206,7 @@ export default function BoardGovernancePage() {
                 </span>
                 <span>•</span>
                 <span>
-                  Scope: <strong className="text-slate-700">{r.targetEntityType || '—'}</strong>
+                  Scope: <strong className="text-slate-700">{readable(r.targetEntityType) || '—'}</strong>
                 </span>
                 {r.meetingCode && (
                   <>

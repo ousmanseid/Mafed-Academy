@@ -137,7 +137,7 @@ function useDirectorStoreState(enabled = true) {
   const [overview, setOverview] = useState<DirectorOverviewData | null>(null);
   const [analytics, setAnalytics] = useState<{
     overview: any;
-    gradeDistribution: { gradeId: string; gradeName: string; gradeNumber: number; enrolledCount: number }[];
+    gradeDistribution: { gradeId: string; gradeName: string; gradeNumber: number; enrolledCount: number; promotedCount?: number; notPromotedCount?: number; undecidedCount?: number }[];
     departmentMetrics: { departmentId: string; code: string; name: string; subjectsCount: number; assignedFacultyCount: number }[];
   } | null>(null);
   const [appeals, setAppeals] = useState<DirectorAppealsData>({

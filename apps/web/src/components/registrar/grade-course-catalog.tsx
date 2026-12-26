@@ -141,8 +141,7 @@ export function GradeCourseCatalog({
             <BookOpen className="w-4 h-4 text-[#B07D4F]" /> 4. Course settings (periods, marks, semesters)
           </h3>
           <p className="text-slate-500 mt-0.5">
-            Weekly periods, maximum and pass marks and the semester of each registered course. Grades 9 and 10 have no stream; Grades 11 and 12
-            follow Natural Science or Social Science. Courses that already have marks keep the scale they were assessed on.
+            Courses that already have marks keep their marking scale.
           </p>
         </div>
         <Button

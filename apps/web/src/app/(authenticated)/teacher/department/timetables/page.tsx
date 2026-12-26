@@ -20,9 +20,6 @@ export default function TeacherDepartmentTimetablesPage() {
         <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900">
           Department Teaching Timetables
         </h1>
-        <p className="text-xs sm:text-sm text-slate-600 mt-1">
-          All scheduled periods for subjects under your department leadership.
-        </p>
       </div>
 
       {error && (

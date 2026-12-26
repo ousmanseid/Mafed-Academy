@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Layers, Plus, Search, CheckCircle } from 'lucide-react';
+import { Plus, Search, CheckCircle } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { useAdminStore } from '@/lib/use-admin-store';
 import { toast } from '@/lib/toast';
@@ -57,12 +57,7 @@ export default function AcademicMasterDataPage() {
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
-            <Layers className="w-4 h-4" />
-            <span>Academic Master Data Catalog</span>
-          </div>
-          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Courses & Subject Catalog</h1>
-          <p className="text-xs text-slate-500 mt-1">Subjects registered in the system and the department that owns each</p>
+          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Courses</h1>
         </div>
         <button
           type="button"

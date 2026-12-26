@@ -17,8 +17,6 @@ import {
 import { FilterBar, inDateRange, matchesSearch, optionsFrom, useFilters } from '@/components/ui/filter-bar';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
-import { ActorCode } from '@mafed/shared';
 import { useStudentStore } from '@/lib/use-student-store';
 
 export default function StudentNotificationsPage() {
@@ -77,16 +75,9 @@ export default function StudentNotificationsPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-stitch-border shadow-xs">
         <div>
-          <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
-            <Bell className="w-4 h-4 text-stitch-gold" />
-            <span>Notifications & Alerts</span>
-          </div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Student Notification Center
+            Notifications
           </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Synchronized event alerts for assignments, attendance, finance, and examination publications
-          </p>
         </div>
 
         <div className="flex items-center gap-2">
@@ -103,10 +94,6 @@ export default function StudentNotificationsPage() {
         </div>
       </div>
 
-      <PrivilegeBanner
-        actorCode={ActorCode.ACT_11}
-        customNotice="Notification Delivery Service: Notifications are pushed automatically upon grade publication, attendance recording, assignment release, and receipt verification."
-      />
 
       {actionError && (
         <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">{actionError}</div>

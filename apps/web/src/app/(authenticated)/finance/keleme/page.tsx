@@ -2,8 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { Sparkles, ArrowLeft } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
+import { ArrowLeft } from 'lucide-react';
 import { useKelemeChat } from '@/lib/use-keleme-chat';
 import { KelemeWorkspaceChat } from '@/components/keleme/keleme-workspace-chat';
 
@@ -26,16 +25,9 @@ export default function KelemeFinanceAdvisorPage() {
               <ArrowLeft className="w-5 h-5" />
             </Link>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900 font-serif">
-              Keleme Finance &amp; Bursar Advisor
+              Keleme
             </h1>
-            <Badge variant="neutral" className="bg-[#F2F4FA] text-[#0B1843] border-[#D4DCF0] text-xs">
-              <Sparkles className="w-3 h-3 mr-1 text-[#DFB478]" />
-              Finance Assistant
-            </Badge>
           </div>
-          <p className="text-sm text-slate-500 mt-1">
-            Live fee ledger analysis, tariff policies, financial calculations, and communication drafting
-          </p>
         </div>
       </div>
 
@@ -54,9 +46,9 @@ export default function KelemeFinanceAdvisorPage() {
 
       <KelemeWorkspaceChat
         chat={chat}
-        emptyTitle="Ask Keleme about tariffs, collections, calculations, or drafting messages"
-        emptySubtitle="Get live Finance summaries, policy explanations, or help drafting clear accounting communications."
-        placeholder="Ask about fee tariffs, Chapa payments, arrears, refunds, or general math & writing..."
+        emptyTitle="Ask about tariffs, collections or messages"
+        emptySubtitle=""
+        placeholder="Ask about tariffs, payments, arrears or refunds..."
       />
     </div>
   );

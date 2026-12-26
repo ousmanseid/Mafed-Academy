@@ -103,7 +103,7 @@ function buildPrismaForYearResults(state: FixtureState) {
             is_current: true,
             status: 'Active',
           },
-        ].filter((e) => !values[0] || e.id === (values[0] === STU_TX ? ENR_TX : ENR_1));
+        ].filter((e) => !values[0] || e.id === ((values[0] as any)?.values?.[0] === STU_TX ? ENR_TX : ENR_1));
       }
       if (sql.includes('FROM student_enrollment se JOIN student st')) return cohort;
       if (sql.includes('FROM course_registration r')) return state.regs;
@@ -277,7 +277,8 @@ describe('Unified Student Results Workflow & Transfer Integration', () => {
       { submission_id: 'sub-b-e1', enrollment_id: ENR_2, subject_id: SUB_ENG, examination_id: EX_S1, term_name: 'Semester 1', sequence_no: 1, score: '90', status: 'SubjectApproved', component_breakdown_json: {} },
     );
 
-    const service2 = new YearResultsService(prisma); // fresh instance simulates epoch invalidation
+    // Services on one database client share a cache, so a fresh client stands in for the epoch invalidation.
+    const service2 = new YearResultsService(buildPrismaForYearResults(state));
     const rawPhase2 = await service2.build(AY_ID, GRADE_ID, true);
     const secAPhase2 = service2.slice(rawPhase2, { sectionId: SEC_A });
     expect(secAPhase2.semesters!.semester1.readyToForward).toBe(true);
@@ -306,14 +307,14 @@ describe('Unified Student Results Workflow & Transfer Integration', () => {
       { enrollment_id: ENR_TX, subject_id: SUB_ENG, examination_id: EX_S2, term_name: 'Semester 2', sequence_no: 2, score: '88', component_snapshot_json: {}, published_at: new Date() },
     ];
 
-    const service3 = new YearResultsService(prisma);
+    const service3 = new YearResultsService(buildPrismaForYearResults(state));
     const stu1Pub = await service3.forStudent(STU_1, AY_ID);
     const mathRow = stu1Pub.table!.student!.subjects.find((s) => s.subjectId === SUB_MATH)!;
     expect(mathRow.s1.value).toBe(88);
     expect(mathRow.s2.value).toBe(90);
     expect(mathRow.average).toBe(89);
     expect(stu1Pub.table!.student!.yearly.average).toBe(84.5); // ((88+90)/2 + (76+84)/2)/2
-    expect(stu1Pub.table!.student!.yearly.gradeRank).toBe(2);
+    expect(stu1Pub.table!.student!.yearly.gradeRank).toBe(3); // STU_2 93, the transferred student 85, then 84.5
 
     // Transfer student sees BOTH Previous School S1 (45/50 Math) and MAFED S2 (82 Math) in ONE unified student record!
     const txPub = await service3.forStudent(STU_TX, AY_ID);
@@ -321,10 +322,13 @@ describe('Unified Student Results Workflow & Transfer Integration', () => {
     expect(txMath.s1.origin).toBe('previous_school');
     expect(txMath.s1.source).toMatchObject({ score: 45, maxMarks: 50, readOnly: true });
     expect(txMath.s2).toMatchObject({ value: 82, origin: 'mafed', state: 'published' });
-    // Transfer student excluded from MAFED yearly rank because S1 came from previous school, while eligible in S2
+    // The annual average uses both semesters: 45/50 = 90 % at the previous school and 82 here.
+    expect(txMath.average).toBe(86);
+    expect(txPub.table!.student!.yearly.average).toBe(85); // (86 + 84) / 2, both semesters
+    expect(txPub.table!.student!.yearly.averageBasis).toBe('with_previous_school');
     expect(txPub.table!.student!.semester1.gradeRank).toBeNull();
     expect(txPub.table!.student!.semester2.sectionRank).toBe(2); // behind STU_1 (87 avg) vs TX (85 avg) in Sec A
-    expect(txPub.table!.student!.yearly.gradeRank).toBeNull();
+    expect(txPub.table!.student!.yearly.gradeRank).toBe(2); // behind STU_2 (93), ahead of STU_1 (84.5)
   });
 
   it('registers only Semester 2 courses when a Transfer student admits in Semester 2 and preserves custom previous-school scales in AcademicRecordsService', async () => {

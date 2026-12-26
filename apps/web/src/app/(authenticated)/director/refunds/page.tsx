@@ -12,8 +12,7 @@ export default function DirectorRefundApprovalsPage() {
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 font-serif">Refund Approvals</h1>
         </div>
         <p className="text-sm text-slate-500 mt-1">
-          Approve or reject refunds requested by Finance. An approved refund reopens the invoice balance it was paid
-          against; a rejection needs a reason.
+          An approved refund reopens the invoice balance. A rejection needs a reason.
         </p>
       </div>
       <RefundsBoard mode="director" />

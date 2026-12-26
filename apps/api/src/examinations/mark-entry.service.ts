@@ -1,4 +1,5 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
+import { deferredWrite } from '../database/deferred-write.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { OutboxService } from '../events/outbox.service.js';
@@ -766,7 +767,17 @@ export class MarkEntryService {
 
       let submissionLines: any[] = [];
       if (lineInputs.length > 0) {
-        if (typeof (tx.markSubmissionLine as any).createMany === 'function') {
+        if (typeof tx.$executeRaw === 'function') {
+          await deferredWrite(tx, Prisma.sql`
+            INSERT INTO mark_submission_line (id, mark_submission_id, student_enrollment_id, total_weighted_score, component_breakdown_json)
+            SELECT gen_random_uuid(), ${submission.id}::uuid, u.enrollment_id::uuid, u.total::numeric(6,2), u.breakdown::jsonb
+            FROM UNNEST(
+              ${lineInputs.map((l) => l.studentEnrollmentId)}::text[],
+              ${lineInputs.map((l) => l.totalWeightedScore.toString())}::text[],
+              ${lineInputs.map((l) => JSON.stringify(l.componentBreakdown))}::text[]
+            ) AS u(enrollment_id, total, breakdown)`);
+          submissionLines = lineInputs;
+        } else if (typeof (tx.markSubmissionLine as any).createMany === 'function') {
           await (tx.markSubmissionLine as any).createMany({ data: lineInputs });
           submissionLines = lineInputs;
         } else {
@@ -777,7 +788,11 @@ export class MarkEntryService {
       }
 
       // Lock all submitted student marks in one statement
-      if (lockedMarkIds.length > 0) {
+      if (lockedMarkIds.length > 0 && typeof tx.$executeRaw === 'function') {
+        await deferredWrite(tx, Prisma.sql`
+          UPDATE student_mark SET status = 'LockedInSubmission', updated_at = NOW()
+          WHERE id = ANY(${lockedMarkIds}::uuid[])`);
+      } else if (lockedMarkIds.length > 0) {
         await tx.studentMark.updateMany({
           where: { id: { in: lockedMarkIds } },
           data: { status: 'LockedInSubmission' },

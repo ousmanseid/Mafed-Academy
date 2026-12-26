@@ -74,8 +74,6 @@ const SAMPLE_WORKSPACE = {
       progressionStatus: 'EligibleForPromotion',
       mathAnnualAverage: 65,
       mathPassed: true,
-      englishAnnualAverage: 70,
-      englishPassed: true,
       overallAnnualAverage: 65,
       overallPassed: true,
       passingThresholdUsed: 50,
@@ -116,8 +114,6 @@ const SAMPLE_WORKSPACE = {
       progressionStatus: 'EligibleForRepeating',
       mathAnnualAverage: 45,
       mathPassed: false,
-      englishAnnualAverage: 65,
-      englishPassed: true,
       overallAnnualAverage: 60,
       overallPassed: true,
       passingThresholdUsed: 50,
@@ -158,8 +154,6 @@ const SAMPLE_WORKSPACE = {
       progressionStatus: 'None',
       mathAnnualAverage: null,
       mathPassed: null,
-      englishAnnualAverage: null,
-      englishPassed: null,
       overallAnnualAverage: null,
       overallPassed: null,
       passingThresholdUsed: 50,
@@ -321,8 +315,6 @@ describe('Registrar Progression & Student Annual Decision UI', () => {
                   progressionStatus: 'None',
                   mathAnnualAverage: 45,
                   mathPassed: false,
-                  englishAnnualAverage: 65,
-                  englishPassed: true,
                   overallAnnualAverage: 60,
                   overallPassed: true,
                   passingThresholdUsed: 50,
@@ -363,10 +355,10 @@ describe('Registrar Progression & Student Annual Decision UI', () => {
     await flush();
 
     const standing = container.querySelector('[data-testid="annual-standing-card"]')?.textContent ?? '';
-    expect(standing).toContain('Supplementary Examination Pending');
-    expect(standing).toContain('Mathematics (min 50%)');
+    expect(standing).toContain('Supplementary examination in progress');
+    expect(standing).toContain('Mathematics annual average (above 50)');
     expect(standing).toContain('45%');
-    expect(standing).toContain('Criteria Not Met');
+    expect(standing).toContain('Not promoted');
     expect(standing).toContain('Supplementary: 72/100');
   });
 

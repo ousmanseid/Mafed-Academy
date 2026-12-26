@@ -27,14 +27,13 @@ export default function TeacherDepartmentOverviewPage() {
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <DashboardWelcome
         meta={<>
-          <span className="font-semibold text-slate-700">{dept?.departmentName || 'Department'}</span>
-          {dept && <span className="text-xs">Appointment active: {dept.startDate} → {dept.endDate}</span>}
+          <span className="font-semibold text-slate-700" title={dept ? `Appointed ${dept.startDate} to ${dept.endDate}` : undefined}>{dept?.departmentName || 'Department'}</span>
         </>}
         actions={
           <Link href="/teacher/department/moderation">
             <Button className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl text-xs font-bold cursor-pointer">
               <ClipboardCheck className="w-4 h-4 mr-1.5 text-[#B07D4F]" />
-              Moderation Docket ({metrics?.pendingModerationCount ?? 0})
+              Mark moderation ({metrics?.pendingModerationCount ?? 0})
             </Button>
           </Link>
         }
@@ -50,7 +49,7 @@ export default function TeacherDepartmentOverviewPage() {
       {loading && !overview ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
           <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
-          <span>Loading department appointment metrics...</span>
+          <span>Loading...</span>
         </Card>
       ) : (
         <>
@@ -93,12 +92,12 @@ export default function TeacherDepartmentOverviewPage() {
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {[
-              { title: 'Mark Moderation Docket', href: '/teacher/department/moderation', icon: ClipboardCheck, desc: 'Approve or return subject marks.' },
-              { title: 'Lesson Plan Reviews', href: '/teacher/department/lesson-reviews', icon: FileSearch, desc: 'Evaluate department lesson plans and pacing.' },
-              { title: 'Curriculum & Syllabi', href: '/teacher/department/curriculum', icon: BookOpen, desc: 'Configure department subjects and weekly periods.' },
-              { title: 'Department Faculty', href: '/teacher/department/faculty', icon: Users, desc: 'Active teachers and section loads in department.' },
-              { title: 'Assessment Analytics', href: '/teacher/department/analytics', icon: Activity, desc: 'Subject averages and pass rates.' },
-              { title: 'Academic Discrepancies', href: '/teacher/department/discrepancies', icon: Shield, desc: 'Track returned batches and score corrections.' },
+              { title: 'Mark Moderation', href: '/teacher/department/moderation', icon: ClipboardCheck },
+              { title: 'Lesson Plan Reviews', href: '/teacher/department/lesson-reviews', icon: FileSearch },
+              { title: 'Curriculum & Syllabi', href: '/teacher/department/curriculum', icon: BookOpen },
+              { title: 'Department Faculty', href: '/teacher/department/faculty', icon: Users },
+              { title: 'Assessment Analytics', href: '/teacher/department/analytics', icon: Activity },
+              { title: 'Academic Discrepancies', href: '/teacher/department/discrepancies', icon: Shield },
             ].map((item) => {
               const Icon = item.icon;
               return (
@@ -107,7 +106,6 @@ export default function TeacherDepartmentOverviewPage() {
                     <div>
                       <Icon className="w-5 h-5 text-[#0B1843]" />
                       <h3 className="text-sm font-bold text-slate-900 mt-3">{item.title}</h3>
-                      <p className="text-xs text-slate-500 mt-1">{item.desc}</p>
                     </div>
                     <span className="text-xs font-bold text-[#0B1843] mt-4 inline-flex items-center gap-1">
                       Open <ArrowRight className="w-3.5 h-3.5" />

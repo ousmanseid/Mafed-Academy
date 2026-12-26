@@ -44,7 +44,7 @@ export function BillingSummaryStrip({ onSummary }: { onSummary?: (s: BillingSumm
         <div>
           <h2 className="text-base font-bold text-slate-900">Fees, invoices &amp; online payments</h2>
           <p className="text-xs text-slate-500">
-            Tariffs: {tariffLine || 'none'} · {s.billableFeeItems} billable fee(s) · {s.invoices.feesAssigned} fee assignment(s)
+            Tariffs: {tariffLine || 'none'}
           </p>
         </div>
         <div className="flex gap-3 text-xs font-semibold">
@@ -79,7 +79,7 @@ export function BillingSummaryStrip({ onSummary }: { onSummary?: (s: BillingSumm
           {s.chapaTest.verifiedCount} verified · {ETB(s.chapaTest.verifiedEtb)}
         </span>
         <span className="text-amber-800">
-          {s.chapaTest.pendingCount} pending · {ETB(s.chapaTest.pendingEtb)} (not revenue)
+          {s.chapaTest.pendingCount} pending · {ETB(s.chapaTest.pendingEtb)}
         </span>
         <span className="text-rose-700">{s.chapaTest.failedCount} failed / cancelled</span>
         <span className="text-slate-500 ml-auto">

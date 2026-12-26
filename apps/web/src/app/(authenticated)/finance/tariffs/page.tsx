@@ -21,10 +21,6 @@ export default function FeeTariffsPage() {
             </Link>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900 font-serif">Fee Tariffs &amp; Schedules</h1>
           </div>
-          <p className="text-sm text-slate-500 mt-1">
-            Propose the fees for an academic year. The School Director approves the tariff; then assign the fees to
-            students on <Link href="/finance/invoices" className="underline">Student Invoices</Link>.
-          </p>
         </div>
       </div>
       <TariffBoard mode="finance" />

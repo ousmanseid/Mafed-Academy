@@ -21,6 +21,7 @@ import { IamMailerService, OFFICIAL_SCHOOL_EMAIL, type EmailDispatchResult } fro
 import { OutboxService } from '../events/outbox.service.js';
 import { RealtimeService } from '../events/realtime.service.js';
 import type { SmisSession } from '../auth/session.service.js';
+import { YearResultsService } from '../examinations/year-results.service.js';
 import { AcademicRecordsService } from '../portals/academic-records.service.js';
 
 export interface GuardianInputDto {
@@ -55,6 +56,13 @@ function withVerifyUrl(card: any) {
   return { ...rest, verifyUrl: qrTokenHash ? cardVerifyPath({ cardSerial: card.cardSerial, qrTokenHash }) : null };
 }
 
+/** Repeats the last id up to the next power of two, so lists of many different lengths share a few statements. */
+function padIdList(ids: string[]): string[] {
+  if (ids.length <= 4) return ids;
+  const size = 2 ** Math.ceil(Math.log2(ids.length));
+  return [...ids, ...Array<string>(size - ids.length).fill(ids[ids.length - 1]!)];
+}
+
 @Injectable()
 export class GuardianManagementService {
   private readonly logger = new Logger(GuardianManagementService.name);
@@ -67,7 +75,32 @@ export class GuardianManagementService {
     private readonly outbox: OutboxService,
     @Optional() private readonly realtime?: RealtimeService,
     @Optional() private readonly academicRecords?: AcademicRecordsService,
+    @Optional() private readonly yearResults?: YearResultsService,
   ) { }
+
+  /**
+   * The ward's average and rank for the overview, from the shared results table the student and the staff see. A single
+   * semester is named as such, never shown as the annual average.
+   */
+  private async wardStanding(
+    enrollment: { id: string; academicYearId: string; gradeId: string; status: string } | null | undefined,
+  ): Promise<{ average: number | null; label: string; rankLabel: string }> {
+    const none = { average: null, label: 'Annual average', rankLabel: 'No published average yet' };
+    if (!enrollment || !this.yearResults) return none;
+    const row = await this.yearResults.forEnrollment(enrollment).then((x) => x.row, () => null);
+    if (!row) return none;
+    const place = (rank: number | null, of: number | null | undefined) => (rank ? `Rank in grade ${rank}${of ? ` / ${of}` : ''}` : 'Not ranked yet');
+    if (row.yearly.average !== null) {
+      return { average: row.yearly.average, label: 'Annual average', rankLabel: place(row.yearly.gradeRank, row.yearly.rankedGradeCount) };
+    }
+    for (const [n, s] of [[2, row.semester2], [1, row.semester1]] as const) {
+      if (s.average === null) continue;
+      return s.includesPreviousSchool
+        ? { average: s.previousSchool?.average ?? s.average, label: `Semester ${n} average (previous school)`, rankLabel: s.previousSchool?.rank ? `Rank ${s.previousSchool.rank} at the previous school` : 'No rank reported' }
+        : { average: s.average, label: `Semester ${n} average`, rankLabel: place(s.gradeRank, s.rankedGradeCount) };
+    }
+    return none;
+  }
 
   private formatPersonName(person?: {
     firstName?: string | null;
@@ -1698,13 +1731,16 @@ export class GuardianManagementService {
 
     const pageLinkIds = Array.from(new Set([...pendingPage, ...historyPage, ...allPage].map((r) => r.id)));
     const pageGuardianIds = guardianPage.map((r) => r.id);
+    // Each list length is a statement of its own for the database, and a new statement costs an extra round trip.
+    const listedLinkIds = padIdList(pageLinkIds);
+    const listedGuardianIds = padIdList(pageGuardianIds);
 
     // Full rows for the page links, plus every link of the listed guardians (their `links` and counts).
     // The guardians, documents and activation emails of those rows are read in the same trip.
     const [links, guardians, files, emailAudits] = await Promise.all([
       pageLinkIds.length || pageGuardianIds.length
         ? this.prisma.parentStudentLink.findMany({
-          where: { OR: [{ id: { in: pageLinkIds } }, { guardianId: { in: pageGuardianIds } }] },
+          where: { OR: [{ id: { in: listedLinkIds } }, { guardianId: { in: listedGuardianIds } }] },
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           include: {
             student: {
@@ -1723,7 +1759,7 @@ export class GuardianManagementService {
         : [],
       pageLinkIds.length || pageGuardianIds.length
         ? this.prisma.guardian.findMany({
-          where: { OR: [{ id: { in: pageGuardianIds } }, { parentStudentLinks: { some: { id: { in: pageLinkIds } } } }] },
+          where: { OR: [{ id: { in: listedGuardianIds } }, { parentStudentLinks: { some: { id: { in: listedLinkIds } } } }] },
           select: {
             id: true,
             personId: true,
@@ -1759,7 +1795,7 @@ export class GuardianManagementService {
       // were consulted, so older guardians showed no dispatch at all.
       pageGuardianIds.length
         ? this.prisma.auditLog.findMany({
-          where: { targetEntity: 'Guardian', targetId: { in: pageGuardianIds }, action: 'GUARDIAN_ACTIVATION_EMAIL' },
+          where: { targetEntity: 'Guardian', targetId: { in: listedGuardianIds }, action: 'GUARDIAN_ACTIVATION_EMAIL' },
           orderBy: { createdAt: 'desc' },
           take: pageGuardianIds.length * 10,
           select: { targetId: true, afterRedacted: true, createdAt: true },
@@ -2229,19 +2265,9 @@ export class GuardianManagementService {
             ) * 100,
           ) / 100;
 
-        const latestYear = academicHistory[0] || null;
-        const cumulativeAverage =
-          latestYear?.annual?.average ??
-          latestYear?.semester2?.average ??
-          latestYear?.semester1?.average ??
-          null;
-        const cohortRankLabel = latestYear?.annual?.annualRank
-          ? `Annual Rank #${latestYear.annual.annualRank} / ${latestYear.annual.cohortSize}`
-          : latestYear?.semester2?.rank
-            ? `Sem 2 Rank #${latestYear.semester2.rank} / ${latestYear.semester2.cohortSize}`
-            : latestYear?.semester1?.rank
-              ? `Sem 1 Rank #${latestYear.semester1.rank} / ${latestYear.semester1.cohortSize}`
-              : 'Awaiting Cohort Ranking';
+        const standing = await this.wardStanding(canViewAcademic ? activeEnr : null);
+        const cumulativeAverage = standing.average;
+        const cohortRankLabel = standing.rankLabel;
 
         const presentCount = attendance.filter((a: any) => a.status === 'Present').length;
         const attendancePct =
@@ -2275,6 +2301,7 @@ export class GuardianManagementService {
           academicHistory,
           digitalIdCard,
           cumulativeAverage,
+          averageLabel: standing.label,
           cohortRankLabel,
           attendance,
           attendanceSummary: {
@@ -2809,19 +2836,9 @@ export class GuardianManagementService {
             ) * 100,
           ) / 100;
 
-        const latestYear = academicHistory[0] || null;
-        const cumulativeAverage =
-          latestYear?.annual?.average ??
-          latestYear?.semester2?.average ??
-          latestYear?.semester1?.average ??
-          null;
-        const cohortRankLabel = latestYear?.annual?.annualRank
-          ? `Annual Rank #${latestYear.annual.annualRank} / ${latestYear.annual.cohortSize}`
-          : latestYear?.semester2?.rank
-            ? `Sem 2 Rank #${latestYear.semester2.rank} / ${latestYear.semester2.cohortSize}`
-            : latestYear?.semester1?.rank
-              ? `Sem 1 Rank #${latestYear.semester1.rank} / ${latestYear.semester1.cohortSize}`
-              : 'Awaiting Cohort Ranking';
+        const standing = await this.wardStanding(canViewAcademic ? activeEnr : null);
+        const cumulativeAverage = standing.average;
+        const cohortRankLabel = standing.rankLabel;
 
         const presentCount = attendance.filter((a: any) => a.status === 'Present').length;
         const attendancePct =
@@ -2859,6 +2876,7 @@ export class GuardianManagementService {
           academicHistory,
           digitalIdCard,
           cumulativeAverage,
+          averageLabel: standing.label,
           cohortRankLabel,
           attendance,
           attendanceSummary: {

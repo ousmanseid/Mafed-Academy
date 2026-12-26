@@ -27,6 +27,8 @@ export class SharedAuditController {
       search,
       limit: limit ? Number(limit) : 150,
     });
-    return { logs, total: logs.length };
+    // The page lists one line per row (label and summary); the before/after states are read on /superadmin/audit.
+    const lines = logs.map(({ beforeRedacted: _before, afterRedacted: _after, ...line }) => line);
+    return { logs: lines, total: lines.length };
   }
 }

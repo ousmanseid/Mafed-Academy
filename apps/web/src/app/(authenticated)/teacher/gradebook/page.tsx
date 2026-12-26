@@ -86,9 +86,9 @@ const MarkRow = React.memo(function MarkRow({
   const rowComplete = entered === components.length;
 
   return (
-    <tr className="hover:bg-slate-50/70">
-      <td className="py-2.5 px-4 text-slate-500 font-mono">{no}</td>
-      <td className="py-2.5 px-4">
+    <tr>
+      <td className="mid">{no}</td>
+      <td>
         <p className="font-bold text-slate-900">{stu.studentName}</p>
         <p className="text-[11px] font-mono text-slate-500">{stu.studentCode}</p>
       </td>
@@ -96,7 +96,7 @@ const MarkRow = React.memo(function MarkRow({
         const value = rowCells?.[comp.id] ?? '';
         const bad = !parseMarkCell(value, comp.maxScore).ok;
         return (
-          <td key={comp.id} className="py-2.5 px-4">
+          <td key={comp.id} className="align-middle">
             <Input
               type="number"
               inputMode="decimal"
@@ -121,7 +121,7 @@ const MarkRow = React.memo(function MarkRow({
         {entered === 0 ? '—' : fmtMark(Math.round(total * 100) / 100)}
       </td>
       {published && (
-        <td className="py-2.5 px-4 text-right">
+        <td className="num">
           {pubResult ? (
             <div className="inline-flex flex-col items-end gap-1">
               <span className="font-mono font-bold text-slate-800">{pubResult.finalScore} / 100</span>
@@ -558,10 +558,7 @@ export default function TeacherGradebookPage() {
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900">Mark Entry</h1>
-          <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Test + Assignment + Final Examination (60) = 100. Enter and save each assessment whenever you are ready — saving keeps a
-            draft and never sends anything. When every student has all three marks, submit them for Department Head approval.
-          </p>
+          <p className="text-xs sm:text-sm text-slate-600 mt-1">Test and Assignment 40 · Final Examination 60</p>
         </div>
 
         <div className="flex flex-col items-end gap-1">
@@ -690,8 +687,8 @@ export default function TeacherGradebookPage() {
             <span className="font-bold text-[#0B1843]">
               {!marksOpen && !latestSubmission
                 ? activeExam?.status === 'Active'
-                  ? `Mark entry closed — ${(data.entryWindows ?? []).map((w) => w.reason).filter(Boolean).join(' ') || 'the Registrar has not opened a mark-entry period.'}`
-                  : `Examination ${activeExam?.status ?? ''} — view only`
+                  ? `Mark entry is closed. ${(data.entryWindows ?? []).map((w) => w.reason).filter(Boolean).join(' ') || 'the Registrar has not opened a mark-entry period.'}`
+                  : `This examination is ${readable(activeExam?.status ?? 'closed').toLowerCase()}. You can view the marks only.`
                 : statusLabel[latestSubmission?.status ?? 'Draft'] ?? latestSubmission?.status}
             </span>
             {!isLocked && marksOpen && data.roster.length > 0 && (
@@ -771,7 +768,7 @@ export default function TeacherGradebookPage() {
         <Card className="p-5 bg-amber-50 border-amber-200 shadow-sm">
           <form onSubmit={handleSubmitCorrectionRequest} className="space-y-3">
             <h3 className="text-sm font-bold text-slate-900">
-              Request Post-Publication Correction · {correctingStudent.studentName} (Published Score:{' '}
+              Request a correction · {correctingStudent.studentName} (published:{' '}
               {correctingStudent.currentScore}%)
             </h3>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -782,14 +779,14 @@ export default function TeacherGradebookPage() {
                 step="0.5"
                 value={proposedScore}
                 onChange={(e) => setProposedScore(e.target.value)}
-                placeholder="Proposed weighted score (0-100)"
+                placeholder="Correct score (0 to 100)"
                 className="bg-white text-xs"
                 required
               />
               <Input
                 value={correctionReason}
                 onChange={(e) => setCorrectionReason(e.target.value)}
-                placeholder="Institutional justification (min 10 chars)..."
+                placeholder="Reason"
                 className="md:col-span-2 bg-white text-xs"
                 minLength={10}
                 required
@@ -797,7 +794,7 @@ export default function TeacherGradebookPage() {
             </div>
             <div className="flex gap-2">
               <Button type="submit" disabled={sendingCorrection} className="bg-[#0B1843] text-white text-xs font-bold cursor-pointer">
-                {sendingCorrection ? 'Submitting Petition...' : 'Submit Correction Petition'}
+                {sendingCorrection ? 'Sending…' : 'Send request'}
               </Button>
               <Button type="button" variant="outline" onClick={() => setCorrectingStudent(null)} className="text-xs font-bold">
                 Cancel
@@ -819,7 +816,7 @@ export default function TeacherGradebookPage() {
         ) : !data.activeExaminationId ? (
           <div className="p-8 text-center text-sm text-slate-500">
             {(data.draftExaminationNames?.length ?? 0) > 0
-              ? `Examination "${data.draftExaminationNames!.join(', ')}" is still in Draft status. Ask the Registrar to open it for mark entry.`
+              ? `Examination "${data.draftExaminationNames!.join(', ')}" is not open yet. The Registrar opens it for mark entry.`
               : 'No examination is open for this grade yet. The Registrar opens examinations for marks.'}
           </div>
         ) : data.components.length === 0 ? (
@@ -843,24 +840,24 @@ export default function TeacherGradebookPage() {
                 className="max-w-xs h-8 text-xs"
               />
               <span className="text-[11px] text-slate-500">
-                {visibleRoster.length} of {data.roster.length} students · blank = not entered
+                {visibleRoster.length} of {data.roster.length} students
               </span>
             </div>
-            <table className="w-full text-left border-collapse min-w-[760px]">
+            <table className="register-table">
               <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold text-slate-500 uppercase tracking-wider">
-                  <th className="py-3 px-4 w-10">No.</th>
-                  <th className="py-3 px-4">Student</th>
+                <tr>
+                  <th className="w-10">No.</th>
+                  <th>Student</th>
                   {data.components.map((comp) => {
                     const pendingHere = changedEntries.filter((e) => e.assessmentComponentId === comp.id).length;
                     return (
-                      <th key={comp.id} className="py-3 px-4 align-bottom">
+                      <th key={comp.id}>
                         <span>
-                          {comp.name} <span className="font-normal text-[#0B1843]">({fmtMark(comp.maxScore)})</span>
+                          {comp.name} <span className="font-normal text-[#0B1843]">(out of {fmtMark(comp.maxScore)})</span>
                         </span>
                         {comp.entryOpen === false && (
                           <span className="block mt-1 text-[10px] font-semibold normal-case tracking-normal text-rose-700" title={comp.entryClosedReason ?? undefined}>
-                            🔒 {comp.entryClosedReason ?? 'Mark entry closed'}
+                            {comp.entryClosedReason ?? 'Mark entry closed'}
                           </span>
                         )}
                         {columnOpen(comp) && pendingHere > 0 && (
@@ -876,11 +873,11 @@ export default function TeacherGradebookPage() {
                       </th>
                     );
                   })}
-                  <th className="py-3 px-4 text-right">Total (100)</th>
-                  {data.publication && <th className="py-3 px-4 text-right">Published</th>}
+                  <th className="num">Total (out of 100)</th>
+                  {data.publication && <th className="num">Published</th>}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 text-xs">
+              <tbody>
                 {(() => {
                   const rosterIndexById = new Map(data.roster.map((r, i) => [r.studentEnrollmentId, i + 1]));
                   return visibleRoster.map((stu) => (
@@ -916,7 +913,7 @@ export default function TeacherGradebookPage() {
               <div key={sub.id} className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 text-xs space-y-2">
                 <div className="flex items-center justify-between flex-wrap gap-2">
                   <span className="font-bold text-slate-900">
-                    Version {sub.versionNo ?? data.submissions.length - idx} · Status: {readable(sub.status)}
+                    Submission {sub.versionNo ?? data.submissions.length - idx} · {readable(sub.status)}
                   </span>
                   <span className="font-mono text-[11px] text-slate-500">
                     {sub.submittedAt ? new Date(sub.submittedAt).toLocaleString() : ''}
@@ -928,7 +925,7 @@ export default function TeacherGradebookPage() {
                   <div className="space-y-1">
                     {sub.approvals.map((app, aIdx) => (
                       <p key={app.id || aIdx} className="text-[11px] text-slate-700">
-                        <strong>{app.approvalStage}</strong> ({app.approverName || 'Reviewer'}):{' '}
+                        <strong>{readable(app.approvalStage)}</strong> ({app.approverName || 'Reviewer'}):{' '}
                         <span className={app.decision === 'Returned' ? 'text-red-700 font-bold' : 'text-emerald-700 font-bold'}>
                           {app.decision}
                         </span>

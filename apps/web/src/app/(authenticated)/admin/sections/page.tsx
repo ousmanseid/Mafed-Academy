@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Users, Search } from 'lucide-react';
+import { Search } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { useAdminStore } from '@/lib/use-admin-store';
 
@@ -37,12 +37,7 @@ export default function SectionCapacityRosterPage() {
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
       {/* Header */}
       <div>
-        <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
-          <Users className="w-4 h-4" />
-          <span>Class Sections & Room Assignments</span>
-        </div>
         <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Section Capacity & Rosters</h1>
-        <p className="text-xs text-slate-500 mt-1">Active sections with their capacity, active enrollments and assigned room</p>
       </div>
 
       {loadError && (

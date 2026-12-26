@@ -40,15 +40,9 @@ export default function DirectorRequestsPage() {
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="border-b border-slate-200 pb-5">
-        <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-          Institutional Inquiries
-        </span>
         <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
-          Strategic Inquiries &amp; Escalated Requests
+          Escalated requests
         </h1>
-        <p className="text-xs sm:text-sm text-slate-600 mt-1">
-          Review parent, staff, and student institutional complaints and formal escalations.
-        </p>
       </div>
 
       {error && (
@@ -74,11 +68,11 @@ export default function DirectorRequestsPage() {
       {loading && requests.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
           <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
-          <span>Loading institutional request queue...</span>
+          <span>Loading...</span>
         </Card>
       ) : requests.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500">
-          No open institutional inquiries in queue.
+          No open requests.
         </Card>
       ) : (
         <div className="space-y-4">
@@ -105,7 +99,7 @@ export default function DirectorRequestsPage() {
               {!['Resolved', 'Closed', 'Rejected'].includes(r.status) && (
                 <div className="flex flex-col sm:flex-row gap-2 pt-2 border-t border-slate-100">
                   <Input
-                    placeholder="Official Director response / resolution summary..."
+                    placeholder="Response..."
                     value={notes[r.id] || ''}
                     onChange={(e) => setNotes((prev) => ({ ...prev, [r.id]: e.target.value }))}
                     className="h-9 text-xs flex-1"

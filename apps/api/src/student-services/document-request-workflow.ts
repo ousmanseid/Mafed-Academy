@@ -7,20 +7,28 @@ import { Errors } from '@mafed/shared';
  *     │              │
  *     └──────────────┴──────► Rejected (a reason is mandatory)
  *
+ * Official documents (Transcript, GraduationCertificate) are never marked issued by hand:
+ * Processing ──► Verified (Registrar) ──► Issued (Director approves; see OfficialDocumentsService).
+ *
  * Issued and Rejected are final. The registrar cannot skip Processing: a request is issued only after
  * someone took it into processing, so the docket always shows who is working on what.
  */
-export const ACADEMIC_DOCUMENT_TYPES = ['Transcript', 'EnrollmentCertificate', 'Recommendation'] as const;
+export const ACADEMIC_DOCUMENT_TYPES = ['Transcript', 'GraduationCertificate', 'EnrollmentCertificate', 'Recommendation'] as const;
 export type AcademicDocumentType = (typeof ACADEMIC_DOCUMENT_TYPES)[number];
 
-export const DOCUMENT_REQUEST_STATUSES = ['Submitted', 'Processing', 'Issued', 'Rejected'] as const;
+/** Generated from the student's own published results, verified by the Registrar and approved by the Director. */
+export type OfficialDocumentType = 'Transcript' | 'GraduationCertificate';
+export const isOfficialDocumentType = (value: unknown): value is OfficialDocumentType => value === 'Transcript' || value === 'GraduationCertificate';
+
+export const DOCUMENT_REQUEST_STATUSES = ['Submitted', 'Processing', 'Verified', 'Issued', 'Rejected'] as const;
 export type DocumentRequestStatus = (typeof DOCUMENT_REQUEST_STATUSES)[number];
 
 /** Requests that still hold the slot of their document type for that student (duplicates are refused). */
-export const OPEN_DOCUMENT_REQUEST_STATUSES: readonly DocumentRequestStatus[] = ['Submitted', 'Processing'];
+export const OPEN_DOCUMENT_REQUEST_STATUSES: readonly DocumentRequestStatus[] = ['Submitted', 'Processing', 'Verified'];
 
 export const DOCUMENT_TYPE_LABELS: Record<AcademicDocumentType, string> = {
   Transcript: 'Official transcript',
+  GraduationCertificate: 'Graduation certificate',
   EnrollmentCertificate: 'Enrollment certificate',
   Recommendation: 'Recommendation letter',
 };
@@ -28,6 +36,7 @@ export const DOCUMENT_TYPE_LABELS: Record<AcademicDocumentType, string> = {
 const ALLOWED_TRANSITIONS: Record<DocumentRequestStatus, readonly DocumentRequestStatus[]> = {
   Submitted: ['Processing', 'Rejected'],
   Processing: ['Issued', 'Rejected'],
+  Verified: [],
   Issued: [],
   Rejected: [],
 };
@@ -48,8 +57,9 @@ export function documentTypeLabel(docType: string): string {
   return isAcademicDocumentType(docType) ? DOCUMENT_TYPE_LABELS[docType] : docType;
 }
 
-export function allowedNextStatuses(from: string): readonly DocumentRequestStatus[] {
-  return isDocumentRequestStatus(from) ? ALLOWED_TRANSITIONS[from] : [];
+export function allowedNextStatuses(from: string, docType?: string): readonly DocumentRequestStatus[] {
+  const next = isDocumentRequestStatus(from) ? ALLOWED_TRANSITIONS[from] : [];
+  return isOfficialDocumentType(docType) ? next.filter((s) => s !== 'Issued') : next;
 }
 
 /** Cleans an optional free-text field; empty strings become null. Throws when it is too long. */
@@ -67,8 +77,8 @@ export function normalizeNote(value: unknown, field: string, max = MAX_NOTE_LENG
  * Throws a 400 for an unknown target status or a missing/short rejection reason and a 409 when the
  * request is no longer in a state that allows the move (already decided, or decided by someone else).
  */
-export function assertDocumentRequestTransition(from: string, to: unknown, note?: unknown): string | null {
-  if (!isDocumentRequestStatus(to) || to === 'Submitted') {
+export function assertDocumentRequestTransition(from: string, to: unknown, note?: unknown, docType?: string): string | null {
+  if (!isDocumentRequestStatus(to) || to === 'Submitted' || to === 'Verified') {
     throw Errors.validation(`Invalid target status '${String(to)}'. Use Processing, Issued or Rejected.`);
   }
   const cleaned = normalizeNote(note, to === 'Rejected' ? 'Rejection reason' : 'Note');
@@ -79,7 +89,10 @@ export function assertDocumentRequestTransition(from: string, to: unknown, note?
       'REJECTION_REASON_REQUIRED',
     );
   }
-  if (!allowedNextStatuses(from).includes(to)) {
+  if (!allowedNextStatuses(from, docType).includes(to)) {
+    if (to === 'Issued' && isOfficialDocumentType(docType)) {
+      throw Errors.conflict('This document is issued when the Registrar has verified it and the Director approves it.', 'OFFICIAL_DOCUMENT_NEEDS_APPROVAL');
+    }
     const final = from === 'Issued' || from === 'Rejected';
     throw Errors.conflict(
       final

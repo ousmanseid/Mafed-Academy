@@ -39,7 +39,7 @@ export function useGradeCourses(gradeNumber: number | null) {
       if (!grade) {
         if (!cancelled) {
           setCourses([]);
-          setError(`Grade ${gradeNumber} is not set up in course storage.`);
+          setError(`Grade ${gradeNumber} is not set up in the course list.`);
           setLoading(false);
         }
         return;

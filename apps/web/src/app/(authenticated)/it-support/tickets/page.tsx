@@ -24,7 +24,7 @@ export default function ItSupportTicketsPage() {
     setSubmitting(true);
     try {
       await createTicket({ category, summary: summary.trim() });
-      toast.success('Support incident logged.');
+      toast.success('Ticket created.');
       setIsCreating(false);
       setSummary('');
     } catch (err) {
@@ -39,7 +39,7 @@ export default function ItSupportTicketsPage() {
     setSubmitting(true);
     try {
       await updateTicketStatus(id, status);
-      toast.success(`Ticket moved to ${status}.`);
+      toast.success(`Ticket moved to ${readable(status)}.`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to update ticket.');
     } finally {
@@ -61,15 +61,9 @@ export default function ItSupportTicketsPage() {
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-            Incident Response
-          </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
-            IT Helpdesk Tickets &amp; Incident Queue
+            Support tickets
           </h1>
-          <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Triage login lockouts, activation issues, classroom hardware faults, and Super Admin escalations.
-          </p>
         </div>
 
         <Button
@@ -77,7 +71,7 @@ export default function ItSupportTicketsPage() {
           className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl text-xs font-bold cursor-pointer"
         >
           <Plus className="w-4 h-4 mr-1.5 text-[#B07D4F]" />
-          {isCreating ? 'Cancel' : 'Log Support Ticket'}
+          {isCreating ? 'Cancel' : 'New ticket'}
         </Button>
       </div>
 
@@ -98,18 +92,18 @@ export default function ItSupportTicketsPage() {
                 onChange={(e) => setCategory(e.target.value)}
                 className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs bg-white"
               >
-                <option value="LoginIssue">LoginIssue</option>
-                <option value="ActivationLink">ActivationLink</option>
+                <option value="LoginIssue">Login issue</option>
+                <option value="ActivationLink">Activation link</option>
                 <option value="Hardware">Hardware</option>
                 <option value="Network">Network</option>
               </select>
             </div>
             <div className="md:col-span-2">
-              <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Incident Summary</label>
+              <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Summary</label>
               <Input
                 value={summary}
                 onChange={(e) => setSummary(e.target.value)}
-                placeholder="Describe technical issue, affected room, or requester details..."
+                placeholder="Problem, room and requester..."
                 required
               />
             </div>
@@ -140,11 +134,11 @@ export default function ItSupportTicketsPage() {
       {loading && tickets.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
           <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
-          <span>Loading IT support tickets...</span>
+          <span>Loading...</span>
         </Card>
       ) : tickets.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500">
-          No IT helpdesk tickets logged yet.
+          No tickets yet.
         </Card>
       ) : (
         <div className="space-y-4">

@@ -6,6 +6,7 @@ import { getReadableAdmissionStatus, normalizeApplicationRecord, type Normalized
 import { expireClientCache, getCachedSnapshot, showThenRefresh } from '@/lib/client-cache';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { readable } from '@/lib/display-text';
+import { documentState, documentStateLabel } from './document-check';
 import { toast } from '@/lib/toast';
 
 /**
@@ -118,7 +119,7 @@ export function useApplicationList({ pathway }: { /** Fixed for the whole page, 
           (!f.pathway || a.pathway === f.pathway) &&
           (!f.status || a.status === f.status) &&
           (!f.grade || a.targetGrade === f.grade) &&
-          (!f.documents || a.documents.some((d) => d.verificationStatus === f.documents)) &&
+          (!f.documents || a.documents.some((d) => documentState(d) === f.documents)) &&
           inDateRange(a.submittedAt, f.from, f.to) &&
           matchesSearch(f.search, a.studentFullName, a.applicationNumber, a.email, a.phone, a.guardianFullName, a.guardianPhone, a.guardianEmail),
       ),
@@ -163,8 +164,8 @@ export function ApplicationFilterBar({
         allLabel: 'All documents',
         options: optionsFrom(
           all.flatMap((a) => a.documents),
-          (d) => d.verificationStatus,
-          readable,
+          documentState,
+          documentStateLabel,
         ),
       },
       { id: 'from', type: 'date', label: 'Submitted from' },

@@ -1,9 +1,8 @@
 'use client';
 
-import { sectionLabel } from '@/lib/display-text';
+import { sectionLabel, readable } from '@/lib/display-text';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  MessageSquare,
   FileText,
   RefreshCw,
   Search,
@@ -19,13 +18,13 @@ import {
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
-import { ActorCode } from '@mafed/shared';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { cachedJsonFetch, getCachedSnapshot, expireClientCache } from '@/lib/client-cache';
 import { toast } from '@/lib/toast';
+import { VerifyDocument } from '@/components/student-records/document-review';
+import { pdfUrl } from '@/components/student-records/api';
 
-type RequestStatus = 'Submitted' | 'Processing' | 'Issued' | 'Rejected';
+type RequestStatus = 'Submitted' | 'Processing' | 'Verified' | 'Issued' | 'Rejected';
 
 interface DocumentRequestRow {
   id: string;
@@ -45,6 +44,10 @@ interface DocumentRequestRow {
   requesterRole: 'Student' | 'Guardian' | 'Staff' | 'Unknown';
   handledByName: string | null;
   hasIssuedFile: boolean;
+  /** Set when a transcript or graduation certificate was issued. */
+  officialDocumentId: string | null;
+  documentNumber: string | null;
+  documentStatus: 'Valid' | 'Revoked' | null;
   createdAt: string;
   processingStartedAt: string | null;
   issuedAt: string | null;
@@ -78,6 +81,7 @@ const STATUS_TABS: Array<{ key: string; label: string }> = [
   { key: 'Open', label: 'Open' },
   { key: 'Submitted', label: 'Submitted' },
   { key: 'Processing', label: 'Processing' },
+  { key: 'Verified', label: 'With the Director' },
   { key: 'Issued', label: 'Issued' },
   { key: 'Rejected', label: 'Rejected' },
   { key: 'All', label: 'All' },
@@ -85,12 +89,14 @@ const STATUS_TABS: Array<{ key: string; label: string }> = [
 const DOC_TYPES = [
   { value: '', label: 'All document types' },
   { value: 'Transcript', label: 'Official transcript' },
+  { value: 'GraduationCertificate', label: 'Graduation certificate' },
   { value: 'EnrollmentCertificate', label: 'Enrollment certificate' },
   { value: 'Recommendation', label: 'Recommendation letter' },
 ];
 const STATUS_STYLE: Record<string, string> = {
   Submitted: 'bg-amber-50 text-amber-800 border-amber-200',
   Processing: 'bg-blue-50 text-blue-800 border-blue-200',
+  Verified: 'bg-indigo-50 text-indigo-800 border-indigo-200',
   Issued: 'bg-emerald-50 text-emerald-800 border-emerald-200',
   Rejected: 'bg-red-50 text-red-700 border-red-200',
 };
@@ -109,7 +115,7 @@ const fmt = (v: string | null | undefined) => (v ? new Date(v).toLocaleString() 
 function StatusBadge({ status }: { status: string }) {
   return (
     <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${STATUS_STYLE[status] ?? 'bg-slate-50 text-slate-700 border-slate-200'}`}>
-      {status}
+      {readable(status)}
     </span>
   );
 }
@@ -306,12 +312,12 @@ export default function RegistrarRequestsPage() {
   };
 
   const items = list?.items ?? [];
-  const counts = list?.counts ?? { Submitted: 0, Processing: 0, Issued: 0, Rejected: 0 };
+  const counts = list?.counts ?? { Submitted: 0, Processing: 0, Verified: 0, Issued: 0, Rejected: 0 };
   const tabCount = (key: string) =>
     key === 'Open'
-      ? counts.Submitted + counts.Processing
+      ? counts.Submitted + counts.Processing + counts.Verified
       : key === 'All'
-        ? counts.Submitted + counts.Processing + counts.Issued + counts.Rejected
+        ? counts.Submitted + counts.Processing + counts.Verified + counts.Issued + counts.Rejected
         : counts[key as RequestStatus] ?? 0;
   const totalPages = Math.max(1, Math.ceil((list?.total ?? 0) / PAGE_SIZE));
   const busy = pendingAction !== null;
@@ -321,24 +327,13 @@ export default function RegistrarRequestsPage() {
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
-            <MessageSquare className="w-4 h-4" />
-            <span>Document requests</span>
-          </div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Academic Requests</h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Transcript, enrollment certificate and recommendation requests from students and guardians, plus guardian inquiries
-          </p>
         </div>
         <Button variant="outline" size="sm" onClick={refreshAll} className="text-xs self-start" disabled={isLoading}>
           <RefreshCw className={`w-3.5 h-3.5 mr-1 ${isLoading ? 'animate-spin' : ''}`} /> Refresh
         </Button>
       </div>
 
-      <PrivilegeBanner
-        actorCode={ActorCode.ACT_04}
-        customNotice="Registrar Authority: review requests, take them into processing, issue the document or reject with a reason. Every decision is audited and the requester is notified."
-      />
 
       <Card className="p-4 bg-white border-stitch-border shadow-xs space-y-3">
         <div className="flex flex-wrap gap-1.5">
@@ -552,6 +547,21 @@ export default function RegistrarRequestsPage() {
                   </Button>
                 )}
 
+                {detail.documentNumber && (
+                  <p className="text-xs">
+                    {detail.documentNumber}{' · '}
+                    {detail.documentStatus === 'Valid'
+                      ? <a className="font-semibold text-[#0B1843] underline" href={pdfUrl(detail.officialDocumentId!)} target="_blank" rel="noopener">Open PDF</a>
+                      : <span className="font-bold text-rose-800">Revoked</span>}
+                  </p>
+                )}
+                {detail.status === 'Verified' && <p className="text-xs text-slate-600">Waiting for the Director&apos;s approval.</p>}
+                {detail.status === 'Processing' && (detail.docType === 'Transcript' || detail.docType === 'GraduationCertificate') && (
+                  <div className="border-t border-slate-100 pt-3">
+                    <VerifyDocument key={detail.id} requestId={detail.id} onDone={() => { toast.success(`${detail.reference} was sent to the Director.`); refreshAll(); }} />
+                  </div>
+                )}
+
                 {detail.allowedNextStatuses.length > 0 && (
                   <div className="space-y-2 border-t border-slate-100 pt-3">
                     <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Decision</div>
@@ -648,8 +658,8 @@ export default function RegistrarRequestsPage() {
                             <div className="text-slate-800">
                               {h.action === 'DOCUMENT_REQUESTED'
                                 ? 'Request submitted'
-                                : `${h.fromStatus ?? '—'} → ${h.toStatus ?? '—'}`}
-                              <span className="text-slate-500"> · {h.actorName ?? h.actorRole ?? 'System'}</span>
+                                : `${readable(h.fromStatus) || '—'} → ${readable(h.toStatus) || '—'}`}
+                              <span className="text-slate-500"> · {h.actorName ?? 'System'}</span>
                             </div>
                             {h.reason && <div className="text-slate-600 whitespace-pre-wrap">{h.reason}</div>}
                             <div className="text-[10px] text-slate-400">{fmt(h.createdAt)}</div>

@@ -117,8 +117,7 @@ export function ResultComplaintsPanel({ onMarksChanged }: { onMarksChanged?: () 
         </Button>
       </div>
       <p className="text-[11px] text-slate-600">
-        Students questioned these preliminary marks. Review each one before you submit the marks to the Department Head; corrections
-        are saved to the gradebook and recorded in the audit history.
+        Review these before you submit the marks to the Department Head.
       </p>
       {visible.length === 0 ? (
         <p className="text-xs text-slate-500">No open complaints.</p>

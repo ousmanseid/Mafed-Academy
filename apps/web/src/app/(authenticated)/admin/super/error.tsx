@@ -2,7 +2,7 @@
 
 import React, { useEffect } from 'react';
 import Link from 'next/link';
-import { AlertTriangle, RefreshCw, Home, ShieldAlert } from 'lucide-react';
+import { RefreshCw, Home, ShieldAlert } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 
@@ -26,16 +26,17 @@ export default function SuperAdminErrorBoundary({
 
         <div className="space-y-2">
           <h2 className="text-lg font-bold text-slate-900 font-heading">
-            Super Administrator Console Notice
+            Something went wrong
           </h2>
           <p className="text-xs text-slate-600 leading-relaxed max-w-md mx-auto">
             {error?.message ||
-              'A client-side operational state encountered an issue. Live database records and your administrative session remain fully intact.'}
+              'This page could not be shown. No records were changed by this error.'}
           </p>
           {error?.digest && (
-            <p className="text-[10px] font-mono text-slate-400">
-              Digest: {error.digest}
-            </p>
+            <details className="text-[10px] font-mono text-slate-400">
+              <summary className="cursor-pointer">Support reference</summary>
+              {error.digest}
+            </details>
           )}
         </div>
 

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, CheckCircle, Key, Lock, RefreshCw, ShieldCheck, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle, Key, RefreshCw, ShieldCheck, XCircle } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { extractApiError } from '@/lib/api-error';
 
@@ -54,14 +54,7 @@ export default function SecurityStatusPage() {
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
-            <Lock className="w-4 h-4" />
-            <span>Security</span>
-          </div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Encryption &amp; Keys</h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Whether passwords, snapshots and signed links are protected, and which secret keys the server has.
-          </p>
         </div>
         <button
           type="button"
@@ -89,7 +82,7 @@ export default function SecurityStatusPage() {
                 <ShieldCheck className="w-4 h-4 text-stitch-gold-700" />
                 <span>Checks</span>
               </h3>
-              <p className="text-xs text-slate-500 mt-0.5">Run on the server at {new Date(status.checkedAt).toLocaleString()}.</p>
+              <p className="text-xs text-slate-500 mt-0.5">Checked {new Date(status.checkedAt).toLocaleString()}</p>
             </div>
             <ul className="divide-y divide-slate-100">
               {status.checks.map((c) => (
@@ -117,11 +110,11 @@ export default function SecurityStatusPage() {
                 </strong>
               )}
             </p>
-            <p className="mt-1">
-              {status.passwords.twoStepSignIn > 0
-                ? `${status.passwords.twoStepSignIn.toLocaleString()} accounts are marked for two-step sign-in, which this system does not offer yet. They cannot finish signing in.`
-                : 'Two-step sign-in is not offered by this system yet.'}
-            </p>
+            {status.passwords.twoStepSignIn > 0 && (
+              <p className="mt-1">
+                {status.passwords.twoStepSignIn.toLocaleString()} accounts are marked for two-step sign-in, which this system does not offer yet. They cannot finish signing in.
+              </p>
+            )}
           </Card>
 
           <Card className="bg-white border-stitch-border overflow-hidden">
@@ -131,7 +124,7 @@ export default function SecurityStatusPage() {
                 <span>Secret keys</span>
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                Keys are kept in the server&apos;s settings and are never shown here. The person who runs the server changes them there and restarts it.
+                Keys are changed in the server&apos;s settings, followed by a restart.
               </p>
             </div>
             <div className="overflow-x-auto">

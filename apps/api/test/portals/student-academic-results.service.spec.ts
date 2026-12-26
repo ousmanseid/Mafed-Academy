@@ -49,53 +49,58 @@ describe('StudentAcademicResultsService.resolveStudentForSession', () => {
 });
 
 describe('StudentAcademicResultsService.getRegisteredCourses', () => {
-  it('joins registrations to current approved results only and derives yearly averages and ranks', async () => {
-    const enrollment = { id: 'e1', academicYearId: 'y1', gradeId: 'g9', sectionId: 's1', status: 'Active', pathway: 'New' };
-    const regs = [
-      { id: 'r1', studentEnrollmentId: 'e1', subjectId: 'math', semester: 'Semester 1', sectionId: 's1', maxMarks: 100, status: 'Registered', subject: { id: 'math', code: 'MATH', name: 'Mathematics' } },
-      { id: 'r2', studentEnrollmentId: 'e1', subjectId: 'math', semester: 'Semester 2', sectionId: 's1', maxMarks: 100, status: 'Registered', subject: { id: 'math', code: 'MATH', name: 'Mathematics' } },
-    ];
-    const peerRegs = [...regs, ...regs.map((r) => ({ ...r, id: `p-${r.id}`, studentEnrollmentId: 'e2' }))];
-    const pr = (enr: string, exam: string, score: number, at = '2027-01-01') => ({
-      studentEnrollmentId: enr, subjectId: 'math', finalScore: score, publishedAt: new Date(at), resultPublicationId: `pub-${exam}`,
+  const enrollment = { id: 'e1', academicYearId: 'y1', gradeId: 'g9', sectionId: 's1', status: 'Active', pathway: 'New' };
+  const reg = (semester: string) => ({
+    id: `r-${semester}`, studentEnrollmentId: 'e1', subjectId: 'math', semester, sectionId: 's1', maxMarks: 100, status: 'Registered',
+    subject: { id: 'math', code: 'MATH', name: 'Mathematics' },
+  });
+  const prismaWith = (semesters: string[]): any => ({
+    student: { findUnique: vi.fn().mockResolvedValue({ id: 'stu', studentCode: 'X', enrollments: [enrollment] }) },
+    academicYear: { findMany: vi.fn().mockResolvedValue([{ id: 'y1', code: '2026-2027', name: '2026/2027' }]) },
+    grade: { findMany: vi.fn().mockResolvedValue([{ id: 'g9', name: 'Grade 9', gradeNumber: 9 }]) },
+    section: { findMany: vi.fn().mockResolvedValue([{ id: 's1', name: '9A' }]) },
+    systemConfig: { findMany: vi.fn().mockResolvedValue([]) },
+    studentCourseRegistration: { findMany: vi.fn().mockResolvedValue(semesters.map(reg)) },
+    teacherAssignment: { findMany: vi.fn().mockResolvedValue([]) },
+    curriculum: { findMany: vi.fn().mockResolvedValue([{ subjectId: 'math', passingMark: 50, sectionId: null }]) },
+  });
+  const summary = (average: number, rank: number | null, extra = {}) => ({ average, rawTotal: average, rawMaxTotal: 100, gradeRank: rank, rankedGradeCount: 2, ...extra });
+  const yearResultsWith = (row: any): any => ({
+    forEnrollment: vi.fn().mockResolvedValue({ table: { subjects: [{ subjectId: 'math', code: 'MATH', name: 'Mathematics' }] }, row }),
+  });
+
+  it('takes marks, averages and ranks from the one year-results calculation', async () => {
+    const yearResults = yearResultsWith({
+      subjects: [{ subjectId: 'math', s1: { value: 80, state: 'published', origin: 'mafed' }, s2: { value: 90, state: 'published', origin: 'mafed' }, average: 85 }],
+      semester1: summary(80, 2),
+      semester2: summary(90, 2),
+      yearly: { total: 85, average: 85, gradeRank: 2, rankedGradeCount: 2, averageBasis: 'both' },
     });
-    const prisma: any = {
-      student: { findUnique: vi.fn().mockResolvedValue({ id: 'stu', studentCode: 'X', enrollments: [enrollment] }) },
-      studentEnrollment: {
-        findMany: vi.fn(async () => [{ id: 'e1' }, { id: 'e2' }]),
-      },
-      academicYear: { findMany: vi.fn().mockResolvedValue([{ id: 'y1', code: '2026-2027', name: '2026/2027' }]) },
-      grade: { findMany: vi.fn().mockResolvedValue([{ id: 'g9', name: 'Grade 9', gradeNumber: 9 }]) },
-      section: { findMany: vi.fn().mockResolvedValue([{ id: 's1', name: '9A' }]) },
-      systemConfig: { findMany: vi.fn().mockResolvedValue([]) },
-      studentCourseRegistration: {
-        findMany: vi.fn(async ({ where }: any) => (where.enrollment ? peerRegs : regs)),
-      },
-      publishedResult: {
-        findMany: vi.fn(async ({ where }: any) => {
-          // Only current publications are requested.
-          expect(where.resultPublication).toEqual({ isCurrent: true });
-          return [pr('e1', 'x1', 70, '2027-01-01'), pr('e1', 'x1', 80, '2027-01-05'), pr('e1', 'x2', 90), pr('e2', 'x1', 95), pr('e2', 'x2', 95)];
-        }),
-      },
-      resultPublication: {
-        findMany: vi.fn().mockResolvedValue([
-          { id: 'pub-x1', examinationId: 'x1', examination: { termId: 't1' } },
-          { id: 'pub-x2', examinationId: 'x2', examination: { termId: 't2' } },
-        ]),
-      },
-      term: { findMany: vi.fn().mockResolvedValue([{ id: 't1', name: 'Semester 1', sequenceNo: 1 }, { id: 't2', name: 'Semester 2', sequenceNo: 2 }]) },
-      teacherAssignment: { findMany: vi.fn().mockResolvedValue([]) },
-      curriculum: { findMany: vi.fn().mockResolvedValue([{ subjectId: 'math', passingMark: 50, sectionId: null }]) },
-    };
-    const service = new StudentAcademicResultsService(prisma);
-    const out = await service.getRegisteredCourses('stu');
+    const out = await new StudentAcademicResultsService(prismaWith(['Semester 1', 'Semester 2']), yearResults).getRegisteredCourses('stu');
+    expect(yearResults.forEnrollment).toHaveBeenCalledWith(expect.objectContaining({ id: 'e1' }));
+    expect(out.courses).toHaveLength(1);
     const math = out.courses[0]!;
-    // The re-published (corrected) 80 supersedes the earlier 70 for the same exam.
     expect([math.semester1, math.semester2, math.yearlyAverage, math.status]).toEqual([80, 90, 85, 'Passed']);
     // No subject ranks: only one overall rank per semester (and the yearly one), within the grade.
     expect(math).not.toHaveProperty('subjectRank');
     expect(math).not.toHaveProperty('semester1Rank');
-    expect(out.summary!.yearly).toEqual({ value: 85, rank: 2, cohortSize: 2 });
+    expect(out.summary!.yearly).toMatchObject({ value: 85, rank: 2, cohortSize: 2 });
+  });
+
+  it('shows a transferred student the previous school\'s Semester 1 and rank as reported, and averages both semesters', async () => {
+    const source = { score: 75, maxMarks: 100, schoolName: 'Bole Prep', readOnly: true };
+    const previousSchool = { schoolName: 'Bole Prep', total: 75, maxTotal: 100, average: 75, rank: '4' };
+    const out = await new StudentAcademicResultsService(
+      prismaWith(['Semester 2']),
+      yearResultsWith({
+        subjects: [{ subjectId: 'math', s1: { value: 75, state: 'previous_school', origin: 'previous_school', source }, s2: { value: 80, state: 'published', origin: 'mafed' }, average: 77.5 }],
+        semester1: summary(75, null, { previousSchool }),
+        semester2: summary(80, 1),
+        yearly: { total: 77.5, average: 77.5, gradeRank: 1, rankedGradeCount: 2, averageBasis: 'with_previous_school' },
+      }),
+    ).getRegisteredCourses('stu');
+    expect(out.courses[0]).toMatchObject({ semester1Previous: source, semester2: 80, yearlyAverage: 77.5 });
+    expect(out.summary!.semester1.previousSchool).toEqual(previousSchool);
+    expect(out.summary!.yearly).toMatchObject({ value: 77.5, averageBasis: 'with_previous_school' });
   });
 });

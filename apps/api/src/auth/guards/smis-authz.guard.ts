@@ -67,7 +67,7 @@ export class SmisAuthzGuard implements CanActivate {
   async canActivate(context: ExecutionContext, confirmedSession?: SmisSession): Promise<boolean> {
     const request = context
       .switchToHttp()
-      .getRequest<Request & { userSession?: SmisSession; activeAppointment?: unknown; pendingSession?: { used: SmisSession; confirmed: Promise<SmisSession> } }>();
+      .getRequest<Request & { userSession?: SmisSession; activeAppointment?: unknown; pendingSession?: { used: SmisSession; confirmed: Promise<SmisSession>; optional?: boolean } }>();
     const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
       context.getHandler(),
       context.getClass(),
@@ -82,7 +82,17 @@ export class SmisAuthzGuard implements CanActivate {
       if (!skipSessionHydration) {
         try {
           const sessionId = this.extractSessionId(request);
-          if (sessionId) {
+          if (sessionId && confirmedSession) {
+            request.userSession = confirmedSession;
+          } else if (sessionId) {
+            // As below: the read starts now and its answer waits for the confirmation. A session that turns out to
+            // be over does not refuse a public read; it is answered again as for a visitor who is not signed in.
+            const pending = this.canDeferConfirmation(context, request) ? this.sessionService.beginSession?.(sessionId) ?? null : null;
+            if (pending) {
+              request.pendingSession = { ...pending, optional: true };
+              request.userSession = pending.used;
+              return true;
+            }
             const session = await this.sessionService.getSession(sessionId);
             if (session) {
               request.userSession = session;

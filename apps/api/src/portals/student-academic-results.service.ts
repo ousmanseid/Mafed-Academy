@@ -1,5 +1,5 @@
-import { Injectable } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
+import { Injectable, Optional } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { ActorCode, Errors } from '@mafed/shared';
 import { PrismaService } from '../database/prisma.service.js';
 import { semesterForTerm } from '../academics/course-enrollment.js';
@@ -12,7 +12,9 @@ import {
   componentCategory,
   type AssessmentCategory,
 } from '../examinations/assessment-structure.js';
-import { competitionRanks, mean, resolveEffectivePassMark, round2 } from '../examinations/academic-calculation.js';
+import { YearResultsService, type SemesterSummary } from '../examinations/year-results.service.js';
+import { eager } from '../academic-ops/eager.js';
+import { competitionRanks, isAbovePromotionThreshold, isMathSubject, mean, reportCardPromotion, resolveEffectivePassMark, round2 } from '../examinations/academic-calculation.js';
 
 type Semester = 'Semester 1' | 'Semester 2';
 type RankingScope = 'Section' | 'Grade';
@@ -43,17 +45,18 @@ export interface StudentEnrollments {
   enrollments: EnrollmentRow[];
 }
 
-interface ApprovedMark {
-  enrollmentId: string;
-  subjectId: string;
-  semester: Semester;
-  score: number;
-}
-
 export interface RankedValue {
   value: number | null;
   rank: number | null;
   cohortSize: number;
+  /** Sum of the subject marks (null until every subject has one). */
+  total: number | null;
+}
+
+/** A semester as shown in reports: a previous-school semester keeps the total and rank that school gave. */
+export interface ReportedSemester extends RankedValue {
+  maxTotal: number | null;
+  previousSchool: SemesterSummary['previousSchool'];
 }
 
 // Totals, averages and ranks come from the one academic calculation module (also used by every dashboard).
@@ -63,11 +66,18 @@ export { competitionRanks };
  * The student's academic results as one connected view: each Registered Course (course_registration)
  * joined to the *current* published (Registrar-approved) results for the same enrollment, subject and
  * semester. Marks still in the Teacher → Department Head → Head of Grade → Registrar chain are never
- * shown. Yearly averages and ranks are derived from those approved results using configured rules.
+ * shown. Totals, averages and ranks come from YearResultsService, the one calculation behind every dashboard.
  */
 @Injectable()
 export class StudentAcademicResultsService {
-  constructor(private readonly prisma: PrismaService) { }
+  private readonly yearResults: YearResultsService;
+
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() yearResults?: YearResultsService,
+  ) {
+    this.yearResults = yearResults ?? new YearResultsService(prisma);
+  }
 
   /** Resolves which student a session may read (students: self; parents: verified academic link). */
   async resolveStudentForSession(session: SmisSession, requestedStudentId?: string) {
@@ -120,6 +130,126 @@ export class StudentAcademicResultsService {
     throw Errors.forbidden('Your role cannot view student academic records.');
   }
 
+  /**
+   * One semester's results for the student the session may read. What the results need is read in the same round
+   * trip as the authorization, and used only when that names the very enrollment it was read for.
+   */
+  async getSemesterResultsForSession(
+    session: SmisSession,
+    requestedStudentId: string | undefined,
+    opts: { academicYearId?: string; semester?: string },
+  ) {
+    const validYear = !opts.academicYearId || UUID_RE.test(opts.academicYearId);
+    const requested = requestedStudentId?.trim();
+    const who =
+      session.actorCode === ActorCode.ACT_11
+        ? Prisma.sql`SELECT s.id FROM student s JOIN user_account ua ON ua.person_id = s.person_id WHERE ua.id = ${session.userId}::uuid LIMIT 1`
+        : requested
+          ? Prisma.sql`SELECT s.id FROM student s WHERE s.id::text = ${requested} OR s.student_code = ${requested} LIMIT 1`
+          : null;
+    const reads$ =
+      who && validYear && typeof (this.prisma as any).$queryRaw === 'function'
+        ? eager(() => this.loadSemesterReads(this.shownEnrollmentSql(who, opts.academicYearId), opts.semester))
+        : undefined;
+    const student = await this.resolveStudentEnrollments(session, requestedStudentId);
+    if (opts.academicYearId && !/^[0-9a-f-]{36}$/i.test(opts.academicYearId)) {
+      throw Errors.validation('academicYearId must be a UUID.');
+    }
+    return await this.getSemesterResults(student.id, opts, student, reads$);
+  }
+
+  /** The enrollment getSemesterResults shows, chosen in SQL by the same order of preference. */
+  private shownEnrollmentSql(student: Prisma.Sql, academicYearId?: string) {
+    return Prisma.sql`
+      SELECT se.* FROM student_enrollment se WHERE se.student_id = (${student})
+       ORDER BY (se.status = ANY(${COHORT_ENROLLMENT}::text[])) DESC,
+                COALESCE(se.academic_year_id = ${academicYearId || null}::uuid, FALSE) DESC,
+                (se.status = ANY(${ACTIVE_ENROLLMENT}::text[])) DESC, se.enrolled_at DESC, se.id
+       LIMIT 1`;
+  }
+
+  /** Every read behind one enrollment's semester results, in one round trip (null: there is no such enrollment). */
+  private async loadSemesterReads(shown: Prisma.Sql, semester?: string) {
+    const asked = String(semester ?? '').trim();
+    const wanted = !asked ? null : /2$/.test(asked) ? 'Semester 2' : 'Semester 1';
+    const current = Prisma.sql`
+      result_publication rp JOIN shown ON rp.grade_id = shown.grade_id AND rp.is_current
+      JOIN examination ex ON ex.id = rp.examination_id AND ex.academic_year_id = shown.academic_year_id`;
+    const cohort = Prisma.sql`
+      student_enrollment se JOIN shown ON se.id = shown.id
+        OR (se.academic_year_id = shown.academic_year_id AND se.grade_id = shown.grade_id AND se.status = ANY(${COHORT_ENROLLMENT}::text[]))`;
+    const [[row], cohortResults, cohortRegs] = await Promise.all([
+      this.prisma.$queryRaw<
+        Array<{
+          enrollmentId: string;
+          years: Array<{ id: string; code: string; name: string; startDate: string }>;
+          grades: Array<{ id: string; name: string }>;
+          terms: Array<{ id: string; name: string; sequenceNo: number }>;
+          publications: Array<{ id: string; examinationId: string; examination: { termId: string } }>;
+          cohort: Array<{ id: string }>;
+          sectionName: string | null;
+          externalRecords: Array<{
+            academicYearId: string | null; academicYear: string; gradeId: string | null; grade: string; semester: string;
+            schoolName: string | null; subjectsJson: Prisma.JsonValue;
+          }>;
+          ownPublished: Array<{
+            subjectId: string; finalScore: number; componentSnapshotJson: Prisma.JsonValue; resultPublicationId: string; publishedAt: string;
+          }>;
+          ownRegs: Array<{ subjectId: string; semester: string }>;
+          subjects: Array<{ id: string; code: string; name: string }>;
+        }>
+      >`
+        WITH shown AS (${shown}),
+        ext AS (
+          SELECT r.* FROM student_academic_record r JOIN shown ON shown.student_id = r.student_id
+           WHERE r.source_type = ANY(${[...EXTERNAL_RECORD_SOURCES]}::text[]) AND r.semester IN ('Semester 1', 'Semester 2')
+           ORDER BY r.id LIMIT 100),
+        own AS (
+          SELECT pr.* FROM published_result pr JOIN ${current} ON pr.result_publication_id = rp.id AND pr.student_enrollment_id = shown.id),
+        regs AS (
+          SELECT cr.subject_id, cr.semester FROM course_registration cr JOIN shown ON cr.student_enrollment_id = shown.id
+           WHERE cr.status <> 'Dropped' ORDER BY cr.id LIMIT 500)
+        SELECT shown.id AS "enrollmentId",
+          (SELECT json_agg(json_build_object('id', y.id, 'code', y.code, 'name', y.name, 'startDate', y.start_date)) FROM academic_year y
+            WHERE y.id IN (SELECT academic_year_id FROM student_enrollment WHERE student_id = shown.student_id)) AS years,
+          (SELECT json_agg(json_build_object('id', g.id, 'name', g.name)) FROM grade g
+            WHERE g.id IN (SELECT grade_id FROM student_enrollment WHERE student_id = shown.student_id)) AS grades,
+          COALESCE((SELECT json_agg(json_build_object('id', t.id, 'name', t.name, 'sequenceNo', t.sequence_no)) FROM term t
+            WHERE t.academic_year_id = shown.academic_year_id), '[]'::json) AS terms,
+          COALESCE((SELECT json_agg(json_build_object('id', rp.id, 'examinationId', rp.examination_id, 'examination', json_build_object('termId', ex.term_id)))
+            FROM ${current}), '[]'::json) AS publications,
+          (SELECT json_agg(json_build_object('id', se.id)) FROM ${cohort}) AS cohort,
+          (SELECT s.name FROM section s WHERE s.id = shown.section_id) AS "sectionName",
+          COALESCE((SELECT json_agg(json_build_object('academicYearId', e.academic_year_id, 'academicYear', e.academic_year, 'gradeId', e.grade_id,
+            'grade', e.grade, 'semester', e.semester, 'schoolName', e.school_name, 'subjectsJson', e.subjects_json) ORDER BY e.id) FROM ext e), '[]'::json) AS "externalRecords",
+          COALESCE((SELECT json_agg(json_build_object('subjectId', o.subject_id, 'finalScore', o.final_score, 'componentSnapshotJson', o.component_snapshot_json,
+            'resultPublicationId', o.result_publication_id, 'publishedAt', o.published_at)) FROM own o), '[]'::json) AS "ownPublished",
+          COALESCE((SELECT json_agg(json_build_object('subjectId', r.subject_id, 'semester', r.semester)) FROM regs r), '[]'::json) AS "ownRegs",
+          COALESCE((SELECT json_agg(json_build_object('id', sub.id, 'code', sub.code, 'name', sub.name)) FROM subject sub
+            WHERE sub.id IN (SELECT subject_id FROM regs UNION SELECT subject_id FROM own)
+               OR sub.id::text IN (
+                 SELECT lower(x.value ->> 'subjectId') FROM ext e
+                   CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(e.subjects_json) = 'array' THEN e.subjects_json ELSE '[]'::jsonb END) x)
+          ), '[]'::json) AS subjects
+        FROM shown`,
+      this.prisma.$queryRaw<
+        Array<{ studentEnrollmentId: string; subjectId: string; finalScore: Prisma.Decimal; resultPublicationId: string; publishedAt: Date }>
+      >`
+        WITH shown AS (${shown}), cohort AS (SELECT se.id FROM ${cohort})
+        SELECT pr.student_enrollment_id AS "studentEnrollmentId", pr.subject_id AS "subjectId", pr.final_score AS "finalScore",
+               pr.result_publication_id AS "resultPublicationId", pr.published_at AS "publishedAt"
+          FROM published_result pr
+         WHERE pr.result_publication_id IN (SELECT rp.id FROM ${current}) AND pr.student_enrollment_id IN (SELECT id FROM cohort)`,
+      this.prisma.$queryRaw<Array<{ studentEnrollmentId: string; subjectId: string; semester: string }>>`
+        WITH shown AS (${shown}), cohort AS (SELECT se.id FROM ${cohort})
+        SELECT cr.student_enrollment_id AS "studentEnrollmentId", cr.subject_id AS "subjectId", cr.semester
+          FROM course_registration cr
+         WHERE cr.student_enrollment_id IN (SELECT id FROM cohort) AND cr.status <> 'Dropped'
+           AND (${wanted}::text IS NULL OR cr.semester = ${wanted})`,
+    ]);
+    return row ? { ...row, cohortResults, cohortRegs } : null;
+  }
+
   private async loadStudent(studentId: string): Promise<StudentEnrollments> {
     const student = await this.prisma.student.findUnique({
       where: { id: studentId },
@@ -143,75 +273,13 @@ export class StudentAcademicResultsService {
   }
 
   /**
-   * Approved marks per (enrollment, subject, semester) from current publications only. A semester with
-   * several examinations uses their mean; a re-published (corrected) result supersedes the old one.
-   */
-  private async approvedMarks(cohort: Prisma.StudentEnrollmentWhereInput, academicYearId: string): Promise<ApprovedMark[]> {
-    const pubSelect = { id: true, examinationId: true, examination: { select: { termId: true } } } as const;
-    const termSelect = { id: true, name: true, sequenceNo: true } as const;
-    const [rows, publications, terms] = await Promise.all([
-      this.prisma.publishedResult.findMany({
-        where: { studentEnrollment: cohort, resultPublication: { isCurrent: true } },
-        select: { studentEnrollmentId: true, subjectId: true, finalScore: true, publishedAt: true, resultPublicationId: true },
-      }),
-      this.prisma.resultPublication.findMany({ where: { isCurrent: true, examination: { academicYearId } }, select: pubSelect }),
-      this.prisma.term.findMany({ where: { academicYearId }, select: termSelect }),
-    ]);
-    if (rows.length === 0) return [];
-    // Publications and terms of the enrollment's year cover every row; anything filed elsewhere is still resolved.
-    const known = new Set(publications.map((p) => p.id));
-    const otherPubs = [...new Set(rows.map((r) => r.resultPublicationId).filter((id) => !known.has(id)))];
-    const pubs = otherPubs.length
-      ? [...publications, ...(await this.prisma.resultPublication.findMany({ where: { id: { in: otherPubs } }, select: pubSelect }))]
-      : publications;
-    const knownTerms = new Set(terms.map((t) => t.id));
-    const otherTerms = [...new Set(pubs.map((p) => p.examination.termId).filter((id) => !knownTerms.has(id)))];
-    const allTerms = otherTerms.length
-      ? [...terms, ...(await this.prisma.term.findMany({ where: { id: { in: otherTerms } }, select: termSelect }))]
-      : terms;
-    const pubById = new Map(pubs.map((p) => [p.id, p]));
-    const termById = new Map(allTerms.map((t) => [t.id, t]));
-    const examOf = (r: { resultPublicationId: string }) => pubById.get(r.resultPublicationId)?.examinationId ?? r.resultPublicationId;
-    const examSemester = new Map(
-      [...pubById.values()].map((p) => [p.examinationId, semesterForTerm(termById.get(p.examination.termId)) ?? null]),
-    );
-    // Latest current row per (enrollment, subject, exam).
-    const latest = new Map<string, (typeof rows)[number]>();
-    for (const r of rows) {
-      const key = `${r.studentEnrollmentId}|${r.subjectId}|${examOf(r)}`;
-      const prev = latest.get(key);
-      if (!prev || prev.publishedAt < r.publishedAt) latest.set(key, r);
-    }
-    const perSemester = new Map<string, { m: Omit<ApprovedMark, 'score'>; scores: number[] }>();
-    for (const r of latest.values()) {
-      const semester = examSemester.get(examOf(r));
-      if (!semester) continue;
-      const key = `${r.studentEnrollmentId}|${r.subjectId}|${semester}`;
-      const entry = perSemester.get(key) ?? {
-        m: { enrollmentId: r.studentEnrollmentId, subjectId: r.subjectId, semester },
-        scores: [],
-      };
-      entry.scores.push(Number(r.finalScore));
-      perSemester.set(key, entry);
-    }
-    return [...perSemester.values()].map(({ m, scores }) => ({ ...m, score: mean(scores)! }));
-  }
-
-  /**
-   * Builds report-card rows and summary ranks for one enrollment. Ranking cohort = the enrollment's
-   * section (or grade, per academics.ranking_scope) in the same academic year.
+   * Report-card rows and summary of one enrollment, read from the shared year table (YearResultsService): the same
+   * marks, totals, averages and ranks the Registrar, Head of Grade, Teacher and Student see.
    */
   private async buildEnrollmentReport(
-    enrollment: { id: string; academicYearId: string; gradeId: string; sectionId: string | null },
+    enrollment: { id: string; academicYearId: string; gradeId: string; sectionId: string | null; status: string },
     policyInput: Promise<{ rankingScope: RankingScope; passMark: number }>,
   ) {
-    // MAFED policy: one overall rank per semester among all students of the same grade and academic year
-    // (never per section, never per subject). The cohort is a filter, so every read runs in one round trip.
-    const cohortWhere: Prisma.StudentEnrollmentWhereInput = {
-      academicYearId: enrollment.academicYearId,
-      gradeId: enrollment.gradeId,
-      OR: [{ status: { in: COHORT_ENROLLMENT } }, { id: enrollment.id }],
-    };
     const teachersOf = (sectionIds: string[]) =>
       this.prisma.teacherAssignment.findMany({
         where: { academicYearId: enrollment.academicYearId, sectionId: { in: sectionIds }, isActive: true },
@@ -222,91 +290,25 @@ export class StudentAcademicResultsService {
           employee: { select: { person: { select: { firstName: true, middleName: true, lastName: true } } } },
         },
       });
-    const [policy, registrations, cohort, curricula, marks, cohortRegs, sectionTeachers] = await Promise.all([
+    const [policy, registrations, curricula, { table, row: year }, sectionTeachers] = await Promise.all([
       policyInput,
       this.prisma.studentCourseRegistration.findMany({
         where: { studentEnrollmentId: enrollment.id, status: { not: 'Dropped' } },
         include: { subject: { select: { id: true, code: true, name: true } } },
         orderBy: [{ subject: { name: 'asc' } }, { semester: 'asc' }],
       }),
-      this.prisma.studentEnrollment.findMany({ where: cohortWhere, select: { id: true } }),
       this.prisma.curriculum.findMany({
         where: { academicYearId: enrollment.academicYearId, gradeId: enrollment.gradeId },
         select: { subjectId: true, passingMark: true, sectionId: true },
       }),
-      this.approvedMarks(cohortWhere, enrollment.academicYearId),
-      this.prisma.studentCourseRegistration.findMany({
-        where: { enrollment: cohortWhere, status: { not: 'Dropped' } },
-        select: { studentEnrollmentId: true, subjectId: true, semester: true },
-      }),
+      this.yearResults.forEnrollment(enrollment),
       enrollment.sectionId ? teachersOf([enrollment.sectionId]) : Promise.resolve([]),
     ]);
-    const cohortIds = [...new Set([enrollment.id, ...cohort.map((c) => c.id)])];
     // Courses registered in another section than the enrollment's own (a section change).
     const otherSections = [
       ...new Set(registrations.map((r) => r.sectionId).filter((id): id is string => Boolean(id) && id !== enrollment.sectionId)),
     ];
     const assignments = otherSections.length ? [...sectionTeachers, ...(await teachersOf(otherSections))] : sectionTeachers;
-    // Per-enrollment lookups.
-    const byEnrollment = new Map<string, Map<string, Partial<Record<Semester, number>>>>();
-    for (const m of marks) {
-      const subjects = byEnrollment.get(m.enrollmentId) ?? new Map();
-      const entry = subjects.get(m.subjectId) ?? {};
-      entry[m.semester] = m.score;
-      subjects.set(m.subjectId, entry);
-      byEnrollment.set(m.enrollmentId, subjects);
-    }
-
-    // Registered semesters per subject for every cohort member decide when a yearly average exists.
-    const registeredSemesters = new Map<string, Set<string>>();
-    for (const r of cohortRegs) {
-      const key = `${r.studentEnrollmentId}|${r.subjectId}`;
-      const set = registeredSemesters.get(key) ?? new Set<string>();
-      set.add(r.semester);
-      registeredSemesters.set(key, set);
-    }
-    const yearlyFor = (enrollmentId: string, subjectId: string): number | null => {
-      const sems = registeredSemesters.get(`${enrollmentId}|${subjectId}`) ?? new Set(['Semester 1', 'Semester 2']);
-      const scores = byEnrollment.get(enrollmentId)?.get(subjectId) ?? {};
-      const needed = (['Semester 1', 'Semester 2'] as Semester[]).filter((s) => sems.has(s));
-      if (needed.length === 0 || needed.some((s) => scores[s] === undefined)) return null;
-      return mean(needed.map((s) => scores[s]!));
-    };
-
-    // Subject ranks (per semester and yearly) and overall ranks across the cohort.
-    const rankAmong = (pick: (enrollmentId: string) => number | null): RankedValue => {
-      const values = new Map<string, number>();
-      for (const id of cohortIds) {
-        const v = pick(id);
-        if (v !== null && v !== undefined) values.set(id, v);
-      }
-      const ranks = competitionRanks(values);
-      return { value: values.get(enrollment.id) ?? null, rank: ranks.get(enrollment.id) ?? null, cohortSize: values.size };
-    };
-
-    const subjectIdsOf = (enrollmentId: string) => {
-      const ids = new Set<string>();
-      for (const key of registeredSemesters.keys()) {
-        const [e, s] = key.split('|');
-        if (e === enrollmentId) ids.add(s!);
-      }
-      return [...ids];
-    };
-    const semesterAverage = (enrollmentId: string, semester: Semester): number | null => {
-      const subjects = subjectIdsOf(enrollmentId).filter((s) =>
-        registeredSemesters.get(`${enrollmentId}|${s}`)?.has(semester),
-      );
-      const scores = subjects.map((s) => byEnrollment.get(enrollmentId)?.get(s)?.[semester]);
-      // Only complete semesters are averaged and ranked: a missing approved mark leaves it pending.
-      if (subjects.length === 0 || scores.some((v) => v === undefined)) return null;
-      return mean(scores as number[]);
-    };
-    const yearlyAverage = (enrollmentId: string): number | null => {
-      const subjects = subjectIdsOf(enrollmentId);
-      const values = subjects.map((s) => yearlyFor(enrollmentId, s));
-      if (subjects.length === 0 || values.some((v) => v === null)) return null;
-      return mean(values as number[]);
-    };
 
     const teacherOf = (sectionId: string | null, subjectId: string) => {
       const list = assignments.filter((a) => a.sectionId === sectionId && a.subjectId === subjectId);
@@ -322,7 +324,7 @@ export class StudentAcademicResultsService {
       return c?.passingMark !== null && c?.passingMark !== undefined ? Number(c.passingMark) : policy.passMark;
     };
 
-    // One row per registered subject, S1/S2 side by side.
+    // One row per subject, S1/S2 side by side: the registered courses, then subjects known only from the previous school.
     const rowsBySubject = new Map<string, any>();
     for (const reg of registrations) {
       const row = rowsBySubject.get(reg.subjectId) ?? {
@@ -333,30 +335,48 @@ export class StudentAcademicResultsService {
         sectionId: reg.sectionId ?? enrollment.sectionId,
         teacherName: teacherOf(reg.sectionId ?? enrollment.sectionId, reg.subjectId),
         maxMarks: Number(reg.maxMarks),
-        registeredSemesters: [] as string[],
         registrationStatus: reg.status,
       };
       row.registrationIds.push(reg.id);
-      row.registeredSemesters.push(reg.semester);
       rowsBySubject.set(reg.subjectId, row);
     }
-    const own = byEnrollment.get(enrollment.id);
+    const subjectNames = new Map(table.subjects.map((s) => [s.subjectId, s]));
+    for (const s of year?.subjects ?? []) {
+      if (rowsBySubject.has(s.subjectId)) continue;
+      rowsBySubject.set(s.subjectId, {
+        registrationIds: [],
+        subjectId: s.subjectId,
+        courseCode: subjectNames.get(s.subjectId)?.code ?? '',
+        subjectName: subjectNames.get(s.subjectId)?.name ?? 'Subject',
+        sectionId: null,
+        teacherName: null,
+        maxMarks: 100,
+        registrationStatus: 'PreviousSchool',
+      });
+    }
+    const cells = new Map((year?.subjects ?? []).map((s) => [s.subjectId, s]));
     const courses = [...rowsBySubject.values()].map((row, idx) => {
-      const scores = own?.get(row.subjectId) ?? {};
-      const s1Registered = row.registeredSemesters.includes('Semester 1');
-      const s2Registered = row.registeredSemesters.includes('Semester 2');
-      const yearly = yearlyFor(enrollment.id, row.subjectId);
+      const own = cells.get(row.subjectId);
+      const s1Registered = Boolean(own && own.s1.state !== 'not_registered');
+      const s2Registered = Boolean(own && own.s2.state !== 'not_registered');
+      const yearly = own?.average ?? null;
       const passMark = passMarkFor(row.subjectId);
       const status = yearly !== null
-        ? yearly >= passMark ? 'Passed' : 'Failed'
-        : (s1Registered && scores['Semester 1'] !== undefined) || (s2Registered && scores['Semester 2'] !== undefined)
-          ? 'In progress'
-          : 'Awaiting results';
+        ? (isMathSubject({ code: row.courseCode, name: row.subjectName }) ? isAbovePromotionThreshold(yearly) : yearly >= passMark) ? 'Passed' : 'Failed'
+        : own?.s1.origin === 'previous_school' && !s2Registered
+          ? 'Previous school'
+          : (own?.s1.value ?? null) !== null || (own?.s2.value ?? null) !== null
+            ? 'In progress'
+            : 'Awaiting results';
       return {
         no: idx + 1,
         ...row,
-        semester1: s1Registered ? scores['Semester 1'] ?? null : null,
-        semester2: s2Registered ? scores['Semester 2'] ?? null : null,
+        registeredSemesters: [...(s1Registered ? ['Semester 1'] : []), ...(s2Registered ? ['Semester 2'] : [])],
+        semester1: own?.s1.value ?? null,
+        semester2: own?.s2.value ?? null,
+        /** Marks received from a previous school: shown as entered, and part of the annual average as percentages. */
+        semester1Previous: own?.s1.source ?? null,
+        semester2Previous: own?.s2.source ?? null,
         semester1Registered: s1Registered,
         semester2Registered: s2Registered,
         yearlyAverage: yearly,
@@ -364,15 +384,29 @@ export class StudentAcademicResultsService {
         status,
       };
     });
+    const semesterOf = (s: SemesterSummary | undefined): ReportedSemester => ({
+      value: s?.average ?? null,
+      rank: s?.gradeRank ?? null,
+      cohortSize: s?.rankedGradeCount ?? 0,
+      total: s?.previousSchool?.total ?? s?.rawTotal ?? null,
+      maxTotal: s?.previousSchool?.maxTotal ?? s?.rawMaxTotal ?? null,
+      previousSchool: s?.previousSchool ?? null,
+    });
 
     return {
       courses,
       summary: {
         rankingScope: 'Grade',
         passMark: policy.passMark,
-        semester1: rankAmong((id) => semesterAverage(id, 'Semester 1')),
-        semester2: rankAmong((id) => semesterAverage(id, 'Semester 2')),
-        yearly: rankAmong((id) => yearlyAverage(id)),
+        semester1: semesterOf(year?.semester1),
+        semester2: semesterOf(year?.semester2),
+        yearly: {
+          value: year?.yearly.average ?? null,
+          rank: year?.yearly.gradeRank ?? null,
+          cohortSize: year?.yearly.rankedGradeCount ?? 0,
+          total: year?.yearly.total ?? null,
+          averageBasis: year?.yearly.averageBasis ?? 'both',
+        },
       },
     };
   }
@@ -449,6 +483,8 @@ export class StudentAcademicResultsService {
     studentId: string,
     opts: { academicYearId?: string; semester?: string } = {},
     loaded?: StudentEnrollments,
+    /** Reads started before the enrollment was confirmed (getSemesterResultsForSession). */
+    started?: ReturnType<StudentAcademicResultsService['loadSemesterReads']>,
   ) {
     const student = loaded ?? (await this.loadStudent(studentId));
     const relevant = student.enrollments.filter((e) => COHORT_ENROLLMENT.includes(e.status));
@@ -469,8 +505,25 @@ export class StudentAcademicResultsService {
       throw Errors.notFound('The student has no enrollment in that academic year.');
     }
 
+    let reads = enrollment && started ? await started : null;
+    if (enrollment && reads?.enrollmentId !== enrollment.id) {
+      reads =
+        typeof (this.prisma as any).$queryRaw === 'function'
+          ? await this.loadSemesterReads(Prisma.sql`SELECT se.* FROM student_enrollment se WHERE se.id = ${enrollment.id}::uuid`, opts.semester)
+          : null;
+    }
     // Everything that depends only on the selected enrollment runs in one round trip.
-    const [years, grades, terms, publications, cohort, section, externalRecords, ownPublished, ownRegs] = await Promise.all([
+    const [years, grades, terms, publications, cohort, section, externalRecords, ownPublished, ownRegs] = reads ? [
+      reads.years.map((y) => ({ ...y, startDate: new Date(y.startDate) })),
+      reads.grades,
+      reads.terms,
+      reads.publications,
+      reads.cohort,
+      { name: reads.sectionName },
+      reads.externalRecords,
+      reads.ownPublished.map((r) => ({ ...r, publishedAt: new Date(r.publishedAt) })),
+      reads.ownRegs,
+    ] as const : await Promise.all([
       this.prisma.academicYear.findMany({
         where: { id: { in: enrollments.map((e) => e.academicYearId) } },
         select: { id: true, code: true, name: true, startDate: true },
@@ -591,7 +644,11 @@ export class StudentAcademicResultsService {
       ]),
     ];
 
-    const [cohortResults, cohortRegs, namedSubjects] = await Promise.all([
+    const [cohortResults, cohortRegs, namedSubjects] = reads ? [
+      reads.cohortResults.filter((r) => pubSemester.get(r.resultPublicationId) === semester),
+      reads.cohortRegs.filter((r) => r.semester === semester),
+      reads.subjects,
+    ] as const : await Promise.all([
       semesterPubIds.length
         ? this.prisma.publishedResult.findMany({
           where: { studentEnrollmentId: { in: cohortIds }, resultPublicationId: { in: semesterPubIds } },
@@ -862,6 +919,23 @@ export class StudentAcademicResultsService {
     const yearKeys = (y?: { code: string; name: string } | null) =>
       y ? [y.code, y.name].filter(Boolean).map((v) => v.trim().toLowerCase()) : [];
 
+    const historySemester = (sem: ReportedSemester) => ({
+      average: sem.value,
+      total: sem.total,
+      rank: sem.previousSchool ? sem.previousSchool.rank : sem.rank,
+      cohortSize: sem.previousSchool ? null : sem.cohortSize,
+      schoolName: sem.previousSchool?.schoolName ?? null,
+    });
+    // One student, one grade, one year = one table: a previous school's marks for a year the student also spent here
+    // are part of that year's table, so their record is listed for editing only.
+    const enrolledYearGrades = new Set(
+      student.enrollments.flatMap((e) => {
+        const y = ctx.year.get(e.academicYearId);
+        const g = canonicalGradeLabel(ctx.grade.get(e.gradeId)?.name ?? '');
+        return y ? [y.code, y.name].filter(Boolean).map((v) => `${canonicalYearLabel(v)}|${g}`) : [];
+      }),
+    );
+
     // 1) Previous MAFED years from approved (published) results.
 
     for (const [i, enrollment] of pastEnrollments.entries()) {
@@ -891,9 +965,9 @@ export class StudentAcademicResultsService {
           rank: null, // no subject ranks
           maxMarks: c.maxMarks,
         })),
-        semester1: { average: report.summary.semester1.value, rank: report.summary.semester1.rank, cohortSize: report.summary.semester1.cohortSize },
-        semester2: { average: report.summary.semester2.value, rank: report.summary.semester2.rank, cohortSize: report.summary.semester2.cohortSize },
-        yearly: { average: report.summary.yearly.value, rank: report.summary.yearly.rank, cohortSize: report.summary.yearly.cohortSize },
+        semester1: historySemester(report.summary.semester1),
+        semester2: historySemester(report.summary.semester2),
+        yearly: { average: report.summary.yearly.value, total: report.summary.yearly.total, rank: report.summary.yearly.rank, cohortSize: report.summary.yearly.cohortSize },
         promotionStatus: null,
       });
     }
@@ -973,11 +1047,16 @@ export class StudentAcademicResultsService {
         gradeName: canonicalGradeLabel(first.grade),
         gradeNumber: Number((first.grade.match(/\d+/) ?? ['0'])[0]) || null,
         sectionName: first.sectionName,
+        /** Shown inside that year's own results table; this entry only gives the Registrar access to the record. */
+        partOfYearTable:
+          EXTERNAL_RECORD_SOURCES.has(first.sourceType) &&
+          !ministry &&
+          enrolledYearGrades.has(`${canonicalYearLabel(first.academicYear)}|${canonicalGradeLabel(first.grade)}`),
         isMinistryExam: Boolean(ministry),
         // A Ministry record is one score; per-subject rows are shown only for report cards.
         subjects: ministry ? [] : [...subjectMap.values()],
-        semester1: s1 ? { average: Number(s1.averageMarks ?? 0), rank: s1.semesterRank, cohortSize: null } : null,
-        semester2: s2 ? { average: Number(s2.averageMarks ?? 0), rank: s2.semesterRank, cohortSize: null } : null,
+        semester1: s1 ? { average: Number(s1.averageMarks ?? 0), total: s1.totalMarks === null || s1.totalMarks === undefined ? null : Number(s1.totalMarks), rank: s1.semesterRank, cohortSize: null } : null,
+        semester2: s2 ? { average: Number(s2.averageMarks ?? 0), total: s2.totalMarks === null || s2.totalMarks === undefined ? null : Number(s2.totalMarks), rank: s2.semesterRank, cohortSize: null } : null,
         recordIds: group.map((r) => r.id),
         ministry: ministry
           ? {
@@ -998,10 +1077,15 @@ export class StudentAcademicResultsService {
           ? null
           : {
             average: yearRecord.annualAverage !== null && yearRecord.annualAverage !== undefined ? Number(yearRecord.annualAverage) : null,
+            total: yearRecord.annualTotalMarks !== null && yearRecord.annualTotalMarks !== undefined ? Number(yearRecord.annualTotalMarks) : null,
             rank: yearRecord.overallRank ?? null,
             cohortSize: null,
           },
-        promotionStatus: yearRecord.promotionStatus ?? null,
+        // Recorded here: decided by the promotion rule. From another school: as that school printed it.
+        promotionStatus:
+          EXTERNAL_RECORD_SOURCES.has(first.sourceType) || !s1 || !s2
+            ? yearRecord.promotionStatus ?? null
+            : reportCardPromotion(s1.subjectsJson, s2.subjectsJson, { semester1: false, semester2: false }),
       });
     }
 
@@ -1049,7 +1133,6 @@ export class StudentAcademicResultsService {
       }),
       this.getAcademicHistory(student.id, student),
     ]);
-    const pct = (value: number | null, max: number) => (value === null ? null : round2(max > 0 ? (value / max) * 100 : value));
     const years = enrollments
       .map((e, i) => {
         const report = reports[i]!;
@@ -1058,9 +1141,12 @@ export class StudentAcademicResultsService {
         const subjects = report.courses.map((c) => ({
           name: c.subjectName as string,
           code: c.courseCode as string,
-          semester1: pct(c.semester1, c.maxMarks),
-          semester2: pct(c.semester2, c.maxMarks),
-          final: pct(c.yearlyAverage, c.maxMarks),
+          semester1: c.semester1 as number | null,
+          semester2: c.semester2 as number | null,
+          final: c.yearlyAverage as number | null,
+          /** The mark as printed by the previous school, when the semester was completed there. */
+          semester1Previous: c.semester1Previous as { score: number; maxMarks: number } | null,
+          semester2Previous: c.semester2Previous as { score: number; maxMarks: number } | null,
         }));
         const complete = report.summary.yearly.value !== null;
         return {
@@ -1075,9 +1161,12 @@ export class StudentAcademicResultsService {
           complete,
           semester1Average: report.summary.semester1.value,
           semester2Average: report.summary.semester2.value,
+          semester1: report.summary.semester1,
+          semester2: report.summary.semester2,
+          averageBasis: report.summary.yearly.averageBasis,
           annualAverage: complete ? report.summary.yearly.value : null,
-          annualTotal: complete ? round2(subjects.reduce((sum, x) => sum + (x.final ?? 0), 0)) : null,
-          annualMaximum: subjects.length * 100,
+          annualTotal: complete ? report.summary.yearly.total : null,
+          annualMaximum: subjects.filter((x) => x.final !== null).length * 100,
           rank: complete ? { position: report.summary.yearly.rank, of: report.summary.yearly.cohortSize } : null,
           outcome: decision?.decisionOutcome ?? 'Pending',
           promotion: decision?.progressionStatus ?? 'None',
@@ -1099,7 +1188,7 @@ export class StudentAcademicResultsService {
       years: printed,
       /** Years without any published result: named so that a gap on the transcript is explained, never filled. */
       yearsWithoutResults: years.filter((y) => !y.published).map((y) => ({ academicYear: y.academicYear, grade: y.grade })),
-      previousSchools: history.entries.filter((e) => e.origin === 'External'),
+      previousSchools: history.entries.filter((e) => e.origin === 'External' && !e.partOfYearTable),
       overall: { completedYears: finished.length, average: finished.length ? round2(mean(finished.map((y) => y.annualAverage!))!) : null },
       passMark: (await policy).passMark,
       generatedAt: new Date().toISOString(),

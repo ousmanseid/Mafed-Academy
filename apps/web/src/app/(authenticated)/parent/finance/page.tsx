@@ -1,10 +1,9 @@
 'use client';
 
 import React, { useState } from 'react';
-import { readable } from '@/lib/display-text';
+import { readable, sectionLabel } from '@/lib/display-text';
 import Link from 'next/link';
 import {
-  DollarSign,
   Receipt,
   CheckCircle,
   Clock,
@@ -15,8 +14,6 @@ import {
 import { FilterBar, inDateRange, optionsFrom, useFilters } from '@/components/ui/filter-bar';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
-import { ActorCode } from '@mafed/shared';
 import { useParentStore } from '@/lib/use-parent-store';
 import { FeeInvoicesPanel } from '@/components/finance/fee-invoices-panel';
 
@@ -103,10 +100,10 @@ export default function ParentFinancePage() {
         <Card className="p-8 bg-amber-50/60 border-2 border-dashed border-amber-300 rounded-2xl text-center space-y-3">
           <Lock className="w-10 h-10 text-amber-700 mx-auto" />
           <h2 className="text-lg font-bold text-slate-900 font-heading">
-            Financial Ledger Restricted
+            Fees locked
           </h2>
           <p className="text-xs text-amber-800 max-w-lg mx-auto">
-            You do not have verified financial access for <strong>{activeWard.fullName}</strong>. Legal custody documentation must be confirmed by the Registrar and Bursar Office before fee invoices and payment ledgers are accessible.
+            Visible after the Registrar and Finance confirm your guardianship of <strong>{activeWard.fullName}</strong>.
           </p>
         </Card>
       </div>
@@ -118,16 +115,11 @@ export default function ParentFinancePage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-stitch-border shadow-xs">
         <div>
-          <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
-            <DollarSign className="w-4 h-4 text-stitch-gold" />
-            <span>Parent Fee Obligations &amp; Electronic Settlements</span>
-          </div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Tuition Fee Ledger for {activeWard.fullName}
+            Fees · {activeWard.fullName}
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            {activeWard.grade} · {activeWard.section} · Permanent ID: {activeWard.studentCode} · Payer Status:{' '}
-            {activeWard.isPrimaryFinancialPayer ? 'Verified Primary Guardian' : activeWard.relationshipType || 'Guardian'}
+            {activeWard.grade} · {sectionLabel(activeWard.section)} · Student ID: {activeWard.studentCode}
           </p>
         </div>
 
@@ -139,16 +131,12 @@ export default function ParentFinancePage() {
             className="text-xs font-bold border-slate-300"
           >
             <AlertCircle className="w-4 h-4 mr-1 text-slate-600" />
-            Fee Clarification Ticket
+            Ask Finance
           </Button>
 
         </div>
       </div>
 
-      <PrivilegeBanner
-        actorCode={ActorCode.ACT_12}
-        customNotice="Parent Financial Portal: Fees come from the tariff approved by the School Director. Pay online with Chapa; a payment reduces the balance only after the school verifies it with Chapa. Cash paid at the Finance Office is recorded by Finance."
-      />
 
       {activeWard.studentId && (
         <FeeInvoicesPanel key={activeWard.studentId} studentId={activeWard.studentId} payerLabel={activeWard.fullName} />
@@ -157,31 +145,25 @@ export default function ParentFinancePage() {
       {/* 3 Summary Financial Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <Card className="p-5 bg-white border-stitch-border">
-          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Annual Tuition Obligation</span>
+          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Total invoiced</span>
           <div className="flex items-baseline justify-between mt-2">
             <span className="text-3xl font-extrabold text-slate-900 font-heading">
               {activeWard.totalInvoicedEtb.toLocaleString()} ETB
             </span>
           </div>
-          <div className="mt-3 text-[11px] text-slate-500 border-t border-slate-100 pt-2">
-            Grade {activeWard.grade} · Invoiced by Bursar
-          </div>
         </Card>
 
         <Card className="p-5 bg-white border-stitch-border">
-          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Total Reconciled &amp; Paid</span>
+          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Paid</span>
           <div className="flex items-baseline justify-between mt-2">
             <span className="text-3xl font-extrabold text-emerald-600 font-heading">
               {activeWard.totalPaidEtb.toLocaleString()} ETB
             </span>
             <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
               {activeWard.totalInvoicedEtb > 0
-                ? `${((activeWard.totalPaidEtb / activeWard.totalInvoicedEtb) * 100).toFixed(0)}% Settled`
+                ? `${((activeWard.totalPaidEtb / activeWard.totalInvoicedEtb) * 100).toFixed(0)}% paid`
                 : '100%'}
             </span>
-          </div>
-          <div className="mt-3 text-[11px] text-slate-500 border-t border-slate-100 pt-2">
-            Verified Receipts on File
           </div>
         </Card>
 
@@ -200,11 +182,8 @@ export default function ParentFinancePage() {
                   : 'text-amber-700 bg-amber-50 border-amber-200'
               }`}
             >
-              {activeWard.outstandingBalanceEtb === 0 ? 'Fully Cleared' : 'Installment Due'}
+              {activeWard.outstandingBalanceEtb === 0 ? 'Paid' : 'Due'}
             </span>
-          </div>
-          <div className="mt-3 text-[11px] text-slate-500 border-t border-slate-100 pt-2">
-            Due dates are shown on each invoice above
           </div>
         </Card>
       </div>
@@ -215,8 +194,7 @@ export default function ParentFinancePage() {
           <div className="flex items-center gap-2">
             <Receipt className="w-5 h-5 text-stitch-gold-700" />
             <div>
-              <h3 className="text-sm font-bold text-slate-900">Payment Transaction &amp; Verification Ledger</h3>
-              <p className="text-xs text-slate-500">Your payments and their official receipts</p>
+              <h3 className="text-sm font-bold text-slate-900">Payments</h3>
             </div>
           </div>
         </div>
@@ -244,7 +222,7 @@ export default function ParentFinancePage() {
                 <th className="py-2.5 px-3">Channel / Method</th>
                 <th className="py-2.5 px-3">Amount</th>
                 <th className="py-2.5 px-3">Status</th>
-                <th className="py-2.5 px-3 text-right">Audit</th>
+                <th className="py-2.5 px-3 text-right">Receipt</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -304,7 +282,7 @@ export default function ParentFinancePage() {
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <AlertCircle className="w-5 h-5 text-stitch-gold-700" />
-                <h3 className="text-base font-bold text-slate-900">Fee Clarification Request</h3>
+                <h3 className="text-base font-bold text-slate-900">Question about fees</h3>
               </div>
               <button
                 onClick={() => setInquiryModalOpen(false)}
@@ -317,9 +295,9 @@ export default function ParentFinancePage() {
             {ticketSuccess ? (
               <div className="py-6 text-center space-y-2">
                 <CheckCircle className="w-12 h-12 text-emerald-600 mx-auto" />
-                <h4 className="text-sm font-bold text-slate-900">Inquiry Ticket Created!</h4>
+                <h4 className="text-sm font-bold text-slate-900">Question sent</h4>
                 <p className="text-xs text-slate-500">
-                  Ticket <strong className="font-mono text-slate-800">{ticketSuccess}</strong> has been routed to the Finance &amp; Bursar Office.
+                  Ticket <strong className="font-mono text-slate-800">{ticketSuccess}</strong> was sent to Finance.
                 </p>
               </div>
             ) : (
@@ -331,7 +309,7 @@ export default function ParentFinancePage() {
                 )}
                 <div>
                   <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                    Inquiry Notes &amp; Questions
+                    Your question
                   </label>
                   <textarea
                     rows={4}

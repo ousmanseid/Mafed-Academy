@@ -2,11 +2,9 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { toast } from '@/lib/toast';
-import { BookOpen, ArrowRightLeft, CheckCircle, RefreshCw } from 'lucide-react';
+import { ArrowRightLeft, CheckCircle, RefreshCw } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
-import { ActorCode } from '@mafed/shared';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { StudentPicker } from '@/components/registrar/student-picker';
 import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache, expireClientCache } from '@/lib/client-cache';
@@ -82,7 +80,7 @@ export default function RegistrarSectionsPage() {
     const json = await res.json().catch(() => null);
     if (res.ok && json?.success !== false) {
       invalidateClientCache('/api/v1/registrar/');
-      toast.success('Student assigned to the section', { description: 'Capacity was checked live.' });
+      toast.success('Student assigned to the section', { description: 'The change is saved.' });
       setTransferModalOpen(false);
       setSelectedStudent(null);
       setTargetSectionId('');
@@ -96,16 +94,9 @@ export default function RegistrarSectionsPage() {
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
-            <BookOpen className="w-4 h-4" />
-            <span>Sections and capacity</span>
-          </div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Section Allocations &amp; Classroom Capacity
+            Sections and capacity
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Live database section occupancies and student section reassignments
-          </p>
         </div>
 
         <div className="flex items-center gap-2">
@@ -121,10 +112,6 @@ export default function RegistrarSectionsPage() {
         </div>
       </div>
 
-      <PrivilegeBanner
-        actorCode={ActorCode.ACT_04}
-        customNotice="Registrar Authority: Live class section balancing across years, grades, and streams."
-      />
 
       <div className="flex items-center gap-2 text-xs">
         <span className="font-bold text-slate-700">Filter Section:</span>

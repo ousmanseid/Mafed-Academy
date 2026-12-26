@@ -8,7 +8,6 @@ import { FilterBar, useFilters } from '@/components/ui/filter-bar';
 import { Pager } from '@/components/ui/pager';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import {
   billingGet, billingShow,
@@ -17,6 +16,7 @@ import {
   INVOICE_KIND_LABEL,
   INVOICE_STATUS_LABEL,
   INVOICE_STATUS_STYLE,
+  PROVIDER_LABEL,
   type BillingReference,
   type InvoiceDetail,
   type InvoiceRow,
@@ -178,11 +178,8 @@ export default function StudentObligationLedgersPage() {
             <Link href="/finance" className="p-1 rounded-lg hover:bg-slate-100 text-slate-500">
               <ArrowLeft className="w-5 h-5" />
             </Link>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900 font-serif">Student Obligation Ledgers</h1>
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900 font-serif">Student ledgers</h1>
           </div>
-          <p className="text-sm text-slate-500 mt-1">
-            Billed obligations (debits) and recorded payments (credits) per student, from the finance ledger.
-          </p>
         </div>
 
           <button
@@ -368,12 +365,12 @@ export default function StudentObligationLedgersPage() {
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <Card className="p-5 border-slate-200 bg-white">
               <h3 className="font-serif font-bold text-slate-900 text-sm pb-2 border-b border-slate-100 flex items-center justify-between">
-                <span>Billed obligations (debits)</span>
+                <span>Charges</span>
                 <span className="text-xs font-mono text-slate-500">{debitLines.length} entries</span>
               </h3>
               <div className="divide-y divide-slate-100 mt-2">
                 {debitLines.length === 0 ? (
-                  <p className="text-xs text-slate-400 py-4 text-center">No billed obligations for this student.</p>
+                  <p className="text-xs text-slate-400 py-4 text-center">Nothing billed yet.</p>
                 ) : (
                   debitLines.map((d) => (
                     <div key={d.key} className="py-3 flex items-center justify-between text-xs">
@@ -398,7 +395,7 @@ export default function StudentObligationLedgersPage() {
 
             <Card className="p-5 border-slate-200 bg-white">
               <h3 className="font-serif font-bold text-slate-900 text-sm pb-2 border-b border-slate-100 flex items-center justify-between">
-                <span>Payments (credits)</span>
+                <span>Payments</span>
                 <span className="text-xs font-mono text-slate-500">{creditLines.length} entries</span>
               </h3>
               <div className="divide-y divide-slate-100 mt-2">
@@ -410,7 +407,7 @@ export default function StudentObligationLedgersPage() {
                       <div>
                         <div className="font-mono font-bold text-emerald-900">{p.receiptNumber ?? 'No receipt yet'}</div>
                         <div className="text-slate-500 text-[11px]">
-                          {p.provider}
+                          {PROVIDER_LABEL[p.provider] ?? p.provider}
                           {p.testMode ? ' (test)' : ''} · Ref: {p.reference ?? '—'} · {p.invoiceNumber}
                         </div>
                         <div className="text-slate-400 text-[10px]">{fmtDate(p.verifiedAt ?? p.createdAt)}</div>

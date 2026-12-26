@@ -23,22 +23,23 @@ describe('ACT-03: School Director Actor Specification & Governance Integrity', (
   it('defines the official 12 dedicated director navigation items', () => {
     // Profile entries are merged into the shared /profile account item and Keleme is a branded
     // pinned entry (KELEME_NAV_BY_ACTOR), so neither is part of the workspace list anymore.
-    expect(DIRECTOR_NAV_ITEMS).toHaveLength(10);
+    expect(DIRECTOR_NAV_ITEMS).toHaveLength(11);
+    expect(DIRECTOR_NAV_ITEMS.map((i) => i.label)).toContain('Student Approvals');
 
     const labels = DIRECTOR_NAV_ITEMS.map((item) => item.label);
     expect(labels).toContain('Dashboard');
-    expect(labels).toContain('Executive Appeals');
+    expect(labels).toContain('Appeals');
     expect(labels).toContain('Leadership Appointments');
-    expect(labels).toContain('Institutional Analytics');
-    expect(labels).toContain('Academic & Curriculum');
-    expect(labels).toContain('Faculty Governance');
-    expect(labels).toContain('Official Circulars');
-    expect(labels).toContain('Strategic Inquiries');
+    expect(labels).toContain('School Statistics');
+    expect(labels).toContain('Curriculum');
+    expect(labels).toContain('Teachers');
+    expect(labels).toContain('Announcements');
+    expect(labels).toContain('Requests');
     expect(labels.some((l) => /keleme/i.test(l))).toBe(false);
     expect(KELEME_NAV_BY_ACTOR[ActorCode.ACT_03]?.href).toBe('/director/keleme');
     expect(labels.some((l) => /profile/i.test(l))).toBe(false);
     // Separation of duties: Finance proposes fee tariffs, the Director approves them.
-    expect(labels).toContain('Fee Tariff Approvals');
+    expect(labels).toContain('Fee Approvals');
     // Finance requests refunds; the Director approves or rejects them (BR-024, SC-06).
     expect(labels).toContain('Refund Approvals');
 

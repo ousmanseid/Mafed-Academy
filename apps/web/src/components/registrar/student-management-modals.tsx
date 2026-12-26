@@ -1,5 +1,6 @@
 'use client';
 
+import { readable } from '@/lib/display-text';
 import React, { useState, useMemo } from 'react';
 import {
   X,
@@ -109,7 +110,7 @@ export function AddAcademicYearModal({
         return;
       }
       onSuccess(
-        `Registered ${student.fullName} (Permanent ID ${student.studentCode}) for ${json?.student?.academicYear || 'new academic year'} — ${activeGrade?.name || ''}. All previous academic history preserved.`,
+        `Registered ${student.fullName} (${student.studentCode}) for ${json?.student?.academicYear || 'new academic year'} — ${activeGrade?.name || ''}. All previous academic history preserved.`,
       );
     } finally {
       setBusy(false);
@@ -136,7 +137,7 @@ export function AddAcademicYearModal({
 
         <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
           <div className="font-bold text-slate-800">
-            Permanent Student ID: <span className="font-mono text-[#0B1843]">{student.studentCode}</span>
+            Student ID: <span className="font-mono text-[#0B1843]">{student.studentCode}</span>
           </div>
           <div className="text-slate-600">
             Already registered academic years:{' '}
@@ -462,7 +463,7 @@ export function StudentProfileModal({
             <h3 className="text-lg font-bold text-slate-900 font-serif">{student.fullName}</h3>
             <p className="text-slate-500">
               Account Mode: <strong>{student.accountManagementMode || 'Self'}</strong> · Status:{' '}
-              <strong>{student.lifecycleStatus}</strong>
+              <strong>{readable(student.lifecycleStatus)}</strong>
             </p>
           </div>
           <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-700">
@@ -481,7 +482,7 @@ export function StudentProfileModal({
           </Card>
 
           <Card className="p-3 bg-slate-50 border-slate-200 space-y-1">
-            <span className="font-bold text-slate-800 block uppercase text-[10px]">Digital ID &amp; Credentials</span>
+            <span className="font-bold text-slate-800 block uppercase text-[10px]">ID card &amp; account</span>
             <div className="flex items-center gap-1.5">
               <QrCode className="w-3.5 h-3.5 text-[#0B1843]" />
               Card Serial:{' '}
@@ -489,7 +490,7 @@ export function StudentProfileModal({
                 {student.activeIdCard?.cardSerial || 'Not Issued'}
               </span>
             </div>
-            <div>Account Status: <strong>{student.accountStatus}</strong></div>
+            <div>Account Status: <strong>{readable(student.accountStatus)}</strong></div>
             <div>Academic Record Entries: <strong>{student.academicRecordsCount ?? 0}</strong></div>
           </Card>
         </div>
@@ -514,7 +515,7 @@ export function StudentProfileModal({
                     </span>
                   </div>
                   <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-bold text-[10px]">
-                    {enr.status}
+                    {readable(enr.status)}
                   </span>
                 </div>
               ))}
@@ -541,7 +542,7 @@ export function StudentProfileModal({
                       </span>
                     )}
                     <span className="block text-slate-500">
-                      {g.relationshipType} · {g.email} · {g.phone}
+                      {readable(g.relationshipType)} · {g.email} · {g.phone}
                     </span>
                   </div>
                   <span
@@ -551,7 +552,7 @@ export function StudentProfileModal({
                         : 'bg-amber-50 text-amber-800'
                     }`}
                   >
-                    {g.verificationStatus}
+                    {readable(g.verificationStatus)}
                   </span>
                 </div>
               ))}

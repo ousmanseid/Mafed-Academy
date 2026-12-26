@@ -9,7 +9,6 @@ import {
   GraduationCap,
   FileCheck,
   ShieldCheck,
-  Sparkles,
   School,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
@@ -95,10 +94,6 @@ export const ApplicantWizard: React.FC<ApplicantWizardProps> = ({
 
         {/* Official Admissions Badge */}
         <div>
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0B1843]/5 border border-[#0B1843]/15 text-[#0B1843] text-[11px] font-bold uppercase tracking-[0.2em]">
-            <Sparkles className="w-3 h-3 text-[#B07D4F]" />
-            Official Admissions Portal • 2026/2027 Academic Year (2017 E.C.)
-          </span>
         </div>
 
         {/* Title */}
@@ -106,11 +101,6 @@ export const ApplicantWizard: React.FC<ApplicantWizardProps> = ({
           New Student Online Admission
         </h1>
 
-        {/* Welcoming Subtitle */}
-        <p className="text-sm sm:text-base text-slate-600 max-w-2xl mx-auto font-normal leading-relaxed">
-          Welcome to the MAFED Academy online admissions portal. Please complete the five guided steps
-          below to submit your official application.
-        </p>
       </div>
 
       {/* Stepper Navigation: Clean, Executive Multi-Step Progress Header */}

@@ -1,5 +1,6 @@
 'use client';
 
+import { promptDialog } from '@/components/ui/confirm-dialog';
 import React, { useState } from 'react';
 import { readable } from '@/lib/display-text';
 import Link from 'next/link';
@@ -35,6 +36,8 @@ export default function HrOfficerConsolePage() {
   const [busyLeaveId, setBusyLeaveId] = useState<string | null>(null);
 
   const handleLeaveDecision = async (leaveId: string, decision: 'APPROVED' | 'REJECTED') => {
+    const reason = decision === 'REJECTED' ? await promptDialog({ title: 'Decline this leave request?', label: 'Reason', required: true, confirmLabel: 'Decline', tone: 'danger' }) : null;
+    if (decision === 'REJECTED' && !reason) return;
     setBusyLeaveId(leaveId);
     setActionError(null);
     setActionFeedback(null);
@@ -42,10 +45,7 @@ export default function HrOfficerConsolePage() {
       if (decision === 'APPROVED') {
         await approveLeaveRequest(leaveId);
       } else {
-        await rejectLeaveRequest(
-          leaveId,
-          'Institutional substitute coverage unavailable for requested dates.',
-        );
+        await rejectLeaveRequest(leaveId, reason!);
       }
       setActionFeedback(`Leave request ${decision.toLowerCase()}.`);
       setTimeout(() => setActionFeedback(null), 3500);
@@ -73,7 +73,7 @@ export default function HrOfficerConsolePage() {
             className="text-xs font-bold rounded-xl gap-2 self-start sm:self-center"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span>Sync Records</span>
+            <span>Refresh</span>
           </Button>
         }
       />
@@ -91,7 +91,6 @@ export default function HrOfficerConsolePage() {
           <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Total Staff</span>
           <div className="flex items-baseline justify-between mt-2">
             <span className="text-2xl font-extrabold text-slate-900 font-heading">{metrics.totalStaffCount}</span>
-            <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded">Active</span>
           </div>
           <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between">
             <span>Permanent: {metrics.fullTimeCount}</span>
@@ -106,7 +105,7 @@ export default function HrOfficerConsolePage() {
             <span className="text-xs font-bold text-sky-600 bg-sky-50 px-2 py-0.5 rounded">Recruiting</span>
           </div>
           <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between">
-            <span>Apps: {metrics.totalApplicationsCount ?? 0}</span>
+            <span>Applications: {metrics.totalApplicationsCount ?? 0}</span>
             <span>Interviews: {metrics.interviewsScheduledCount ?? 0}</span>
           </div>
         </Card>
@@ -115,7 +114,6 @@ export default function HrOfficerConsolePage() {
           <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Pending Leaves</span>
           <div className="flex items-baseline justify-between mt-2">
             <span className="text-2xl font-extrabold text-slate-900 font-heading">{metrics.pendingLeavesCount}</span>
-            <span className="text-xs font-bold text-amber-600 bg-amber-50 px-2 py-0.5 rounded">Action Req</span>
           </div>
           <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between">
             <span>Hired: {metrics.hiredTeachersCount ?? 0}</span>
@@ -127,7 +125,6 @@ export default function HrOfficerConsolePage() {
           <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Faculty Retention</span>
           <div className="flex items-baseline justify-between mt-2">
             <span className="text-2xl font-extrabold text-slate-900 font-heading">{metrics.facultyRetentionPct}%</span>
-            <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded">Live</span>
           </div>
           <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2">
             Pending Director Sign-off: {metrics.pendingDirectorHiringCount}
@@ -138,7 +135,7 @@ export default function HrOfficerConsolePage() {
       {metrics.applicationsByStage && Object.keys(metrics.applicationsByStage).length > 0 && (
         <Card className="p-4 bg-white border-stitch-border flex flex-wrap items-center justify-between gap-3 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-bold text-slate-700">Recruitment Pipeline:</span>
+            <span className="font-bold text-slate-700">Recruitment:</span>
             {Object.entries(metrics.applicationsByStage).map(([stage, count]) => (
               <span
                 key={stage}
@@ -151,7 +148,7 @@ export default function HrOfficerConsolePage() {
           <div className="flex flex-wrap items-center gap-2">
             {metrics.smtpConfigured === false && (
               <span className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg">
-                Email delivery pending: configure {(metrics.missingSmtpConfig || []).join(', ')} (HR Inbox: {SCHOOL_EMAIL})
+                Email is not set up, so messages from {SCHOOL_EMAIL} are waiting. Ask IT Support.
               </span>
             )}
             <Link
@@ -179,11 +176,8 @@ export default function HrOfficerConsolePage() {
           <div>
             <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
               <Calendar className="w-4 h-4 text-stitch-gold-700" />
-              Faculty &amp; Staff Leave Requests Docket
+              Faculty &amp; Staff Leave Requests
             </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Review, substitute-balance, and approve staff statutory and emergency leaves
-            </p>
           </div>
           <Badge variant="neutral">Pending Approval: {leaves.filter((l) => l.status === 'PENDING').length}</Badge>
         </div>
@@ -261,9 +255,6 @@ export default function HrOfficerConsolePage() {
               <Users className="w-4 h-4 text-stitch-gold-700" />
               Faculty &amp; Staff Directory
             </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Active staff master records, contracts, and pedagogical credentials
-            </p>
           </div>
 
           <div className="relative">
@@ -282,7 +273,7 @@ export default function HrOfficerConsolePage() {
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 border-b border-slate-100 text-slate-500 uppercase text-[10px] font-bold">
               <tr>
-                <th className="py-3 px-4">Staff Code</th>
+                <th className="py-3 px-4">Staff ID</th>
                 <th className="py-3 px-4">Full Name</th>
                 <th className="py-3 px-4">Department &amp; Role</th>
                 <th className="py-3 px-4">Contract</th>

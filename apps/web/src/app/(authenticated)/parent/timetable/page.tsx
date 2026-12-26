@@ -75,7 +75,6 @@ export default function ParentTimetablePage() {
           <CalendarClock className="w-4 h-4" /> Class timetable
         </div>
         <h1 className="text-2xl font-extrabold text-slate-900">{activeWard.fullName || 'Your child'}&apos;s timetable</h1>
-        <p className="text-xs text-slate-500 mt-1">The current semester&apos;s timetable published by the Head of Grade.</p>
         {wards.length > 1 ? (
           <label className="mt-3 flex items-center gap-2 text-xs font-semibold text-slate-600">
             <span>Student</span>

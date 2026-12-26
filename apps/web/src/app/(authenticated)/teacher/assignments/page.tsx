@@ -107,7 +107,7 @@ export default function TeacherAssignmentsPage() {
   const handleToggleStatus = async (assignmentId: string, nextStatus: 'Published' | 'Closed') => {
     try {
       await updateAssignmentStatus(assignmentId, nextStatus);
-      toast.success(`Assignment status updated to ${nextStatus}.`);
+      toast.success(`Assignment status updated to ${readable(nextStatus)}.`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to update status.');
     }
@@ -128,15 +128,9 @@ export default function TeacherAssignmentsPage() {
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-            Classroom Coursework
-          </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
             Assignments &amp; Tasks
           </h1>
-          <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Publish homework, projects, and supporting materials linked to your assigned sections, subjects, and academic year.
-          </p>
         </div>
 
         <Button
@@ -285,11 +279,11 @@ export default function TeacherAssignmentsPage() {
       {loading && coursework.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
           <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
-          <span>Loading published assignments...</span>
+          <span>Loading assignments...</span>
         </Card>
       ) : coursework.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500">
-          No assignments published yet. Click Create Assignment to issue coursework to your classes.
+          No assignments yet.
         </Card>
       ) : (
         <div className="grid grid-cols-1 gap-4">

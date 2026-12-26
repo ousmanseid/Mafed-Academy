@@ -439,6 +439,13 @@ export class AcademicOperationsController {
     return this.leadershipOps.getGradeRegister(session, query, req.activeAppointment);
   }
 
+  /** The result register of the sections and subjects the teacher teaches (Department Head: the department's subjects). */
+  @Get('teacher/registers')
+  @RequireActor(ActorCode.ACT_08, ActorCode.ACT_09, ActorCode.ACT_10)
+  getTeachingRegister(@Query() query: RegisterQuery, @CurrentSession() session: SmisSession) {
+    return this.leadershipOps.getTeachingRegister(session, query);
+  }
+
   /** Year results of the sections and subjects the teacher teaches (Department Head: the department's subjects). */
   @Get('teacher/year-results')
   @RequireActor(ActorCode.ACT_08, ActorCode.ACT_09, ActorCode.ACT_10)

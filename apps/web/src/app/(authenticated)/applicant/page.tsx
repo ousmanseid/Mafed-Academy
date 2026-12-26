@@ -137,7 +137,7 @@ export default function ApplicantDashboardPage() {
       setErrorMessage(
         json?.error?.message ||
           json?.error ||
-          'No active application dossier found. Please verify your tracking code or sign in with your applicant credentials.'
+          'No application found. Check your tracking number or sign in.'
       );
     } catch (err: any) {
       setErrorMessage(err?.message || 'Failed to load application');
@@ -210,7 +210,7 @@ export default function ApplicantDashboardPage() {
       const data = await res.json().catch(() => null);
       if (res.ok && data?.success !== false) {
         setFeedbackNotice(
-          `Replacement document "${replacementFile.name}" was securely uploaded and resubmitted to the Admission Committee.`
+          `Replacement document "${replacementFile.name}" was uploaded and sent to Admissions.`
         );
         setReplacementFile(null);
         if (fileInputRef.current) fileInputRef.current.value = '';
@@ -232,7 +232,7 @@ export default function ApplicantDashboardPage() {
       <div className="p-12 text-center space-y-4">
         <RefreshCw className="w-8 h-8 text-[#0B1843] animate-spin mx-auto" />
         <p className="text-sm text-slate-600 font-medium">
-          Loading official applicant dossier from MAFED Admissions repository...
+          Loading your application…
         </p>
       </div>
     );
@@ -247,7 +247,7 @@ export default function ApplicantDashboardPage() {
         </h2>
         <p className="text-xs text-slate-600 leading-relaxed">
           {errorMessage ||
-            'We could not find an active admission application linked to this session. Please submit an application or enter your tracking reference.'}
+            'No application found. Apply or enter your tracking number.'}
         </p>
         <div className="pt-2 flex justify-center gap-3">
           <Link
@@ -288,21 +288,17 @@ export default function ApplicantDashboardPage() {
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 relative z-10">
           <div>
             <div className="flex items-center gap-2 mb-2">
-              <span className="px-3 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-bold uppercase tracking-wider flex items-center gap-1.5">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                Admission Docket · {application.academicYear || '2026/2027'}
-              </span>
               <span className="text-xs font-mono font-bold text-slate-600 bg-slate-100 px-2.5 py-0.5 rounded-md">
-                REF: {application.applicationNumber}
+                {application.applicationNumber}
               </span>
             </div>
             <h2 className="text-xl sm:text-2xl font-serif font-black text-[#0B1843]">
-              Applicant Dossier: {application.studentFullName}
+              {application.studentFullName}
             </h2>
             <p className="text-xs sm:text-sm text-slate-600 mt-1 max-w-2xl leading-relaxed">
-              Target Program:{' '}
+              Grade:{' '}
               <strong className="text-slate-900">
-                {application.targetGrade} ({application.streamPreference})
+                {application.targetGrade} ({readable(application.streamPreference)})
               </strong>{' '}
               · Status:{' '}
               <span
@@ -329,7 +325,7 @@ export default function ApplicantDashboardPage() {
               className="px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               <Eye className="w-4 h-4 text-slate-500" />
-              Public Tracking Link
+              Track status
             </Link>
           </div>
         </div>
@@ -343,9 +339,6 @@ export default function ApplicantDashboardPage() {
               <ShieldAlert className="w-6 h-6" />
             </div>
             <div>
-              <span className="text-[11px] font-black uppercase tracking-wider text-amber-900 bg-amber-200/80 px-2.5 py-0.5 rounded">
-                Action Required by Admissions Committee
-              </span>
               <h3 className="text-base font-bold text-amber-950 font-serif mt-1">
                 Document Correction Requested
               </h3>
@@ -446,7 +439,7 @@ export default function ApplicantDashboardPage() {
               : 'border-transparent text-slate-500 hover:text-slate-800'
           }`}
         >
-          Submitted Credentials ({application.documents.length})
+          Documents ({application.documents.length})
         </button>
       </div>
 
@@ -468,7 +461,7 @@ export default function ApplicantDashboardPage() {
               <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100">
                 <span className="text-slate-500 block mb-0.5">Gender &amp; DOB</span>
                 <span className="font-bold text-slate-900 text-sm">
-                  {application.gender} · {application.dateOfBirth}
+                  {readable(application.gender)} · {application.dateOfBirth}
                 </span>
               </div>
               <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100">
@@ -489,7 +482,7 @@ export default function ApplicantDashboardPage() {
               <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100 sm:col-span-2">
                 <span className="text-slate-500 block mb-0.5">Residential Address</span>
                 <span className="font-bold text-slate-900 text-sm">
-                  {application.residentialAddress || 'Addis Ababa, Ethiopia'}
+                  {application.residentialAddress || 'Not provided'}
                 </span>
               </div>
             </div>
@@ -513,18 +506,15 @@ export default function ApplicantDashboardPage() {
               Fee Payment
             </h3>
             <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-              <span className="text-slate-500 text-xs block">Required Admission Fee:</span>
+              <span className="text-slate-500 text-xs block">Admission fee:</span>
               <span className="text-2xl font-black text-slate-900">
                 {feeAmount > 0 ? `${feeAmount.toLocaleString()} ETB` : 'Not set yet by Finance'}
-              </span>
-              <span className="text-[11px] text-slate-500 block">
-                From the published school tariff. Pay online with Chapa below; a payment counts once the school has verified it with Chapa.
               </span>
             </div>
 
             <div className="space-y-2 text-xs">
               <div className="flex justify-between py-1 border-b border-slate-100">
-                <span className="text-slate-500">Finance Status:</span>
+                <span className="text-slate-500">Payment:</span>
                 <span className="font-bold text-slate-900">
                   {application.paymentVerifiedAt ||
                   application.paymentStatus === 'Receipted' ||
@@ -550,18 +540,16 @@ export default function ApplicantDashboardPage() {
           <div>
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2 font-serif">
               <FileText className="w-4 h-4 text-[#B07D4F]" />
-              Attached Academic Credentials
+              Documents
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              {isCorrectionRequested
-                ? 'Correction is requested on your submitted credentials. Use the replacement form above to upload clearer scans.'
-                : 'Click Preview to inspect any document at full original resolution.'}
-            </p>
+            {isCorrectionRequested && (
+              <p className="text-xs text-slate-500 mt-0.5">Upload a clearer copy with the form above.</p>
+            )}
           </div>
 
           <div className="space-y-3">
             {application.documents.length === 0 ? (
-              <p className="text-xs text-slate-400 italic">No files attached to this dossier.</p>
+              <p className="text-xs text-slate-400 italic">No documents yet.</p>
             ) : (
               application.documents.map((doc) => {
                 const displayName = doc.fileName || doc.name || 'Document';
@@ -587,7 +575,7 @@ export default function ApplicantDashboardPage() {
                           {displayName}
                         </span>
                         <div className="flex items-center gap-2 text-slate-500 text-[11px] mt-0.5">
-                          <span className="font-semibold text-slate-700">{displayType}</span>
+                          <span className="font-semibold text-slate-700">{readable(displayType)}</span>
                           {doc.uploadedAt && (
                             <>
                               <span>·</span>
@@ -641,7 +629,7 @@ export default function ApplicantDashboardPage() {
       {viewerDoc && (
         <DocumentViewer
           document={viewerDoc}
-          title={viewerDoc.docRequirementCode || 'Applicant Document Preview'}
+          title={readable(viewerDoc.docRequirementCode) || 'Document preview'}
           onClose={() => setViewerDoc(null)}
         />
       )}

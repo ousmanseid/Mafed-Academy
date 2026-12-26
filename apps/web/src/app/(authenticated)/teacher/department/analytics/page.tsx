@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useDeptHeadStore } from '@/lib/use-depthead-store';
 import { Activity, ArrowLeft, AlertTriangle, Loader2 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
-import { ClassYearResults } from '@/components/academics/year-results-table';
+import { ResultRegister } from '@/components/academics/result-register';
 
 export default function TeacherDepartmentAnalyticsPage() {
   const { analytics, loading, error } = useDeptHeadStore();
@@ -19,9 +19,6 @@ export default function TeacherDepartmentAnalyticsPage() {
         <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900">
           Department Assessment Analytics
         </h1>
-        <p className="text-xs sm:text-sm text-slate-600 mt-1">
-          Pass rates and average scores from the recorded examination marks.
-        </p>
       </div>
 
       {error && (
@@ -34,7 +31,7 @@ export default function TeacherDepartmentAnalyticsPage() {
       {loading && analytics.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
           <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
-          <span>Calculating subject assessment metrics...</span>
+          <span>Loading...</span>
         </Card>
       ) : analytics.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500">
@@ -51,7 +48,7 @@ export default function TeacherDepartmentAnalyticsPage() {
               <h3 className="text-base font-bold text-slate-900">{item.subjectName}</h3>
               <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-100">
                 <div>
-                  <p className="text-[10px] font-bold uppercase text-slate-500">Mean Score</p>
+                  <p className="text-[10px] font-bold uppercase text-slate-500">Average score</p>
                   <p className="text-xl font-serif font-black text-slate-900">{item.averagePercent}%</p>
                 </div>
                 <div>
@@ -66,7 +63,7 @@ export default function TeacherDepartmentAnalyticsPage() {
       )}
 
       {/* Year results of the sections where the department's subjects are taught. */}
-      <ClassYearResults mode="teacher" />
+      <ResultRegister mode="teacher" />
     </div>
   );
 }

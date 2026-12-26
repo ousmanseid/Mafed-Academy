@@ -22,19 +22,20 @@ describe('ACT-04: Registrar Actor Specification & Backend Proxy Integrity', () =
   it('defines the official 11 dedicated registrar navigation items', () => {
     // Profile entries are merged into the shared /profile account item and Keleme is a branded
     // pinned entry (KELEME_NAV_BY_ACTOR), so neither is part of the workspace list anymore.
-    expect(REGISTRAR_NAV_ITEMS).toHaveLength(11);
+    expect(REGISTRAR_NAV_ITEMS).toHaveLength(12);
+    expect(REGISTRAR_NAV_ITEMS.map((i) => i.label)).toContain('Leaving & Graduating');
 
     const labels = REGISTRAR_NAV_ITEMS.map((item) => item.label);
     expect(labels).toContain('Dashboard');
     expect(labels).toContain('Student Roster');
-    expect(labels).toContain('Section Allocations');
-    expect(labels).toContain('Student Promotion and Re-registration');
+    expect(labels).toContain('Section Placement');
+    expect(labels).toContain('Promotion and Re-registration');
     expect(labels).toContain('Transcripts & Results');
     expect(labels).toContain('Mark Submission');
     expect(labels).not.toContain('Examinations & Final Approval');
     expect(labels).toContain('Digital ID Cards');
     expect(labels).toContain('Guardian Links');
-    expect(labels).toContain('Matriculation Intake');
+    expect(labels).toContain('New Student Registration');
     expect(labels).toContain('Academic Requests');
     expect(labels).toContain('Previous Schools');
     expect(labels.some((l) => /keleme/i.test(l))).toBe(false);

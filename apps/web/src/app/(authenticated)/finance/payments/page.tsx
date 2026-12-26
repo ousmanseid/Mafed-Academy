@@ -1,11 +1,12 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { readable } from '@/lib/display-text';
 import { FilterBar, useFilters } from '@/components/ui/filter-bar';
 import { Pager } from '@/components/ui/pager';
 import { promptDialog } from '@/components/ui/confirm-dialog';
 import Link from 'next/link';
-import { Shield, ArrowLeft, Receipt, RefreshCw, Eye } from 'lucide-react';
+import { ArrowLeft, Receipt, RefreshCw, Eye } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -221,11 +222,8 @@ export default function PaymentVerificationDeskPage() {
             <Link href="/finance" className="p-1 rounded-lg hover:bg-slate-100 text-slate-500" aria-label="Back to finance">
               <ArrowLeft className="w-5 h-5" />
             </Link>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900 font-serif">Payments &amp; Chapa transactions</h1>
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900 font-serif">Payments</h1>
           </div>
-          <p className="text-sm text-slate-500 mt-1">
-            Every online payment by applicants, students and guardians, with its Chapa reference and server verification.
-          </p>
         </div>
 
         <Button variant="outline" size="sm" onClick={() => void loadPayments(false, true)} className="text-xs self-start">
@@ -233,14 +231,6 @@ export default function PaymentVerificationDeskPage() {
         </Button>
       </div>
 
-      <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-slate-800 text-xs flex items-start gap-3">
-        <Shield className="w-5 h-5 text-slate-700 shrink-0 mt-0.5" />
-        <p className="leading-relaxed">
-          A Chapa payment counts as paid only after the school&apos;s server has confirmed it with Chapa&apos;s verify API (amount,
-          currency and reference must match). Returning from the checkout page never marks a payment paid. Mismatches are
-          quarantined and shown here. Payers can no longer submit bank slips or transaction references for manual checking.
-        </p>
-      </div>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         {[
@@ -358,7 +348,7 @@ export default function PaymentVerificationDeskPage() {
                         {v?.failureReason && <div className="text-[10px] text-rose-700">{v.failureReason}</div>}
                         {v?.issue && (
                           <div className="text-[10px] text-rose-700 font-semibold">
-                            Quarantined: {v.issue.notes ?? v.issue.type}
+                            Quarantined: {v.issue.notes ?? readable(v.issue.type)}
                           </div>
                         )}
                         {t.evidenceFileId && (
@@ -376,7 +366,7 @@ export default function PaymentVerificationDeskPage() {
                             }
                             className="mt-1 inline-flex items-center gap-1 text-[10px] font-semibold text-[#0B1843] hover:underline"
                           >
-                            <Eye className="w-3 h-3" /> Legacy slip
+                            <Eye className="w-3 h-3" /> Slip
                           </button>
                         )}
                       </td>
@@ -388,7 +378,7 @@ export default function PaymentVerificationDeskPage() {
                               disabled={busyPaymentId !== null}
                               onClick={() => void handleLegacyAction(t, 'VERIFY')}
                               className="px-2.5 py-1 rounded bg-[#0B1843] text-white text-[11px] font-bold disabled:opacity-50"
-                              title="Legacy reference: verify only after finding the money on the bank statement"
+                              title="Verify only after finding the money on the bank statement"
                             >
                               Verify
                             </button>

@@ -159,3 +159,56 @@ describe('semesterForTerm', () => {
     expect(semesterForTerm(null)).toBeNull();
   });
 });
+
+describe('syncCourseRegistrationsForScope: a semester is dropped only when nothing offers it any more', () => {
+  const entry = (semester: string, extra: Record<string, unknown> = {}) => ({ subjectId: 'math', semester, streamId: null, sectionId: null, ...extra });
+
+  /** Two students registered in Mathematics for both semesters; returns what is still registered after the sync. */
+  async function syncWith(curriculum: any[], change: { semester: string; isActive: boolean }, scope: Record<string, unknown> = {}) {
+    const { syncCourseRegistrationsForScope } = await import('../../src/academics/course-enrollment.js');
+    const enrollments = [
+      { id: 'e1', studentId: 's1', sectionId: 'A', streamId: 'natural' },
+      { id: 'e2', studentId: 's2', sectionId: 'B', streamId: 'social' },
+    ];
+    const regs = enrollments.flatMap((e) => ['Semester 1', 'Semester 2'].map((semester) => ({ enrollment: e.id, semester, status: 'Registered' })));
+    const db = {
+      curriculum: { findMany: vi.fn().mockResolvedValue(curriculum) },
+      studentEnrollment: {
+        findMany: vi.fn(async ({ where }: any) => enrollments.filter((e) => !where.sectionId || e.sectionId === where.sectionId)),
+      },
+      studentCourseRegistration: {
+        createMany: vi.fn().mockResolvedValue({ count: 0 }),
+        updateMany: vi.fn(async ({ where, data }: any) => {
+          if (!data.status) return { count: 0 };
+          const hit = regs.filter((r) => where.studentEnrollmentId.in.includes(r.enrollment) && where.semester.in.includes(r.semester) && r.status === where.status);
+          for (const r of hit) r.status = data.status;
+          return { count: hit.length };
+        }),
+      },
+    };
+    await syncCourseRegistrationsForScope(db, { academicYearId: 'y', gradeId: 'g', subjectId: 'math', ...scope, ...change });
+    return regs.filter((r) => r.status === 'Registered').map((r) => `${r.enrollment} ${r.semester}`);
+  }
+  const ALL = ['e1 Semester 1', 'e1 Semester 2', 'e2 Semester 1', 'e2 Semester 2'];
+
+  it('keeps Semester 1 when the separate Semester 2 entry is saved, and the other way round', async () => {
+    const both = [entry('Semester 1'), entry('Semester 2')];
+    expect(await syncWith(both, { semester: 'Semester 2', isActive: true })).toEqual(ALL);
+    expect(await syncWith(both, { semester: 'Semester 1', isActive: true })).toEqual(ALL);
+  });
+
+  it('still drops a semester that is really removed', async () => {
+    const onlyFirst = ['e1 Semester 1', 'e2 Semester 1'];
+    expect(await syncWith([entry('Semester 1')], { semester: 'Semester 1', isActive: true })).toEqual(onlyFirst);
+    expect(await syncWith([entry('Semester 1')], { semester: 'Semester 2', isActive: false })).toEqual(onlyFirst);
+    expect(await syncWith([], { semester: 'Both', isActive: false })).toEqual([]);
+  });
+
+  it('keeps a course the whole grade takes when a section\'s own entry is removed', async () => {
+    expect(await syncWith([entry('Both')], { semester: 'Both', isActive: false }, { sectionId: 'A' })).toEqual(ALL);
+  });
+
+  it('keeps it only for the students another entry covers', async () => {
+    expect(await syncWith([entry('Both', { streamId: 'natural' })], { semester: 'Both', isActive: false })).toEqual(['e1 Semester 1', 'e1 Semester 2']);
+  });
+});

@@ -270,7 +270,6 @@ export function MessagesWorkspace() {
             <MessageSquare className="w-6 h-6 text-stitch-primary" aria-hidden="true" />
             Messages
           </h1>
-          <p className="text-xs text-slate-500 mt-0.5">Conversations with the people you work or study with.</p>
         </div>
         <button
           type="button"
@@ -829,9 +828,6 @@ function NewConversation({ onCancel, onStarted }: { onCancel: () => void; onStar
               )}
               <p className="text-[11px] text-slate-500">{members.length} chosen. Staff groups include staff members only.</p>
             </>
-          )}
-          {group && group.preset !== 'staff' && (
-            <p className="text-[11px] text-slate-500">Members come from the school records and stay up to date.</p>
           )}
         </div>
       ) : (

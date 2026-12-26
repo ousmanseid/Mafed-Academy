@@ -7,7 +7,7 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { FilterBar, useFilters } from '@/components/ui/filter-bar';
 import { Pager } from '@/components/academics/result-register';
-import { OutcomeBadge } from '@/components/academics/outcome-badge';
+import { DecisionBadge, decisionLabel } from '@/components/academics/outcome-badge';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { getCachedSnapshot, showThenRefresh } from '@/lib/client-cache';
 import type { AcademicYearDto, GradeDto, RosterStudentRow } from '@/components/registrar/types';
@@ -57,7 +57,7 @@ export default function RegistrarTranscriptsPage() {
           { id: 'search', type: 'search', label: 'Search', placeholder: 'Name or student ID' },
           { id: 'year', type: 'select', label: 'Academic year', options: (data?.academicYears ?? []).map((y) => ({ value: y.id, label: y.name })) },
           { id: 'grade', type: 'select', label: 'Grade', options: (data?.grades ?? []).map((g) => ({ value: g.id, label: g.name })) },
-          { id: 'outcome', type: 'select', label: 'Result', options: ['Pass', 'Fail', 'Pending'].map((v) => ({ value: v, label: v })) },
+          { id: 'outcome', type: 'select', label: 'Academic decision', options: ['Pass', 'Fail', 'Pending'].map((v) => ({ value: v, label: decisionLabel(v) })) },
         ]}
       />
       {error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{error}</p>}
@@ -79,7 +79,7 @@ export default function RegistrarTranscriptsPage() {
                     <span className="block text-sm font-semibold text-slate-900">{s.fullName}</span>
                     <span className="block text-xs text-slate-500">{s.studentCode} · {(s.rosterEnrollment ?? s.latestEnrollment)?.gradeName ?? 'No class'}</span>
                   </span>
-                  <OutcomeBadge outcome={s.resultOutcome} />
+                  <DecisionBadge outcome={s.resultOutcome} progression={s.progressionStatus} />
                 </button>
               </li>
             ))}

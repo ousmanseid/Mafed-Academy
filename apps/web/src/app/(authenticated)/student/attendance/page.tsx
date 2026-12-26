@@ -17,8 +17,6 @@ import {
 import { FilterBar, optionsFrom, useFilters } from '@/components/ui/filter-bar';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
-import { ActorCode } from '@mafed/shared';
 import { useStudentStore, STUDENT_UPLOAD_ACCEPT, STUDENT_UPLOAD_HINT } from '@/lib/use-student-store';
 
 export default function StudentAttendancePage() {
@@ -130,16 +128,9 @@ export default function StudentAttendancePage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-stitch-border shadow-xs">
         <div>
-          <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
-            <UserCheck className="w-4 h-4 text-stitch-gold" />
-            <span>Attendance Verification & Compliance</span>
-          </div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Student Attendance History & Excuses
+            Attendance
           </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Official session-level presence records synchronized with classroom attendance registers
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -172,10 +163,6 @@ export default function StudentAttendancePage() {
         </div>
       </div>
 
-      <PrivilegeBanner
-        actorCode={ActorCode.ACT_11}
-        customNotice="Institutional Attendance Register: Recorded by classroom subject teachers and homeroom supervisors. Students may review records and submit formal medical/family explanations within 5 working days of an absence."
-      />
 
       {/* KPI Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
@@ -198,7 +185,7 @@ export default function StudentAttendancePage() {
           <span className="text-2xl font-extrabold text-slate-900 font-heading mt-1 block">
             {totalSessions}
           </span>
-          <span className="text-[10px] text-slate-500">100% Logged</span>
+          
         </Card>
 
         <Card className="p-4 bg-white border-stitch-border">
@@ -208,7 +195,7 @@ export default function StudentAttendancePage() {
           <span className="text-2xl font-extrabold text-emerald-600 font-heading mt-1 block">
             {presentCount}
           </span>
-          <span className="text-[10px] text-slate-500">In Classrooms</span>
+          
         </Card>
 
         <Card className="p-4 bg-white border-stitch-border">
@@ -218,7 +205,7 @@ export default function StudentAttendancePage() {
           <span className="text-2xl font-extrabold text-blue-600 font-heading mt-1 block">
             {excusedCount}
           </span>
-          <span className="text-[10px] text-slate-500">Medical / Approved</span>
+          
         </Card>
 
         <Card className="p-4 bg-white border-stitch-border">
@@ -228,7 +215,7 @@ export default function StudentAttendancePage() {
           <span className="text-2xl font-extrabold text-red-600 font-heading mt-1 block">
             {unexcusedCount}
           </span>
-          <span className="text-[10px] text-slate-500">No Explanation</span>
+          
         </Card>
 
         <Card className="p-4 bg-white border-stitch-border">
@@ -238,7 +225,7 @@ export default function StudentAttendancePage() {
           <span className="text-2xl font-extrabold text-amber-600 font-heading mt-1 block">
             {lateCount}
           </span>
-          <span className="text-[10px] text-slate-500">&gt; 10 min late</span>
+          
         </Card>
       </div>
 
@@ -446,7 +433,7 @@ export default function StudentAttendancePage() {
                     ) : (
                       absentRecords.map((r) => (
                         <option key={r.id} value={r.id}>
-                          {r.attendanceDate} ({r.dayOfWeek}) · {r.subjectName || r.sessionType} ({r.status})
+                          {r.attendanceDate} ({r.dayOfWeek}) · {r.subjectName || r.sessionType} ({readable(r.status)})
                         </option>
                       ))
                     )}
@@ -455,7 +442,7 @@ export default function StudentAttendancePage() {
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                    Reason / Justification
+                    Reason
                   </label>
                   <textarea
                     rows={3}

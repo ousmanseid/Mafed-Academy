@@ -1,7 +1,10 @@
+import { randomUUID } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service.js';
 import { ActorCode } from '@mafed/shared';
+import { deferredWrite } from '../database/deferred-write.js';
+import { redactAuditSnapshot, redactAuditText } from '../iam/email-privacy.js';
 import { normalizeIp } from '../config/client-ip.js';
 
 /** Domain-specific audit event codes are stored as strings (see AuditLog.action in Prisma). */
@@ -72,23 +75,31 @@ export class AuditLogService {
     const rawActorId = entry.actorUserId ?? entry.performedByPersonId;
     const actorUserId = rawActorId && UUID_REGEX.test(rawActorId) ? rawActorId : null;
 
-    const writeOperation = () =>
-      client.auditLog.create({
-        data: {
-          actorUserId,
-          actorRole: entry.actorCode ?? null,
-          eventCategory: (entry.eventCategory ?? entry.entityType).slice(0, 60),
-          action: entry.action.slice(0, 80),
-          targetEntity: entry.entityType.slice(0, 60),
-          targetId: entry.entityId ? String(entry.entityId).slice(0, 80) : null,
-          reason: entry.reason ?? null,
-          beforeRedacted: sanitizedBefore as Prisma.InputJsonValue,
-          afterRedacted: sanitizedAfter as Prisma.InputJsonValue,
-          ipAddress: normalizeIp(entry.ipAddress),
-        },
-      });
+    const data = {
+      actorUserId,
+      actorRole: entry.actorCode ?? null,
+      eventCategory: (entry.eventCategory ?? entry.entityType).slice(0, 60),
+      action: entry.action.slice(0, 80),
+      targetEntity: entry.entityType.slice(0, 60),
+      targetId: entry.entityId ? String(entry.entityId).slice(0, 80) : null,
+      reason: entry.reason ?? null,
+      beforeRedacted: sanitizedBefore as Prisma.InputJsonValue,
+      afterRedacted: sanitizedAfter as Prisma.InputJsonValue,
+      ipAddress: normalizeIp(entry.ipAddress),
+    };
+    const writeOperation = () => client.auditLog.create({ data });
 
-    if (!tx && typeof this.prisma.withRetry === 'function') {
+    if (tx && typeof tx.$executeRaw === 'function') {
+      // Same row as below. Inside a transaction the caller does not wait for it separately; it commits with the rest.
+      await deferredWrite(tx, Prisma.sql`
+        INSERT INTO audit_log
+          (id, actor_user_id, actor_role, event_category, action, target_entity, target_id, reason, before_redacted, after_redacted, ip_address)
+        VALUES (
+          ${randomUUID()}::uuid, ${data.actorUserId}::uuid, ${data.actorRole}, ${data.eventCategory}, ${data.action},
+          ${data.targetEntity}, ${data.targetId}, ${data.reason},
+          ${before ? JSON.stringify(sanitizedBefore) : 'null'}::jsonb, ${afterWithMeta ? JSON.stringify(sanitizedAfter) : 'null'}::jsonb, ${data.ipAddress ?? null}
+        )`);
+    } else if (!tx && typeof this.prisma.withRetry === 'function') {
       await this.prisma.withRetry(writeOperation, 2);
     } else {
       await writeOperation();
@@ -116,83 +127,77 @@ export class AuditLogService {
     limit?: number;
   }) {
     const limit = Math.min(Math.max(filters?.limit ?? 100, 1), 500);
-    const where: Prisma.AuditLogWhereInput = {};
+    const where: Prisma.Sql[] = [Prisma.sql`TRUE`];
 
-    if (filters?.targetEntity) where.targetEntity = filters.targetEntity;
-    if (filters?.eventCategory) where.eventCategory = filters.eventCategory;
-    if (filters?.action) where.action = { contains: filters.action, mode: 'insensitive' };
-    if (filters?.actorRole) where.actorRole = filters.actorRole;
+    if (filters?.targetEntity) where.push(Prisma.sql`a.target_entity = ${filters.targetEntity}`);
+    if (filters?.eventCategory) where.push(Prisma.sql`a.event_category = ${filters.eventCategory}`);
+    if (filters?.action) where.push(Prisma.sql`a.action ILIKE ${`%${filters.action}%`}`);
+    if (filters?.actorRole) where.push(Prisma.sql`a.actor_role = ${filters.actorRole}`);
     if (filters?.actorUserId && UUID_REGEX.test(filters.actorUserId)) {
-      where.actorUserId = filters.actorUserId;
+      where.push(Prisma.sql`a.actor_user_id = ${filters.actorUserId}::uuid`);
     }
-    if (filters?.from || filters?.to || filters?.before) {
-      where.createdAt = {
-        ...(filters.from ? { gte: filters.from } : {}),
-        ...(filters.to ? { lte: filters.to } : {}),
-        ...(filters.before ? { lt: filters.before } : {}),
-      };
-    }
+    if (filters?.from) where.push(Prisma.sql`a.created_at >= ${filters.from}`);
+    if (filters?.to) where.push(Prisma.sql`a.created_at <= ${filters.to}`);
+    if (filters?.before) where.push(Prisma.sql`a.created_at < ${filters.before}`);
     if (filters?.search?.trim()) {
-      const q = filters.search.trim();
-      where.OR = [
-        { action: { contains: q, mode: 'insensitive' } },
-        { targetEntity: { contains: q, mode: 'insensitive' } },
-        { targetId: { contains: q, mode: 'insensitive' } },
-        { reason: { contains: q, mode: 'insensitive' } },
-        { actorRole: { contains: q, mode: 'insensitive' } },
-        { eventCategory: { contains: q, mode: 'insensitive' } },
-      ];
+      const like = `%${filters.search.trim()}%`;
       // A person's name or username finds the rows they performed.
-      const actors = await this.prisma.userAccount.findMany({
-        where: {
-          OR: [
-            { username: { contains: q, mode: 'insensitive' } },
-            { person: { firstName: { contains: q, mode: 'insensitive' } } },
-            { person: { lastName: { contains: q, mode: 'insensitive' } } },
-          ],
-        },
-        select: { id: true },
-        take: 50,
-      });
-      if (actors.length > 0) (where.OR as Prisma.AuditLogWhereInput[]).push({ actorUserId: { in: actors.map((a) => a.id) } });
+      where.push(Prisma.sql`(a.action ILIKE ${like} OR a.target_entity ILIKE ${like} OR a.target_id ILIKE ${like}
+        OR a.reason ILIKE ${like} OR a.actor_role ILIKE ${like} OR a.event_category ILIKE ${like}
+        OR a.actor_user_id IN (
+          SELECT su.id FROM user_account su JOIN person sp ON sp.id = su.person_id
+           WHERE su.username ILIKE ${like} OR sp.first_name ILIKE ${like} OR sp.last_name ILIKE ${like}
+           ORDER BY su.id LIMIT 50))`);
     }
 
-    const rows = await this.prisma.auditLog.findMany({
-      where,
-      orderBy: { createdAt: 'desc' },
-      take: limit,
-    });
+    // One round trip: the rows with the account that acted and, for rows about accounts, the account they are about
+    // (it may since have been deleted: then the stored snapshot names it).
+    const rows = await this.prisma.$queryRaw<
+      Array<{
+        id: string; actorUserId: string | null; actorRole: string | null; eventCategory: string; action: string;
+        targetEntity: string; targetId: string | null; reason: string | null; beforeRedacted: Prisma.JsonValue;
+        afterRedacted: Prisma.JsonValue; ipAddress: string | null; createdAt: Date;
+        actorUsername: string | null; actorFirst: string | null; actorLast: string | null;
+        targetUsername: string | null; targetFirst: string | null; targetLast: string | null;
+      }>
+    >`
+      SELECT a.id, a.actor_user_id AS "actorUserId", a.actor_role AS "actorRole", a.event_category AS "eventCategory",
+             a.action, a.target_entity AS "targetEntity", a.target_id AS "targetId", a.reason,
+             a.before_redacted AS "beforeRedacted", a.after_redacted AS "afterRedacted", a.ip_address AS "ipAddress",
+             a.created_at AS "createdAt",
+             au.username AS "actorUsername", ap.first_name AS "actorFirst", ap.last_name AS "actorLast",
+             tu.username AS "targetUsername", tp.first_name AS "targetFirst", tp.last_name AS "targetLast"
+        FROM (
+          SELECT page.*, row_number() OVER () AS row_no
+            FROM (SELECT a.* FROM audit_log a WHERE ${Prisma.join(where, ' AND ')} ORDER BY a.created_at DESC LIMIT ${limit}) page
+        ) a
+        LEFT JOIN user_account au ON au.id = a.actor_user_id
+        LEFT JOIN person ap ON ap.id = au.person_id
+        LEFT JOIN user_account tu
+          ON a.target_entity = 'UserAccount'
+         AND tu.id = CASE WHEN a.target_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN a.target_id::uuid END
+        LEFT JOIN person tp ON tp.id = tu.person_id
+       ORDER BY a.row_no`;
 
-    const userIds = Array.from(
-      new Set(rows.map((r) => r.actorUserId).filter((v): v is string => Boolean(v))),
-    );
-    const users =
-      userIds.length > 0
-        ? await this.prisma.userAccount.findMany({
-          where: { id: { in: userIds } },
-          select: {
-            id: true,
-            username: true,
-            email: true,
-            person: { select: { firstName: true, lastName: true } },
-          },
-        })
-        : [];
-    const userMap = new Map(users.map((u) => [u.id, u]));
-    // Readable names for rows about accounts (the account may since have been deleted: then the stored snapshot).
-    const accountTargets = [...new Set(rows.filter((r) => r.targetEntity === 'UserAccount' && r.targetId && UUID_REGEX.test(r.targetId)).map((r) => r.targetId!))]
-      .filter((id) => !userMap.has(id));
-    const targetAccounts =
-      accountTargets.length > 0
-        ? await this.prisma.userAccount.findMany({
-          where: { id: { in: accountTargets } },
-          select: { id: true, username: true, person: { select: { firstName: true, lastName: true } } },
-          take: accountTargets.length,
-        })
-        : [];
-    for (const t of targetAccounts) userMap.set(t.id, { ...t, email: null } as any);
+    const userMap = new Map<string, { username: string; person: { firstName: string | null; lastName: string | null } }>();
+    for (const r of rows) {
+      if (r.targetId && r.targetUsername) {
+        userMap.set(r.targetId, { username: r.targetUsername, person: { firstName: r.targetFirst, lastName: r.targetLast } });
+      }
+      if (r.actorUserId && r.actorUsername) {
+        userMap.set(r.actorUserId, { username: r.actorUsername, person: { firstName: r.actorFirst, lastName: r.actorLast } });
+      }
+    }
 
-    return rows.map((row) => {
+    return rows.map((stored) => {
+      // The audit trail shows that an email was sent, never what it said.
+      const row = {
+        ...stored,
+        targetId: redactAuditText(stored.targetEntity, stored.targetId),
+        reason: redactAuditText(stored.targetEntity, stored.reason),
+        beforeRedacted: redactAuditSnapshot(stored.targetEntity, stored.beforeRedacted),
+        afterRedacted: redactAuditSnapshot(stored.targetEntity, stored.afterRedacted),
+      };
       const actor = row.actorUserId ? userMap.get(row.actorUserId) : undefined;
       const actorName = actor
         ? `${actor.person?.firstName ?? ''} ${actor.person?.lastName ?? ''}`.trim() || actor.username

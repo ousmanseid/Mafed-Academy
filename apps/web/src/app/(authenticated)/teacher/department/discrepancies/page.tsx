@@ -19,9 +19,6 @@ export default function TeacherDepartmentDiscrepanciesPage() {
         <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900">
           Academic Discrepancies &amp; Corrections
         </h1>
-        <p className="text-xs sm:text-sm text-slate-600 mt-1">
-          Returned grade batches and post-publication score correction petitions in your department.
-        </p>
       </div>
 
       {error && (
@@ -34,7 +31,7 @@ export default function TeacherDepartmentDiscrepanciesPage() {
       {loading && discrepancies.corrections.length === 0 && discrepancies.returnedSubmissions.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
           <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
-          <span>Loading discrepancy audit records...</span>
+          <span>Loading...</span>
         </Card>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -44,7 +41,7 @@ export default function TeacherDepartmentDiscrepanciesPage() {
               <span>Returned Mark Submissions</span>
             </h2>
             {discrepancies.returnedSubmissions.length === 0 ? (
-              <p className="text-xs text-slate-500">No returned mark batches in your department.</p>
+              <p className="text-xs text-slate-500">No returned mark submissions.</p>
             ) : (
               <div className="space-y-3">
                 {discrepancies.returnedSubmissions.map((item) => (
@@ -63,10 +60,10 @@ export default function TeacherDepartmentDiscrepanciesPage() {
           <Card className="p-6 bg-white border-slate-200 shadow-sm space-y-4">
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 text-[#B07D4F]" />
-              <span>Post-Publication Correction Petitions</span>
+              <span>Correction requests</span>
             </h2>
             {discrepancies.corrections.length === 0 ? (
-              <p className="text-xs text-slate-500">No correction petitions logged for your department subjects.</p>
+              <p className="text-xs text-slate-500">No correction requests.</p>
             ) : (
               <div className="space-y-3">
                 {discrepancies.corrections.map((c) => (

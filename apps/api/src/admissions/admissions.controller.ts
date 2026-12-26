@@ -45,6 +45,9 @@ import { ImapInboxService } from '../iam/imap-inbox.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { RealtimeService } from '../events/realtime.service.js';
 
+/** Correspondence with visitors and applicants: the offices that answer it. Not the Super Admin, who runs the system. */
+const INQUIRY_READERS = [ActorCode.ACT_05, ActorCode.ACT_04, ActorCode.ACT_02];
+
 @Controller('admissions')
 @UseGuards(SmisAuthzGuard)
 export class AdmissionsController {
@@ -73,7 +76,7 @@ export class AdmissionsController {
    * Search covers reference, name, e-mail and subject.
    */
   @Get('inquiries')
-  @RequireActor(ActorCode.ACT_05, ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
+  @RequireActor(...INQUIRY_READERS)
   async listContactInquiries(
     @Query('q') q?: string,
     @Query('take') takeRaw?: string,
@@ -187,7 +190,7 @@ export class AdmissionsController {
    * so admissions staff see inbound visitor replies without exposing non-inquiry mail (HR/security).
    */
   @Get('inquiries/inbound-replies')
-  @RequireActor(ActorCode.ACT_05, ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
+  @RequireActor(...INQUIRY_READERS)
   async listInboundInquiryReplies(
     @Query('limit') limitRaw?: string,
     @Query('fresh') freshRaw?: string,
@@ -231,7 +234,7 @@ export class AdmissionsController {
    */
   @Post('inquiries/:referenceId/reply')
   @HttpCode(HttpStatus.OK)
-  @RequireActor(ActorCode.ACT_05, ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
+  @RequireActor(...INQUIRY_READERS)
   async replyToContactInquiry(
     @Param('referenceId') rawRef: string,
     @Body() body: { subject?: string; message?: string },
@@ -397,7 +400,7 @@ export class AdmissionsController {
   /** Retries a previously failed inquiry reply atomically (never duplicates an already sent reply). */
   @Post('inquiries/:referenceId/replies/:replyId/retry')
   @HttpCode(HttpStatus.OK)
-  @RequireActor(ActorCode.ACT_05, ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
+  @RequireActor(...INQUIRY_READERS)
   async retryContactInquiryReply(
     @Param('referenceId') rawRef: string,
     @Param('replyId') replyId: string,

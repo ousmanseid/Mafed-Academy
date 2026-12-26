@@ -232,7 +232,7 @@ export function SemesterResultsView({ studentId }: { studentId?: string }) {
               {summary.publicationStatus === 'Published'
                 ? 'Published'
                 : summary.publicationStatus === 'PreviousSchool'
-                  ? `Previous School${summary.schoolName ? ` · ${summary.schoolName}` : ''}`
+                  ? `Previous school${summary.schoolName ? ` · ${summary.schoolName}` : ''}`
                   : summary.publicationStatus === 'PartlyPublished'
                     ? `Published for ${summary.publishedSubjects} of ${summary.totalSubjects} subjects`
                     : 'Not published yet'}
@@ -269,47 +269,44 @@ export function SemesterResultsView({ studentId }: { studentId?: string }) {
           <p className="text-xs text-slate-500">No courses are registered for {sel.semester} of {sel.academicYear} yet.</p>
         ) : (
           <div className="overflow-x-auto rounded-xl border border-slate-200">
-            <table className="w-full text-xs">
-              <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500">
+            <table className="register-table">
+              <thead>
                 <tr>
-                  <th className="px-3 py-2 text-left w-12">No.</th>
-                  <th className="px-3 py-2 text-left">Subject / Course</th>
-                  <th className="px-3 py-2 text-right">Test</th>
-                  <th className="px-3 py-2 text-right">Assignment</th>
-                  <th className="px-3 py-2 text-right">Final Exam (60)</th>
-                  <th className="px-3 py-2 text-right">Total</th>
+                  <th className="mid w-12">No.</th>
+                  <th>Subject</th>
+                  <th className="num">Test</th>
+                  <th className="num">Assignment</th>
+                  <th className="num">Final (60)</th>
+                  <th className="num">Total</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody>
                 {data.courses.map((c) => (
-                  <tr key={c.subjectId} className={c.previousSchool ? 'bg-amber-50/30 hover:bg-amber-50/60' : 'hover:bg-slate-50/70'}>
-                    <td className="px-3 py-2 text-slate-500">{c.no}</td>
-                    <td className="px-3 py-2">
+                  <tr key={c.subjectId}>
+                    <td className="mid">{c.no}</td>
+                    <td>
                       <span className="font-semibold text-slate-900">{c.subjectName}</span>
-                      {c.courseCode && <span className="ml-2 font-mono text-[10px] text-slate-400">{c.courseCode}</span>}
                       {c.previousSchool && (
-                        <span className="ml-2 text-[9px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-bold uppercase tracking-wide">
-                          PREVIOUS SCHOOL{c.schoolName ? ` · ${c.schoolName}` : ''}
-                        </span>
+                        <span className="block text-[11px] font-medium text-amber-800">Previous school{c.schoolName ? `: ${c.schoolName}` : ''}</span>
                       )}
                       {c.published && !c.componentsMatchTotal && (
                         <span className="block text-[10px] text-amber-700">
-                          Includes an earlier examination marked before Test and Assignment were used, so the parts do not add up to the total.
+                          Includes an examination marked without separate test and assignment.
                         </span>
                       )}
                     </td>
                     {c.published ? (
                       <>
-                        <td className="px-3 py-2 text-right font-mono">{fmt(c.test) ?? dash}</td>
-                        <td className="px-3 py-2 text-right font-mono">{fmt(c.assignment) ?? dash}</td>
-                        <td className="px-3 py-2 text-right font-mono">{fmt(c.finalExam) ?? dash}</td>
-                        <td className="px-3 py-2 text-right font-mono font-extrabold text-[#0B1843]">
+                        <td className="num">{fmt(c.test) ?? dash}</td>
+                        <td className="num">{fmt(c.assignment) ?? dash}</td>
+                        <td className="num">{fmt(c.finalExam) ?? dash}</td>
+                        <td className="num font-extrabold text-[#0B1843]">
                           {fmt(c.total)}
                           {c.maxTotal !== 100 && <span className="text-slate-400 font-semibold"> / {fmt(c.maxTotal)}</span>}
                         </td>
                       </>
                     ) : (
-                      <td colSpan={4} className="px-3 py-2 text-right text-[11px] font-semibold text-amber-700">
+                      <td colSpan={4} className="num text-[11px] font-semibold text-amber-700">
                         Not yet published
                       </td>
                     )}
@@ -320,12 +317,6 @@ export function SemesterResultsView({ studentId }: { studentId?: string }) {
           </div>
         )}
 
-        <p className="text-[10px] text-slate-500 leading-relaxed">
-          Total = Test + Assignment + Final Examination (out of 60). Results appear only after the Registrar publishes them.
-          The overall rank compares the semester average with every {sel.gradeName ?? 'grade'} student of {sel.academicYear} whose
-          {' '}{sel.semester} results are complete; equal averages share a rank.
-          {summary && !summary.isComplete && summary.totalSubjects > 0 && ' The average and rank appear once every course of the semester is published.'}
-        </p>
       </div>
     </div>
   );
