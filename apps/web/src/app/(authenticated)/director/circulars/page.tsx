@@ -91,7 +91,12 @@ export default function DirectorCircularsPage() {
     if (sms?.mode === 'Emergency') {
       const go = await confirmDialog({
         title: 'Send an emergency SMS?',
-        message: `Every verified guardian of this audience gets it, also those who did not choose SMS: "Mafed Academy: ${sms.text}". It cannot be called back.`,
+        message: (
+          <>
+            Every verified guardian of this audience gets it, also those who did not choose SMS. It cannot be called back.
+            <span className="mt-3 block rounded-lg bg-slate-50 p-3 text-slate-800">Mafed Academy: {sms.text}</span>
+          </>
+        ),
         confirmLabel: 'Send emergency SMS',
         tone: 'danger',
       });

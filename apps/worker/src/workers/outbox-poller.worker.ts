@@ -46,6 +46,21 @@ export interface OutboxPollResult {
 
 const DB_MAX_ATTEMPTS = 5;
 
+/** Who was already told by an event with several recipients. Kept in the event's payload between attempts. */
+interface DeliveryProgress {
+  told: Record<string, { done: boolean; notificationId?: string }>;
+  error?: unknown;
+}
+
+/** What the next attempt must know, so that it repeats only the part that failed. */
+function payloadForRetry(error: unknown, payload: Record<string, any>): Record<string, any> | undefined {
+  const err = (error ?? {}) as { smsOnly?: boolean; told?: DeliveryProgress['told']; notificationId?: string };
+  if (err.smsOnly) return { ...payload, smsOnly: true };
+  if (err.told) return { ...payload, told: err.told };
+  if (err.notificationId && !payload.notificationId) return { ...payload, notificationId: err.notificationId };
+  return undefined;
+}
+
 export class OutboxPollerWorker {
   private readonly queueService: QueueService;
   private readonly prisma?: WorkerDbClient | null;
@@ -197,12 +212,7 @@ export class OutboxPollerWorker {
           const isDeadLetter = nextAttempts >= DB_MAX_ATTEMPTS;
           const backoffMs = Math.min(60_000 * nextAttempts, 300_000);
           const errMsg = err instanceof Error ? err.message.slice(0, 300) : String(err).slice(0, 300);
-          const preservedNotificationId = (err as { notificationId?: string } | null)?.notificationId;
-          const updatedPayload = (err as { smsOnly?: boolean } | null)?.smsOnly
-            ? { ...rowPayload, smsOnly: true }
-            : preservedNotificationId && !rowPayload.notificationId
-              ? { ...rowPayload, notificationId: preservedNotificationId }
-              : undefined;
+          const updatedPayload = payloadForRetry(err, rowPayload);
 
           await prisma.outboxEvent.update({
             where: { id: row.id },
@@ -295,10 +305,12 @@ export class OutboxPollerWorker {
     }
   }
 
+  /** Tells everyone. One failed email must not hold back the others: the event then fails at its end and is retried for that person only. */
   private async deliverUniqueRecipients(
     recipients: Array<{ userId?: string; email?: string | null; name?: string | null }>,
     buildDto: (r: { userId?: string; email?: string | null; name?: string | null }) => DispatchNotificationDto | null,
-    eventId?: string,
+    eventId: string | undefined,
+    progress: DeliveryProgress,
   ): Promise<void> {
     const seen = new Set<string>();
     for (const r of recipients) {
@@ -314,7 +326,18 @@ export class OutboxPollerWorker {
       if (dto.dedupeKey && dto.recipientEmail && (await this.isEmailAlreadyDispatched(dto.dedupeKey))) {
         continue;
       }
-      await this.deliverOrEnqueue('send-email-sms', dto, eventId);
+      // The message is part of the key: one event can tell a guardian about two children.
+      const key = createHash('sha256').update(`${identityKey}|${dto.message}`).digest('hex').slice(0, 16);
+      const before = progress.told[key];
+      if (before?.done) continue;
+      try {
+        await this.deliverOrEnqueue('send-email-sms', before?.notificationId ? { ...dto, notificationId: before.notificationId } : dto, eventId);
+        progress.told[key] = { done: true };
+      } catch (err) {
+        progress.error ??= err;
+        const notificationId = (err as { notificationId?: string } | null)?.notificationId ?? before?.notificationId;
+        if (notificationId) progress.told[key] = { done: false, notificationId };
+      }
     }
   }
 
@@ -359,6 +382,7 @@ export class OutboxPollerWorker {
     // already sent cannot hide them and an email that is retried cannot repeat them. A problem while adding them must not
     // hold the email back: it is reported after the email, and the retry then does the SMS part only.
     let smsError: unknown;
+    const progress: DeliveryProgress = { told: { ...(payload.told ?? {}) } };
     const addSms = async (add: (prisma: WorkerDbClient) => Promise<number>) => {
       if (!this.prisma) return;
       await add(this.prisma).catch((err) => {
@@ -535,6 +559,7 @@ export class OutboxPollerWorker {
               message: `Dear ${r.name || 'Payer'},\n\nOfficial payment receipt ${receiptNo} has been issued${amountLabel ? ` for ETB ${amountLabel}` : ''}.`,
             }),
             eventId,
+            progress,
           );
         }
         break;
@@ -559,6 +584,7 @@ export class OutboxPollerWorker {
             message: `Dear ${r.name || 'Parent / Guardian'},\n\n${message.body}`,
           }),
           eventId,
+          progress,
         );
         break;
       }
@@ -585,6 +611,7 @@ export class OutboxPollerWorker {
             message: `Dear ${r.name || 'Parent / Guardian'},\n\nETB ${amount} in school fees for ${reminder.studentName} is not paid yet. The ${payment} ${dueVerb(reminder.firstDueDate)} due on ${reminder.firstDueDate}.\n\nYou can see the fees in the portal. If you have already paid, please ignore this message.`,
           }),
           eventId,
+          progress,
         );
         break;
       }
@@ -618,6 +645,7 @@ export class OutboxPollerWorker {
               message: `Dear ${r.name},\n\nThe School Director has approved tariff ${vLabel}. Student billing and portal fee schedules are now active.`,
             }),
             eventId,
+            progress,
           );
         }
         break;
@@ -733,6 +761,7 @@ export class OutboxPollerWorker {
               message: `Dear ${r.name},\n\nStudent marks (${payload.studentCount ?? ''} entries) were submitted and await your Department Head review.`,
             }),
             eventId,
+            progress,
           );
         }
         break;
@@ -840,6 +869,7 @@ export class OutboxPollerWorker {
                   message: `Dear ${r.name},\n\n${sName} was recorded absent on ${dateStr} during Period ${periodNo}.`,
                 }),
                 eventId,
+                progress,
               );
             }
           }
@@ -924,6 +954,10 @@ export class OutboxPollerWorker {
         console.info(`[OutboxPoller] No notification route for ${eventType} (${aggregateType}:${aggregateId}).`);
         break;
     }
+    if (progress.error) {
+      const reason = progress.error instanceof Error ? progress.error.message : String(progress.error);
+      throw Object.assign(new Error(reason), { told: progress.told });
+    }
     if (smsError) {
       const detail = (smsError as { code?: string; name?: string }).code ?? (smsError as Error).name;
       throw Object.assign(new Error(`SMS not stored for ${eventType}: ${detail}`), { smsOnly: true });
@@ -975,7 +1009,7 @@ export class OutboxPollerWorker {
           data: {
             status: dead ? 'DeadLetter' : 'Failed',
             attempts,
-            ...(err?.smsOnly ? { payload: { ...(row.payload as Record<string, any>), smsOnly: true } } : {}),
+            payload: payloadForRetry(err, (row.payload as Record<string, any>) || {}),
           },
         });
         throw err;

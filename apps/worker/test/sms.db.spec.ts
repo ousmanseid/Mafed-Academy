@@ -629,6 +629,40 @@ describe.skipIf(!TEST_URL)('SMS from event to provider', () => {
       }
     });
 
+    it('tells the second guardian when the email of the first one fails, and retries only the first', async () => {
+      const f = await family();
+      const second = await person('Bekele', newPhone(), true);
+      const guardian = await db.guardian.create({ data: { personId: second.id, preferredChannel: 'EMAIL' } });
+      await db.parentStudentLink.create({ data: { guardianId: guardian.id, studentId: f.studentId, relationshipType: 'Father', verificationStatus: 'Verified', isActive: true, notificationAccess: true } });
+      const e = await enroll(f.studentId);
+      const at = new Date('2071-01-05T07:00:00Z');
+      const meeting = await db.meetingRequest.create({ data: { requesterUserId: f.userId, staffUserId: actor, studentId: f.studentId, proposedSlot: at, status: 'Accepted' } });
+      const id = await event('student.news', 'StudentEnrollment', e.id, { news: 'MeetingScheduled', meetingId: meeting.id, at: at.toISOString() });
+
+      const calls: any[] = [];
+      let broken = true;
+      const mail = {
+        dispatch: async (dto: any) => {
+          calls.push(dto);
+          const ok = !(broken && dto.recipientUserId === f.userId);
+          return { notificationId: dto.notificationId ?? `n-${dto.recipientUserId}`, emailSent: ok, inAppCreated: true, status: ok ? 'DELIVERED' : 'FAILED', emailDetail: 'x' };
+        },
+      };
+      const attempt = async () => {
+        calls.length = 0;
+        await new OutboxPollerWorker(new QueueService(), db, mail as any).processSingleEvent(id).catch(() => undefined);
+        return calls.map((c) => [c.recipientUserId, c.notificationId]);
+      };
+      const both = await attempt();
+      expect(both).toHaveLength(2);
+      expect(both).toEqual(expect.arrayContaining([[f.userId, undefined], [second.userAccount.id, undefined]]));
+      // Again, but with the in-app notice the guardian already has, and without the other guardian.
+      expect(await attempt()).toEqual([[f.userId, `n-${f.userId}`]]);
+      broken = false;
+      expect(await attempt()).toEqual([[f.userId, `n-${f.userId}`]]);
+      expect((await db.outboxEvent.findUnique({ where: { id } })).status).toBe('Published');
+    });
+
     it('invites the guardian to a meeting, tells them when it is cancelled, and nobody else', async () => {
       const [f, other] = [await family(), await family()];
       await db.parentStudentLink.updateMany({ where: { studentId: f.studentId }, data: { academicAccess: false } });

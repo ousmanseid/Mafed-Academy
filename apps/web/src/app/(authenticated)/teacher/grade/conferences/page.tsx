@@ -55,7 +55,7 @@ export default function TeacherGradeConferencesPage() {
     if (submitting) return;
     if (
       status === 'Declined' &&
-      !(await confirmDialog({ title: 'Cancel this meeting?', message: 'The guardians will be told that it is cancelled.', confirmLabel: 'Cancel the meeting', cancelLabel: 'Keep it' }))
+      !(await confirmDialog({ title: 'Cancel this meeting?', message: 'Verified guardians will be told that it is cancelled.', confirmLabel: 'Cancel the meeting', cancelLabel: 'Keep it' }))
     )
       return;
     setSubmitting(true);
@@ -173,7 +173,7 @@ export default function TeacherGradeConferencesPage() {
                   </span>
                 </div>
                 <p className="text-xs text-slate-600 mt-1">
-                  Guardian: <strong>{conf.guardianName}</strong> · Time: {new Date(conf.proposedSlot).toLocaleString()}
+                  Guardian: <strong>{conf.guardianName ?? 'No verified guardian'}</strong> · Time: {new Date(conf.proposedSlot).toLocaleString()}
                 </p>
               </div>
 

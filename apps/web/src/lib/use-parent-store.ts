@@ -300,7 +300,7 @@ function useParentStoreState(enabled = true) {
         (json.announcements || []).map((a: any) => ({
           id: a.id,
           title: a.title,
-          content: a.content,
+          content: String(a.content || a.bodySanitized || ''),
           category: a.category || 'Academic',
           publishedDate: a.publishedAt ? new Date(a.publishedAt).toLocaleDateString() : '',
           authorName: 'MAFED Academy Directorate',

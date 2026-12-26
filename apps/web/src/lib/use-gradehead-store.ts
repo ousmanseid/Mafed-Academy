@@ -221,7 +221,7 @@ function useGradeHeadStoreState(enabled = true) {
       studentId: string | null;
       studentCode: string;
       studentName: string;
-      guardianName: string;
+      guardianName: string | null;
       proposedSlot: string;
       status: string;
       createdAt: string;

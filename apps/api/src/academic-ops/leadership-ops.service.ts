@@ -3756,7 +3756,7 @@ export class LeadershipOpsService {
           studentName: stu ? `${stu.person.firstName} ${stu.person.lastName}`.trim() : 'Student',
           guardianName: verifiedGuardian
             ? `${verifiedGuardian.firstName} ${verifiedGuardian.lastName}`.trim()
-            : 'Parent / Guardian',
+            : null,
           proposedSlot: r.proposedSlot.toISOString(),
           status: r.status,
           createdAt: r.createdAt.toISOString(),
