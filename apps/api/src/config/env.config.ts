@@ -79,7 +79,7 @@ export const envSchema = z.object({
   EMAIL_AUTO_RETRY: z.enum(['true', 'false']).optional().default('true'),
   EMAIL_RETRY_INTERVAL_MS: z.coerce.number().int().min(30000).optional().default(120000),
   // ZERO-MOCK: simulated providers are not an accepted configuration value.
-  SMS_PROVIDER: z.enum(['ethiotelecom', 'twilio']).default('ethiotelecom'),
+  SMS_PROVIDER: z.enum(['ethiotelecom', 'smsethiopia', 'twilio']).default('ethiotelecom'),
   // Used by the worker, which sends the SMS. All three are needed (see docs/INTEGRATIONS.md, INT-02).
   SMS_GATEWAY_URL: z.string().optional().default(''),
   SMS_API_KEY: z.string().optional().default(''),

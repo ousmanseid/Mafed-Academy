@@ -83,7 +83,7 @@ export class SmsAdminService {
       items: rows.map(({ expiresAt, phone, ...r }) => ({
         ...r,
         phone: maskPhone(phone),
-        canResend: r.status === 'Failed' && expiresAt.getTime() > now,
+        canResend: r.status === 'Failed' && r.lastError !== 'NUMBER_NOT_SUPPORTED' && expiresAt.getTime() > now,
       })),
       total,
       page,

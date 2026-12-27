@@ -8,6 +8,7 @@
 import { normalizeEthiopianPhone } from '@mafed/shared';
 import type { WorkerDbClient } from '../db/prisma.js';
 import { announcementSmsRecipients } from './announcement-news.js';
+import { smsEthiopiaProblems, usesSmsEthiopia } from './sms-ethiopia.js';
 import { studentNewsRecipients } from './student-news.js';
 
 /** The Super Admin's on/off switch in system_config. A missing row means off. */
@@ -15,12 +16,14 @@ export const SMS_SWITCH_KEY = 'sms.enabled';
 
 /** Settings that stop SMS from working. Names only, never values: the list is shown to the Super Admin. */
 export function smsConfigProblems(env: NodeJS.ProcessEnv = process.env): string[] {
-  const problems = ['SMS_GATEWAY_URL', 'SMS_API_KEY', 'SMS_SENDER_ID']
+  const ownFormat = usesSmsEthiopia(env);
+  const problems = ['SMS_GATEWAY_URL', 'SMS_API_KEY', ...(ownFormat ? [] : ['SMS_SENDER_ID'])]
     .filter((name) => !env[name]?.trim())
     .map((name) => `${name} is missing`);
   const url = env.SMS_GATEWAY_URL?.trim();
   if (url && !isSafeGatewayUrl(url)) problems.push('SMS_GATEWAY_URL must be a valid https address');
   if (env.SMS_PROVIDER?.trim() === 'twilio') problems.push('SMS_PROVIDER twilio is not supported yet');
+  if (ownFormat) problems.push(...smsEthiopiaProblems(env));
   return problems;
 }
 

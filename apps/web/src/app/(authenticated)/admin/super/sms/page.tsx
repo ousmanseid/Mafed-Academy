@@ -41,6 +41,20 @@ const STATUS_TEXT: Record<string, { text: string; style: string }> = {
   Expired: { text: 'Not sent: too late or no longer needed', style: 'bg-slate-100 text-slate-700' },
 };
 
+/** The codes the worker stores, in plain words. An unknown code is shown as it is. */
+const REASON_TEXT: Record<string, string> = {
+  NO_LONGER_APPLIES: 'Corrected, refunded or no longer wanted before it was sent',
+  NUMBER_NOT_SUPPORTED: 'The provider reaches only numbers that start with 09',
+  UNDELIVERED: 'The phone was off, out of reach or not in use',
+  PROVIDER_10000: 'The provider does not accept this number',
+  PROVIDER_10002: 'The campaign is not active in the SMS Ethiopia account',
+  PROVIDER_10005: 'No SMS left in the package: buy more in the SMS Ethiopia account',
+  PROVIDER_10006: 'The sender name is not approved yet',
+  PROVIDER_10007: 'Test account: this number must first be verified in SMS Ethiopia',
+  HTTP_401: 'The API key is wrong or switched off',
+  HTTP_429: 'Too many messages at once',
+};
+
 async function call<T>(url: string, init: RequestInit | undefined, fallback: string): Promise<T> {
   const res = await fetch(url, { cache: 'no-store', credentials: 'include', ...init });
   const body = await res.json().catch(() => null);
@@ -214,7 +228,7 @@ export default function SmsPage() {
                       </span>
                       {m.lastError && (
                         <span className="block mt-1 text-[11px] text-slate-500">
-                          {m.lastError === 'NO_LONGER_APPLIES' ? 'Corrected, refunded or no longer wanted before it was sent' : m.lastError}
+                          {REASON_TEXT[m.lastError] ?? m.lastError}
                         </span>
                       )}
                     </td>

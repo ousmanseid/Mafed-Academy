@@ -42,6 +42,12 @@ describe('SMS page', () => {
     expect(host.querySelector('[data-testid="sms-state"]')?.textContent).toBe('On');
   });
 
+  it('explains why a message failed', async () => {
+    const failed = { ...row, lastError: 'PROVIDER_10005' };
+    await open(<SmsPage />, (url) => (url.includes('/messages') ? { items: [failed], totalPages: 1 } : status));
+    expect(host.querySelector('[data-testid="sms-row"]')?.textContent).toContain('No SMS left in the package');
+  });
+
   it('cannot be switched on while a setting is missing, and names it', async () => {
     await open(<SmsPage />, (url) => (url.includes('/messages') ? { items: [], totalPages: 1 } : { ...status, state: 'NOT_SET_UP', problems: ['SMS_GATEWAY_URL is missing'] }));
     expect(button('Switch SMS on').disabled).toBe(true);

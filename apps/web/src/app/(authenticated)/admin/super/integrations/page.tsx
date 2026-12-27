@@ -82,8 +82,8 @@ export default function ApiIntegrationsPage() {
     {
       id: 'INT-SMS',
       name: 'SMS',
-      provider: 'SMS gateway (Ethio Telecom planned)',
-      endpoint: 'Configured via SMS_GATEWAY_URL / SMS_SENDER_ID',
+      provider: 'SMS Ethiopia',
+      endpoint: 'Configured via SMS_GATEWAY_URL',
       authMethod: 'SMS_API_KEY',
       healthy: telemetry?.smsState === 'ON',
       statusLabel: smsStateLabel(telemetry?.smsState),

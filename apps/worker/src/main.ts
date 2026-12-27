@@ -2,6 +2,7 @@
  * MAFED Academy SMIS — BullMQ & Background Worker Process Entrypoint
  */
 
+import { usesSmsEthiopia } from './workers/sms-ethiopia.js';
 import { QueueService } from './queue/queue.service.js';
 import { loadWorkerEnv } from './config/env.js';
 import { createWorkerPrisma } from './db/prisma.js';
@@ -64,7 +65,7 @@ export async function bootstrapWorker() {
             lastBatchFailed: lastFailed,
             deadLetterJobs: queueService.getDeadLetterJobs().length,
             smtpConfigured: Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS),
-            sms: { problems: smsConfigProblems(), senderId: process.env.SMS_SENDER_ID?.trim() || null },
+            sms: { problems: smsConfigProblems(), senderId: usesSmsEthiopia() ? null : process.env.SMS_SENDER_ID?.trim() || null },
           },
           category: 'EmailSync',
         },
@@ -78,7 +79,7 @@ export async function bootstrapWorker() {
             lastBatchFailed: lastFailed,
             deadLetterJobs: queueService.getDeadLetterJobs().length,
             smtpConfigured: Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS),
-            sms: { problems: smsConfigProblems(), senderId: process.env.SMS_SENDER_ID?.trim() || null },
+            sms: { problems: smsConfigProblems(), senderId: usesSmsEthiopia() ? null : process.env.SMS_SENDER_ID?.trim() || null },
           },
           category: 'EmailSync',
         },
@@ -142,6 +143,7 @@ export async function bootstrapWorker() {
     let ok = false;
     try {
       const res = await smsSender.sendDue();
+      await smsSender.checkDelivery();
       if (res.accepted + res.retrying + res.failed + res.unknown > 0) {
         console.log(
           `[MAFED Worker] SMS accepted=${res.accepted} retrying=${res.retrying} failed=${res.failed} unknown=${res.unknown}`,

@@ -7,7 +7,8 @@
  */
 
 import type { WorkerDbClient } from '../db/prisma.js';
-import { NO_LONGER_APPLIES, isSmsActive, maskPhone, stillApplies } from './sms-outbox.js';
+import { readSmsEthiopiaDelivery, sendViaSmsEthiopia, usesSmsEthiopia } from './sms-ethiopia.js';
+import { NO_LONGER_APPLIES, isSmsActive, maskPhone, smsConfigProblems, stillApplies } from './sms-outbox.js';
 
 const MAX_ATTEMPTS = 4;
 const RETRY_DELAYS_MS = [60_000, 5 * 60_000, 15 * 60_000];
@@ -22,10 +23,15 @@ export type SmsSendOutcome =
   | { kind: 'accepted'; providerMessageId: string | null }
   | { kind: 'retry' | 'failed' | 'unknown'; error: string };
 
-/** The generic gateway: POST { to, sender, text } with a Bearer key. Errors are codes only, never the provider's text. */
+/** Whether an accepted message arrived is asked for this long; the first time after a minute, then less and less often. */
+const DELIVERY_WINDOW_MS = 48 * 3_600_000;
+const FIRST_DELIVERY_CHECK_MS = 60_000;
+
+/** SMS Ethiopia, or the generic gateway: POST { to, sender, text } with a Bearer key. Errors are codes only, never the provider's text. */
 export async function sendViaGateway(message: { phone: string; body: string }, timeoutMs = 10_000): Promise<SmsSendOutcome> {
   let res: Response;
   try {
+    if (usesSmsEthiopia()) return await sendViaSmsEthiopia(message, timeoutMs);
     res = await fetch(process.env.SMS_GATEWAY_URL!.trim(), {
       method: 'POST',
       redirect: 'manual', // never carry the key to another address
@@ -103,7 +109,13 @@ export class SmsSenderWorker {
         result.accepted += 1;
         await sms.updateMany({
           where: { id: row.id, status: 'Sending' },
-          data: { status: 'Accepted', acceptedAt: new Date(), providerMessageId: outcome.providerMessageId, lastError: null },
+          data: {
+            status: 'Accepted',
+            acceptedAt: new Date(),
+            providerMessageId: outcome.providerMessageId,
+            lastError: null,
+            nextAttemptAt: new Date(Date.now() + FIRST_DELIVERY_CHECK_MS), // from now on: the next delivery check
+          },
         });
         continue;
       }
@@ -123,5 +135,34 @@ export class SmsSenderWorker {
       console.warn(`[SmsSender] ${row.id} to ${maskPhone(row.phone)}: ${outcome.error}, now ${status} (attempt ${attempt})`);
     }
     return result;
+  }
+
+  /** Asks the provider whether accepted messages arrived. Sends nothing, so it also runs while SMS is switched off. */
+  public async checkDelivery(): Promise<number> {
+    const sms = this.prisma?.smsMessage;
+    if (!sms || !usesSmsEthiopia() || smsConfigProblems().length > 0) return 0;
+    const now = Date.now();
+    const waiting = await sms.findMany({
+      where: { status: 'Accepted', nextAttemptAt: { lte: new Date(now) }, acceptedAt: { gt: new Date(now - DELIVERY_WINDOW_MS) }, providerMessageId: { not: null } },
+      orderBy: { nextAttemptAt: 'asc' },
+      take: BATCH_SIZE,
+      select: { id: true, providerMessageId: true, acceptedAt: true },
+    });
+    let settled = 0;
+    for (const row of waiting) {
+      const answer = await readSmsEthiopiaDelivery(row.providerMessageId);
+      const age = now - row.acceptedAt.getTime();
+      const wait = answer === 'not-found' ? DELIVERY_WINDOW_MS : Math.min(Math.max(age, FIRST_DELIVERY_CHECK_MS), 3_600_000);
+      const data =
+        answer === 'delivered'
+          ? { status: 'Delivered', deliveredAt: new Date() }
+          : answer === 'undelivered'
+            ? { status: 'Failed', lastError: 'UNDELIVERED' }
+            : { nextAttemptAt: new Date(now + wait) };
+      await sms.updateMany({ where: { id: row.id, status: 'Accepted', providerMessageId: row.providerMessageId }, data });
+      if ('status' in data) settled += 1;
+      if (answer === 'no-answer') break; // provider down or limit reached: the others wait for the next run
+    }
+    return settled;
   }
 }
