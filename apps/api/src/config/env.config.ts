@@ -103,7 +103,6 @@ export const envSchema = z.object({
   CHAPA_API_BASE_URL: z.preprocess((v) => (v === '' ? undefined : v), z.string().url().default('https://api.chapa.global')),
   CHAPA_CALLBACK_URL: z.preprocess((v) => (v === '' ? undefined : v), z.string().url().optional()),
   CHAPA_RETURN_URL: z.preprocess((v) => (v === '' ? undefined : v), z.string().url().optional()),
-  CHAPA_ENABLED_METHODS: z.string().default('telebirr,cbebirr,cbe'),
 
   // Keleme AI (MOD-14, INT-11)
   KELEME_AI_ENABLED: z.preprocess((val) => val === 'true' || val === true, z.boolean()).default(true),

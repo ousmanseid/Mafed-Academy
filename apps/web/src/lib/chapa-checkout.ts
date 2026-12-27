@@ -3,9 +3,11 @@
  *
  * - The browser never sends an amount; the server computes it from the invoice and reuses an open attempt, so
  *   pressing Pay again, refreshing or retrying after a timeout continues the same transaction.
- * - Chapa's hosted checkout opens in a NEW TAB; the Mafed Academy tab stays where it is. The tab is opened
- *   synchronously inside the click (`openCheckoutTab`) so pop-up blockers allow it, shows a short "preparing"
- *   note, and is sent to Chapa once the server has created the checkout (`goToChapaCheckout`).
+ * - The payer chooses telebirr, CBE Birr or another method, and enters its details, on Chapa's own page.
+ * - The page goes to Chapa's hosted checkout, and Chapa sends the payer back to /payments/chapa/return
+ *   (`redirectToChapaCheckout`). Chapa can only return to an HTTPS address; without one (a local address) the
+ *   checkout opens in a new tab instead, so the payer is not left on Chapa's page. That tab is opened
+ *   synchronously inside the click (`openCheckoutTab`) so pop-up blockers allow it.
  * - The original tab watches the payment (`watchChapaPayment`): it asks the server (which verifies with Chapa)
  *   on a short back-off schedule, immediately when the payer comes back to the tab, when the server announces
  *   a finance update, and when the return page in the Chapa tab reports the outcome. A payment is never
@@ -13,6 +15,8 @@
  */
 
 export const CHAPA_CHECKOUT_TIMEOUT_MS = 45_000;
+/** sessionStorage prefix of the payment each screen is tracking. */
+export const TRACK_KEY = 'mafed_chapa_tracking';
 const CHECKOUT_KEY = (txRef: string) => `mafed_chapa_checkout:${txRef}`;
 
 export interface ChapaCheckoutStart {
@@ -20,7 +24,6 @@ export interface ChapaCheckoutStart {
   checkoutUrl: string;
   amountEtb?: number;
   reused?: boolean;
-  returnsToSite?: boolean;
 }
 
 export class ChapaCheckoutError extends Error {
@@ -116,18 +119,32 @@ export function closeCheckoutTab(tab: Window | null | undefined) {
   }
 }
 
+const isCheckoutLink = (url: string) => /^https:\/\//i.test(url) || /^http:\/\/(localhost|127\.0\.0\.1)[:/]/i.test(url);
+
+function rememberCheckout(out: ChapaCheckoutStart) {
+  try {
+    sessionStorage.setItem(CHECKOUT_KEY(out.txRef), out.checkoutUrl);
+  } catch {
+    // Private mode: nothing else depends on it.
+  }
+}
+
+/** Takes this page to Chapa's hosted checkout. Returns false when the link is not a checkout link. */
+export function redirectToChapaCheckout(out: ChapaCheckoutStart): boolean {
+  if (!isCheckoutLink(out.checkoutUrl)) return false;
+  rememberCheckout(out);
+  window.location.assign(out.checkoutUrl);
+  return true;
+}
+
 /**
  * Sends the prepared tab to Chapa's hosted checkout. Returns false when there is no tab (the pop-up was
  * blocked or the payer closed it): the screen then shows an "Open Chapa checkout" link, which opens a new
  * tab from the payer's own click. The Mafed Academy tab is never redirected.
  */
 export function goToChapaCheckout(out: ChapaCheckoutStart, tab?: Window | null): boolean {
-  try {
-    sessionStorage.setItem(CHECKOUT_KEY(out.txRef), out.checkoutUrl);
-  } catch {
-    // Private mode: nothing else depends on it.
-  }
-  if (!/^https:\/\//i.test(out.checkoutUrl) && !/^http:\/\/(localhost|127\.0\.0\.1)[:/]/i.test(out.checkoutUrl)) {
+  rememberCheckout(out);
+  if (!isCheckoutLink(out.checkoutUrl)) {
     closeCheckoutTab(tab);
     return false;
   }
@@ -179,6 +196,8 @@ export interface ChapaWatchOptions {
   onStop?: (reason: 'final' | 'timeout') => void;
   /** Total time to keep checking. Default 20 minutes. */
   maxMs?: number;
+  /** Check right away (a payment started before this page was opened) instead of after the first pause. */
+  checkFirst?: boolean;
 }
 
 // Quick checks first (a payment usually completes within a minute), then slower ones.
@@ -289,7 +308,8 @@ export function watchChapaPayment(statusUrl: string, txRef: string, opts: ChapaW
       .catch(() => undefined);
   }
 
-  schedule();
+  if (opts.checkFirst) void check();
+  else schedule();
   return () => stop();
 }
 
@@ -327,6 +347,17 @@ export async function checkChapaAttempt(statusUrl: string, headers: Record<strin
 export async function checkChapaPayment(statusUrl: string, headers: Record<string, string> = {}): Promise<string | null> {
   const snap = await checkChapaAttempt(statusUrl, headers);
   return snap?.status ?? null;
+}
+
+/** The return page has shown the outcome: the fees page need not track and announce this payment again. */
+export function forgetTrackedPayment(txRef: string) {
+  try {
+    for (const key of Object.keys(sessionStorage)) {
+      if (key.startsWith(`${TRACK_KEY}:`) && sessionStorage.getItem(key) === txRef) sessionStorage.removeItem(key);
+    }
+  } catch {
+    // storage unavailable
+  }
 }
 
 /** The checkout link remembered for an attempt that cannot return to this site (only http(s) links). */

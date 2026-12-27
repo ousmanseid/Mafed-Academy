@@ -315,7 +315,7 @@ export const MAFED_BASELINE_KNOWLEDGE_UNITS: PartitionedKnowledgeUnit[] = [
       'Finance proposes a shared fee tariff/version; the School Director approves or rejects (rejection requires a reason). Submitted tariffs are locked against editing; effective dates determine when a tariff takes effect. Approved tariffs apply across all eligible students/applicants and must not silently overwrite previously issued invoices.',
       '• The master design includes 10 monthly fee obligations in an academic year. Always read live invoices, approved fee items, allocations, and payment status from backend Finance APIs — never guess a fee amount.',
       '• Payment verification (Chapa, Telebirr, CBE Birr, or verified bank slip) is strictly server-side with webhook signature and amount verification. Never trust browser redirects or typed references alone. One official receipt is generated per confirmed settlement.',
-      '• Note: Historical CHAPA TEST sandbox checks are not live production confirmation. If an already enrolled student sees a new-applicant registration fee invoice, flag it for Finance review rather than advising them it is normally payable.',
+      '• Fees are paid online with Pay with Chapa: the payer chooses telebirr, CBE Birr or another method on the Chapa page, not in Mafed Academy. If an already enrolled student sees a new-applicant registration fee invoice, flag it for Finance review rather than advising them it is normally payable.',
     ].join('\n\n'),
   },
   {

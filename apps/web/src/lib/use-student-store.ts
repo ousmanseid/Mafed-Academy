@@ -338,6 +338,9 @@ const PAGE_SLICES: Record<string, StudentSlice[]> = {
   '/student/announcements': ['announcements'],
   '/student/assignments': ['assignments'],
   '/student/attendance': ['profile'],
+  // Read their own data (the fees panel, the documents list): nothing else is loaded for them.
+  '/student/documents': [],
+  '/student/finance': [],
   '/student/notifications': ['notifications'],
   '/student/requests': ['requests'],
   '/student/results': ['profile'],

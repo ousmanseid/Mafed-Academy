@@ -62,7 +62,7 @@ interface ReturningStudentCaseItem {
 /** How a payment method is shown; anything else (a provider name) stays readable. */
 const paymentMethodLabel = (method: string | null | undefined) => {
   const key = (method ?? '').toUpperCase();
-  const known: Record<string, string> = { CBE_BIRR: 'CBE Birr', TELEBIRR: 'Telebirr', BANK_TRANSFER: 'Bank transfer', CASH: 'Cash' };
+  const known: Record<string, string> = { CBE_BIRR: 'CBE Birr', TELEBIRR: 'Telebirr', BANK_TRANSFER: 'Bank transfer', CASH: 'Cash', CHAPA: 'Chapa', CBEBIRR: 'CBE Birr', BANK: 'Bank transfer' };
   return known[key] ?? readable(method);
 };
 
@@ -315,7 +315,7 @@ export default function FinanceOfficerConsolePage() {
     const receipted = livePayments.filter((p) => p.status === 'Receipted');
     const total = receipted.reduce((s, p) => s + Number(p.amount || 0), 0);
     const digital = receipted
-      .filter((p) => /telebirr|cbe/i.test(`${p.provider || ''} ${p.paymentMethod || ''}`))
+      .filter((p) => /chapa|telebirr|cbe/i.test(`${p.provider || ''} ${p.paymentMethod || ''}`))
       .reduce((s, p) => s + Number(p.amount || 0), 0);
     return { receiptedPayments: receipted, totalCollectedEtb: total, digitalGatewayTotalEtb: digital };
   }, [livePayments]);
@@ -965,7 +965,7 @@ export default function FinanceOfficerConsolePage() {
 
         <Card className="p-4 border-slate-200 bg-white">
           <div className="flex items-center justify-between text-slate-500 text-xs font-semibold mb-2">
-            <span>Telebirr &amp; CBE Birr</span>
+            <span>Online (Chapa and mobile money)</span>
             <Smartphone className="w-4 h-4 text-blue-600" />
           </div>
           <div className="text-xl font-bold text-slate-900 font-mono">
@@ -1021,6 +1021,7 @@ export default function FinanceOfficerConsolePage() {
               className="text-xs py-1.5 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-700 focus:outline-none"
             >
               <option value="ALL">All Payment Channels</option>
+              <option value="CHAPA">Chapa (online)</option>
               <option value="TELEBIRR">Telebirr</option>
               <option value="CBE">CBE Birr</option>
               <option value="BANK">Bank Deposit</option>
@@ -1064,7 +1065,7 @@ export default function FinanceOfficerConsolePage() {
                         {new Date(v.createdAt).toLocaleString()}
                       </div>
                     </td>
-                    <td className="py-3 px-3 font-medium">{v.provider}</td>
+                    <td className="py-3 px-3 font-medium">{paymentMethodLabel(v.provider)}</td>
                     <td className="py-3 px-3 font-mono font-bold text-slate-900">
                       ETB {Number(v.amount || 0).toLocaleString()}
                     </td>

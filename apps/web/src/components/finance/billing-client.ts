@@ -212,7 +212,6 @@ export interface InvoiceDetail extends InvoiceRow {
   payments: Array<{
     paymentId: string;
     provider: string;
-    testMode: boolean;
     reference: string | null;
     method: string | null;
     amountEtb: number;
@@ -292,6 +291,7 @@ export interface FinanceReport {
 export const PROVIDER_LABEL: Record<string, string> = {
   chapa: 'Chapa',
   bank: 'Bank transfer',
+  bank_transfer: 'Bank transfer',
   telebirr: 'Telebirr',
   cbebirr: 'CBE Birr',
   mpesa: 'M-Pesa',

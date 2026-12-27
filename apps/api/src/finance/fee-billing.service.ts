@@ -936,7 +936,6 @@ export class FeeBillingService {
         .map((p) => ({
           paymentId: p.id,
           provider: p.provider,
-          testMode: p.provider === 'chapa',
           reference: p.providerReference,
           method: p.paymentMethod,
           amountEtb: round2(Number(p.amount)),

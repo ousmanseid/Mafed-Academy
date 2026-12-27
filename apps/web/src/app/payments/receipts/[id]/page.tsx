@@ -1,5 +1,6 @@
 'use client';
 
+import { paidWithChapa } from '@/components/finance/payment-provider-logos';
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { AlertCircle, Loader2, Printer, Receipt } from 'lucide-react';
@@ -76,7 +77,7 @@ export default function ReceiptPage({ params }: { params: { id: string } }) {
               )}
               <div className="flex justify-between py-2">
                 <dt className="text-slate-500">Paid via</dt>
-                <dd>{isChapa ? `Chapa${receipt.payment?.paymentMethod ? ` · ${receipt.payment.paymentMethod}` : ''}` : receipt.payment?.provider ?? '—'}</dd>
+                <dd>{isChapa ? paidWithChapa(receipt.payment?.paymentMethod) : receipt.payment?.provider ?? '—'}</dd>
               </div>
               {periods.length > 0 && (
                 <div className="py-2">

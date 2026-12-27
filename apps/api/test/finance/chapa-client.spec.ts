@@ -140,7 +140,6 @@ describe('ChapaClient v2 calls', () => {
       merchantReference: 'MF2612081234567890',
       idempotencyKey: 'pay-1',
       amountEtb: 1234.5,
-      preferredMethod: 'telebirr',
       phoneNumber: '+251 911 223344',
       callbackUrl: null,
       returnUrl: 'https://x.example/r?ref=1',
@@ -155,9 +154,23 @@ describe('ChapaClient v2 calls', () => {
     expect(headers.Authorization).toBe('Bearer CHAPA_TEST_unit_private');
     expect(headers['Idempotency-Key']).toBe('pay-1');
     const body = JSON.parse(String(init.body));
-    expect(body).toMatchObject({ amount: 123450, currency: 'ETB', merchant_reference: 'MF2612081234567890', preferred_payment_methods: ['telebirr'] });
+    expect(body).toMatchObject({ amount: 123450, currency: 'ETB', merchant_reference: 'MF2612081234567890' });
+    // The payer chooses the method on Chapa's page: none is suggested from here.
+    expect(body.preferred_payment_methods).toBeUndefined();
     expect(body.customer.phone_number).toBe('0911223344');
     expect(body.callback_url).toBeUndefined();
+  });
+
+  it('opens the checkout without the stored phone number when Chapa does not accept it', async () => {
+    const calls = stubFetch((_url: string, init: RequestInit) =>
+      JSON.parse(String(init.body)).customer?.phone_number
+        ? { status: 400, body: { status: 'error', message: 'phone number is not valid for country code 251' } }
+        : { status: 200, body: { status: 'success', data: { checkout_url: 'https://checkout.chapa.global/test/payment/hosted/TESTCHREF9' } } },
+    );
+    const out = await new ChapaClient().initialize({ merchantReference: 'MF1', idempotencyKey: 'k', amountEtb: 10, phoneNumber: '0911223344', callbackUrl: null, returnUrl: null, title: 't', description: 'd', invoiceNumber: 'i' });
+    expect(out.chapaReference).toBe('TESTCHREF9');
+    expect(calls).toHaveLength(2);
+    expect(JSON.parse(String(calls[1]!.init.body)).merchant_reference).toBe('MF1');
   });
 
   it('refuses a non-test (live) checkout returned by the gateway', async () => {
@@ -186,24 +199,6 @@ describe('ChapaClient v2 calls', () => {
   it('reports Chapa service_fee (observed in the sandbox: amount 461250 = 450000 + fee 11250)', async () => {
     stubFetch(() => ({ status: 200, body: { status: 'success', data: { status: 'SUCCESS', amount: 461250, service_fee: 11250, currency: 'ETB', merchant_reference: 'MF1' } } }));
     expect(await new ChapaClient().verify('MF1')).toMatchObject({ amountEtb: 4612.5, serviceFeeEtb: 112.5 });
-  });
-
-
-  it('lists only methods Chapa enables for ETB in Ethiopia that the school accepts', async () => {
-    stubFetch(() => ({
-      status: 200,
-      body: {
-        status: 'success',
-        data: [
-          { slug: 'telebirr', name: 'telebirr', can_process_payments: true, supported_currencies: { ETB: { countries: { ET: { is_enabled: true } } } } },
-          { slug: 'cbebirr', name: 'CBE Birr', can_process_payments: true, supported_currencies: { ETB: { countries: { ET: { is_enabled: false } } } } },
-          { slug: 'mpesa', name: 'M-Pesa', can_process_payments: true, supported_currencies: { ETB: { countries: { ET: { is_enabled: true } } } } },
-          { slug: 'cbe', name: 'CBE Bank Transfer', can_process_payments: false, supported_currencies: { ETB: {} } },
-        ],
-      },
-    }));
-    const methods = await new ChapaClient().enabledMethods();
-    expect(methods.map((m) => m.slug)).toEqual(['telebirr']);
   });
 });
 

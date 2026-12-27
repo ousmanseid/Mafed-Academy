@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
+import { ChapaLogo } from '@/components/finance/payment-provider-logos';
 import {
   ShieldCheck,
   CheckCircle2,
@@ -639,13 +640,12 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
 
             <div className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/70 text-xs text-emerald-900 space-y-1.5" data-testid="step5-online-payment">
               <span className="font-bold flex items-center gap-1.5">
-                <CreditCard className="w-4 h-4" /> Pay online with Chapa
+                <CreditCard className="w-4 h-4" /> Pay online with <ChapaLogo className="h-4" />
               </span>
               <span className="block leading-relaxed">
                 Next, pay the <strong>registration fee</strong> online with Chapa
-                (card, telebirr, CBE Birr and other wallets)
                 {liveFeeEtb > 0 ? `: ${liveFeeEtb.toLocaleString()} ETB from the published school tariff` : ''}. You can submit once the
-                payment is confirmed. A fee already
+                payment is confirmed. You choose how to pay on Chapa&apos;s page. A fee already
                 paid is never charged again.
               </span>
               <span className="block leading-relaxed font-semibold text-amber-900" data-testid="step5-nonrefundable">

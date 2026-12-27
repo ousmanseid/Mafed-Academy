@@ -46,6 +46,7 @@ interface AttemptRow {
   amount: string;
   currency: string;
   payment_method: string | null;
+  rejected_reason?: string | null;
   student_id: string | null;
   payer_user_id: string | null;
   application_id: string | null;
@@ -105,7 +106,6 @@ interface CheckoutRequest {
   studentId: string | null;
   applicationId: string | null;
   periods?: number;
-  method: string | null;
   payer: { email: string | null; firstName: string | null; lastName: string | null; phone: string | null };
   title: string;
   returnParams?: Record<string, string>;
@@ -141,6 +141,8 @@ export interface ChapaAttemptView {
   paymentId: string;
   status: string;
   verified: boolean;
+  /** The payer cancelled at Chapa (the attempt is closed as Failed). */
+  cancelled: boolean;
   amountEtb: number;
   currency: string;
   invoiceNumber: string | null;
@@ -383,7 +385,6 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
   async startCheckout(
     session: SmisSession,
     invoiceId: string,
-    preferredMethod?: string,
     periods?: number,
   ): Promise<{ txRef: string; checkoutUrl: string; amountEtb: number; reused: boolean }> {
     if (session.actorCode !== ActorCode.ACT_11 && session.actorCode !== ActorCode.ACT_12) {
@@ -394,12 +395,8 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
       throw Errors.validation('periods must be a whole number between 1 and 12.', undefined, 'INVALID_PERIODS');
     }
     if (!this.client.status().configured) throw Errors.featureDisabled('chapa_payments');
-    // Who may pay, whose invoice it is and the payer details, looked up together (independent reads).
-    const ownerCheck = this.invoiceOwner(invoiceId).then(async (o) => ({
-      owner: o,
-      allowed: o ? await this.resolvePayableStudentIds(session, o.studentId).catch(() => [] as string[]) : ([] as string[]),
-    }));
-    const [{ owner, allowed }, method] = await Promise.all([ownerCheck, this.resolveMethod(preferredMethod)]);
+    const owner = await this.invoiceOwner(invoiceId);
+    const allowed = owner ? await this.resolvePayableStudentIds(session, owner.studentId).catch(() => [] as string[]) : [];
     if (!owner || !allowed.includes(owner.studentId)) throw Errors.notFound('Invoice not found.');
     const enrollment = { studentId: owner.studentId };
     const student = { person: owner.person };
@@ -409,7 +406,6 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
       studentId: enrollment.studentId,
       applicationId: null,
       periods,
-      method,
       payer: {
         email: session.email ?? student.person?.primaryEmail ?? null,
         firstName: student.person?.firstName ?? null,
@@ -438,14 +434,6 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
     const r = rows[0];
     if (!r) return null;
     return { studentId: r.student_id, person: { firstName: r.first_name, lastName: r.last_name, primaryPhone: r.primary_phone, primaryEmail: r.primary_email } };
-  }
-
-  private async resolveMethod(preferredMethod?: string): Promise<string | null> {
-    if (!preferredMethod) return null;
-    const enabled = await this.client.enabledMethods();
-    const method = enabled.find((m) => m.slug === preferredMethod.toLowerCase())?.slug ?? null;
-    if (!method) throw Errors.validation('That payment method is not enabled for online payment.', undefined, 'METHOD_NOT_ENABLED');
-    return method;
   }
 
   /**
@@ -513,7 +501,7 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async openCheckout(req: CheckoutRequest): Promise<{ txRef: string; checkoutUrl: string; amountEtb: number; reused: boolean }> {
-    const { invoiceId, periods, method } = req;
+    const { invoiceId, periods } = req;
     // One read of the whole invoice (balance and Chapa attempts). Pay pressed again while a checkout is open
     // returns that checkout straight away: nothing is written, so no lock or transaction is needed.
     const [snapshot] = await loadInvoiceSnapshots(this.prisma, CHAPA_PROVIDER, { invoiceIds: [invoiceId] });
@@ -542,8 +530,6 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
     prepared: Awaited<ReturnType<ChapaPaymentService['prepareAttemptTx']>>,
     req: CheckoutRequest,
   ): Promise<{ txRef: string; checkoutUrl: string; amountEtb: number; reused: boolean }> {
-    const { method } = req;
-
     if (prepared.reused === 'wait') return this.awaitStartingCheckout(prepared.waitFor);
     if (prepared.reused) return prepared;
 
@@ -553,7 +539,6 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
         // Same key on a retry of this attempt; a new attempt gets a new payment id.
         idempotencyKey: prepared.paymentId,
         amountEtb: prepared.amountEtb,
-        preferredMethod: method,
         email: req.payer.email,
         firstName: req.payer.firstName,
         lastName: req.payer.lastName,
@@ -565,7 +550,7 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
         invoiceNumber: prepared.invoiceNumber,
       });
       // The link and its event in one statement (one round trip, atomic): only an attempt still Initiated moves.
-      const pendingMeta = JSON.stringify({ provider: CHAPA_PROVIDER, txRef: prepared.txRef, chapaReference, preferredMethod: method, step: 'checkout_created' });
+      const pendingMeta = JSON.stringify({ provider: CHAPA_PROVIDER, txRef: prepared.txRef, chapaReference, step: 'checkout_created' });
       await this.prisma.$executeRaw`
         WITH moved AS (
           UPDATE payment SET status = 'Pending', checkout_url = ${checkoutUrl}, updated_at = now()
@@ -697,11 +682,6 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
     return app;
   }
 
-  /** Why a stage cannot be paid online now, or null when it can. */
-  private async applicantBlocker(app: ApplicantApplication, stage: ApplicantStage): Promise<string | null> {
-    return (await this.applicantChecks(app, stage)).blocker;
-  }
-
   /**
    * The blocker for a stage plus the application's registration-fee invoice when one exists (the checkout reuses
    * it instead of opening an invoicing transaction). The database reads are independent and run together.
@@ -709,19 +689,22 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
   private async applicantChecks(
     app: ApplicantApplication,
     stage: ApplicantStage,
+    /** Already read by the caller: whether a reference the applicant submitted is waiting for Finance. */
+    manualPending?: Promise<boolean>,
   ): Promise<{ blocker: string | null; invoice: Awaited<ReturnType<typeof findApplicationInvoice>> }> {
     const statusBlocker = this.applicantStatusBlocker(app, stage);
-    if (statusBlocker) return { blocker: statusBlocker, invoice: null };
+    if (statusBlocker) return { blocker: statusBlocker, invoice: stage === 'application' && manualPending ? await findApplicationInvoice(this.prisma, app.id) : null };
     const [invoice, existingStudent, manual] = await Promise.all([
       stage === 'application' ? findApplicationInvoice(this.prisma, app.id) : Promise.resolve(null),
       // New applicants only: no registration fee for someone who is already a Mafed Academy student.
       stage === 'application' ? applicantIsExistingStudent(this.prisma, app.id) : Promise.resolve(false),
       // A bank or mobile-money reference the applicant submitted is waiting for Finance: paying again online
       // could charge twice. Finance verifies or rejects it first.
-      this.prisma.payment.findFirst({
-        where: { applicationId: app.id, provider: { not: CHAPA_PROVIDER }, status: 'Pending' },
-        select: { id: true },
-      }),
+      manualPending ??
+        this.prisma.payment.findFirst({
+          where: { applicationId: app.id, provider: { not: CHAPA_PROVIDER }, status: 'Pending' },
+          select: { id: true },
+        }),
     ]);
     if (stage === 'application' && !invoice && existingStudent) return { blocker: EXISTING_STUDENT_MESSAGE, invoice };
     if (manual) return { blocker: 'A payment reference you submitted is waiting for the Finance Office to verify it.', invoice };
@@ -755,11 +738,15 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
     app: ApplicantApplication,
     stage: ApplicantStage,
     paymentsP: Promise<Array<{ status: string; amount: Prisma.Decimal; createdAt: Date; checkoutUrl: string | null; providerReference: string | null; invoiceId: string | null }>>,
+    manualPending: Promise<boolean>,
   ) {
-    // Independent of the invoice: started now, awaited below.
-    const blockerP = this.applicantBlocker(app, stage);
-    blockerP.catch(() => undefined);
-    const invoice = stage === 'application' ? await findApplicationInvoice(this.prisma, app.id) : await findRegistrationInvoice(this.prisma, app.id);
+    // The checks read the registration-fee invoice too: it is used from there instead of being read twice.
+    const [checks, registrationInvoice] = await Promise.all([
+      this.applicantChecks(app, stage, manualPending),
+      stage === 'registration' ? findRegistrationInvoice(this.prisma, app.id) : Promise.resolve(null),
+    ]);
+    const blocker = checks.blocker;
+    const invoice = stage === 'application' ? checks.invoice : registrationInvoice;
     let figures: Awaited<ReturnType<typeof invoiceOutstandingTx>> = null;
     let expected: number | null = null;
     let lines: Array<{ description: string; amountEtb: number }> = [];
@@ -798,7 +785,7 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
       lines = items.map((i) => ({ description: i.description, amountEtb: round2(Number(i.amountEtb)) }));
       dueDate = nextDue?.dueDate ?? null;
     }
-    const [blocker, payments] = await Promise.all([blockerP, paymentsP]);
+    const payments = await paymentsP;
     const amountDueEtb = figures ? figures.outstanding : expected;
     const open = payments.find(
       (p) =>
@@ -866,10 +853,14 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
       take: 30,
     }));
     const chapaP = paymentsP.then((all) => all.filter((p) => p.provider === CHAPA_PROVIDER));
+    const manualP = this.prisma.payment
+      .findFirst({ where: { applicationId: app.id, provider: { not: CHAPA_PROVIDER }, status: 'Pending' }, select: { id: true } })
+      .then(Boolean);
+    manualP.catch(() => undefined);
     const [payments, application, registration] = await Promise.all([
       paymentsP,
-      this.applicantStage(app, 'application', chapaP),
-      this.applicantStage(app, 'registration', chapaP),
+      this.applicantStage(app, 'application', chapaP, manualP),
+      this.applicantStage(app, 'registration', chapaP, manualP),
     ]);
     // The stage to pay next: the application fee first, then the registration fees.
     const current = application.required && !application.paid ? application : registration;
@@ -878,8 +869,8 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
       studentName: app.studentName,
       applicationStatus: app.status,
       financeStatus: app.financeStatus,
-      mode: 'test' as const,
       gatewayConfigured: this.client.status().configured,
+      returnsToSite: this.client.returnsToSite(),
       // Top-level fields describe the stage payable now (kept for existing screens).
       stage: current.stage,
       feeConfigured: current.configured,
@@ -913,10 +904,10 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Opens (or reuses) a Chapa TEST checkout for an admission stage: the application fee once Admissions has
+   * Opens (or reuses) a Chapa checkout for an admission stage: the application fee once Admissions has
    * approved, then the registration fees once the application fee is verified. The amount is the invoice balance.
    */
-  async startApplicationCheckout(app: ApplicantApplication, session: SmisSession | undefined, preferredMethod?: string, requested?: string) {
+  async startApplicationCheckout(app: ApplicantApplication, session: SmisSession | undefined, requested?: string) {
     const stage: ApplicantStage =
       requested === 'registration' || requested === 'application'
         ? requested
@@ -924,11 +915,11 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
           ? 'application'
           : 'registration';
     if (!this.client.status().configured) throw Errors.featureDisabled('chapa_payments');
-    // The checks, the payment method and the approved fee are independent reads: they start together. The fee
+    // The checks and the approved fee are independent reads: they start together. The fee
     // is only needed when the invoice does not exist yet, so Pay pressed again never waits for it.
     const feeP = stage === 'application' ? applicationFeeFor(this.prisma, app) : Promise.resolve(undefined);
     feeP.catch(() => undefined);
-    const [checks, method] = await Promise.all([this.applicantChecks(app, stage), this.resolveMethod(preferredMethod)]);
+    const checks = await this.applicantChecks(app, stage);
     if (checks.blocker) throw Errors.conflict(checks.blocker, 'APPLICATION_NOT_PAYABLE');
     const [firstName, ...rest] = String(app.studentName ?? '').trim().split(/\s+/);
     const request = (invoiceId: string): CheckoutRequest => ({
@@ -936,7 +927,6 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
       payerUserId: session?.actorCode === ActorCode.ACT_13 ? session.userId : null,
       studentId: null,
       applicationId: app.id,
-      method,
       payer: {
         email: app.applicantEmail ?? null,
         firstName: firstName || null,
@@ -1027,7 +1017,7 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
   private async attemptRow(txRef: string): Promise<AttemptRow | null> {
     if (!txRef || txRef.length > 120) return null;
     const rows = await this.prisma.$queryRaw<AttemptRow[]>`
-      SELECT p.id, p.status, p.amount::text AS amount, p.currency, p.payment_method, p.student_id, p.payer_user_id,
+      SELECT p.id, p.status, p.amount::text AS amount, p.currency, p.payment_method, p.rejected_reason, p.student_id, p.payer_user_id,
              p.application_id, p.created_at, i.invoice_number,
              i.application_id AS invoice_application_id, i.returning_case_id AS invoice_returning_case_id,
              a.application_number, a.status AS application_status, a.finance_status AS application_finance_status,
@@ -1058,12 +1048,15 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
     };
     const application = row.application_number ? { applicationNumber: row.application_number } : null;
     const verified = SETTLED_STATUSES.includes(p.status);
+    const cancelled = p.status === 'Failed' && /reported cancell?ed/i.test(row.rejected_reason ?? '');
     const workflowSynced = !verified || this.isWorkflowSynced(row);
     const message = verified
       ? workflowSynced
         ? 'Payment verified with Chapa and recorded.'
         : 'Payment verified with Chapa. Updating your application status…'
-      : p.status === 'Failed'
+      : cancelled
+        ? 'You cancelled this payment. Nothing was recorded against the invoice.'
+        : p.status === 'Failed'
         ? 'The payment was not completed. No money was recorded against the invoice.'
         : p.status === 'Timeout'
           ? 'Chapa has not confirmed this payment. If you were charged, contact the Finance Office with the transaction reference.'
@@ -1073,6 +1066,7 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
       paymentId: p.id,
       status: p.status,
       verified,
+      cancelled,
       amountEtb: Number(p.amount),
       currency: p.currency,
       invoiceNumber: p.invoice?.invoiceNumber ?? null,
