@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Megaphone, Plus, Search, Info } from 'lucide-react';
+import { readable } from '@/lib/display-text';
+import { Plus, Search } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { useAdminStore, type AnnouncementAudience } from '@/lib/use-admin-store';
 import { toast } from '@/lib/toast';
@@ -57,7 +58,7 @@ export default function AnnouncementsManagementPage() {
     setContent('');
     setPinned(false);
     toast.success(
-      `Draft "${title.trim()}" saved${result.id ? ` (ID ${result.id.slice(0, 8)})` : ''}. It will appear here once the Director publishes it.`,
+      `Draft "${title.trim()}" saved. It will appear here once the Director publishes it.`,
     );
   };
 
@@ -66,14 +67,7 @@ export default function AnnouncementsManagementPage() {
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
-            <Megaphone className="w-4 h-4" />
-            <span>MOD-13 · Institutional Noticeboard</span>
-          </div>
-          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Institutional Notices & Announcements</h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Published announcements, and drafts submitted for the Director&apos;s approval
-          </p>
+          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Announcements</h1>
         </div>
         <button
           type="button"
@@ -92,13 +86,6 @@ export default function AnnouncementsManagementPage() {
         <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800">{loadError}</div>
       )}
 
-      <Card className="p-4 bg-stitch-surface border border-stitch-border flex items-start gap-2 text-xs text-slate-600">
-        <Info className="w-4 h-4 text-stitch-gold shrink-0 mt-0.5" />
-        <span>
-          Administrators create drafts. Publishing and withdrawing announcements is done by the Director or Super Admin,
-          so new drafts are not listed here until they are published.
-        </span>
-      </Card>
 
       {/* Filter and Search Bar */}
       <Card className="p-4 bg-white border-stitch-border flex flex-col md:flex-row items-center justify-between gap-3">
@@ -134,7 +121,7 @@ export default function AnnouncementsManagementPage() {
             <div className="space-y-1.5">
               <div className="flex items-center gap-2 flex-wrap">
                 <h3 className="text-base font-bold text-slate-900">{item.title}</h3>
-                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">{item.status}</span>
+                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">{readable(item.status)}</span>
               </div>
               <p className="text-slate-600 text-xs leading-relaxed">{item.content}</p>
               <div className="flex items-center gap-3 text-[11px] text-slate-400 pt-2 flex-wrap">

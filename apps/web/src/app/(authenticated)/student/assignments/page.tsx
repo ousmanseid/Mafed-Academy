@@ -12,13 +12,11 @@ import {
   AlertCircle,
   Download,
   Award,
-  ChevronRight,
   Filter,
 } from 'lucide-react';
+import { FilterBar, matchesSearch, optionsFrom, useFilters } from '@/components/ui/filter-bar';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
-import { ActorCode } from '@mafed/shared';
 import { useStudentStore, STUDENT_UPLOAD_ACCEPT, STUDENT_UPLOAD_HINT } from '@/lib/use-student-store';
 import { AssignmentItem } from '@/lib/student-data';
 
@@ -48,14 +46,14 @@ export default function StudentAssignmentsPage() {
     (a) => a.submission && a.submission.status === 'Graded'
   );
 
-  const displayedAssignments =
-    filterTab === 'ALL'
-      ? assignments
-      : filterTab === 'PENDING'
-      ? pendingList
-      : filterTab === 'SUBMITTED'
-      ? submittedList
-      : gradedList;
+  const filters = useFilters({ search: '', subject: '' });
+  const inTab =
+    filterTab === 'ALL' ? assignments : filterTab === 'PENDING' ? pendingList : filterTab === 'SUBMITTED' ? submittedList : gradedList;
+  const displayedAssignments = inTab.filter(
+    (a) =>
+      matchesSearch(filters.applied.search, a.title, a.teacherName) &&
+      (!filters.applied.subject || a.subjectName === filters.applied.subject),
+  );
 
   const handleOpenSubmit = (assignment: AssignmentItem) => {
     setTargetAssignment(assignment);
@@ -97,16 +95,9 @@ export default function StudentAssignmentsPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-stitch-border shadow-xs">
         <div>
-          <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
-            <BookOpen className="w-4 h-4 text-stitch-gold" />
-            <span>Continuous Assessment & Coursework · FR-012, FR-013</span>
-          </div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Assignments & Lab Deliverables
+            Assignments
           </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Continuous assessment coursework, laboratory reports, and projects aligned with your registered subjects
-          </p>
         </div>
 
         <div className="flex items-center gap-2">
@@ -116,10 +107,6 @@ export default function StudentAssignmentsPage() {
         </div>
       </div>
 
-      <PrivilegeBanner
-        actorCode={ActorCode.ACT_11}
-        customNotice="Assignment Portal: File deliverables are versioned. Late submissions are timestamped against the institutional server clock and subject to departmental penalty guidelines."
-      />
 
       {/* Filter Tabs */}
       <div className="flex items-center gap-2 overflow-x-auto pb-1">
@@ -165,6 +152,17 @@ export default function StudentAssignmentsPage() {
         </button>
       </div>
 
+      {assignments.length > 0 && (
+        <FilterBar
+          filters={filters}
+          resultCount={displayedAssignments.length}
+          fields={[
+            { id: 'search', type: 'search', label: 'Search', placeholder: 'Title or teacher' },
+            { id: 'subject', type: 'select', label: 'Subject', allLabel: 'All subjects', options: optionsFrom(assignments, (a) => a.subjectName) },
+          ]}
+        />
+      )}
+
       {/* Assignment List */}
       <div className="space-y-4">
         {displayedAssignments.map((assignment) => {
@@ -202,7 +200,7 @@ export default function StudentAssignmentsPage() {
                     {isSubmitted && (
                       <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200 px-2.5 py-0.5 rounded-full">
                         <CheckCircle className="w-3.5 h-3.5" />
-                        Submitted (v{submission.versionNo}) · Under Review
+                        Submitted (version {submission.versionNo}) · Under review
                       </span>
                     )}
 
@@ -362,7 +360,7 @@ export default function StudentAssignmentsPage() {
               <div className="flex items-center gap-2">
                 <UploadCloud className="w-5 h-5 text-stitch-primary" />
                 <div>
-                  <h3 className="text-base font-bold text-slate-900">Upload Coursework Deliverable</h3>
+                  <h3 className="text-base font-bold text-slate-900">Upload assignment</h3>
                   <p className="text-xs text-slate-500">{targetAssignment.subjectName}: {targetAssignment.title}</p>
                 </div>
               </div>
@@ -396,7 +394,7 @@ export default function StudentAssignmentsPage() {
               <form onSubmit={handleSubmitForm} className="space-y-4 mt-4">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                    Deliverable Document File
+                    File
                   </label>
                   <div className="p-4 border-2 border-dashed border-slate-300 rounded-xl bg-slate-50 text-center">
                     <FileText className="w-8 h-8 text-stitch-primary mx-auto mb-1" />

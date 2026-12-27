@@ -1,4 +1,5 @@
 import { forwardRef, Module } from '@nestjs/common';
+import { YearResultsService } from '../examinations/year-results.service.js';
 import { DatabaseModule } from '../database/database.module.js';
 import { AuditModule } from '../audit/audit.module.js';
 import { EventsModule } from '../events/events.module.js';
@@ -19,6 +20,7 @@ import { RegistrarGuardiansController } from './registrar-guardians.controller.j
     ParentStudentLinkService,
     PrimaryContactService,
     GuardianManagementService,
+    YearResultsService,
     ChildContextGuard,
   ],
   exports: [

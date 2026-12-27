@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Errors } from '@mafed/shared';
-import { DEFAULT_PASSING_THRESHOLD, isMathSubject } from './academic-calculation.js';
+import { DEFAULT_PASSING_THRESHOLD, isAbovePromotionThreshold, isMathSubject } from './academic-calculation.js';
 
 export interface NumericalScaleThreshold {
   minPercentage: number;
@@ -138,8 +138,7 @@ export class GradeScaleService {
 
   /**
    * Computes numerical totals, percentage average, pass/fail counts, and institutional pass eligibility:
-   * Overall >= passingThreshold, and when Mathematics is present in the input set,
-   * Mathematics >= passingThreshold (no conflicting `failedSubjects <= 1` rule).
+   * the official promotion rule (overall above 50 and Mathematics above 50) applied to this one set of marks.
    */
   calculateNumericalSummary(
     subjectScores: SubjectScoreInput[],
@@ -173,7 +172,7 @@ export class GradeScaleService {
       } else {
         failedSubjects++;
       }
-      if (isMathSubject({ subjectId: item.subjectId, code: item.subjectCode, name: item.subjectName }) && !evalResult.isPassing) {
+      if (isMathSubject({ subjectId: item.subjectId, code: item.subjectCode, name: item.subjectName }) && !isAbovePromotionThreshold(evalResult.percentage)) {
         mathPass = false;
       }
 
@@ -200,7 +199,7 @@ export class GradeScaleService {
       maxTotalScore: roundedMax,
       averageScore: averagePercentage,
       averagePercentage,
-      isPromotedEligible: mathPass && averagePercentage >= defaultPassingThreshold,
+      isPromotedEligible: mathPass && isAbovePromotionThreshold(averagePercentage),
       details,
     };
   }

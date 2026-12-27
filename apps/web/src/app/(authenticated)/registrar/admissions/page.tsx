@@ -1,10 +1,10 @@
 'use client';
 
+import { readable } from '@/lib/display-text';
 import React, { useState, useEffect, useCallback } from 'react';
 import { toast } from '@/lib/toast';
 import Link from 'next/link';
 import {
-  GraduationCap,
   CheckCircle,
   Key,
   FolderOpen,
@@ -14,8 +14,6 @@ import {
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
-import { ActorCode } from '@mafed/shared';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache, expireClientCache } from '@/lib/client-cache';
 import {
@@ -25,7 +23,6 @@ import {
   StreamDto,
   CurriculumItemDto,
   ReadyApplicationRow,
-  RegistrarStudentRow,
 } from '@/components/registrar/types';
 import {
   EnrollmentRegistrationModal,
@@ -34,28 +31,25 @@ import {
 
 export default function RegistrarAdmissionsPage() {
   const [readyApplications, setReadyApplications] = useState<ReadyApplicationRow[]>(() => {
-    return getCachedSnapshot<any>('/api/v1/registrar/enrollments')?.readyApplications || [];
-  });
-  const [students, setStudents] = useState<RegistrarStudentRow[]>(() => {
-    return getCachedSnapshot<any>('/api/v1/registrar/enrollments')?.students || [];
+    return getCachedSnapshot<any>('/api/v1/registrar/enrollments?view=desk')?.readyApplications || [];
   });
   const [years, setYears] = useState<AcademicYearDto[]>(() => {
-    return getCachedSnapshot<any>('/api/v1/registrar/enrollments')?.academicYears || [];
+    return getCachedSnapshot<any>('/api/v1/registrar/enrollments?view=desk')?.academicYears || [];
   });
   const [grades, setGrades] = useState<GradeDto[]>(() => {
-    return getCachedSnapshot<any>('/api/v1/registrar/enrollments')?.grades || [];
+    return getCachedSnapshot<any>('/api/v1/registrar/enrollments?view=desk')?.grades || [];
   });
   const [sections, setSections] = useState<SectionDto[]>(() => {
-    return getCachedSnapshot<any>('/api/v1/registrar/enrollments')?.sections || [];
+    return getCachedSnapshot<any>('/api/v1/registrar/enrollments?view=desk')?.sections || [];
   });
   const [streams, setStreams] = useState<StreamDto[]>(() => {
-    return getCachedSnapshot<any>('/api/v1/registrar/enrollments')?.streams || [];
+    return getCachedSnapshot<any>('/api/v1/registrar/enrollments?view=desk')?.streams || [];
   });
   const [curricula, setCurricula] = useState<CurriculumItemDto[]>(() => {
-    return getCachedSnapshot<any>('/api/v1/registrar/enrollments')?.curricula || [];
+    return getCachedSnapshot<any>('/api/v1/registrar/enrollments?view=desk')?.curricula || [];
   });
   const [isLoading, setIsLoading] = useState(
-    () => !getCachedSnapshot<any>('/api/v1/registrar/enrollments')?.success,
+    () => !getCachedSnapshot<any>('/api/v1/registrar/enrollments?view=desk')?.success,
   );
   const [modalState, setModalState] = useState<{
     mode: 'APPLICANT' | 'DIRECT';
@@ -66,14 +60,13 @@ export default function RegistrarAdmissionsPage() {
   const loadQueue = useCallback(async (silent = false, force = false) => {
     if (!silent) setIsLoading(true);
     try {
-      if (force) expireClientCache('/api/v1/registrar/enrollments');
-      const { ok, data: json } = await cachedJsonFetch<any>('/api/v1/registrar/enrollments', {
+      if (force) expireClientCache('/api/v1/registrar/enrollments?view=desk');
+      const { ok, data: json } = await cachedJsonFetch<any>('/api/v1/registrar/enrollments?view=desk', {
         ttlMs: 15_000,
         force,
       });
       if (ok && json?.success) {
         setReadyApplications(json.readyApplications || []);
-        setStudents(json.students || []);
         setYears(json.academicYears || []);
         setGrades(json.grades || []);
         setSections(json.sections || []);
@@ -98,16 +91,9 @@ export default function RegistrarAdmissionsPage() {
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
-            <GraduationCap className="w-4 h-4" />
-            <span>Admissions Intake &amp; Matriculation Gate · IC-01, BR-002</span>
-          </div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Admissions Intake &amp; Scholar Matriculation
+            Admissions intake
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Register Finance-verified applicants, perform direct registration, or import student cohorts via Excel
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -132,17 +118,13 @@ export default function RegistrarAdmissionsPage() {
         </div>
       </div>
 
-      <PrivilegeBanner
-        actorCode={ActorCode.ACT_04}
-        customNotice="Registrar Authority: Sole institutional authority to assign class sections, courses, and permanent MAFED Student IDs."
-      />
 
       <Card className="p-6 bg-white border-stitch-border space-y-4 text-xs">
         <h3 className="text-sm font-bold text-slate-900">
-          Verified Queue Awaiting Registration ({awaiting.length})
+          Awaiting registration ({awaiting.length})
         </h3>
         {awaiting.length === 0 ? (
-          <p className="text-slate-400 italic py-4">No applications currently awaiting Registrar confirmation.</p>
+          <p className="text-slate-400 italic py-4">No applications are waiting.</p>
         ) : (
           <div className="space-y-2.5">
             {awaiting.map((app) => (
@@ -199,7 +181,6 @@ export default function RegistrarAdmissionsPage() {
         <EnrollmentRegistrationModal
           mode={modalState.mode}
           applicant={modalState.applicant}
-          existingStudents={students}
           years={years}
           grades={grades}
           sections={sections}
@@ -210,7 +191,7 @@ export default function RegistrarAdmissionsPage() {
             const guardianNote = res.guardianResult
               ? res.guardianResult.emailSent
                 ? ` Guardian activation email sent to ${res.guardianResult.guardian?.email}.`
-                : ` Guardian linked (${res.guardianResult.link?.verificationStatus || 'Pending'}); email status: ${res.guardianResult.emailStatus}.`
+                : ` Guardian linked (${readable(res.guardianResult.link?.verificationStatus || 'Pending')}); the guardian email was not sent.`
               : '';
             const delivered = res.emailSent && (!res.guardianResult || res.guardianResult.emailSent);
             (delivered ? toast.success : toast.warning)(`Student registered: ${res.fullName}`, {

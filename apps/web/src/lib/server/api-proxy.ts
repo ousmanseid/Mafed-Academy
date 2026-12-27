@@ -2,6 +2,7 @@ import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
 import { headers } from 'next/headers';
 import { NextResponse } from 'next/server';
+import { forwardedClientIp } from './client-ip';
 
 const gzipAsync = promisify(gzip);
 
@@ -93,9 +94,8 @@ export async function proxyApiResponse(
   if (incomingUa && !outboundHeaders.has('user-agent')) {
     outboundHeaders.set('user-agent', incomingUa);
   }
-  if (incomingForwardedFor && !outboundHeaders.has('x-forwarded-for')) {
-    outboundHeaders.set('x-forwarded-for', incomingForwardedFor);
-  }
+  // "unknown" keeps the API from recording this server's own address as the visitor's.
+  outboundHeaders.set('x-forwarded-for', forwardedClientIp(incomingForwardedFor) ?? 'unknown');
 
   // Strip any client-supplied actor spoofing headers
   outboundHeaders.delete('x-user-actor');

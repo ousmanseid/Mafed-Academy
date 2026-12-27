@@ -1,6 +1,7 @@
 import React from 'react';
 import type { Metadata } from 'next';
 import './globals.css';
+import { fontVariables } from './fonts';
 import { DataLoadAlert } from '@/components/ui/data-load-alert';
 import { ClientSecurityBootstrap } from '@/components/ui/client-security-bootstrap';
 import { WebVitalsReporter } from '@/components/ui/web-vitals-reporter';
@@ -32,15 +33,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en">
-      <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link
-          href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Merriweather:wght@400;700;900&family=Noto+Sans+Ethiopic:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
-          rel="stylesheet"
-        />
-      </head>
+    <html lang="en" className={fontVariables}>
       <body className="min-h-screen bg-stitch-surface text-stitch-slate antialiased">
         <ClientSecurityBootstrap />
         <WebVitalsReporter />

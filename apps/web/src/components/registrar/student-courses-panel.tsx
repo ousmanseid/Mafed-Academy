@@ -1,5 +1,7 @@
 'use client';
 
+import { readable } from '@/lib/display-text';
+import { confirmDialog } from '@/components/ui/confirm-dialog';
 import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { showThenRefresh } from '@/lib/client-cache';
 import { toast } from '@/lib/toast';
@@ -123,7 +125,7 @@ export function StudentCoursesPanel({ studentId, onChanged }: { studentId: strin
   };
 
   const drop = async (r: CoursesData['registered'][number]) => {
-    if (!window.confirm(`Remove ${r.name} (${r.semester}) from this student's courses?`)) return;
+    if (!(await confirmDialog({ title: `Remove ${r.name}?`, message: `The student stops taking it in ${r.semester}.`, confirmLabel: 'Remove course', tone: 'danger' }))) return;
     setBusy(true);
     try {
       const res = await fetch(
@@ -164,7 +166,7 @@ export function StudentCoursesPanel({ studentId, onChanged }: { studentId: strin
               <select aria-label="Academic year" value={yearId} onChange={(e) => setYearId(e.target.value)} className={`${input} w-full`}>
                 {data.enrollments.map((e) => (
                   <option key={e.id} value={e.academicYearId}>
-                    {e.academicYearName ?? 'Year'} · {e.gradeName ?? ''} ({e.status})
+                    {e.academicYearName ?? 'Year'} · {e.gradeName ?? ''} ({readable(e.status)})
                   </option>
                 ))}
               </select>
@@ -191,30 +193,30 @@ export function StudentCoursesPanel({ studentId, onChanged }: { studentId: strin
             </p>
           )}
 
-          <table className="w-full">
-            <thead className="text-[10px] uppercase text-slate-500">
+          <table className="register-table">
+            <thead>
               <tr>
-                <th className="text-left py-1">Course</th>
-                <th className="text-left py-1">Semester</th>
-                <th className="text-left py-1">Status</th>
+                <th>Course</th>
+                <th>Semester</th>
+                <th>Status</th>
                 <th />
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100" data-testid="registered-courses">
+            <tbody data-testid="registered-courses">
               {current.length === 0 && (
                 <tr>
-                  <td colSpan={4} className="py-2 text-slate-500">No courses are registered for this enrollment.</td>
+                  <td colSpan={4} className="text-slate-500">No courses are registered for this enrollment.</td>
                 </tr>
               )}
               {current.map((r) => (
                 <tr key={r.registrationId}>
-                  <td className="py-1.5 font-semibold text-slate-800">
+                  <td className="font-semibold text-slate-800">
                     {r.name} <span className="font-mono text-[10px] text-slate-400">{r.code}</span>
                     {!r.inCurriculum && <span className="ml-1 text-[10px] text-amber-700">(no longer in the curriculum)</span>}
                   </td>
-                  <td className="py-1.5">{r.semester}</td>
-                  <td className="py-1.5">{r.hasMarks ? 'Has marks' : 'Registered'}</td>
-                  <td className="py-1.5 text-right">
+                  <td>{r.semester}</td>
+                  <td>{r.hasMarks ? 'Has marks' : 'Registered'}</td>
+                  <td className="num">
                     {data.enrollment.editable && !r.hasMarks && (
                       <button type="button" disabled={busy} onClick={() => void drop(r)} className="text-rose-700 inline-flex items-center gap-1 font-bold disabled:opacity-50">
                         <Trash2 className="w-3.5 h-3.5" /> Remove

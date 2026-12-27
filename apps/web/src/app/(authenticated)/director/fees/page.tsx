@@ -1,7 +1,6 @@
 'use client';
 
 import React from 'react';
-import { Badge } from '@/components/ui/badge';
 import { TariffBoard } from '@/components/finance/tariff-board';
 
 /**
@@ -14,13 +13,9 @@ export default function DirectorFeeApprovalsPage() {
       <div className="pb-2 border-b border-slate-200">
         <div className="flex items-center gap-2">
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 font-serif">Fee Tariff Approvals</h1>
-          <Badge variant="neutral" className="bg-blue-50 text-blue-900 border-blue-200 text-xs">
-            BR-023 · SC-06
-          </Badge>
         </div>
         <p className="text-sm text-slate-500 mt-1">
-          Review the fees Finance proposes for each academic year. Once approved, a tariff is the only source of
-          the amounts students and guardians are billed, and it cannot be changed.
+          Once approved, a tariff sets what students are billed and cannot be changed.
         </p>
       </div>
       <TariffBoard mode="director" />

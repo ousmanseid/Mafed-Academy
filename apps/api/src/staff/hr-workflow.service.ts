@@ -430,7 +430,7 @@ export class HrWorkflowService {
     const [vacancies, { departments, subjects }] = await Promise.all([
       this.prisma.vacancy.findMany({
         orderBy: { createdAt: 'desc' },
-        take: 150,
+        take: 500,
         include: {
           _count: { select: { recruitmentApplications: true } },
         },
@@ -1541,7 +1541,7 @@ export class HrWorkflowService {
   async listHrCandidates() {
     const [vacancies, applications, { departments, subjects: rawSubjects }] = await Promise.all([
       this.listVacancies(),
-      this.listApplications({ limit: 250 }),
+      this.listApplications({ limit: 500 }),
       this.getCachedDepartmentsAndSubjects(),
     ]);
     const deptMap = new Map(departments.map((d) => [d.id, d]));
@@ -3895,7 +3895,7 @@ export class HrWorkflowService {
   async listCredentials() {
     const credentials = await this.prisma.employeeCredential.findMany({
       orderBy: { createdAt: 'desc' },
-      take: 200,
+      take: 1000,
       include: {
         employee: { include: { person: true } },
       },

@@ -5,6 +5,7 @@ import { IamMailerService } from '../iam/iam-mailer.service.js';
 import { RealtimeService } from '../events/realtime.service.js';
 import { filterRecipientsByPreference } from '../notification-preferences/notification-preference.policy.js';
 import { Errors } from '@mafed/shared';
+import { schoolDayRange } from '../common/day-range.js';
 import { Prisma } from '@prisma/client';
 import { applyReduction, lockInvoicesTx, refreshInvoiceStatusTx, refreshRefundedInvoiceTx, round2, saveObligationsTx } from './invoice-builder.js';
 
@@ -24,6 +25,9 @@ export interface ProcessRefundDto {
 export interface RefundListQuery {
   status?: string;
   q?: string;
+  /** Requested on or after / on or before this school day (YYYY-MM-DD). */
+  from?: string;
+  to?: string;
   limit?: number | string;
   offset?: number | string;
 }
@@ -842,6 +846,9 @@ export class RefundAdjustmentService {
     }
     const { limit, offset } = pageOf(query);
     const like = likeTerm(query.q);
+    const requested = schoolDayRange(query.from, query.to);
+    const from = requested?.gte ?? null;
+    const to = requested?.lt ?? null;
     const [rows, counts] = await Promise.all([
       this.prisma.$queryRaw<Array<Record<string, any>>>`
         SELECT r.id, r.payment_id, r.amount_etb::float8 AS amount_etb, r.reason, r.status,
@@ -868,6 +875,8 @@ export class RefundAdjustmentService {
         LEFT JOIN user_account rv ON rv.id = r.approved_by_user_id LEFT JOIN person rvp ON rvp.id = rv.person_id
         LEFT JOIN user_account pc ON pc.id = r.processed_by_user_id LEFT JOIN person pcp ON pcp.id = pc.person_id
         WHERE (${status}::text IS NULL OR r.status = ${status}::text)
+          AND (${from}::timestamptz IS NULL OR r.created_at >= ${from}::timestamptz)
+          AND (${to}::timestamptz IS NULL OR r.created_at < ${to}::timestamptz)
           AND (${like}::text IS NULL
                OR i.invoice_number ILIKE ${like}::text OR rc.receipt_number ILIKE ${like}::text
                OR s.student_code ILIKE ${like}::text OR a.application_number ILIKE ${like}::text

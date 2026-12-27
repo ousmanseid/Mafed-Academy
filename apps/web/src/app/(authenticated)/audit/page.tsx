@@ -1,8 +1,10 @@
 'use client';
 
+import { readable } from '@/lib/display-text';
 import React, { useEffect, useRef, useState } from 'react';
 import { getActorDisplayName } from '@mafed/shared';
-import { FileSearch, Search, Loader2, Lock, RefreshCw } from 'lucide-react';
+import { FileSearch, Search, Loader2, RefreshCw } from 'lucide-react';
+import { ipText } from '@/lib/ip-display';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { getCachedSnapshot, showThenRefresh } from '@/lib/client-cache';
@@ -45,10 +47,7 @@ export default function SystemAuditTrailPage() {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-stitch-border pb-4">
         <div>
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-stitch-primary bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200 mb-2">
-            <Lock className="w-3.5 h-3.5" /> IC-14 Append-Only PostgreSQL Audit Log
-          </span>
-          <h1 className="text-2xl font-bold text-slate-900 font-heading">System Audit Trail</h1>
+          <h1 className="text-2xl font-bold text-slate-900 font-heading">Audit log</h1>
         </div>
 
         <form
@@ -64,7 +63,7 @@ export default function SystemAuditTrailPage() {
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search action, entity, role..."
+              placeholder="Search action or role..."
               className="pl-9 pr-3 py-1.5 rounded-lg border border-slate-200 text-xs"
             />
           </div>
@@ -83,7 +82,7 @@ export default function SystemAuditTrailPage() {
         ) : logs.length === 0 ? (
           <div className="py-12 text-center text-xs text-slate-500">
             <FileSearch className="w-8 h-8 mx-auto text-slate-300 mb-2" />
-            No audit log records found in PostgreSQL matching your filter.
+            No entries match.
           </div>
         ) : (
           <div className="divide-y divide-slate-100">
@@ -91,10 +90,10 @@ export default function SystemAuditTrailPage() {
               <div key={entry.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono font-bold text-slate-900">{entry.action}</span>
+                    <span className="font-mono font-bold text-slate-900">{readable(entry.action)}</span>
                     <span className="px-2 py-0.5 rounded bg-slate-100 font-mono text-[10px]">
-                      {entry.targetEntity}
-                      {entry.targetLabel ? ` · ${entry.targetLabel}` : entry.targetId ? `:${entry.targetId.slice(0, 10)}` : ''}
+                      {readable(entry.targetEntity)}
+                      {entry.targetLabel ? ` · ${entry.targetLabel}` : ''}
                     </span>
                     {entry.actorRole && (
                       <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-bold text-[10px]">
@@ -104,7 +103,7 @@ export default function SystemAuditTrailPage() {
                   </div>
                   <div className="text-[11px] text-slate-500">
                     {entry.actorUsername ? `@${entry.actorUsername} (${entry.actorName || 'User'})` : 'System'}
-                    {entry.ipAddress ? ` · IP ${entry.ipAddress}` : ''}
+                    {entry.ipAddress ? ` · IP ${ipText(entry.ipAddress)}` : ''}
                     {entry.summary || entry.reason ? ` · ${entry.summary || entry.reason}` : ''}
                   </div>
                 </div>

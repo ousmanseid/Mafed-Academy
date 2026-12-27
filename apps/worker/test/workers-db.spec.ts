@@ -83,23 +83,20 @@ describe('Stage 5 PostgreSQL-Backed Worker Integration', () => {
       'send-email-sms',
       expect.objectContaining({
         type: 'PAYMENT_RECEIPT',
-        recipientPhone: '+251911223344',
+        recipientUserId: 'usr-parent-1',
       }),
     );
   });
 
-  it('honestly marks unconfigured SMTP/SMS as Failed while persisting InApp Delivery when DB connected', async () => {
+  it('honestly marks unconfigured SMTP as Failed while persisting InApp Delivery when DB connected', async () => {
     delete process.env.SMTP_HOST;
     delete process.env.SMTP_USER;
     delete process.env.SMTP_PASS;
-    delete process.env.SMS_GATEWAY_URL;
-    delete process.env.SMS_API_KEY;
 
     const dispatcher = new NotificationDispatcherWorker(queueService, db);
     const result = await dispatcher.dispatch({
       recipientUserId: 'usr-teacher-1',
       recipientEmail: 'teacher@mafed.edu.et',
-      recipientPhone: '+251911223344',
       category: 'Announcement',
       title: 'Policy Notice',
       type: 'POLICY',
@@ -108,12 +105,10 @@ describe('Stage 5 PostgreSQL-Backed Worker Integration', () => {
 
     expect(result.inAppCreated).toBe(true);
     expect(result.emailSent).toBe(false);
-    expect(result.smsSent).toBe(false);
     expect(result.status).toBe('PARTIAL');
     expect(result.emailDetail).toBe('SMTP_NOT_CONFIGURED');
-    expect(result.smsDetail).toBe('SMS_GATEWAY_NOT_CONFIGURED');
     expect(db.notification.create).toHaveBeenCalledTimes(1);
-    expect(db.notificationDelivery.create).toHaveBeenCalledTimes(3);
+    expect(db.notificationDelivery.create).toHaveBeenCalledTimes(2);
   });
 
   it('sweeps expired Active appointments in DB to Ended and emits EV-10 outbox event (IC-11)', async () => {

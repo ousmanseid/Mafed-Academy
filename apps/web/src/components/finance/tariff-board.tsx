@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { readable } from '@/lib/display-text';
+import { confirmDialog } from '@/components/ui/confirm-dialog';
 import { CheckCircle, Plus, RefreshCw, Trash2, Lock, AlertCircle, Send, XCircle, History, Pencil, Ban, Copy, FileText } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -287,7 +289,16 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
 
   /** Removes a fee: from a draft directly, from the published tariff through a revision for the Director. */
   const removeFee = async (feeItemId: string, label: string, published: boolean) => {
-    if (published && !window.confirm(`Remove ${label} from the published tariff? A revision is sent to the School Director; issued invoices are not changed.`)) return;
+    if (
+      published &&
+      !(await confirmDialog({
+        title: `Remove ${label} from the published tariff?`,
+        message: 'A revision is sent to the School Director. Invoices already issued are not changed.',
+        confirmLabel: 'Remove fee',
+        tone: 'danger',
+      }))
+    )
+      return;
     await run(
       `del-${feeItemId}`,
       () => billingPost(published ? `fee-items/${feeItemId}/withdraw` : `fee-items/${feeItemId}/delete`, {}),
@@ -382,9 +393,6 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
         </div>
       </Card>
 
-      <p className="text-[11px] text-slate-500" data-testid="tariff-policy-note">
-        One fee per category and grade. Changes to a published tariff go to the School Director as a revision; issued invoices keep their amounts.
-      </p>
 
       {mode === 'finance' && <FeeIntegrityCard onResolved={load} />}
 
@@ -415,7 +423,7 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
         <Card className="p-5 border-slate-200 bg-white">
           <h2 className="text-sm font-bold text-slate-900 mb-1">New tariff (draft) for {year?.name}</h2>
           <p className="text-xs text-slate-500 mb-3" data-testid="tariff-scope-note">
-            A tariff holds all of the year&apos;s fees. Start from the published fees so none is dropped.
+            Start from the published fees so none is dropped.
           </p>
           <form onSubmit={propose} className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
             <label className="flex flex-col gap-1">
@@ -569,8 +577,14 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
                   size="sm"
                   className="text-xs text-rose-700 border-rose-200"
                   disabled={busy === `delete-${t.id}`}
-                  onClick={() => {
-                    if (window.confirm(`Delete ${t.name} (v${t.versionNo}) permanently? No invoice was issued from it. This cannot be undone.`)) {
+                  onClick={async () => {
+                    const go = await confirmDialog({
+                      title: `Delete ${t.name} (version ${t.versionNo})?`,
+                      message: 'No invoice was issued from it. This cannot be undone.',
+                      confirmLabel: 'Delete permanently',
+                      tone: 'danger',
+                    });
+                    if (go) {
                       void run(`delete-${t.id}`, () => billingPost(`tariffs/${t.id}/delete`, {}), `${t.name} (v${t.versionNo}) deleted.`);
                     }
                   }}
@@ -895,7 +909,7 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
                     ) : (
                       <tr key={i.id}>
                         <td className="py-2 px-3 font-semibold text-slate-800">
-                          {i.category}
+                          {readable(i.category)}
                           {i.description ? `: ${i.description}` : ''}
                           {i.admissionOnly && (
                             <span className="ml-2 text-[10px] font-normal text-slate-400">new applicants only</span>
@@ -973,7 +987,7 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
                         <td className="py-1.5 pr-3 text-right tabular-nums">{ETB(r.originalAmountEtb)}</td>
                         <td className="py-1.5 pr-3 text-right tabular-nums">{ETB(r.amountPaidEtb)}</td>
                         <td className="py-1.5 pr-3 text-right tabular-nums">{ETB(r.outstandingEtb)}</td>
-                        <td className="py-1.5">{r.status}</td>
+                        <td className="py-1.5">{readable(r.status)}</td>
                       </tr>
                     ))}
                     {tariffInvoices.total > tariffInvoices.rows.length && (

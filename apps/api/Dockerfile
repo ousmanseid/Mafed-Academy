@@ -39,6 +39,9 @@ ENV PORT=4000
 # Install dumb-init for proper signal forwarding
 RUN apk add --no-cache dumb-init
 
+# Mount points for uploaded files and encrypted snapshots; a new volume takes over this ownership
+RUN mkdir -p /app/storage /app/backups && chown node:node /app/storage /app/backups
+
 # Use unprivileged node user
 USER node
 

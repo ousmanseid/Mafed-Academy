@@ -1,7 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { YearResultsService } from '../../src/examinations/year-results.service.js';
 import { ConsolidatedResultsService } from '../../src/examinations/consolidated-results.service.js';
-import { PreliminaryResultsService } from '../../src/examinations/preliminary-results.service.js';
 import { AcademicRecordsService } from '../../src/portals/academic-records.service.js';
 import { StudentAcademicResultsService } from '../../src/portals/student-academic-results.service.js';
 import { planCurriculumCourses } from '../../src/academics/course-enrollment.js';
@@ -104,7 +103,7 @@ function buildPrismaForYearResults(state: FixtureState) {
             is_current: true,
             status: 'Active',
           },
-        ].filter((e) => !values[0] || e.id === (values[0] === STU_TX ? ENR_TX : ENR_1));
+        ].filter((e) => !values[0] || e.id === ((values[0] as any)?.values?.[0] === STU_TX ? ENR_TX : ENR_1));
       }
       if (sql.includes('FROM student_enrollment se JOIN student st')) return cohort;
       if (sql.includes('FROM course_registration r')) return state.regs;
@@ -278,7 +277,8 @@ describe('Unified Student Results Workflow & Transfer Integration', () => {
       { submission_id: 'sub-b-e1', enrollment_id: ENR_2, subject_id: SUB_ENG, examination_id: EX_S1, term_name: 'Semester 1', sequence_no: 1, score: '90', status: 'SubjectApproved', component_breakdown_json: {} },
     );
 
-    const service2 = new YearResultsService(prisma); // fresh instance simulates epoch invalidation
+    // Services on one database client share a cache, so a fresh client stands in for the epoch invalidation.
+    const service2 = new YearResultsService(buildPrismaForYearResults(state));
     const rawPhase2 = await service2.build(AY_ID, GRADE_ID, true);
     const secAPhase2 = service2.slice(rawPhase2, { sectionId: SEC_A });
     expect(secAPhase2.semesters!.semester1.readyToForward).toBe(true);
@@ -307,14 +307,14 @@ describe('Unified Student Results Workflow & Transfer Integration', () => {
       { enrollment_id: ENR_TX, subject_id: SUB_ENG, examination_id: EX_S2, term_name: 'Semester 2', sequence_no: 2, score: '88', component_snapshot_json: {}, published_at: new Date() },
     ];
 
-    const service3 = new YearResultsService(prisma);
+    const service3 = new YearResultsService(buildPrismaForYearResults(state));
     const stu1Pub = await service3.forStudent(STU_1, AY_ID);
     const mathRow = stu1Pub.table!.student!.subjects.find((s) => s.subjectId === SUB_MATH)!;
     expect(mathRow.s1.value).toBe(88);
     expect(mathRow.s2.value).toBe(90);
     expect(mathRow.average).toBe(89);
     expect(stu1Pub.table!.student!.yearly.average).toBe(84.5); // ((88+90)/2 + (76+84)/2)/2
-    expect(stu1Pub.table!.student!.yearly.gradeRank).toBe(2);
+    expect(stu1Pub.table!.student!.yearly.gradeRank).toBe(3); // STU_2 93, the transferred student 85, then 84.5
 
     // Transfer student sees BOTH Previous School S1 (45/50 Math) and MAFED S2 (82 Math) in ONE unified student record!
     const txPub = await service3.forStudent(STU_TX, AY_ID);
@@ -322,10 +322,13 @@ describe('Unified Student Results Workflow & Transfer Integration', () => {
     expect(txMath.s1.origin).toBe('previous_school');
     expect(txMath.s1.source).toMatchObject({ score: 45, maxMarks: 50, readOnly: true });
     expect(txMath.s2).toMatchObject({ value: 82, origin: 'mafed', state: 'published' });
-    // Transfer student excluded from MAFED yearly rank because S1 came from previous school, while eligible in S2
+    // The annual average uses both semesters: 45/50 = 90 % at the previous school and 82 here.
+    expect(txMath.average).toBe(86);
+    expect(txPub.table!.student!.yearly.average).toBe(85); // (86 + 84) / 2, both semesters
+    expect(txPub.table!.student!.yearly.averageBasis).toBe('with_previous_school');
     expect(txPub.table!.student!.semester1.gradeRank).toBeNull();
     expect(txPub.table!.student!.semester2.sectionRank).toBe(2); // behind STU_1 (87 avg) vs TX (85 avg) in Sec A
-    expect(txPub.table!.student!.yearly.gradeRank).toBeNull();
+    expect(txPub.table!.student!.yearly.gradeRank).toBe(2); // behind STU_2 (93), ahead of STU_1 (84.5)
   });
 
   it('registers only Semester 2 courses when a Transfer student admits in Semester 2 and preserves custom previous-school scales in AcademicRecordsService', async () => {
@@ -537,56 +540,5 @@ describe('Unified Student Results Workflow & Transfer Integration', () => {
     const txRow = matrix.students.find((r) => r.studentEnrollmentId === ENR_TX)!;
     expect(txRow.coursesRegistered).toBe(0);
     expect(txRow.status).toBe('NoCourses');
-  });
-
-  it('suppresses S1 preliminary MAFED slots for S2-admitted transfer students in PreliminaryResultsService', async () => {
-    const prelimPrisma: any = {
-      student: { findFirst: vi.fn().mockResolvedValue({ id: STU_TX, studentCode: 'MAF-003' }) },
-      studentEnrollment: {
-        findFirst: vi.fn().mockResolvedValue({
-          id: ENR_TX,
-          studentId: STU_TX,
-          academicYearId: AY_ID,
-          gradeId: GRADE_ID,
-          sectionId: SEC_A,
-          admissionSemester: 2,
-        }),
-      },
-      examination: {
-        findMany: vi.fn().mockResolvedValue([
-          { id: EX_S1, name: 'S1 Final', status: 'Active', termId: 't1', examWindowStart: new Date() },
-          { id: EX_S2, name: 'S2 Final', status: 'Active', termId: 't2', examWindowStart: new Date() },
-        ]),
-      },
-      studentCourseRegistration: {
-        findMany: vi.fn().mockResolvedValue([
-          { subjectId: SUB_MATH, semester: 'Semester 1' },
-          { subjectId: SUB_MATH, semester: 'Semester 2' },
-        ]),
-      },
-      academicYear: { findUnique: vi.fn().mockResolvedValue({ name: '2026/2027', code: '2026-2027' }) },
-      grade: { findUnique: vi.fn().mockResolvedValue({ name: 'Grade 9' }) },
-      studentAcademicRecord: { findMany: vi.fn().mockResolvedValue([]) },
-      term: {
-        findMany: vi.fn().mockResolvedValue([
-          { id: 't1', name: 'Semester 1', sequenceNo: 1 },
-          { id: 't2', name: 'Semester 2', sequenceNo: 2 },
-        ]),
-      },
-      assessmentComponent: {
-        findMany: vi.fn().mockResolvedValue([
-          { id: 'c1', examinationId: EX_S1, subjectId: SUB_MATH, name: 'Test', maxScore: 20, weightPercent: 20 },
-          { id: 'c2', examinationId: EX_S2, subjectId: SUB_MATH, name: 'Test', maxScore: 20, weightPercent: 20 },
-        ]),
-      },
-      subject: { findMany: vi.fn().mockResolvedValue([{ id: SUB_MATH, name: 'Mathematics', code: 'MATH9' }]) },
-      markSubmission: { findMany: vi.fn().mockResolvedValue([{ examinationId: EX_S2, subjectId: SUB_MATH, status: 'Draft', createdAt: new Date() }]) },
-      publishedResult: { findMany: vi.fn().mockResolvedValue([]) },
-      resultComplaint: { findMany: vi.fn().mockResolvedValue([]) },
-      studentMark: { findMany: vi.fn().mockResolvedValue([{ assessmentComponentId: 'c2', rawScore: 17, updatedAt: new Date() }]) },
-    };
-    const prelimSvc = new PreliminaryResultsService(prelimPrisma, {} as any, {} as any);
-    const out = await prelimSvc.getPreliminaryResults({ userId: 'u-tx', actorCode: ActorCode.ACT_11, personId: 'p-tx' } as any);
-    expect(out.examinations.map((e) => e.semester)).toEqual(['Semester 2']);
   });
 });

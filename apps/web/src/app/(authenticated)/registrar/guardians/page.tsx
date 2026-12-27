@@ -1,10 +1,11 @@
 'use client';
 
+import { readable } from '@/lib/display-text';
+import { promptDialog } from '@/components/ui/confirm-dialog';
 import React, { useState, useEffect, useCallback } from 'react';
 import { toast } from '@/lib/toast';
 import Link from 'next/link';
 import {
-  UserCheck,
   ShieldCheck,
   FileText,
   CheckCircle,
@@ -24,8 +25,7 @@ import {
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
-import { ActorCode, isValidEthiopianPhone, ETHIOPIAN_PHONE_FORMAT_MESSAGE } from '@mafed/shared';
+import { isValidEthiopianPhone, ETHIOPIAN_PHONE_FORMAT_MESSAGE } from '@mafed/shared';
 import { PhoneInput } from '@/components/ui/phone-input';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
@@ -77,7 +77,7 @@ export default function RegistrarGuardiansPage() {
     () => getCachedSnapshot<any>(GUARDIANS_SNAPSHOT_URL)?.guardians || [],
   );
   const [students, setStudents] = useState<RegistrarStudentRow[]>(
-    () => getCachedSnapshot<any>('/api/v1/registrar/students')?.students || [],
+    () => getCachedSnapshot<any>('/api/v1/registrar/students?view=roster&page=1&pageSize=300')?.students || [],
   );
 
   const [isLoading, setIsLoading] = useState(
@@ -151,7 +151,7 @@ export default function RegistrarGuardiansPage() {
   const needsStudents = activeTab === 'LINK_BUILDER' || createGuardianOpen;
   useEffect(() => {
     if (!needsStudents || students.length > 0) return;
-    cachedJsonFetch<any>('/api/v1/registrar/students', { ttlMs: 30_000 })
+    cachedJsonFetch<any>('/api/v1/registrar/students?view=roster&page=1&pageSize=300', { ttlMs: 30_000 })
       .then((sOut) => {
         if (sOut.ok && sOut.data?.success) {
           setStudents(sOut.data.students || []);
@@ -206,10 +206,10 @@ export default function RegistrarGuardiansPage() {
       }
       toast.success(
         decision === 'Verified'
-          ? 'Guardian relationship verified in PostgreSQL. IC-04 Portal access unlocked according to permissions.'
+          ? 'The guardian is verified and can now see what you allowed.'
           : decision === 'MoreDocumentsRequested'
           ? 'Requested additional supporting legal documents from guardian.'
-          : 'Guardian relationship request rejected with recorded audit reason.',
+          : 'Guardian request rejected.',
       );
       setSelectedLink(null);
       invalidateClientCache('/api/v1/registrar/');
@@ -260,7 +260,7 @@ export default function RegistrarGuardiansPage() {
         if (json.emailSent) toast.success(`Guardian ${gName} created`, { description: `Account activation email sent to ${gEmail}.` });
         else
           toast.warning(`Guardian ${gName} created, but the activation email was not delivered`, {
-            description: `${json.emailStatus}: ${json.emailError || 'check SMTP configuration'}. Use “Resend activation” once mail works.`,
+            description: `${json.emailError || 'Check the email settings.'} Use “Resend activation” once email works.`,
           });
       }
       setCreateGuardianOpen(false);
@@ -285,7 +285,7 @@ export default function RegistrarGuardiansPage() {
         return;
       }
       if (json.emailSent) toast.success('Guardian invitation sent', { description: `Activation email sent to ${json.toEmail} (username: ${json.username}).` });
-      else toast.warning(`Activation email not delivered to ${json.toEmail}`, { description: `${json.emailStatus}: ${json.emailError || 'SMTP failure'}` });
+      else toast.warning(`Activation email not delivered to ${json.toEmail}`, { description: json.emailError || 'Check the email settings.' });
       invalidateClientCache('/api/v1/registrar/');
       await loadData(true, true);
     } finally {
@@ -353,7 +353,7 @@ export default function RegistrarGuardiansPage() {
         return;
       }
       toast.success(
-        `Linked guardian (${json.guardian?.fullName || ''}) to student cleanly. Status: ${json.link?.verificationStatus || 'Pending'}.`,
+        `Linked guardian (${json.guardian?.fullName || ''}) to student. Status: ${json.link?.verificationStatus || 'Pending'}.`,
       );
       setLinkDocFileId('');
       setLinkDocFileName('');
@@ -389,10 +389,15 @@ export default function RegistrarGuardiansPage() {
   };
 
   const handleDeactivateLink = async (link: GuardianLinkRow) => {
-    const reason = window.prompt(
-      `Enter reason for deactivating/unlinking ${link.guardianName} from ${link.studentName}:`,
-      'Guardianship link deactivated by Registrar',
-    );
+    const reason = await promptDialog({
+      title: `Unlink ${link.guardianName}?`,
+      message: `${link.guardianName} will no longer see the information of ${link.studentName}.`,
+      label: 'Reason',
+      required: true,
+      minLength: 5,
+      confirmLabel: 'Unlink guardian',
+      tone: 'danger',
+    });
     if (!reason || reason.trim().length < 5) return;
     setBusyKey(`deactivate-${link.id}`);
     try {
@@ -408,7 +413,7 @@ export default function RegistrarGuardiansPage() {
       const json = await res.json().catch(() => null);
       if (res.ok && json?.success) {
         invalidateClientCache('/api/v1/registrar/guardians');
-        toast.success(`Guardian link revoked cleanly (${link.guardianName} ↔ ${link.studentCode}).`);
+        toast.success(`Guardian link removed (${link.guardianName} ↔ ${link.studentCode}).`);
         await loadData(true);
       } else {
         toast.error(`${extractApiError(json, 'Failed to deactivate link.')}`);
@@ -463,16 +468,9 @@ export default function RegistrarGuardiansPage() {
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
-            <UserCheck className="w-4 h-4" />
-            <span>Guardian Registry, Linking &amp; Verification · IC-03, IC-04</span>
-          </div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Guardian &amp; Ward Linking Verification
+            Guardians
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Create guardian accounts, dispatch activation emails, link multiple students/guardians, and inspect legal verification documents
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -485,10 +483,6 @@ export default function RegistrarGuardiansPage() {
         </div>
       </div>
 
-      <PrivilegeBanner
-        actorCode={ActorCode.ACT_04}
-        customNotice="Registrar Authority: Independent Guardian provisioning, activation emails, multi-student linking, primary contact designation, and IC-04 custody clearance."
-      />
 
       {/* Live Stats Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -570,12 +564,12 @@ export default function RegistrarGuardiansPage() {
           <Card className="p-6 bg-white border-stitch-border shadow-xs space-y-4">
             <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 pb-3 border-b border-slate-100">
               <Clock className="w-4 h-4 text-amber-600" />
-              <span>Pending Legal Custody Inquiries ({pendingLinks.length})</span>
+              <span>Pending verifications ({pendingLinks.length})</span>
             </h3>
 
             {pendingLinks.length === 0 ? (
               <div className="py-8 text-center text-slate-400 text-xs">
-                No pending guardian verification requests in PostgreSQL.
+                No guardian requests are waiting for verification.
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -592,11 +586,11 @@ export default function RegistrarGuardiansPage() {
                         </div>
                         <div className="text-[11px] text-slate-500 mt-0.5">
                           National ID: <span className="font-mono">{req.guardianNationalId || 'Not supplied'}</span> ·{' '}
-                          <strong>{req.relationshipType}</strong>
+                          <strong>{readable(req.relationshipType)}</strong>
                         </div>
                       </div>
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300 shrink-0">
-                        {req.verificationStatus}
+                        {readable(req.verificationStatus)}
                       </span>
                     </div>
 
@@ -606,7 +600,7 @@ export default function RegistrarGuardiansPage() {
                         <strong className="text-slate-800">{req.studentName}</strong>
                       </div>
                       <div className="flex justify-between font-mono">
-                        <span className="text-slate-500">Permanent ID:</span>
+                        <span className="text-slate-500">Student ID:</span>
                         <strong className="text-[#0B1843]">{req.studentCode}</strong>
                       </div>
                       <div className="flex justify-between">
@@ -647,43 +641,43 @@ export default function RegistrarGuardiansPage() {
           <Card className="p-6 bg-white border-stitch-border shadow-xs space-y-4 text-xs">
             <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 pb-3 border-b border-slate-100">
               <ShieldCheck className="w-4 h-4 text-emerald-600" />
-              <span>Audited Custodianship Verification History ({historyLinks.length < (totals.historyLinks ?? 0) ? `${historyLinks.length} of ${totals.historyLinks}` : historyLinks.length})</span>
+              <span>Verification history ({historyLinks.length < (totals.historyLinks ?? 0) ? `${historyLinks.length} of ${totals.historyLinks}` : historyLinks.length})</span>
             </h3>
 
             <div className="overflow-x-auto">
-              <table className="w-full text-left">
+              <table className="register-table">
                 <thead>
                   <tr className="border-b border-slate-100 bg-slate-50 text-slate-500 font-semibold uppercase tracking-wider text-[10px]">
-                    <th className="py-2.5 px-3">Guardian</th>
-                    <th className="py-2.5 px-3">Student &amp; ID</th>
-                    <th className="py-2.5 px-3">Relationship</th>
-                    <th className="py-2.5 px-3">Status</th>
-                    <th className="py-2.5 px-3">Officer / Date</th>
-                    <th className="py-2.5 px-3">Document &amp; Remarks</th>
+                    <th>Guardian</th>
+                    <th>Student &amp; ID</th>
+                    <th>Relationship</th>
+                    <th>Status</th>
+                    <th>Officer / Date</th>
+                    <th>Document &amp; Remarks</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody>
                   {historyLinks.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="py-6 text-center text-slate-400">
+                      <td colSpan={6} className="mid text-slate-400">
                         No verification decisions logged yet.
                       </td>
                     </tr>
                   ) : (
                     historyLinks.map((h) => (
                       <tr key={h.id} className="hover:bg-slate-50/60">
-                        <td className="py-3 px-3">
+                        <td>
                           <div className="font-semibold text-slate-900">{h.guardianName}</div>
                           <div className="text-[10px] text-slate-500">{h.guardianEmail}</div>
                         </td>
-                        <td className="py-3 px-3">
+                        <td>
                           <div className="font-semibold text-slate-800">{h.studentName}</div>
                           <div className="font-mono font-bold text-[#0B1843]">{h.studentCode}</div>
                         </td>
-                        <td className="py-3 px-3">
-                          {h.relationshipType} {h.isPrimary ? '· Primary' : ''}
+                        <td>
+                          {readable(h.relationshipType)} {h.isPrimary ? '· Primary' : ''}
                         </td>
-                        <td className="py-3 px-3">
+                        <td>
                           <span
                             className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
                               h.verificationStatus === 'Verified'
@@ -693,16 +687,16 @@ export default function RegistrarGuardiansPage() {
                                 : 'bg-rose-50 text-rose-700 border-rose-200'
                             }`}
                           >
-                            {h.verificationStatus}
+                            {readable(h.verificationStatus)}
                           </span>
                         </td>
-                        <td className="py-3 px-3 text-slate-600">
+                        <td className="text-slate-600">
                           <div>{h.verifiedByName || 'Registrar'}</div>
                           <div className="text-[10px] text-slate-400">
                             {h.verifiedAt ? new Date(h.verifiedAt).toLocaleString() : '—'}
                           </div>
                         </td>
-                        <td className="py-3 px-3">
+                        <td>
                           {h.legalDocument && (
                             <button
                               type="button"
@@ -731,8 +725,7 @@ export default function RegistrarGuardiansPage() {
         <Card className="p-6 bg-white border-stitch-border shadow-xs space-y-4 text-xs">
           <div className="flex items-center justify-between pb-3 border-b border-slate-100">
             <div>
-              <h3 className="text-sm font-bold text-slate-900">Guardian Account Registry</h3>
-              <p className="text-slate-500">Independent guardian accounts synced with PostgreSQL &amp; Nodemailer SMTP</p>
+              <h3 className="text-sm font-bold text-slate-900">Guardian accounts</h3>
             </div>
             <Button size="sm" onClick={openNewGuardianModal} className="bg-[#0B1843] text-white font-bold">
               <PlusCircle className="w-3.5 h-3.5 mr-1" /> Add Guardian
@@ -740,35 +733,35 @@ export default function RegistrarGuardiansPage() {
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full text-left">
+            <table className="register-table">
               <thead>
                 <tr className="border-b border-slate-100 bg-slate-50 text-slate-500 font-semibold uppercase tracking-wider text-[10px]">
-                  <th className="py-2.5 px-3">Guardian &amp; Username</th>
-                  <th className="py-2.5 px-3">Contact &amp; National ID</th>
-                  <th className="py-2.5 px-3">Account &amp; Email Status</th>
-                  <th className="py-2.5 px-3">Linked Students</th>
-                  <th className="py-2.5 px-3 text-right">Actions</th>
+                  <th>Guardian &amp; Username</th>
+                  <th>Contact &amp; National ID</th>
+                  <th>Account &amp; Email Status</th>
+                  <th>Linked Students</th>
+                  <th className="num">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody>
                 {guardians.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="py-8 text-center text-slate-400">
+                    <td colSpan={5} className="mid text-slate-400">
                       No guardians registered yet.
                     </td>
                   </tr>
                 ) : (
                   guardians.map((g) => (
                     <tr key={g.id} className="hover:bg-slate-50/70">
-                      <td className="py-3 px-3">
+                      <td>
                         <div className="font-bold text-slate-900">{g.fullName}</div>
                         <div className="font-mono text-[11px] text-slate-500">@{g.username}</div>
                       </td>
-                      <td className="py-3 px-3">
+                      <td>
                         <div className="font-medium text-slate-800">{g.email}</div>
                         <div className="text-slate-500">{g.phone} {g.nationalId ? `· ID: ${g.nationalId}` : ''}</div>
                       </td>
-                      <td className="py-3 px-3">
+                      <td>
                         <span
                           className={`px-2 py-0.5 rounded text-[10px] font-bold inline-block ${
                             g.accountStatus === 'Active'
@@ -776,18 +769,18 @@ export default function RegistrarGuardiansPage() {
                               : 'bg-amber-100 text-amber-800'
                           }`}
                         >
-                          {g.accountStatus}
+                          {readable(g.accountStatus)}
                         </span>
                         <div className="text-[10px] text-slate-500 mt-0.5">
                           Email:{' '}
                           {g.lastEmailDispatch
                             ? g.lastEmailDispatch.emailSent
                               ? 'Delivered'
-                              : `Failed (${g.lastEmailDispatch.emailStatus})`
+                              : 'Failed'
                             : 'Pending Dispatch'}
                         </div>
                       </td>
-                      <td className="py-3 px-3">
+                      <td>
                         {g.links.length === 0 ? (
                           <span className="text-slate-400 italic">No students linked</span>
                         ) : (
@@ -797,14 +790,14 @@ export default function RegistrarGuardiansPage() {
                                 <span className="font-mono font-bold text-[#0B1843]">{l.studentCode}</span>
                                 <span className="text-slate-700">{l.studentName}</span>
                                 <span className="px-1.5 py-0.2 rounded bg-slate-100 text-[10px]">
-                                  {l.verificationStatus}
+                                  {readable(l.verificationStatus)}
                                 </span>
                               </div>
                             ))}
                           </div>
                         )}
                       </td>
-                      <td className="py-3 px-3 text-right">
+                      <td className="num">
                         <div className="flex flex-wrap items-center justify-end gap-1.5">
                           <Button
                             size="sm"
@@ -1009,7 +1002,7 @@ export default function RegistrarGuardiansPage() {
                       )}
                     </div>
                     <div className="text-[11px] text-slate-500">
-                      {l.relationshipType} · {l.grade} · Status: <strong>{l.verificationStatus}</strong>
+                      {readable(l.relationshipType)} · {l.grade} · Status: <strong>{readable(l.verificationStatus)}</strong>
                     </div>
                   </div>
 
@@ -1079,8 +1072,8 @@ export default function RegistrarGuardiansPage() {
               <div className="space-y-1">
                 <div><strong>Student:</strong> {selectedLink.studentName}</div>
                 <div><strong>Student ID:</strong> <span className="font-mono font-bold text-[#0B1843]">{selectedLink.studentCode}</span></div>
-                <div><strong>Relationship:</strong> {selectedLink.relationshipType}</div>
-                <div><strong>Current Status:</strong> {selectedLink.verificationStatus}</div>
+                <div><strong>Relationship:</strong> {readable(selectedLink.relationshipType)}</div>
+                <div><strong>Current Status:</strong> {readable(selectedLink.verificationStatus)}</div>
               </div>
             </div>
 
@@ -1090,13 +1083,13 @@ export default function RegistrarGuardiansPage() {
                   Attached Document: <strong className="font-mono">{selectedLink.legalDocument.fileName}</strong>
                 </span>
                 <Button size="sm" onClick={() => setPreviewDoc(selectedLink.legalDocument!)} className="bg-[#0B1843] text-white">
-                  <Eye className="w-3.5 h-3.5 mr-1" /> Open Full Quality Viewer
+                  <Eye className="w-3.5 h-3.5 mr-1" /> Open document
                 </Button>
               </div>
             )}
 
             <div className="p-3 bg-blue-50 border border-blue-200 rounded-xl space-y-2">
-              <strong className="text-blue-950 block">IC-04 Access Permissions Granted on Approval:</strong>
+              <strong className="text-blue-950 block">What the guardian may see after approval:</strong>
               <div className="flex flex-wrap gap-4">
                 <label className="flex items-center gap-1.5 cursor-pointer">
                   <input type="checkbox" checked={grantAcademic} onChange={(e) => setGrantAcademic(e.target.checked)} />
@@ -1104,7 +1097,7 @@ export default function RegistrarGuardiansPage() {
                 </label>
                 <label className="flex items-center gap-1.5 cursor-pointer">
                   <input type="checkbox" checked={grantFinancial} onChange={(e) => setGrantFinancial(e.target.checked)} />
-                  <span>Financial Ledgers &amp; Invoices</span>
+                  <span>Fees and invoices</span>
                 </label>
                 <label className="flex items-center gap-1.5 cursor-pointer">
                   <input type="checkbox" checked={grantNotifications} onChange={(e) => setGrantNotifications(e.target.checked)} />
@@ -1153,7 +1146,7 @@ export default function RegistrarGuardiansPage() {
                   onClick={() => void handleDecision(selectedLink.id, 'Verified')}
                   className="bg-[#0B1843] text-white font-bold"
                 >
-                  <CheckCircle className="w-3.5 h-3.5 mr-1" /> Approve &amp; Unlock Access
+                  <CheckCircle className="w-3.5 h-3.5 mr-1" /> Approve
                 </Button>
               </div>
             </div>
@@ -1170,7 +1163,7 @@ export default function RegistrarGuardiansPage() {
           >
             <div className="flex items-center justify-between border-b pb-3">
               <h3 className="text-base font-bold text-slate-900 font-serif">
-                {editingGuardian ? `Edit Guardian: ${editingGuardian.fullName}` : 'Create Independent Guardian Account'}
+                {editingGuardian ? `Edit Guardian: ${editingGuardian.fullName}` : 'Create guardian'}
               </h3>
               <button type="button" onClick={() => setCreateGuardianOpen(false)} className="font-bold text-slate-400">
                 ✕
@@ -1206,9 +1199,9 @@ export default function RegistrarGuardiansPage() {
               <div>
                 <label className="font-bold block mb-1">Preferred Channel</label>
                 <select value={gChannel} onChange={(e) => setGChannel(e.target.value as any)} className="w-full p-2 rounded-lg border bg-white">
-                  <option value="EMAIL">EMAIL</option>
+                  <option value="EMAIL">Email</option>
                   <option value="SMS">SMS</option>
-                  <option value="PORTAL">PORTAL</option>
+                  <option value="PORTAL">Portal</option>
                 </select>
               </div>
             </div>

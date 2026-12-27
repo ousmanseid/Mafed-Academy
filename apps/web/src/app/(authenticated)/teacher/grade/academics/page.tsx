@@ -1,10 +1,10 @@
 'use client';
 
+import { readable } from '@/lib/display-text';
 import React, { useCallback, useState } from 'react';
 import Link from 'next/link';
 import { useGradeHeadStore } from '@/lib/use-gradehead-store';
-import { ConsolidatedResultsView } from '@/components/academics/consolidated-results-view';
-import { ClassYearResults } from '@/components/academics/year-results-table';
+import { ResultRegister } from '@/components/academics/result-register';
 import {
   GraduationCap,
   CheckCircle2,
@@ -37,7 +37,7 @@ const readyLines = (st: LineState | undefined): SubmissionLine[] => (st?.status 
 
 export default function TeacherGradeAcademicsPage() {
   const { academics, loading, error, reviewGradeSubmission } = useGradeHeadStore();
-  const [activeTab, setActiveTab] = useState<'year' | 'consolidated' | 'submissions'>('year');
+  const [activeTab, setActiveTab] = useState<'year' | 'submissions'>('year');
   const [returningId, setReturningId] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   // Student lines are loaded when a submission is expanded, not with the page (they made it 0.5 MB).
@@ -94,14 +94,11 @@ export default function TeacherGradeAcademicsPage() {
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="border-b border-slate-200 pb-5">
         <Link href="/teacher/grade" className="text-xs font-bold text-[#0B1843] hover:underline inline-flex items-center gap-1 mb-2">
-          <ArrowLeft className="w-3.5 h-3.5" /> Grade Cohort Overview
+          <ArrowLeft className="w-3.5 h-3.5" /> Grade Overview
         </Link>
         <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900">
           Grade Results Review
         </h1>
-        <p className="text-xs sm:text-sm text-slate-600 mt-1">
-          Choose a year, semester and section to see every student's marks in every course, find missing or unapproved courses, check totals and the semester ranking, then approve and forward the section to the Registrar. Individual course sheets can still be returned below.
-        </p>
       </div>
 
       {error && (
@@ -113,14 +110,13 @@ export default function TeacherGradeAcademicsPage() {
 
       <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
         {[
-          { key: 'year', label: 'Unified Class Results' },
-          { key: 'consolidated', label: 'Exam Assessment Breakdown (T / A / F)' },
-          { key: 'submissions', label: `Audit Sheets (${academics.submissions?.length ?? 0})` },
+          { key: 'year', label: 'Results: review and approve' },
+          { key: 'submissions', label: `Submitted mark sheets (${academics.submissions?.length ?? 0})` },
         ].map((tab) => (
           <button
             key={tab.key}
             type="button"
-            onClick={() => setActiveTab(tab.key as 'consolidated' | 'year' | 'submissions')}
+            onClick={() => setActiveTab(tab.key as 'year' | 'submissions')}
             className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${activeTab === tab.key
               ? 'bg-[#0B1843] text-white'
               : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
@@ -131,10 +127,7 @@ export default function TeacherGradeAcademicsPage() {
         ))}
       </div>
 
-      {/* Lazy-mounted tabs avoid firing Year Results and Consolidated View requests simultaneously on page load. */}
-      {activeTab === 'year' && <ClassYearResults mode="gradehead" />}
-
-      {activeTab === 'consolidated' && <ConsolidatedResultsView mode="gradehead" />}
+      {activeTab === 'year' && <ResultRegister mode="gradehead" />}
 
       {/* Teacher Assignment Coverage & Exam Packages */}
       {activeTab === 'submissions' && (
@@ -209,10 +202,10 @@ export default function TeacherGradeAcademicsPage() {
           {activeTab === 'year' && (
             <div className="flex items-center justify-between pt-2">
               <h2 className="text-sm font-bold text-slate-900">
-                Pending Tier 2 Sheet Audits ({academics.submissions.filter((s) => s.status === 'SubjectApproved').length})
+                Mark sheets waiting for your approval ({academics.submissions.filter((s) => s.status === 'SubjectApproved').length})
               </h2>
               <span className="text-[11px] text-slate-500">
-                Marks approved by Department Heads auto-populate the unified table above.
+                Marks approved by the Department Head already appear in the results above.
               </span>
             </div>
           )}
@@ -220,17 +213,17 @@ export default function TeacherGradeAcademicsPage() {
           {returningId && (
             <Card className="p-6 bg-amber-50 border-amber-200 shadow-sm">
               <form onSubmit={handleReturnSubmit} className="space-y-3">
-                <h3 className="text-sm font-bold text-slate-900">Return Batch to Department Head with Mandatory Rationale</h3>
+                <h3 className="text-sm font-bold text-slate-900">Return to the Department Head</h3>
                 <Input
                   value={comments}
                   onChange={(e) => setComments(e.target.value)}
-                  placeholder="Explain cohort anomaly or grading feedback..."
+                  placeholder="Reason"
                   className="bg-white"
                   required
                 />
                 <div className="flex gap-2">
                   <Button type="submit" disabled={submitting} className="bg-red-700 text-white text-xs font-bold cursor-pointer">
-                    Confirm Return
+                    Return marks
                   </Button>
                   <Button type="button" variant="outline" onClick={() => setReturningId(null)} className="text-xs font-bold">
                     Cancel
@@ -247,7 +240,7 @@ export default function TeacherGradeAcademicsPage() {
             </Card>
           ) : academics.submissions.length === 0 ? (
             <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500">
-              No examination mark batches found for this grade yet.
+              No marks have been submitted for this grade yet.
             </Card>
           ) : (
             <div className="space-y-4">
@@ -265,7 +258,7 @@ export default function TeacherGradeAcademicsPage() {
                             {sub.subjectName} · {sub.sectionName}
                           </span>
                           <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
-                            {sub.status} (v{sub.versionNo ?? 1})
+                            {readable(sub.status)}
                           </span>
                         </div>
                         <h3 className="text-base font-bold text-slate-900 mt-2 flex items-center gap-2">
@@ -286,14 +279,14 @@ export default function TeacherGradeAcademicsPage() {
                           className="text-xs font-bold cursor-pointer"
                         >
                           {isExpanded ? <ChevronUp className="w-4 h-4 mr-1" /> : <ChevronDown className="w-4 h-4 mr-1" />}
-                          Inspect Marks
+                          View marks
                         </Button>
 
                         {sub.status === 'SubjectApproved' && (
                           sub.isSelfSubmission ? (
                             <div className="text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 px-3 py-2 rounded-xl flex items-center gap-2">
                               <ShieldAlert className="w-4 h-4" />
-                              <span>IC-05: Cannot self-approve own marks</span>
+                              <span>You cannot approve marks you entered yourself</span>
                             </div>
                           ) : (
                             <>
@@ -303,7 +296,7 @@ export default function TeacherGradeAcademicsPage() {
                                 onClick={() => handleApprove(sub.id)}
                                 className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
                               >
-                                <CheckCircle2 className="w-4 h-4 mr-1" /> Approve Tier 2
+                                <CheckCircle2 className="w-4 h-4 mr-1" /> Approve
                               </Button>
                               <Button
                                 size="sm"
@@ -340,29 +333,28 @@ export default function TeacherGradeAcademicsPage() {
                         )}
                         {readyLines(linesById[sub.id]).length > 0 && (
                           <div className="overflow-x-auto">
-                            <table className="w-full text-left border border-slate-200 rounded-lg">
-                              <thead className="bg-slate-50 text-[10px] font-bold uppercase text-slate-500">
+                            <table className="register-table">
+                              <thead>
                                 <tr>
-                                  <th className="py-2 px-3">Student ID</th>
-                                  <th className="py-2 px-3">Student Name</th>
-                                  <th className="py-2 px-3">Components (Test / Assignment / Final)</th>
-                                  <th className="py-2 px-3 text-right">Weighted Score</th>
+                                  <th>Student ID</th>
+                                  <th>Student</th>
+                                  <th className="num">Test</th>
+                                  <th className="num">Assignment</th>
+                                  <th className="num">Final</th>
+                                  <th className="num">Total</th>
                                 </tr>
                               </thead>
-                              <tbody className="divide-y divide-slate-100">
+                              <tbody>
                                 {readyLines(linesById[sub.id]).map((line) => (
                                   <tr key={line.id}>
-                                    <td className="py-2 px-3 font-mono font-bold">{line.studentCode}</td>
-                                    <td className="py-2 px-3">{line.studentName}</td>
-                                    <td className="py-2 px-3 text-[11px] text-slate-600">
-                                      {line.componentBreakdown
-                                        ? Object.values(line.componentBreakdown)
-                                          .map((b) => `${b.name || 'Comp'}: ${b.rawScore ?? 0}/${b.maxScore ?? 100}`)
-                                          .join(' · ')
-                                        : '—'}
-                                    </td>
-                                    <td className="py-2 px-3 text-right font-mono font-bold text-[#0B1843]">
-                                      {line.totalWeightedScore}%
+                                    <td className="font-bold">{line.studentCode}</td>
+                                    <td>{line.studentName}</td>
+                                    {['Test', 'Assignment', 'Final Examination'].map((name) => {
+                                      const part = Object.values(line.componentBreakdown ?? {}).find((b) => b.name === name);
+                                      return <td key={name} className="num">{part ? `${part.rawScore ?? 0} / ${part.maxScore ?? 100}` : '–'}</td>;
+                                    })}
+                                    <td className="num font-bold text-[#0B1843]">
+                                      {line.totalWeightedScore}
                                     </td>
                                   </tr>
                                 ))}
@@ -372,10 +364,10 @@ export default function TeacherGradeAcademicsPage() {
                         )}
                         {sub.approvals && sub.approvals.length > 0 && (
                           <div className="space-y-1 bg-slate-50 p-3 rounded-lg">
-                            <p className="font-bold text-slate-700">Submission Approval History:</p>
+                            <p className="font-bold text-slate-700">Review history</p>
                             {sub.approvals.map((app) => (
                               <p key={app.id} className="text-[11px] text-slate-600">
-                                <strong>{app.approvalStage}</strong> ({app.approverName || 'Reviewer'}):{' '}
+                                <strong>{readable(app.approvalStage)}</strong> ({app.approverName || 'Reviewer'}):{' '}
                                 <strong>{app.decision}</strong>
                                 {app.comments ? ` — "${app.comments}"` : ''} · {new Date(app.createdAt).toLocaleString()}
                               </p>
@@ -394,7 +386,7 @@ export default function TeacherGradeAcademicsPage() {
             <Card className="p-5 bg-white border-slate-200 shadow-sm space-y-3">
               <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                 <History className="w-4 h-4 text-[#0B1843]" />
-                <span>Grade Approval History ({academics.approvalHistory.length})</span>
+                <span>Review history ({academics.approvalHistory.length})</span>
               </h2>
               <div className="space-y-2 text-xs">
                 {academics.approvalHistory.slice(0, 15).map((item) => (
@@ -404,7 +396,7 @@ export default function TeacherGradeAcademicsPage() {
                         {item.subjectName} · {item.sectionName}
                       </span>{' '}
                       <span className="text-slate-500">({item.examinationName})</span> —{' '}
-                      <strong>{item.approvalStage}</strong>:{' '}
+                      <strong>{readable(item.approvalStage)}</strong>:{' '}
                       <span className={item.decision === 'Returned' ? 'text-red-700 font-bold' : 'text-emerald-700 font-bold'}>
                         {item.decision}
                       </span>

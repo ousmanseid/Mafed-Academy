@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { readable } from '@/lib/display-text';
 import { useHrStore } from '@/lib/use-hr-store';
 import { JobVacancyItem } from '@/lib/hr-data';
 import {
@@ -17,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { toast } from '@/lib/toast';
+import { FilterBar, matchesSearch, optionsFrom, useFilters } from '@/components/ui/filter-bar';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -128,7 +130,7 @@ export default function HrVacanciesPage() {
         await updateVacancy(editingVacancy.id, payload);
         if (publishNow && editingVacancy.status === 'Draft') {
           await publishDraftVacancy(editingVacancy.id);
-          toast.success(`Vacancy ${editingVacancy.vacancyCode} updated and published to Public Announcements.`);
+          toast.success(`Vacancy ${editingVacancy.vacancyCode} updated and published.`);
         } else {
           toast.success(`Vacancy ${editingVacancy.vacancyCode} updated.`);
         }
@@ -140,7 +142,7 @@ export default function HrVacanciesPage() {
         });
         toast.success(
           publishNow
-            ? `Vacancy ${created.vacancyCode || created.title} published directly to the Public Announcements feed.`
+            ? `Vacancy ${created.vacancyCode || created.title} published.`
             : `Vacancy ${created.vacancyCode || created.title} saved as Draft.`,
         );
       }
@@ -157,7 +159,7 @@ export default function HrVacanciesPage() {
   const handlePublishDraft = async (vacId: string) => {
     try {
       await publishDraftVacancy(vacId);
-      toast.success('Vacancy published to the Public Announcements noticeboard.');
+      toast.success('Vacancy published.');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to publish vacancy.');
     }
@@ -166,7 +168,7 @@ export default function HrVacanciesPage() {
   const handleToggleClose = async (vacId: string) => {
     try {
       await closeVacancy(vacId);
-      toast.success('Vacancy closed and linked public announcement withdrawn.');
+      toast.success('Vacancy closed and its announcement withdrawn.');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to close vacancy.');
     }
@@ -187,19 +189,22 @@ export default function HrVacanciesPage() {
     }
   };
 
+  const filters = useFilters({ search: '', status: '', department: '' });
+  const { search, status, department } = filters.applied;
+  const visible = vacancies.filter(
+    (v) =>
+      matchesSearch(search, v.title, v.vacancyCode, v.subjectName, v.requiredMajor) &&
+      (!status || v.status === status) &&
+      (!department || v.department === department),
+  );
+
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-            Recruitment Operations · MOD-07 / WF-05
-          </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
-            Academic &amp; Administrative Job Vacancies
+            Job vacancies
           </h1>
-          <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Create draft requisitions, publish directly to the public Announcements noticeboard, manage deadlines, and review applicants.
-          </p>
         </div>
 
         <Button
@@ -215,7 +220,7 @@ export default function HrVacanciesPage() {
           className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl px-4 py-2 text-xs font-bold flex items-center gap-2 cursor-pointer shadow-sm"
         >
           <Plus className="w-4 h-4 text-[#B07D4F]" />
-          <span>{showForm ? 'Cancel Requisition' : 'Create Job Vacancy'}</span>
+          <span>{showForm ? 'Cancel' : 'Create Job Vacancy'}</span>
         </Button>
       </div>
 
@@ -232,11 +237,8 @@ export default function HrVacanciesPage() {
             <h2 className="text-base font-serif font-black text-slate-900">
               {editingVacancy
                 ? `Edit Vacancy: ${editingVacancy.vacancyCode}`
-                : 'Teacher Vacancy Requisition (Draft or Public Notice)'}
+                : 'New vacancy'}
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Define teaching subject, major, qualifications, experience, required documents, and application dates.
-            </p>
           </div>
 
           <div className="space-y-4">
@@ -291,10 +293,10 @@ export default function HrVacanciesPage() {
                   }}
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700"
                 >
-                  <option value="">General / All Department Subjects</option>
+                  <option value="">All department subjects</option>
                   {deptSubjects.map((s) => (
                     <option key={s.id} value={s.id}>
-                      {s.name} ({s.code})
+                      {s.name}
                     </option>
                   ))}
                 </select>
@@ -415,9 +417,9 @@ export default function HrVacanciesPage() {
                     ? 'Saving...'
                     : editingVacancy
                       ? editingVacancy.status === 'Draft'
-                        ? 'Save & Publish Announcement'
+                        ? 'Save & publish'
                         : 'Save Changes'
-                      : 'Publish to Public Announcements'}
+                      : 'Publish'}
                 </span>
               </Button>
             </div>
@@ -447,7 +449,7 @@ export default function HrVacanciesPage() {
 
           {applicantsModal.applicants.length === 0 ? (
             <p className="text-xs text-slate-500 py-4 text-center">
-              No public or HR-registered applications have been submitted for this vacancy yet.
+              No applications yet.
             </p>
           ) : (
             <div className="divide-y divide-slate-100 text-xs">
@@ -463,7 +465,7 @@ export default function HrVacanciesPage() {
                     </span>
                   </div>
                   <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-800">
-                    {app.status}
+                    {readable(app.status)}
                   </span>
                 </div>
               ))}
@@ -472,17 +474,29 @@ export default function HrVacanciesPage() {
         </Card>
       )}
 
+      {vacancies.length > 0 && (
+        <FilterBar
+          filters={filters}
+          resultCount={visible.length}
+          fields={[
+            { id: 'search', type: 'search', label: 'Search', placeholder: 'Title, code, subject or major' },
+            { id: 'status', type: 'select', label: 'Status', allLabel: 'All statuses', options: optionsFrom(vacancies, (v) => v.status, readable) },
+            { id: 'department', type: 'select', label: 'Department', allLabel: 'All departments', options: optionsFrom(vacancies, (v) => v.department) },
+          ]}
+        />
+      )}
+
       {loading ? (
         <div className="py-12 flex justify-center text-slate-400">
           <Loader2 className="w-6 h-6 animate-spin" />
         </div>
       ) : vacancies.length === 0 ? (
         <Card className="p-8 bg-white border border-slate-200/80 rounded-3xl text-center text-xs text-slate-500">
-          No job vacancies posted yet. Use Create Job Vacancy to save a draft or publish an opening.
+          No vacancies yet.
         </Card>
       ) : (
         <div className="space-y-4">
-          {vacancies.map((vac) => (
+          {visible.map((vac) => (
             <Card
               key={vac.id}
               className="p-6 bg-white border border-slate-200/80 rounded-3xl shadow-xs space-y-4"
@@ -502,11 +516,11 @@ export default function HrVacanciesPage() {
                             : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
                       }`}
                     >
-                      {vac.status}
+                      {readable(vac.status)}
                     </span>
                     {vac.publishedAnnouncementId && vac.status !== 'Closed' && (
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-sky-50 text-sky-800 border border-sky-200">
-                        Public Announcement Active
+                        On public website
                       </span>
                     )}
                   </div>
@@ -518,7 +532,7 @@ export default function HrVacanciesPage() {
                   </p>
                   {vac.requiredDocuments && vac.requiredDocuments.length > 0 && (
                     <p className="text-[11px] text-slate-500">
-                      <strong>Required Docs:</strong> {vac.requiredDocuments.join(', ')}
+                      <strong>Documents:</strong> {vac.requiredDocuments.join(', ')}
                     </p>
                   )}
                 </div>

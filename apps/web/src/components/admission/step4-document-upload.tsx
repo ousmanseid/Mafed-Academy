@@ -8,10 +8,8 @@ import {
   RefreshCw,
   FileText,
   AlertCircle,
-  CheckCircle2,
   ArrowLeft,
   ArrowRight,
-  Shield,
   Eye,
   ZoomIn,
   ZoomOut,
@@ -73,7 +71,7 @@ export function getRequiredDocSlotsForGrade(targetGrade: string = 'GRADE_9'): Re
     title: 'Grade 8 Ministry Examination Result / Certificate',
     description: 'Official regional Ministry of Education Grade 8 certificate or verified mark sheet.',
     isRequired: true,
-    gradeBadge: 'Grades 9–12 Mandatory',
+    gradeBadge: 'Required',
   });
 
   if (g === '10') {
@@ -82,7 +80,7 @@ export function getRequiredDocSlotsForGrade(targetGrade: string = 'GRADE_9'): Re
       title: 'Grade 9 Academic Transcript',
       description: 'Official academic transcript or report card demonstrating Grade 9 completion.',
       isRequired: true,
-      gradeBadge: 'Grade 10 Mandatory',
+      gradeBadge: 'Required',
     });
   } else if (g === '11') {
     slots.push({
@@ -90,14 +88,14 @@ export function getRequiredDocSlotsForGrade(targetGrade: string = 'GRADE_9'): Re
       title: 'Grade 9 Academic Transcript',
       description: 'Official transcript showing complete Grade 9 subject marks and average.',
       isRequired: true,
-      gradeBadge: 'Grade 11 Mandatory',
+      gradeBadge: 'Required',
     });
     slots.push({
       docType: 'GRADE_10_TRANSCRIPT',
       title: 'Grade 10 Academic Transcript',
       description: 'Official transcript showing complete Grade 10 subject marks and promotion.',
       isRequired: true,
-      gradeBadge: 'Grade 11 Mandatory',
+      gradeBadge: 'Required',
     });
   } else if (g === '12') {
     slots.push({
@@ -105,21 +103,21 @@ export function getRequiredDocSlotsForGrade(targetGrade: string = 'GRADE_9'): Re
       title: 'Grade 9 Academic Transcript',
       description: 'Official transcript showing complete Grade 9 subject marks.',
       isRequired: true,
-      gradeBadge: 'Grade 12 Mandatory',
+      gradeBadge: 'Required',
     });
     slots.push({
       docType: 'GRADE_10_TRANSCRIPT',
       title: 'Grade 10 Academic Transcript',
       description: 'Official transcript showing complete Grade 10 subject marks.',
       isRequired: true,
-      gradeBadge: 'Grade 12 Mandatory',
+      gradeBadge: 'Required',
     });
     slots.push({
       docType: 'GRADE_11_TRANSCRIPT',
       title: 'Grade 11 Academic Transcript',
       description: 'Official transcript showing Grade 11 STEM / Social Sciences subjects and scores.',
       isRequired: true,
-      gradeBadge: 'Grade 12 Mandatory',
+      gradeBadge: 'Required',
     });
   }
 
@@ -129,7 +127,7 @@ export function getRequiredDocSlotsForGrade(targetGrade: string = 'GRADE_9'): Re
     title: 'Birth Certificate / Kebele ID',
     description: 'Ethiopian birth certificate, national ID, or family book registration copy.',
     isRequired: false,
-    gradeBadge: 'Optional Supporting Document',
+    gradeBadge: 'Optional',
   });
 
   if (g !== '9') {
@@ -138,7 +136,7 @@ export function getRequiredDocSlotsForGrade(targetGrade: string = 'GRADE_9'): Re
       title: 'Previous School Transfer Clearance Letter',
       description: 'Official release clearance or conduct certificate from prior accredited school.',
       isRequired: false,
-      gradeBadge: 'Optional Supporting Document',
+      gradeBadge: 'Optional',
     });
   }
 
@@ -276,7 +274,7 @@ export const Step4DocumentUpload: React.FC<Step4DocumentUploadProps> = ({
 
     if (missingSlots.length > 0) {
       setError(
-        `Please upload all mandatory documents before proceeding. Missing: ${missingSlots.join(
+        `Please upload these documents first: ${missingSlots.join(
           ', '
         )}.`
       );
@@ -318,10 +316,7 @@ export const Step4DocumentUpload: React.FC<Step4DocumentUploadProps> = ({
                   : 'bg-slate-100 text-slate-600 border border-slate-200'
                   }`}
               >
-                {slot.isRequired ? 'Mandatory Required' : 'Optional'}
-              </span>
-              <span className="text-[10px] font-semibold text-slate-500 font-mono">
-                {slot.gradeBadge}
+                {slot.isRequired ? 'Required' : 'Optional'}
               </span>
             </div>
             <p className="text-xs text-slate-600 leading-relaxed max-w-2xl">
@@ -329,11 +324,6 @@ export const Step4DocumentUpload: React.FC<Step4DocumentUploadProps> = ({
             </p>
           </div>
 
-          <div className="shrink-0 self-start">
-            <span className="text-[11px] text-slate-400 font-mono">
-              PDF, Word (.doc, .docx), Images • ≤10 MB
-            </span>
-          </div>
         </div>
 
         {/* Uploaded View */}
@@ -402,10 +392,7 @@ export const Step4DocumentUpload: React.FC<Step4DocumentUploadProps> = ({
               </div>
               <div>
                 <span className="text-xs font-bold text-[#0B1843] block">
-                  Click to select {slot.title}
-                </span>
-                <span className="text-[11px] text-slate-500">
-                  Select PDF scan, Word document (.doc, .docx), or photo from your device
+                  Choose a file
                 </span>
               </div>
             </div>
@@ -442,21 +429,12 @@ export const Step4DocumentUpload: React.FC<Step4DocumentUploadProps> = ({
                 Step 4 of 5
               </span>
               <CardTitle className="text-xl sm:text-2xl font-serif font-bold text-[#0B1843] mt-1">
-                Required Academic Document Upload
+                Documents
               </CardTitle>
-            </div>
-            <div className="hidden sm:flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0B1843]/5 border border-[#0B1843]/15 text-[#0B1843] text-xs font-semibold">
-              <Shield className="w-4 h-4 text-[#0B1843]" />
-              <span>Grade Requirement Verification</span>
             </div>
           </div>
           <CardDescription className="text-slate-500 text-xs sm:text-sm mt-1">
-            Academic document requirements automatically tailored for{' '}
-            <strong className="text-slate-800">
-              {targetGrade.replace('GRADE_', 'Grade ')}
-            </strong>
-            . Supported: PDF, Word (.doc, .docx), and Images (.jpg, .png) up to 10 MB. No passport
-            required.
+            {targetGrade.replace('GRADE_', 'Grade ')} · PDF, Word or image, up to 10 MB each
           </CardDescription>
         </CardHeader>
 
@@ -466,35 +444,19 @@ export const Step4DocumentUpload: React.FC<Step4DocumentUploadProps> = ({
             <div className="p-4 rounded-xl bg-red-50 border border-red-200 flex items-start gap-3 text-red-700 text-sm animate-in fade-in duration-200">
               <AlertCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
               <div className="space-y-1">
-                <span className="font-bold block">Mandatory Document Notice</span>
                 <span className="text-xs sm:text-sm leading-relaxed">{error}</span>
               </div>
             </div>
           )}
 
-          {/* Privacy & Grade Context Banner */}
-          <div className="p-3.5 bg-[#0B1843]/5 rounded-xl border border-[#0B1843]/15 flex items-center justify-between text-xs text-[#0B1843]">
-            <div className="flex items-center gap-2.5">
-              <CheckCircle2 className="w-4 h-4 text-[#B07D4F] shrink-0" />
-              <span>
-                Upload requirements adjusted for{' '}
-                <strong>{targetGrade.replace('GRADE_', 'Grade ')}</strong> admission docket. All
-                transcripts are reviewed by Admissions prior to Finance clearance.
-              </span>
-            </div>
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[#0B1843] bg-white px-2.5 py-1 rounded-md border border-[#0B1843]/20">
-              {docs.length} of {requiredSlots.length} Mandatory Uploaded
-            </span>
-          </div>
-
           {/* SECTION 1: MANDATORY GRADE-DEPENDENT REQUIREMENTS */}
           <div className="space-y-4">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-[#0B1843] uppercase tracking-wider">
-                1. Mandatory Academic Documents for {targetGrade.replace('GRADE_', 'Grade ')}
+                Required documents
               </span>
-              <span className="text-xs text-red-600 font-bold">
-                All {requiredSlots.length} documents required
+              <span className="text-xs text-slate-600 font-bold">
+                {requiredSlots.filter((s) => getDoc(s.docType)).length} of {requiredSlots.length} uploaded
               </span>
             </div>
 
@@ -508,10 +470,7 @@ export const Step4DocumentUpload: React.FC<Step4DocumentUploadProps> = ({
             <div className="pt-4 border-t border-slate-100 space-y-4">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-                  2. Supplementary Records (Optional)
-                </span>
-                <span className="text-[11px] text-slate-400">
-                  Optional supporting documentation
+                  Optional documents
                 </span>
               </div>
 
@@ -531,7 +490,7 @@ export const Step4DocumentUpload: React.FC<Step4DocumentUploadProps> = ({
             leftIcon={<ArrowLeft className="w-4 h-4 mr-1" />}
             className="px-5 py-2.5 rounded-xl border-slate-300 text-slate-700 hover:bg-white"
           >
-            Back to Step 3: Academic History
+            Back
           </Button>
 
           <Button
@@ -541,7 +500,7 @@ export const Step4DocumentUpload: React.FC<Step4DocumentUploadProps> = ({
             rightIcon={<ArrowRight className="w-4 h-4 ml-1" />}
             className="px-7 py-3 bg-[#0B1843] hover:bg-[#07102E] text-white shadow-sm font-semibold rounded-xl cursor-pointer"
           >
-            Continue to Step 5: Review &amp; Submit
+            Continue
           </Button>
         </CardFooter>
       </Card>
@@ -559,7 +518,7 @@ export const Step4DocumentUpload: React.FC<Step4DocumentUploadProps> = ({
                     {previewDoc.fileName}
                   </h4>
                   <span className="text-[10px] text-slate-500 font-mono">
-                    {previewDoc.docType} · {formatFileSize(previewDoc.fileSize)}
+                    {slots.find((d) => d.docType === previewDoc.docType)?.title ?? 'Document'} · {formatFileSize(previewDoc.fileSize)}
                   </span>
                 </div>
               </div>

@@ -146,14 +146,13 @@ describe('NotificationDispatcherService (MOD-13, EV-11, TC-053)', () => {
     });
 
     expect(result.notificationId).toBe('notif-1');
-    expect(result.deliveries).toHaveLength(2);
+    // The worker sends SMS from its own table; no 'Pending' SMS row that nobody sends is written here.
+    expect(result.deliveries).toHaveLength(1);
     expect(result.deliveries[0].channel).toBe('InApp');
-    expect(result.deliveries[1].channel).toBe('SMS');
     // Every returned delivery is the row that was saved, in one statement.
     expect(mockPrisma.notificationDelivery.createMany).toHaveBeenCalledTimes(1);
     expect(mockPrisma.notificationDelivery.createMany.mock.calls[0][0].data).toEqual([
       { id: result.deliveries[0].deliveryId, notificationId: 'notif-1', channel: 'InApp', status: 'Delivered', providerMessageId: null },
-      { id: result.deliveries[1].deliveryId, notificationId: 'notif-1', channel: 'SMS', status: 'Pending', providerMessageId: null },
     ]);
     expect(mockAudit.log).toHaveBeenCalled();
   });

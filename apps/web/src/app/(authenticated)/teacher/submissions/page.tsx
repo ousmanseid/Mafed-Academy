@@ -1,5 +1,6 @@
 'use client';
 
+import { readable } from '@/lib/display-text';
 import React, { useMemo, useState } from 'react';
 import { useTeacherStore } from '@/lib/use-teacher-store';
 import {
@@ -90,15 +91,9 @@ export default function TeacherSubmissionsPage() {
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="border-b border-slate-200 pb-5">
-        <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-          Student Work Review · MOD-07 / TC-032
-        </span>
         <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
-          Coursework Submissions Grading Inbox
+          Submissions
         </h1>
-        <p className="text-xs sm:text-sm text-slate-600 mt-1">
-          Evaluate versioned student submissions, download authorized attachment files, track late turn-ins, and dispatch formative feedback.
-        </p>
       </div>
 
       {/* Filters */}
@@ -183,7 +178,7 @@ export default function TeacherSubmissionsPage() {
                               : 'bg-amber-50 text-amber-800 border-amber-200'
                       }`}
                     >
-                      {sub.isMissing ? 'Not Submitted Yet' : `${sub.status} (v${sub.versionNo})`}
+                      {sub.isMissing ? 'Not Submitted Yet' : `${readable(sub.status)} (version ${sub.versionNo})`}
                     </span>
                     {sub.isLate && (
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-50 text-red-700 border border-red-200">

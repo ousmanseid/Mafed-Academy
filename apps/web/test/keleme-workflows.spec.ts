@@ -187,15 +187,15 @@ describe('Prompt 3 & Stage 5 Keleme AI, Conversations & Governance BFF + SSR Ver
     expect(drawerHtml).toContain('Keleme AI Assistant');
 
     const directorHtml = renderToStaticMarkup(React.createElement(DirectorKelemePage));
-    expect(directorHtml).toContain('Approved RAG Knowledge Repository');
-    expect(directorHtml).toContain('RAG Retrieval Sandbox Tester');
+    expect(directorHtml).toContain('Approved Knowledge Documents');
+    expect(directorHtml).toContain('Test a Knowledge Search');
 
     const superHtml = renderToStaticMarkup(React.createElement(SuperAdminKelemePage));
     expect(superHtml).toContain('AI Provider Configuration');
     expect(superHtml).toContain('Response Feedback Review');
 
     const integrationsHtml = renderToStaticMarkup(React.createElement(IntegrationsPage));
-    expect(integrationsHtml).toContain('Keleme AI Grounded Assistant');
+    expect(integrationsHtml).toContain('Keleme');
     expect(integrationsHtml).not.toContain('not connected to a live service');
 
     const boardHtml = renderToStaticMarkup(React.createElement(BoardKelemePage));
@@ -205,7 +205,7 @@ describe('Prompt 3 & Stage 5 Keleme AI, Conversations & Governance BFF + SSR Ver
     expect(hrHtml).toContain('Keleme Human Resources Policy Advisor');
 
     const teacherHtml = renderToStaticMarkup(React.createElement(TeacherKelemePage));
-    expect(teacherHtml).toContain('Keleme Lesson Planner');
+    expect(teacherHtml).toContain('Ask Keleme for lesson planning');
 
     const itHtml = renderToStaticMarkup(React.createElement(ItSupportKelemePage));
     expect(itHtml).toContain('Keleme Technical Operations Assistant');
@@ -425,7 +425,7 @@ describe('Prompt 3 & Stage 5 Keleme AI, Conversations & Governance BFF + SSR Ver
     const governanceHtml = renderToStaticMarkup(
       React.createElement(KelemeGovernanceConsole, { mode: 'director' }),
     );
-    expect(governanceHtml).toContain('Ingest PDF');
-    expect(governanceHtml).toContain('Sync Official MAFED KB');
+    expect(governanceHtml).toContain('Upload PDF');
+    expect(governanceHtml).toContain('Sync school knowledge base');
   });
 });

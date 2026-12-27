@@ -151,6 +151,7 @@ describe('Email System Hardening & Security Regressions', () => {
   it('env validation rejects localhost, IPv6 loopback, 0.0.0.0, and plain HTTP PUBLIC_WEB_BASE_URL in production', () => {
     const baseProd = {
       NODE_ENV: 'production',
+      ID_CARD_SIGNING_SECRET: 'k'.repeat(40),
       DATABASE_URL: 'postgres://u:p@db.internal/app',
       API_BASE_URL: 'https://api.mafedacademy.edu.et/api/v1',
       WEB_BASE_URL: 'https://portal.mafedacademy.edu.et',

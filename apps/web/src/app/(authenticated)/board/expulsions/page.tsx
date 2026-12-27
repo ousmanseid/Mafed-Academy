@@ -1,8 +1,10 @@
 'use client';
 
 import React, { useState } from 'react';
+import { readable } from '@/lib/display-text';
 import Link from 'next/link';
-import { ArrowLeft, AlertTriangle, Scale, Gavel } from 'lucide-react';
+import { ArrowLeft, AlertTriangle, Gavel } from 'lucide-react';
+import { FilterBar, matchesSearch, optionsFrom, useFilters } from '@/components/ui/filter-bar';
 import { Card } from '@/components/ui/card';
 import { useBoardStore, EXPULSION_OUTCOME_LABELS, type ExpulsionOutcome } from '@/lib/use-board-store';
 
@@ -92,6 +94,16 @@ export default function BoardExpulsionsPage() {
 
   const pendingCount = expulsions.filter((e) => e.boardDecision === 'PENDING_RATIFICATION').length;
 
+  const filters = useFilters({ search: '', severity: '', status: '', decision: '' });
+  const { search, severity, status, decision } = filters.applied;
+  const visible = expulsions.filter(
+    (e) =>
+      matchesSearch(search, e.studentName, e.studentId, e.incidentSummary) &&
+      (!severity || e.severity === severity) &&
+      (!status || e.caseStatus === status) &&
+      (!decision || e.boardDecision === decision),
+  );
+
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
       {/* Header */}
@@ -100,15 +112,10 @@ export default function BoardExpulsionsPage() {
           <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
             <Link href="/board" className="hover:underline flex items-center gap-1">
               <ArrowLeft className="w-3.5 h-3.5" />
-              <span>School Board Executive Review</span>
+              <span>Board</span>
             </Link>
-            <span>/</span>
-            <span>Statutory Disciplinary Oversight</span>
           </div>
-          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Disciplinary Expulsion Ratification Panel</h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Major and Severe disciplinary cases on record, with any board determination recorded against them
-          </p>
+          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Expulsion decisions</h1>
         </div>
 
         <span className="text-xs font-bold px-3 py-1.5 rounded-lg bg-amber-50 text-amber-700 border border-amber-200 flex items-center gap-1.5 self-start md:self-center">
@@ -134,36 +141,45 @@ export default function BoardExpulsionsPage() {
         <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800">{loadError}</div>
       )}
 
-      <Card className="p-5 bg-amber-50/70 border border-amber-200 text-amber-900 rounded-xl space-y-2">
-        <div className="flex items-center gap-2 font-bold text-xs uppercase tracking-wider text-amber-800">
-          <Scale className="w-4 h-4 text-amber-700" />
-          <span>How board determinations are recorded</span>
-        </div>
-        <p className="text-xs text-amber-800/90 leading-relaxed">
-          A determination is stored as a governance decision of type Expulsion linked to the case. The case status itself
-          (for example DecisionMade or Closed) is advanced by the Director&apos;s office.
-        </p>
-      </Card>
 
       {isLoaded && expulsions.length === 0 && !loadError && (
         <Card className="p-6 bg-white border-stitch-border text-xs text-slate-500">
-          No Major or Severe disciplinary cases are on record.
+          No Major or Severe cases on record.
         </Card>
       )}
 
+      {expulsions.length > 0 && (
+        <FilterBar
+          filters={filters}
+          resultCount={visible.length}
+          fields={[
+            { id: 'search', type: 'search', label: 'Search', placeholder: 'Student or case summary' },
+            { id: 'severity', type: 'select', label: 'Severity', allLabel: 'All severities', options: optionsFrom(expulsions, (e) => e.severity) },
+            { id: 'status', type: 'select', label: 'Case status', allLabel: 'All statuses', options: optionsFrom(expulsions, (e) => e.caseStatus, readable) },
+            {
+              id: 'decision',
+              type: 'select',
+              label: 'Board decision',
+              allLabel: 'All',
+              options: [
+                { value: 'PENDING_RATIFICATION', label: 'No decision yet' },
+                { value: 'DECISION_RECORDED', label: 'Decision recorded' },
+              ],
+            },
+          ]}
+        />
+      )}
+
       <div className="space-y-4">
-        {expulsions.map((c) => (
+        {visible.map((c) => (
           <Card key={c.caseId} className="p-6 bg-white border-stitch-border space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="font-mono font-bold text-slate-800 text-xs px-2 py-0.5 rounded bg-slate-100">
-                  {c.caseId.slice(0, 8)}
-                </span>
                 <h3 className="font-bold text-slate-900 text-sm">{c.studentName}</h3>
                 <span className="font-mono text-xs text-slate-500">({c.studentId || '—'})</span>
-                <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-bold">{c.severity}</span>
+                <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-bold">{readable(c.severity)}</span>
                 <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-bold">
-                  Case: {c.caseStatus || '—'}
+                  Case: {readable(c.caseStatus) || '—'}
                 </span>
               </div>
 

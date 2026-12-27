@@ -223,11 +223,8 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
               Application Successfully Registered &amp; Verified
             </span>
             <h2 className="text-2xl sm:text-3xl font-serif font-black text-white tracking-tight">
-              Welcome to the MAFED Scholar Registry
+              Application submitted
             </h2>
-            <p className="text-sm text-slate-200/90 max-w-lg mx-auto font-normal">
-              Your admissions docket has been created and securely forwarded to the Admission Officer screening pool.
-            </p>
           </div>
         </div>
 
@@ -235,7 +232,7 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
           {/* Official Tracking Number Box */}
           <div className="p-6 rounded-2xl bg-[#FAF9F6] border-2 border-[#B07D4F]/40 text-center space-y-3">
             <span className="text-xs font-bold uppercase tracking-[0.25em] text-[#B07D4F] block">
-              Official Application Reference Code
+              Application number
             </span>
             <div className="inline-flex items-center gap-3 px-5 py-3 rounded-xl bg-white border border-slate-200 shadow-xs">
               <span className="font-mono text-2xl sm:text-3xl font-black text-[#0B1843] tracking-wider">
@@ -257,11 +254,11 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
             </div>
             {copied && (
               <span className="text-xs font-bold text-emerald-600 block animate-in fade-in">
-                Reference code copied to clipboard!
+                Application number copied.
               </span>
             )}
             <p className="text-xs text-slate-500 max-w-md mx-auto">
-              Please save this official reference code. You can use it to track your admission status at any time.
+              Save this number to track your application.
             </p>
           </div>
 
@@ -271,14 +268,14 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
             <div className="space-y-1.5 flex-1">
               <span className="font-bold block">Application Submitted — Pending Document &amp; Finance Review</span>
               <span className="text-slate-600 leading-relaxed block">
-                Confirmation and tracking details were prepared for{' '}
+                Details for{' '}
                 <strong className="text-slate-900 font-semibold">{formData.step2?.guardianEmail}</strong>. Application fee:{' '}
                 <strong>{submissionResult.paymentStatus || 'Awaiting online payment'}</strong>. Pay it online with Chapa from the
-                application status page; it is confirmed once the school verifies the payment with Chapa.
+                application status page.
               </span>
               {submissionResult.portalUsername && (
                 <div className="mt-2 p-3 rounded-lg bg-white border border-emerald-200/80 text-xs space-y-1">
-                  <span className="font-bold text-[#0B1843] block">Applicant Tracking Credentials (Save Now)</span>
+                  <span className="font-bold text-[#0B1843] block">Your tracking sign-in (save it now)</span>
                   <div className="flex flex-wrap gap-4 font-mono text-slate-800">
                     <span>Username: <strong>{submissionResult.portalUsername}</strong></span>
                     {submissionResult.applicantPasscode && (
@@ -293,14 +290,14 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
           {/* Next Steps Workflow Roadmap */}
           <div className="space-y-3 pt-2 border-t border-slate-100">
             <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-              Next Steps in the MAFED Admissions Process
+              Next steps
             </h4>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-left">
               <div className="p-3.5 rounded-xl border border-slate-200 bg-white space-y-1">
                 <span className="text-[10px] font-bold uppercase text-[#B07D4F] block">Step 01</span>
                 <span className="text-xs font-bold text-[#0B1843] block">Admission Review</span>
                 <p className="text-[11px] text-slate-500 leading-relaxed">
-                  Admission committee reviews your Grade 8 Ministry result and academic standing.
+                  Your results are reviewed.
                 </p>
               </div>
 
@@ -308,15 +305,15 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
                 <span className="text-[10px] font-bold uppercase text-[#B07D4F] block">Step 02</span>
                 <span className="text-xs font-bold text-[#0B1843] block">Online fee payment</span>
                 <p className="text-[11px] text-slate-500 leading-relaxed">
-                  Pay the application and registration fees online with Chapa; each payment is verified with Chapa and receipted.
+                  Pay the application and registration fees with Chapa.
                 </p>
               </div>
 
               <div className="p-3.5 rounded-xl border border-slate-200 bg-white space-y-1">
                 <span className="text-[10px] font-bold uppercase text-[#B07D4F] block">Step 03</span>
-                <span className="text-xs font-bold text-[#0B1843] block">Registrar Matriculation</span>
+                <span className="text-xs font-bold text-[#0B1843] block">Registration</span>
                 <p className="text-[11px] text-slate-500 leading-relaxed">
-                  Registrar mints your unique Student ID (STU-YYYY-NNNN) and sends student portal credentials.
+                  You receive your student ID and portal sign-in.
                 </p>
               </div>
             </div>
@@ -373,7 +370,6 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
             </div>
           </div>
           <CardDescription className="text-slate-500 text-xs sm:text-sm mt-1">
-            Please carefully review the summary below before providing the guardian legal declaration and submitting.
           </CardDescription>
         </CardHeader>
 
@@ -518,7 +514,7 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
                   {formData.step3?.previousSchoolName || (formData as any).step2?.previousSchoolName || '—'}
                 </span>
                 <span className="text-[11px] text-slate-500 block">
-                  {formData.step3?.previousSchoolRegion || (formData as any).step2?.previousSchoolRegion || 'Addis Ababa'}
+                  {formData.step3?.previousSchoolRegion || (formData as any).step2?.previousSchoolRegion || ''}
                 </span>
               </div>
 
@@ -646,11 +642,11 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
                 <CreditCard className="w-4 h-4" /> Pay online with Chapa
               </span>
               <span className="block leading-relaxed">
-                Next, your application and documents are saved and you pay the <strong>registration fee</strong> online with Chapa
+                Next, pay the <strong>registration fee</strong> online with Chapa
                 (card, telebirr, CBE Birr and other wallets)
-                {liveFeeEtb > 0 ? `: ${liveFeeEtb.toLocaleString()} ETB from the published school tariff` : ''}. The application can be
-                submitted only after the school has verified the payment with Chapa; your receipt is issued at once. A fee already
-                paid is never charged again, even if you close the browser and come back later.
+                {liveFeeEtb > 0 ? `: ${liveFeeEtb.toLocaleString()} ETB from the published school tariff` : ''}. You can submit once the
+                payment is confirmed. A fee already
+                paid is never charged again.
               </span>
               <span className="block leading-relaxed font-semibold text-amber-900" data-testid="step5-nonrefundable">
                 The registration fee is non-refundable, including if the application is not accepted.

@@ -12,6 +12,7 @@ import {
 import {
   ActorCode,
   ConfirmOfficialEnrollmentSchema,
+  Errors,
   ReturningStudentRegistrationSchema,
   StreamPreferenceSchema,
 } from '@mafed/shared';
@@ -135,6 +136,9 @@ export class StudentLifecycleController {
     @Body() body: any,
     @CurrentSession() session: SmisSession,
   ) {
+    if (['Withdrawn', 'Transferred_Out', 'Graduated'].includes(body?.targetStatus)) {
+      throw Errors.conflict('A transfer, withdrawal or graduation needs the Director\'s approval. Open a case for it.', 'APPROVAL_REQUIRED');
+    }
     return await this.lifecycleService.transitionStatus({
       studentId,
       targetStatus: body.targetStatus,

@@ -4,6 +4,8 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
 import { AppModule } from './app.module.js';
+import { clientIpMiddleware } from './config/client-ip.js';
+import { PrismaService } from './database/prisma.service.js';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
@@ -57,6 +59,14 @@ async function bootstrap() {
   // server, so all users would share one rate-limit bucket.
   const trustProxy = String(config.get<string>('TRUST_PROXY') ?? 'loopback, linklocal, uniquelocal').trim();
   app.set('trust proxy', /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy === 'false' ? false : trustProxy);
+  app.use(clientIpMiddleware);
+
+  const prisma = app.get(PrismaService);
+  app.use((req: { path: string }, _res: unknown, next: () => void) => {
+    // Health probes run around the clock and must not keep the database awake.
+    if (!req.path.includes('/health')) prisma.keepWarm();
+    next();
+  });
 
   // Global Prefix for API endpoints
   app.setGlobalPrefix('api/v1');

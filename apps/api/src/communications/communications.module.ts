@@ -8,10 +8,13 @@ import { MessagingModule } from '../messaging/messaging.module.js';
 import { AnnouncementService } from './announcement.service.js';
 import { InstitutionalRequestService } from './institutional-request.service.js';
 import { NotificationDispatcherService } from './notification-dispatcher.service.js';
+import { NewsletterService } from './newsletter.service.js';
+import { SmsAdminService } from './sms-admin.service.js';
 
 // Controller
 import { CommunicationsController } from './communications.controller.js';
 import { PublicCommunicationsController } from './public-communications.controller.js';
+import { SmsAdminController } from './sms-admin.controller.js';
 
 /**
  * Enterprise Multichannel Communications Module (MOD-13)
@@ -19,11 +22,13 @@ import { PublicCommunicationsController } from './public-communications.controll
  */
 @Module({
   imports: [DatabaseModule, AuditModule, EventsModule, MessagingModule],
-  controllers: [CommunicationsController, PublicCommunicationsController],
+  controllers: [CommunicationsController, PublicCommunicationsController, SmsAdminController],
   providers: [
     AnnouncementService,
     InstitutionalRequestService,
     NotificationDispatcherService,
+    NewsletterService,
+    SmsAdminService,
   ],
   exports: [
     AnnouncementService,

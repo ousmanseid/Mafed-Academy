@@ -2,6 +2,7 @@
 
 import { getActorDisplayName } from '@mafed/shared';
 import React, { useCallback, useEffect, useState } from 'react';
+import { readable } from '@/lib/display-text';
 import {
   Activity,
   AlertTriangle,
@@ -143,7 +144,7 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
           audienceScope,
           contentText: contentText.trim(),
         });
-        setDocFeedback('Knowledge document updated (version incremented and chunks synced if Approved).');
+        setDocFeedback('Document updated.');
       } else {
         await createKelemeDraftDocument({
           title: title.trim(),
@@ -151,7 +152,7 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
           audienceScope,
           contentText: contentText.trim(),
         });
-        setDocFeedback('Draft institutional policy created. Approve it to index passive RAG chunks.');
+        setDocFeedback('Draft document saved. Approve it so Keleme can use it.');
       }
       setEditingDocId(null);
       setTitle('');
@@ -169,7 +170,7 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
     setDocFeedback(null);
     try {
       await approveKelemeDocument(id);
-      setDocFeedback('Document approved and indexed for grounded Keleme RAG retrieval (SC-26).');
+      setDocFeedback('Document approved. Keleme can now use it in answers.');
       await refreshAll();
     } catch (err: any) {
       setDocError(err?.message || 'Failed to approve document.');
@@ -181,7 +182,7 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
     setDocFeedback(null);
     try {
       await retireKelemeDocument(id);
-      setDocFeedback('Document retired and removed from active RAG index (SC-26).');
+      setDocFeedback('Document retired. Keleme no longer uses it.');
       if (selectedDocChunks?.documentId === id) setSelectedDocChunks(null);
       await refreshAll();
     } catch (err: any) {
@@ -209,7 +210,7 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
     setDocFeedback(null);
     try {
       const res = await reindexKelemeDocument(id);
-      setDocFeedback(`Re-indexed ${res.chunkCount} sanitized passive chunk(s).`);
+      setDocFeedback(`Re-indexed ${res.chunkCount} section(s).`);
       if (selectedDocChunks?.documentId === id) {
         const refreshed = await getKelemeDocumentChunks(id);
         setSelectedDocChunks({
@@ -317,7 +318,7 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
       });
       setAiConfig(updated.config);
       setAiHealth(updated.health);
-      setDocFeedback('Keleme AI provider configuration saved and probed.');
+      setDocFeedback('Keleme AI provider configuration saved and tested.');
     } catch (err: any) {
       setDocError(err?.message || 'Failed to update AI provider configuration.');
     } finally {
@@ -335,11 +336,8 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
           <div>
             <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
               <Cpu className="w-4 h-4 text-[#0B1843]" />
-              <span>AI Provider Configuration &amp; Live Connectivity</span>
+              <span>AI Provider Configuration</span>
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Live provider status, required environment variables (`KELEME_AI_API_KEY`), and retention policy.
-            </p>
           </div>
           <Button type="button" variant="outline" onClick={() => void handleProbeProvider()} disabled={probingAi} className="text-xs h-8 cursor-pointer">
             <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${probingAi ? 'animate-spin' : ''}`} />
@@ -357,7 +355,7 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
             <div className="flex items-center justify-between font-bold">
               <span className="flex items-center gap-1.5">
                 {aiHealth.healthy ? <CheckCircle2 className="w-4 h-4 text-emerald-700" /> : <AlertTriangle className="w-4 h-4 text-amber-700" />}
-                Provider Status: {aiHealth.status} ({aiHealth.provider} / {aiHealth.model})
+                Provider Status: {readable(aiHealth.status)} ({aiHealth.provider} / {aiHealth.model})
               </span>
               <span className="font-mono text-[11px]">{aiHealth.latencyMs}ms</span>
             </div>
@@ -385,9 +383,9 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
                 onChange={(e) => setCfgProvider(e.target.value as any)}
                 className="w-full h-9 rounded-md border border-slate-200 bg-white px-2.5 text-xs"
               >
-                <option value="google_gemini">google_gemini</option>
-                <option value="local_ollama">local_ollama</option>
-                <option value="openai_compatible">openai_compatible</option>
+                <option value="google_gemini">Google Gemini</option>
+                <option value="local_ollama">Local (Ollama)</option>
+                <option value="openai_compatible">OpenAI compatible</option>
               </select>
             </div>
             <div>
@@ -412,7 +410,7 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
               </Button>
             </div>
             <p className="md:col-span-5 text-[11px] text-slate-500">
-              API Key env (`KELEME_AI_API_KEY`): <strong>{aiConfig?.apiKeyConfigured ? 'Configured in environment' : 'Not configured in environment'}</strong> (keys remain environment-only and are never written to the database).
+              API key (KELEME_AI_API_KEY): <strong>{aiConfig?.apiKeyConfigured ? 'Configured' : 'Not configured'}</strong>
             </p>
           </form>
         )}
@@ -424,11 +422,8 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
           <div>
             <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
               <BookOpen className="w-4 h-4 text-[#0B1843]" />
-              <span>Approved RAG Knowledge Repository (SC-26 / SC-27)</span>
+              <span>Approved Knowledge Documents</span>
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Only approved institutional policy documents are sanitized into passive RAG chunks for Keleme AI answers.
-            </p>
           </div>
           <div className="flex items-center gap-2">
             <select
@@ -443,7 +438,7 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
               <option value="Retired">Retired</option>
             </select>
             <Button type="button" variant="outline" onClick={() => void refreshAll()} className="text-xs h-8 cursor-pointer">
-              Refresh Repository
+              Refresh
             </Button>
           </div>
         </div>
@@ -458,7 +453,7 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
         {/* PDF Upload & Canonical Knowledge Base Sync */}
         <form onSubmit={handleUploadPdf} className="grid grid-cols-1 md:grid-cols-6 gap-3 bg-[#F2F4FA]/70 p-4 rounded-2xl border border-[#D4DCF0] items-center">
           <div className="md:col-span-2">
-            <label className="text-[11px] font-bold text-[#0B1843] block mb-1">Upload Institutional Policy PDF</label>
+            <label className="text-[11px] font-bold text-[#0B1843] block mb-1">Policy PDF</label>
             <input
               type="file"
               accept="application/pdf"
@@ -486,7 +481,7 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
             </label>
             <label className="flex items-center gap-1.5 font-medium">
               <input type="checkbox" checked={pdfAutoApprove} onChange={(e) => setPdfAutoApprove(e.target.checked)} />
-              <span>Auto-Approve &amp; Index</span>
+              <span>Approve now</span>
             </label>
           </div>
           <Button
@@ -495,7 +490,7 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
             className="bg-[#0B1843] text-white text-xs font-bold h-9 cursor-pointer flex items-center justify-center gap-1.5"
           >
             <FileUp className="w-3.5 h-3.5" />
-            <span>{uploadingPdf ? 'Extracting PDF...' : 'Ingest PDF'}</span>
+            <span>{uploadingPdf ? 'Reading PDF...' : 'Upload PDF'}</span>
           </Button>
           <Button
             type="button"
@@ -504,7 +499,7 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
             onClick={() => void handleSyncBaselineKb()}
             className="text-xs font-bold h-9 cursor-pointer border-[#0B1843]/30 text-[#0B1843]"
           >
-            {syncingBaseline ? 'Syncing KB...' : 'Sync Official MAFED KB'}
+            {syncingBaseline ? 'Syncing...' : 'Sync school knowledge base'}
           </Button>
         </form>
 
@@ -542,7 +537,7 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
           <textarea
             value={contentText}
             onChange={(e) => setContentText(e.target.value)}
-            placeholder="Paste official verified institutional policy text here..."
+            placeholder="Paste the policy text..."
             rows={3}
             className="md:col-span-3 rounded-md border border-slate-200 bg-white p-2.5 text-xs"
             required
@@ -574,10 +569,10 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
         </form>
 
         {docsLoading ? (
-          <p className="text-xs text-slate-500 py-4">Loading institutional knowledge documents...</p>
+          <p className="text-xs text-slate-500 py-4">Loading documents...</p>
         ) : filteredDocs.length === 0 ? (
           <p className="text-xs text-slate-500 py-4">
-            No knowledge documents persisted yet. Save and approve an official policy document above to ground Keleme answers.
+            No documents yet.
           </p>
         ) : (
           <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
@@ -595,11 +590,11 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
                     )}
                     {doc.conflictFlag && (
                       <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
-                        Unresolved/Conflict Flag
+                        Conflict
                       </span>
                     )}
                     <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-slate-50 text-slate-600">
-                      v{doc.versionNo} · {doc.chunkCount ?? 0} chunks
+                      v{doc.versionNo} · {doc.chunkCount ?? 0} sections
                     </span>
                     <span
                       className={`px-2 py-0.5 rounded text-[10px] font-bold ${doc.approvalStatus === 'Approved'
@@ -639,7 +634,7 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
                     onClick={() => void handleInspectChunks(doc)}
                     className="text-[11px] h-7 cursor-pointer flex items-center gap-1"
                   >
-                    <Layers className="w-3 h-3" /> Chunks
+                    <Layers className="w-3 h-3" /> Sections
                   </Button>
                   {doc.approvalStatus === 'Approved' && (
                     <Button
@@ -659,7 +654,7 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
                       onClick={() => void handleApproveDoc(doc.id)}
                       className="bg-emerald-700 hover:bg-[#07102E] text-white text-[11px] h-7 cursor-pointer flex items-center gap-1"
                     >
-                      <CheckCircle2 className="w-3 h-3" /> Approve &amp; Index
+                      <CheckCircle2 className="w-3 h-3" /> Approve
                     </Button>
                   )}
                   {doc.approvalStatus !== 'Retired' && (
@@ -683,21 +678,20 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
           <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
             <div className="flex items-center justify-between">
               <h3 className="text-xs font-bold text-slate-900">
-                Indexed Chunks: {selectedDocChunks.title} ({selectedDocChunks.chunks.length})
+                Sections: {selectedDocChunks.title} ({selectedDocChunks.chunks.length})
               </h3>
               <button type="button" onClick={() => setSelectedDocChunks(null)} className="text-xs text-slate-500 hover:underline">
                 Close
               </button>
             </div>
             {selectedDocChunks.chunks.length === 0 ? (
-              <p className="text-xs text-slate-500">No active chunks stored for this document.</p>
+              <p className="text-xs text-slate-500">No sections.</p>
             ) : (
               <div className="space-y-2 max-h-60 overflow-y-auto">
                 {selectedDocChunks.chunks.map((chk) => (
                   <div key={chk.id} className="p-2.5 rounded-lg bg-white border border-slate-200 text-xs">
                     <div className="flex justify-between text-[10px] font-mono text-slate-500 mb-1">
-                      <span>Chunk #{chk.chunkIndex} · Scope: {chk.audienceScope}</span>
-                      <span>{chk.charLength} chars</span>
+                      <span>Section {chk.chunkIndex} · Scope: {chk.audienceScope}</span>
                     </div>
                     <p className="text-slate-700 whitespace-pre-wrap">{chk.contentText}</p>
                   </div>
@@ -712,13 +706,13 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
       <Card className="p-6 bg-white border-slate-200 shadow-sm space-y-4">
         <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
           <Search className="w-4 h-4 text-[#0B1843]" />
-          <span>RAG Retrieval Sandbox Tester</span>
+          <span>Test a Knowledge Search</span>
         </h2>
         <form onSubmit={handleRetrievalTest} className="flex flex-col sm:flex-row gap-2">
           <Input
             value={testQuery}
             onChange={(e) => setTestQuery(e.target.value)}
-            placeholder="Enter a test question to inspect matched approved chunks & scores..."
+            placeholder="Enter a test question..."
             className="flex-1 text-xs"
           />
           <select
@@ -733,13 +727,13 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
             <option value="Student">Simulate: Student</option>
           </select>
           <Button type="submit" disabled={testLoading || !testQuery.trim()} className="bg-[#0B1843] text-white text-xs font-bold cursor-pointer">
-            {testLoading ? 'Searching...' : 'Test Retrieval'}
+            {testLoading ? 'Searching...' : 'Search'}
           </Button>
         </form>
         {testResults !== null && (
           <div className="space-y-2">
             {testResults.length === 0 ? (
-              <p className="text-xs text-amber-700">No approved chunks met the similarity threshold for this scope (would trigger ERR-13 escalation).</p>
+              <p className="text-xs text-amber-700">No approved text matches. This question would be escalated.</p>
             ) : (
               testResults.map((chunk) => (
                 <div key={`${chunk.documentId}-${chunk.chunkIndex}`} className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1">
@@ -765,27 +759,26 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
               <Activity className="w-4 h-4 text-[#0B1843]" />
               <span>AI Interaction &amp; Error Monitoring</span>
             </h2>
-            <span className="text-[10px] text-slate-500 font-mono">Sanitized telemetry only</span>
           </div>
           {monitoring && (
             <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 text-center">
               <div className="p-2 rounded bg-slate-50"><div className="text-sm font-bold">{monitoring.summary.totalQueries}</div><div className="text-[10px] text-slate-500">Total</div></div>
               <div className="p-2 rounded bg-emerald-50"><div className="text-sm font-bold text-emerald-800">{monitoring.summary.answered}</div><div className="text-[10px] text-emerald-700">Answered</div></div>
-              <div className="p-2 rounded bg-amber-50"><div className="text-sm font-bold text-amber-800">{monitoring.summary.escalated}</div><div className="text-[10px] text-amber-700">ERR-13</div></div>
+              <div className="p-2 rounded bg-amber-50"><div className="text-sm font-bold text-amber-800">{monitoring.summary.escalated}</div><div className="text-[10px] text-amber-700">Escalated</div></div>
               <div className="p-2 rounded bg-red-50"><div className="text-sm font-bold text-red-800">{monitoring.summary.refused}</div><div className="text-[10px] text-red-700">Refused</div></div>
               <div className="p-2 rounded bg-rose-50"><div className="text-sm font-bold text-rose-800">{monitoring.summary.providerErrors}</div><div className="text-[10px] text-rose-700">Errors</div></div>
-              <div className="p-2 rounded bg-slate-50"><div className="text-sm font-bold">{monitoring.summary.avgLatencyMs}ms</div><div className="text-[10px] text-slate-500">Avg Lat</div></div>
+              <div className="p-2 rounded bg-slate-50"><div className="text-sm font-bold">{monitoring.summary.avgLatencyMs}ms</div><div className="text-[10px] text-slate-500">Avg time</div></div>
             </div>
           )}
           <div className="max-h-64 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-xl">
             {!monitoring || monitoring.logs.length === 0 ? (
-              <p className="p-4 text-xs text-slate-500">No interaction telemetry recorded yet.</p>
+              <p className="p-4 text-xs text-slate-500">No activity yet.</p>
             ) : (
               monitoring.logs.map((log) => (
                 <div key={log.id} className="p-2.5 text-xs space-y-0.5">
                   <div className="flex items-center justify-between font-mono text-[10px]">
-                    <span className="font-bold text-slate-800">{getActorDisplayName(log.actorCode, 'User')} · {log.queryClassification}</span>
-                    <span className={log.errorCode ? 'text-red-700 font-bold' : 'text-emerald-700 font-bold'}>{log.outcome}</span>
+                    <span className="font-bold text-slate-800">{getActorDisplayName(log.actorCode, 'User')} · {readable(log.queryClassification)}</span>
+                    <span className={log.errorCode ? 'text-red-700 font-bold' : 'text-emerald-700 font-bold'}>{readable(log.outcome)}</span>
                   </div>
                   <p className="text-[11px] text-slate-600">{log.errorDetail || log.redactedSummary}</p>
                 </div>
@@ -813,12 +806,12 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
               feedbackReview.items.map((item) => (
                 <div key={item.messageId} className="p-2.5 text-xs space-y-1">
                   <div className="flex items-center justify-between">
-                    <span className="font-mono text-[10px] text-slate-600">{getActorDisplayName(item.actorCode, 'User')} · {item.providerMode || 'ai'}</span>
+                    <span className="font-mono text-[10px] text-slate-600">{getActorDisplayName(item.actorCode, 'User')} · {readable(item.providerMode) || 'AI'}</span>
                     <span
                       className={`px-2 py-0.5 rounded text-[10px] font-bold ${item.rating === 'helpful' ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-800'
                         }`}
                     >
-                      {item.rating}
+                      {readable(item.rating)}
                     </span>
                   </div>
                   {item.comment && <p className="text-[11px] text-slate-700">{item.comment}</p>}

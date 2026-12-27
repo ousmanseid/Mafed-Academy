@@ -239,8 +239,10 @@ describe('MarksLockService (MOD-08, BR-019, PR-05, IC-06, WF-07, EV-06, TC-036, 
       mockPrisma.grade = { findMany: vi.fn().mockResolvedValue([{ id: gradeId, name: 'Grade 9' }]) };
       mockPrisma.section = { findMany: vi.fn().mockResolvedValue([{ id: 'sec-9a', name: 'Section A', gradeId }]) };
       mockPrisma.subject = { findMany: vi.fn().mockResolvedValue([{ id: 'math-1', name: 'Mathematics', code: 'MATH9' }]) };
+      mockPrisma.markApproval = { ...mockPrisma.markApproval, findMany: vi.fn().mockResolvedValue([]) };
+      mockPrisma.studentEnrollment = { ...mockPrisma.studentEnrollment, findMany: vi.fn().mockResolvedValue([{ id: 'enr-tx' }]) }; // joined in the second semester
       mockPrisma.resultPublication.findMany = vi.fn().mockResolvedValue([]);
-      mockPrisma.userAccount = { findMany: vi.fn().mockResolvedValue([{ id: 't-math', person: { firstName: 'Yordanos', lastName: 'Akele' } }]) };
+      mockPrisma.$queryRaw = vi.fn().mockResolvedValue([{ id: 't-math', name: 'Yordanos Akele' }]);
       mockPrisma.studentAcademicRecord = {
         findMany: vi.fn().mockResolvedValue([
           {

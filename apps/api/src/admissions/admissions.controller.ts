@@ -45,6 +45,9 @@ import { ImapInboxService } from '../iam/imap-inbox.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { RealtimeService } from '../events/realtime.service.js';
 
+/** Correspondence with visitors and applicants: the offices that answer it. Not the Super Admin, who runs the system. */
+const INQUIRY_READERS = [ActorCode.ACT_05, ActorCode.ACT_04, ActorCode.ACT_02];
+
 @Controller('admissions')
 @UseGuards(SmisAuthzGuard)
 export class AdmissionsController {
@@ -73,11 +76,14 @@ export class AdmissionsController {
    * Search covers reference, name, e-mail and subject.
    */
   @Get('inquiries')
-  @RequireActor(ActorCode.ACT_05, ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
+  @RequireActor(...INQUIRY_READERS)
   async listContactInquiries(
     @Query('q') q?: string,
     @Query('take') takeRaw?: string,
     @Query('skip') skipRaw?: string,
+    /** answered = at least one reply was sent; waiting = none was. */
+    @Query('reply') reply?: string,
+    @Query('delivery') delivery?: string,
   ) {
     if (!this.prisma) {
       throw Errors.illegalState('Inquiry records are unavailable.', 'INQUIRIES_UNAVAILABLE');
@@ -85,9 +91,26 @@ export class AdmissionsController {
     const pageSize = Math.min(Math.max(Number(takeRaw) || 25, 1), 100);
     const skip = Math.max(Number(skipRaw) || 0, 0);
     const term = typeof q === 'string' ? q.trim().slice(0, 80) : '';
+    if (reply && !['answered', 'waiting'].includes(reply)) throw Errors.validation("'reply' must be answered or waiting.");
+    if (delivery && !['Delivered', 'PendingEmail', 'EmailDeliveryFailed'].includes(delivery)) {
+      throw Errors.validation("'delivery' must be Delivered, PendingEmail or EmailDeliveryFailed.");
+    }
+    // Inquiries without a sent reply may have no reply list at all, so they are found as "not answered".
+    const answered = reply
+      ? (
+          await this.prisma.systemConfig.findMany({
+            where: { category: 'ContactInquiries', valueJson: { path: ['replies'], array_contains: [{ sent: true }] } },
+            select: { key: true },
+          })
+        ).map((r) => r.key)
+      : [];
     const where = {
       category: 'ContactInquiries',
-      key: { startsWith: 'contact.inquiry.' },
+      key: {
+        startsWith: 'contact.inquiry.',
+        ...(reply === 'answered' ? { in: answered } : reply === 'waiting' ? { notIn: answered } : {}),
+      },
+      ...(delivery ? { valueJson: { path: ['status'], equals: delivery } } : {}),
       ...(term
         ? {
             OR: [
@@ -167,7 +190,7 @@ export class AdmissionsController {
    * so admissions staff see inbound visitor replies without exposing non-inquiry mail (HR/security).
    */
   @Get('inquiries/inbound-replies')
-  @RequireActor(ActorCode.ACT_05, ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
+  @RequireActor(...INQUIRY_READERS)
   async listInboundInquiryReplies(
     @Query('limit') limitRaw?: string,
     @Query('fresh') freshRaw?: string,
@@ -211,7 +234,7 @@ export class AdmissionsController {
    */
   @Post('inquiries/:referenceId/reply')
   @HttpCode(HttpStatus.OK)
-  @RequireActor(ActorCode.ACT_05, ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
+  @RequireActor(...INQUIRY_READERS)
   async replyToContactInquiry(
     @Param('referenceId') rawRef: string,
     @Body() body: { subject?: string; message?: string },
@@ -377,7 +400,7 @@ export class AdmissionsController {
   /** Retries a previously failed inquiry reply atomically (never duplicates an already sent reply). */
   @Post('inquiries/:referenceId/replies/:replyId/retry')
   @HttpCode(HttpStatus.OK)
-  @RequireActor(ActorCode.ACT_05, ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
+  @RequireActor(...INQUIRY_READERS)
   async retryContactInquiryReply(
     @Param('referenceId') rawRef: string,
     @Param('replyId') replyId: string,

@@ -16,6 +16,7 @@ describe('SectionPlacementService (UC-14, IC-07, IC-10, TC-014)', () => {
       $transaction: vi.fn(async (cb) => {
         const fakeTx = {
           $queryRaw: vi.fn().mockResolvedValue([]),
+          outboxEvent: { createMany: vi.fn() },
           studentCourseRegistration: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
           studentEnrollment: {
             count: vi.fn().mockResolvedValue(20),
@@ -165,6 +166,7 @@ describe('SectionPlacementService (UC-14, IC-07, IC-10, TC-014)', () => {
           count: vi.fn().mockResolvedValue(10),
           update: vi.fn().mockResolvedValue({ id: 'enr_1', sectionId: 'sec_9a' }),
         },
+        outboxEvent: { createMany: vi.fn() },
         studentCourseRegistration: { updateMany },
       }),
     );

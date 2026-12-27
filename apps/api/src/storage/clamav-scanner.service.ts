@@ -36,6 +36,11 @@ export class ClamavScannerService {
         : String(rawEnabled ?? '').trim().toLowerCase() === 'true';
   }
 
+  /** False when no scanner is connected: uploads then pass without a virus scan. */
+  get isEnabled(): boolean {
+    return this.enabled;
+  }
+
   /**
    * Scans a file buffer for viruses/malware (TC-089)
    */

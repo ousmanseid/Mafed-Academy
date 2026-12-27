@@ -16,6 +16,7 @@ import {
 } from '../auth/decorators/auth.decorators.js';
 import type { SmisSession } from '../auth/session.service.js';
 import { ActorCode, Errors } from '@mafed/shared';
+import type { AnnouncementReader } from './announcement.service.js';
 import { MessagingPolicyService } from '../messaging/messaging-policy.service.js';
 
 /** Actors who draft and approve announcements (same list as POST announcements). */
@@ -44,6 +45,11 @@ import {
   NotificationDispatcherService,
   type DispatchNotificationDto,
 } from './notification-dispatcher.service.js';
+
+function readerOf(session: SmisSession): AnnouncementReader {
+  const roleCodes = [...new Set<string>([session.actorCode, ...(session.roles ?? [])])];
+  return { personId: session.personId, roleCodes, seesAll: ANNOUNCEMENT_MANAGERS.some((a) => roleCodes.includes(a)) };
+}
 
 /**
  * Enterprise Multichannel Communications Controller (MOD-13, UC-35..UC-38)
@@ -104,11 +110,14 @@ export class CommunicationsController {
   @PublicRoute()
   async getAnnouncementsFeed(
     @Query('isPublicOnly') isPublicOnly?: string,
-    @Query('gradeId') gradeId?: string,
+    /** No longer used: the grades come from the reader's own records. */
+    @Query('gradeId') _gradeId?: string,
+    @CurrentSession() session?: SmisSession,
   ) {
     return await this.announcementService.getAnnouncementsForFeed({
-      isPublicOnly: isPublicOnly === 'true',
-      gradeId,
+      // Visitors who are not signed in only ever get public notices, whatever the query says.
+      isPublicOnly: isPublicOnly === 'true' || !session?.userId,
+      reader: session?.userId ? readerOf(session) : undefined,
     });
   }
 
@@ -116,11 +125,13 @@ export class CommunicationsController {
   @PublicRoute()
   async getAnnouncementById(@Param('id', ParseUUIDPipe) id: string, @CurrentSession() session?: SmisSession) {
     const announcement: any = await this.announcementService.getAnnouncementById(id);
-    const held = new Set<string>([session?.actorCode ?? '', ...(session?.roles ?? [])]);
-    if (ANNOUNCEMENT_MANAGERS.some((a) => held.has(a))) return announcement;
-    // Everyone else: published only; non-public audiences require a signed-in account.
+    const reader = session?.userId ? readerOf(session) : null;
+    if (reader?.seesAll) return announcement;
+    // Everyone else: published only, and only when it is for them.
     const visible =
-      announcement?.status === 'Published' && (announcement.audienceScope === 'Public' || !!session?.userId);
+      announcement?.status === 'Published' &&
+      (announcement.audienceScope === 'Public' ||
+        (!!reader && (announcement.audienceScope === 'AllAuthenticated' || (await this.announcementService.isReadableBy(id, reader)))));
     if (!visible) throw Errors.notFound(`Announcement ${id} not found.`);
     return announcement;
   }

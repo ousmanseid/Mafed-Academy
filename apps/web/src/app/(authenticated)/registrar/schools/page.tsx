@@ -203,15 +203,9 @@ export default function RegistrarSchoolsPage() {
   return (
     <div className="max-w-6xl mx-auto px-4 py-8 space-y-6 text-xs">
       <div>
-        <span className="text-[11px] font-bold uppercase tracking-wider text-[#B07D4F]">Registrar · Admission reference data</span>
         <h1 className="text-2xl font-serif font-bold text-[#0B1843] flex items-center gap-2">
           <Building className="w-6 h-6" /> Previous School List
         </h1>
-        <p className="text-slate-600 mt-1 max-w-3xl">
-          Applicants choose their previous school from this list: Grade 9 applicants see primary / junior schools,
-          Grades 10–12 applicants see high schools. Add only real schools from an official or verified source, and
-          record that source. Names typed by applicants whose school is not listed appear under review below.
-        </p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

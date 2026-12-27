@@ -1,9 +1,9 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { readable } from '@/lib/display-text';
 import { useHrStore } from '@/lib/use-hr-store';
 import {
-  ShieldCheck,
   Award,
   CheckCircle2,
   Clock,
@@ -13,6 +13,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import { toast } from '@/lib/toast';
+import { FilterBar, matchesSearch, optionsFrom, useFilters } from '@/components/ui/filter-bar';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -57,7 +58,7 @@ export default function HrCredentialsPage() {
         moeEquivalenceCertified,
         certificateFile,
       });
-      toast.success('Academic credential recorded and persisted to PostgreSQL.');
+      toast.success('Academic credential recorded.');
       setIsAdding(false);
       setQualificationName('');
       setInstitutionName('');
@@ -74,7 +75,7 @@ export default function HrCredentialsPage() {
     setSubmitting(true);
     try {
       await verifyCredential(credId, true);
-      toast.success('Pedagogical credential verified and audited in PostgreSQL.');
+      toast.success('Credential verified.');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to verify credential.');
     } finally {
@@ -82,20 +83,23 @@ export default function HrCredentialsPage() {
     }
   };
 
+  const filters = useFilters({ search: '', status: '', institution: '' });
+  const { search, status, institution } = filters.applied;
+  const visible = credentials.filter(
+    (c) =>
+      matchesSearch(search, c.employeeName, c.employeeCode, c.qualificationName, c.graduationYear) &&
+      (!status || c.status === status) &&
+      (!institution || c.institutionName === institution),
+  );
+
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-            Academic Compliance &amp; Licensing · MOD-11
-          </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
-            Faculty Pedagogical &amp; MoE Credentials
+            Credentials
           </h1>
-          <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Audit teaching licenses, Ministry of Education degree equivalences, and uploaded academic certificates.
-          </p>
         </div>
 
         <Button
@@ -119,7 +123,7 @@ export default function HrCredentialsPage() {
         <Card className="p-6 bg-white border-emerald-200 shadow-sm">
           <h2 className="text-sm font-bold text-slate-900 mb-4 flex items-center gap-2">
             <Award className="w-4 h-4 text-[#0B1843]" />
-            <span>Register Faculty Qualification &amp; Certificate</span>
+            <span>Add qualification</span>
           </h2>
           <form onSubmit={handleAddCredential} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             <div>
@@ -198,16 +202,28 @@ export default function HrCredentialsPage() {
         </Card>
       )}
 
+      {credentials.length > 0 && (
+        <FilterBar
+          filters={filters}
+          resultCount={visible.length}
+          fields={[
+            { id: 'search', type: 'search', label: 'Search', placeholder: 'Name, code or qualification' },
+            { id: 'status', type: 'select', label: 'Status', allLabel: 'All statuses', options: optionsFrom(credentials, (c) => c.status, readable) },
+            { id: 'institution', type: 'select', label: 'Institution', allLabel: 'All institutions', options: optionsFrom(credentials, (c) => c.institutionName) },
+          ]}
+        />
+      )}
+
       {/* Credentials Table */}
       <Card className="bg-white border-slate-200 shadow-sm overflow-x-auto">
         {loading && credentials.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
             <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
-            <span>Loading faculty credentials from database...</span>
+            <span>Loading...</span>
           </div>
         ) : credentials.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500">
-            No academic credentials have been registered yet.
+            No credentials yet.
           </div>
         ) : (
           <table className="w-full text-left border-collapse min-w-[800px]">
@@ -216,12 +232,12 @@ export default function HrCredentialsPage() {
                 <th className="py-3.5 px-5">Faculty Member</th>
                 <th className="py-3.5 px-4">Qualification</th>
                 <th className="py-3.5 px-4">Institution &amp; Year</th>
-                <th className="py-3.5 px-4">MoE License Status</th>
+                <th className="py-3.5 px-4">Status</th>
                 <th className="py-3.5 px-5 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
-              {credentials.map((cred) => (
+              {visible.map((cred) => (
                 <tr key={cred.id} className="hover:bg-slate-50/70 transition-colors">
                   <td className="py-4 px-5 font-bold text-slate-900">
                     <div>{cred.employeeName}</div>
@@ -249,7 +265,7 @@ export default function HrCredentialsPage() {
                       ) : (
                         <Clock className="w-3.5 h-3.5" />
                       )}
-                      {cred.status}
+                      {readable(cred.status)}
                     </span>
                   </td>
                   <td className="py-4 px-5 text-right">
@@ -265,7 +281,7 @@ export default function HrCredentialsPage() {
                           <span>Certificate</span>
                         </a>
                       )}
-                      {cred.status === 'Pending Verification' ? (
+                      {cred.status === 'Pending Verification' && (
                         <Button
                           onClick={() => handleVerify(cred.id)}
                           disabled={submitting}
@@ -274,10 +290,6 @@ export default function HrCredentialsPage() {
                         >
                           Verify Certificate
                         </Button>
-                      ) : (
-                        <span className="text-[11px] text-slate-400 font-medium inline-flex items-center gap-1">
-                          <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" /> Compliant
-                        </span>
                       )}
                     </div>
                   </td>

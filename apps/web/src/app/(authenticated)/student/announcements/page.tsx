@@ -1,8 +1,8 @@
 'use client';
 
 import React, { useState } from 'react';
+import { readable } from '@/lib/display-text';
 import {
-  Megaphone,
   Pin,
   Calendar,
   User,
@@ -15,8 +15,6 @@ import {
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
-import { ActorCode } from '@mafed/shared';
 import { useStudentStore } from '@/lib/use-student-store';
 
 export default function StudentAnnouncementsPage() {
@@ -36,16 +34,9 @@ export default function StudentAnnouncementsPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-stitch-border shadow-xs">
         <div>
-          <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
-            <Megaphone className="w-4 h-4 text-stitch-gold" />
-            <span>Institutional Broadcasts & Circulars · FR-022</span>
-          </div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Official School Announcements
+            School announcements
           </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Verified institutional notices published by Principal, Registrar, and Academic Directorate
-          </p>
         </div>
 
         <div className="flex items-center gap-2">
@@ -60,10 +51,6 @@ export default function StudentAnnouncementsPage() {
         </div>
       </div>
 
-      <PrivilegeBanner
-        actorCode={ActorCode.ACT_11}
-        customNotice="Official Announcement Feed: Broadcasts are target-filtered for your enrolled grade and Bole Bulbula, Addis Ababa, Ethiopia Campus. Pinned messages take precedence."
-      />
 
       {/* Category Filter Pills */}
       <div className="flex items-center gap-2 overflow-x-auto pb-1">
@@ -76,7 +63,7 @@ export default function StudentAnnouncementsPage() {
               : 'bg-white text-slate-700 hover:bg-slate-50 border border-stitch-border'
               }`}
           >
-            {cat === 'ALL' ? 'All Broadcasts' : cat}
+            {cat === 'ALL' ? 'All' : cat}
           </button>
         ))}
       </div>
@@ -94,14 +81,11 @@ export default function StudentAnnouncementsPage() {
                 {item.isPinned && (
                   <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200 px-2.5 py-0.5 rounded-full">
                     <Pin className="w-3 h-3 fill-amber-700 text-amber-700" />
-                    Pinned Institutional Alert
+                    Pinned
                   </span>
                 )}
                 <span className="text-[11px] font-bold uppercase tracking-wider text-stitch-primary bg-stitch-surface border border-stitch-border px-2.5 py-0.5 rounded-lg">
-                  {item.category}
-                </span>
-                <span className="text-[11px] font-medium text-slate-400">
-                  Target: {item.targetAudience}
+                  {readable(item.category)}
                 </span>
               </div>
 
@@ -125,9 +109,6 @@ export default function StudentAnnouncementsPage() {
                 <User className="w-3.5 h-3.5 text-slate-400" />
                 <span>Published by: <strong className="text-slate-800">{item.authorName}</strong> ({item.authorRole})</span>
               </div>
-              <span className="text-[10px] text-emerald-700 font-bold bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                Sealed & Verified Broadcast
-              </span>
             </div>
           </Card>
         ))}

@@ -34,11 +34,11 @@ describe('ACT-06: Human Resources Officer Specification & Faculty Governance', (
     expect(labels).toContain('Dashboard');
     expect(labels).toContain('Employee Directory');
     expect(labels).toContain('Job Vacancies');
-    expect(labels).toContain('Candidate Pipeline');
+    expect(labels).toContain('Candidates');
     expect(labels).toContain('Employment Contracts');
     expect(labels).toContain('Leave Administration');
-    expect(labels).toContain('Pedagogical Credentials');
-    expect(labels).toContain('Director Hiring Docket');
+    expect(labels).toContain('Teaching Credentials');
+    expect(labels).toContain('Hiring Approvals');
     expect(labels.some((l) => /keleme/i.test(l))).toBe(false);
     expect(KELEME_NAV_BY_ACTOR[ActorCode.ACT_06]?.href).toBe('/hr/keleme');
     expect(labels.some((l) => /profile/i.test(l))).toBe(false);

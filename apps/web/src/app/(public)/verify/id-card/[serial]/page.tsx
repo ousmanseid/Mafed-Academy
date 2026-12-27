@@ -74,10 +74,10 @@ export default function IdCardVerificationPage({
   return (
     <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-8">
       <div className="text-center space-y-2">
-        <Badge variant="primary" size="sm">MOD-14 • Student Digital Credential Verification</Badge>
+        <Badge variant="primary" size="sm">Student ID card check</Badge>
         <Heading level="h2">Cryptographic Student ID Verification</Heading>
         <Text variant="muted">
-          Official real-time verification of MAFED Academy digital student identity cards (FR-023).
+          Official real-time verification of MAFED Academy digital student identity cards.
         </Text>
       </div>
 

@@ -20,25 +20,32 @@
   },
   "dependencies": {
     "@mafed/shared": "workspace:*",
+    "@napi-rs/canvas": "1.2.0",
     "@nestjs/common": "^12.5.1",
     "@nestjs/config": "^12.1.1",
     "@nestjs/core": "^12.5.1",
     "@nestjs/platform-express": "^12.5.1",
+    "@prisma/adapter-pg": "6.19.3",
     "@prisma/client": "^6.19.3",
+    "@tesseract.js-data/amh": "^1.0.0",
+    "@tesseract.js-data/eng": "^1.0.0",
     "argon2": "^0.45.2",
     "cookie-parser": "^1.4.7",
     "exceljs": "^4.4.0",
     "helmet": "^8.3.0",
     "nodemailer": "^10.6.1",
     "pdfjs-dist": "6.5.438",
+    "pg": "^8.23.1",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
+    "tesseract.js": "^7.0.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/cookie-parser": "^1.4.10",
     "@types/express": "^5.0.6",
     "@types/nodemailer": "^8.0.2",
+    "@types/pg": "^8.23.1",
     "prisma": "^6.19.3"
   }
 }

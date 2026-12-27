@@ -7,11 +7,26 @@ import { BookOpen, CheckCircle2, Loader2, Plus, Power, RefreshCw, Search, Sparkl
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { isEnrollmentGradeNumber } from '@mafed/shared';
+import { sectionLabel } from '@/lib/display-text';
 import { AcademicYearDto, CurriculumItemDto, GradeDto, StreamDto, SubjectDto, extractApiError } from './types';
 
 type CatalogRow = CurriculumItemDto & { isActive?: boolean };
 
 const unwrapList = <T,>(body: any): T[] => (Array.isArray(body) ? body : Array.isArray(body?.data) ? body.data : []);
+
+const semesterOf = (r: CatalogRow) => (!r.semester || r.semester === 'Full Year' ? 'Both' : r.semester);
+
+/** A stopped entry of one section whose subject the whole grade now takes: history, not a course to switch on. */
+export function isReplacedSectionEntry(row: CatalogRow, rows: CatalogRow[]): boolean {
+  if (!row.sectionId || row.isActive !== false) return false;
+  return rows.some(
+    (o) =>
+      !o.sectionId &&
+      o.isActive !== false &&
+      o.subjectId === row.subjectId &&
+      (semesterOf(o) === 'Both' || semesterOf(row) === 'Both' || semesterOf(o) === semesterOf(row)),
+  );
+}
 
 /**
  * Registrar's grade course catalog (database-driven): choose the academic year, the grade and, for Grades 11 and
@@ -129,7 +144,8 @@ export function GradeCourseCatalog({
     .filter((s) => s.isActive !== false && !assigned.has(s.id) && (!s.gradeIds || s.gradeIds.length === 0 || s.gradeIds.includes(gradeId)))
     .filter((s) => !search.trim() || `${s.name} ${s.code}`.toLowerCase().includes(search.trim().toLowerCase()))
     .sort((a, b) => a.name.localeCompare(b.name));
-  const active = rows.filter((r) => r.isActive !== false);
+  const shown = rows.filter((r) => !isReplacedSectionEntry(r, rows));
+  const active = shown.filter((r) => r.isActive !== false);
   const year = years.find((y) => y.id === yearId);
   const stream = streams.find((s) => s.id === streamId);
 
@@ -141,8 +157,7 @@ export function GradeCourseCatalog({
             <BookOpen className="w-4 h-4 text-[#B07D4F]" /> 4. Course settings (periods, marks, semesters)
           </h3>
           <p className="text-slate-500 mt-0.5">
-            Weekly periods, maximum and pass marks and the semester of each registered course. Grades 9 and 10 have no stream; Grades 11 and 12
-            follow Natural Science or Social Science. Courses that already have marks keep the scale they were assessed on.
+            Courses that already have marks keep their marking scale.
           </p>
         </div>
         <Button
@@ -200,7 +215,7 @@ export function GradeCourseCatalog({
         <p className="font-bold text-slate-800" data-testid="catalog-count">
           {grade?.name}
           {stream && needsStream ? ` · ${stream.name}` : ''} · {year?.name || year?.code}: {active.length} active subject{active.length === 1 ? '' : 's'}
-          {rows.length > active.length ? ` (${rows.length - active.length} inactive)` : ''}
+          {shown.length > active.length ? ` (${shown.length - active.length} inactive)` : ''}
         </p>
         <button type="button" onClick={() => void load()} className="text-slate-500 hover:text-slate-800 flex items-center gap-1">
           <RefreshCw className={`w-3 h-3 ${loading ? 'animate-spin' : ''}`} /> Refresh
@@ -212,6 +227,7 @@ export function GradeCourseCatalog({
           <thead className="bg-slate-50 border-b text-[10px] uppercase text-slate-500">
             <tr>
               <th className="py-2 px-3">Subject</th>
+              <th className="py-2 px-3">Applies to</th>
               <th className="py-2 px-3">Department</th>
               <th className="py-2 px-3">Periods / week</th>
               <th className="py-2 px-3">Max / pass</th>
@@ -222,18 +238,18 @@ export function GradeCourseCatalog({
           <tbody className="divide-y divide-slate-100">
             {loading && rows.length === 0 ? (
               <tr>
-                <td colSpan={6} className="py-4 px-3 text-center text-slate-500">
+                <td colSpan={7} className="py-4 px-3 text-center text-slate-500">
                   <Loader2 className="w-4 h-4 inline animate-spin mr-1" /> Loading…
                 </td>
               </tr>
             ) : rows.length === 0 ? (
               <tr>
-                <td colSpan={6} className="py-4 px-3 text-center text-slate-500">
+                <td colSpan={7} className="py-4 px-3 text-center text-slate-500">
                   No subjects are assigned to this grade{needsStream ? ' and stream' : ''} for this year. Apply the standard catalog or add subjects below.
                 </td>
               </tr>
             ) : (
-              [...rows]
+              [...shown]
                 .sort((a, b) => Number(b.isActive !== false) - Number(a.isActive !== false) || (a.subject?.name || '').localeCompare(b.subject?.name || ''))
                 .map((r) => {
                   const isOn = r.isActive !== false;
@@ -241,6 +257,9 @@ export function GradeCourseCatalog({
                     <tr key={r.id} className={isOn ? '' : 'bg-slate-50 text-slate-400'} data-testid="catalog-row">
                       <td className="py-2 px-3 font-bold text-slate-900">
                         {r.subject?.name} <span className="font-mono text-slate-400">({r.subject?.code})</span>
+                      </td>
+                      <td className="py-2 px-3" data-testid="catalog-scope">
+                        {r.sectionId ? `${sectionLabel(r.sectionName) || 'One section'} only` : 'Whole grade'}
                       </td>
                       <td className="py-2 px-3">{r.subject?.department?.name || '—'}</td>
                       <td className="py-2 px-3">
@@ -360,7 +379,7 @@ export function GradeCourseCatalog({
                                   `/api/v1/academics/curriculum/${r.id}`,
                                   'PATCH',
                                   { isActive: !isOn },
-                                  `${r.subject?.name} ${isOn ? 'deactivated' : 'activated'} for ${grade?.name}.`,
+                                  `${r.subject?.name} ${isOn ? 'deactivated' : 'activated'} for ${grade?.name}${r.sectionId ? ` ${sectionLabel(r.sectionName)}`.trimEnd() : ''}.`,
                                 )
                               }
                               className={`inline-flex items-center gap-1 font-bold ${isOn ? 'text-rose-600 hover:text-rose-800' : 'text-emerald-700 hover:text-emerald-900'}`}

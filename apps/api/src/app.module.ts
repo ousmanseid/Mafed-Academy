@@ -1,4 +1,5 @@
 import { type MiddlewareConsumer, Module, type NestModule } from '@nestjs/common';
+import { SessionConfirmationInterceptor } from './auth/session-confirmation.interceptor.js';
 import { APP_FILTER, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
 import { AppConfigModule } from './config/config.module.js';
 import { DatabaseModule } from './database/database.module.js';
@@ -75,6 +76,10 @@ import { RequestMetricsMiddleware } from './observability/request-metrics.middle
     {
       provide: APP_PIPE,
       useValue: new ZodValidationPipe(),
+    },
+    {
+      provide: APP_INTERCEPTOR,
+      useClass: SessionConfirmationInterceptor,
     },
     {
       provide: APP_INTERCEPTOR,

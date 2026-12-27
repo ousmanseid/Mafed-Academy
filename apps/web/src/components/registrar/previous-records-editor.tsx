@@ -305,8 +305,7 @@ export function PreviousRecordsEditor({
             <Award className="w-4 h-4 text-[#0B1843]" /> {heading}
           </h4>
           <p className="text-[11px] text-slate-500 mt-0.5">
-            Only the records that apply to this student are offered: grades completed before joining MAFED, the Grade 8 Ministry result and, for a
-            second-semester admission, the admission grade&apos;s first semester. MAFED results come from the approved marks chain.
+            Only records from before joining MAFED are entered here.
           </p>
         </div>
         {editing && onCancelEdit && (
@@ -401,13 +400,12 @@ export function PreviousRecordsEditor({
                 <span className="text-[10px] font-bold text-slate-500 uppercase">National rank</span>
                 <input value={overallRank} onChange={(e) => setOverallRank(e.target.value)} placeholder="optional" className={`${input} w-28`} />
               </label>
-              <p className="text-[11px] text-slate-500 max-w-sm">One national score for the whole examination; a student has one Grade 8 Ministry record.</p>
             </div>
           ) : (
             <>
               <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-2">
                 <span className="text-[10px] font-bold uppercase text-slate-500">
-                  Grade {target?.kind === 'report' ? target.gradeNumber : ''} courses from course storage
+                  Grade {target?.kind === 'report' ? target.gradeNumber : ''} courses
                 </span>
                 <select
                   value={departmentFilter}
@@ -427,24 +425,24 @@ export function PreviousRecordsEditor({
                 </span>
               </div>
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[520px]">
-                  <thead className="text-[10px] uppercase text-slate-500">
+                <table className="register-table">
+                  <thead>
                     <tr>
-                      <th className="text-left py-1">Course</th>
+                      <th>Course</th>
                       {semesters.map((s) => (
-                        <th key={s} className="text-right py-1">{s}</th>
+                        <th key={s} className="num">{s}</th>
                       ))}
                       {semesters.length === 2 && (
-                        <th className="text-right py-1" title="Calculated automatically from the two semester marks">Yearly avg. (auto)</th>
+                        <th className="num" title="Calculated automatically from the two semester marks">Yearly avg. (auto)</th>
                       )}
-                      <th className="text-right py-1">Out of</th>
+                      <th className="num">Out of</th>
                       <th />
                     </tr>
                   </thead>
                   <tbody>
                     {rows.map((r, idx) => (
                       <tr key={idx}>
-                        <td className="py-1 pr-2">
+                        <td>
                           <HistoryCoursePicker
                             courses={gradeCourses.courses}
                             value={r.subjectId}
@@ -461,13 +459,13 @@ export function PreviousRecordsEditor({
                           const k = s === 'Semester 1' ? 'semester1' : 'semester2';
                           const maxScale = toNum(r.maxMarks) ?? 100;
                           return (
-                            <td key={s} className="py-1 px-1">
+                            <td key={s} >
                               <input type="number" step="0.01" min="0" max={maxScale > 0 ? maxScale : 1000} value={r[k]} onChange={(e) => update(idx, { [k]: e.target.value })} className={`${input} w-20 text-right font-mono`} aria-label={`${s} mark ${idx + 1}`} />
                             </td>
                           );
                         })}
                         {semesters.length === 2 && (
-                          <td className="py-1 px-1 text-right font-mono text-slate-700" data-testid={`yearly-auto-${idx}`}>
+                          <td className="num text-slate-700" data-testid={`yearly-auto-${idx}`}>
                             {courseYearly(r, semesters) ?? '—'}
                             {r.yearlyAverage && toNum(r.yearlyAverage) !== courseYearly(r, semesters) && (
                               <span className="block text-[9px] text-slate-400" title="As printed on the source report card (kept as source data)">
@@ -476,7 +474,7 @@ export function PreviousRecordsEditor({
                             )}
                           </td>
                         )}
-                        <td className="py-1 px-1 text-right font-mono text-slate-700">
+                        <td className="num text-slate-700">
                           <div className="inline-flex items-center justify-end gap-1">
                             <span className="text-slate-400">/</span>
                             <input
@@ -492,7 +490,7 @@ export function PreviousRecordsEditor({
                             />
                           </div>
                         </td>
-                        <td className="py-1 pl-1">
+                        <td>
                           <button type="button" aria-label="Remove subject" onClick={() => setRows((p) => (p.length > 1 ? p.filter((_, i) => i !== idx) : p))} className="text-rose-600 p-1">
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -524,7 +522,7 @@ export function PreviousRecordsEditor({
                     </strong>
                   </span>
                 )}
-                <span className="text-slate-400">Calculated automatically from the marks. Ranks are only copied from the source report card.</span>
+                <span className="text-slate-400">Copy ranks from the report card.</span>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
                 {semesters.includes('Semester 1') && (

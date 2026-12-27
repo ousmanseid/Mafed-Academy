@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { readable } from '@/lib/display-text';
 import Link from 'next/link';
 import { useItSupportStore } from '@/lib/use-itsupport-store';
 import {
@@ -67,21 +68,19 @@ export default function ItSupportOverviewPage() {
               ? '...'
               : `${metrics?.onlineWorkstationsCount ?? 0} / ${metrics?.totalWorkstationsCount ?? 0}`}
           </p>
-          <span className="text-[11px] text-slate-500 mt-1 inline-block">Managed endpoint fleet</span>
         </Card>
         <Card className="p-5 bg-white border-slate-200 shadow-sm">
-          <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Campus Access Points</p>
+          <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Wi-Fi points working</p>
           <p className="text-2xl font-serif font-black text-slate-900 mt-1">
             {loading && !overview
               ? '...'
               : `${metrics?.operationalApsCount ?? 0} / ${metrics?.totalApsCount ?? 0}`}
           </p>
-          <span className="text-[11px] text-slate-500 mt-1 inline-block">Operational APs</span>
         </Card>
         <Card className="p-5 bg-white border-slate-200 shadow-sm">
-          <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">System Readiness</p>
+          <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">System</p>
           <p className="text-2xl font-serif font-black text-[#0B1843] mt-1 uppercase">
-            {loading && !overview ? '...' : metrics?.dbStatus || 'UNKNOWN'}
+            {loading && !overview ? '...' : readable(metrics?.dbStatus) || 'Unknown'}
           </p>
           <span className="text-[11px] text-slate-500 mt-1 inline-block">
             {metrics?.activeSessionsCount ?? 0} active sessions · {metrics?.lockedAccountsCount ?? 0} locked
@@ -96,18 +95,18 @@ export default function ItSupportOverviewPage() {
             IT Helpdesk &amp; Incident Queue
           </h2>
           <Link href="/it-support/tickets" className="text-xs font-bold text-[#0B1843] hover:underline flex items-center gap-1">
-            Manage All Tickets <ArrowRight className="w-3.5 h-3.5" />
+            View all <ArrowRight className="w-3.5 h-3.5" />
           </Link>
         </div>
 
         {loading && tickets.length === 0 ? (
           <div className="py-8 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
             <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
-            <span>Loading helpdesk incidents from PostgreSQL...</span>
+            <span>Loading...</span>
           </div>
         ) : tickets.length === 0 ? (
           <p className="text-xs text-slate-500 bg-slate-50 p-4 rounded-xl border border-slate-100">
-            No support tickets logged yet.
+            No tickets yet.
           </p>
         ) : (
           <div className="space-y-2.5">
@@ -117,11 +116,11 @@ export default function ItSupportOverviewPage() {
                   <span className="font-mono font-bold text-[#0B1843] mr-2">{t.ticketCode}</span>
                   <span className="font-bold text-slate-900">{t.summary}</span>
                   <p className="text-[11px] text-slate-500 mt-0.5">
-                    {t.category} · Requester: {t.requesterName}
+                    {readable(t.category)} · Requester: {t.requesterName}
                   </p>
                 </div>
                 <span className="text-[10px] font-bold px-2.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 shrink-0">
-                  {t.status}
+                  {readable(t.status)}
                 </span>
               </div>
             ))}
@@ -136,8 +135,7 @@ export default function ItSupportOverviewPage() {
             <div className="flex items-center gap-3">
               <Monitor className="w-5 h-5 text-[#0B1843]" />
               <div>
-                <p className="text-xs font-bold text-slate-900">Workstation Fleet</p>
-                <p className="text-[11px] text-slate-500">ICT labs &amp; faculty terminals</p>
+                <p className="text-xs font-bold text-slate-900">Workstations</p>
               </div>
             </div>
             <ArrowRight className="w-4 h-4 text-slate-400" />
@@ -162,8 +160,7 @@ export default function ItSupportOverviewPage() {
             <div className="flex items-center gap-3">
               <Server className="w-5 h-5 text-[#0B1843]" />
               <div>
-                <p className="text-xs font-bold text-slate-900">Live System Telemetry</p>
-                <p className="text-[11px] text-slate-500">Health readiness &amp; queue metrics</p>
+                <p className="text-xs font-bold text-slate-900">System health</p>
               </div>
             </div>
             <ArrowRight className="w-4 h-4 text-slate-400" />

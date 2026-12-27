@@ -3,7 +3,6 @@
 import React from 'react';
 import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
 import { TariffBoard } from '@/components/finance/tariff-board';
 
 /**
@@ -21,14 +20,7 @@ export default function FeeTariffsPage() {
               <ArrowLeft className="w-5 h-5" />
             </Link>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900 font-serif">Fee Tariffs &amp; Schedules</h1>
-            <Badge variant="neutral" className="bg-blue-50 text-blue-900 border-blue-200 text-xs">
-              BR-023 · PR-04
-            </Badge>
           </div>
-          <p className="text-sm text-slate-500 mt-1">
-            Propose the fees for an academic year. The School Director approves the tariff; then assign the fees to
-            students on <Link href="/finance/invoices" className="underline">Student Invoices</Link>.
-          </p>
         </div>
       </div>
       <TariffBoard mode="finance" />

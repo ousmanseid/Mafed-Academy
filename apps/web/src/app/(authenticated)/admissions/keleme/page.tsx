@@ -19,15 +19,9 @@ export default function AdmissionsKelemePage() {
     <div className="space-y-8 max-w-6xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-            Admissions AI Advisor
-          </span>
-          <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
-            Keleme Admissions Policy Advisor
+          <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900">
+            Keleme
           </h1>
-          <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Live admissions intake insight, applicant criteria guidance, and family communication assistance.
-          </p>
         </div>
       </div>
 
@@ -48,8 +42,8 @@ export default function AdmissionsKelemePage() {
       <KelemeWorkspaceChat
         chat={chat}
         emptyTitle="Ask Keleme about admissions or general tasks"
-        emptySubtitle="Check intake pipeline statistics, Grade 9/10+ eligibility rules, or draft applicant communications."
-        placeholder="Ask about eligibility, transfer requirements, intake pipeline, or write an email..."
+        emptySubtitle=""
+        placeholder="Ask about eligibility, transfers or applications..."
       />
     </div>
   );

@@ -1,10 +1,10 @@
 'use client';
 
+import { readable } from '@/lib/display-text';
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, Download, Printer, RefreshCw } from 'lucide-react';
 import { Card } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
 import {
   billingGet, billingReference,
   ETB,
@@ -158,13 +158,7 @@ export default function FinancialReportsPage() {
               <ArrowLeft className="w-5 h-5" />
             </Link>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900 font-serif">Financial report</h1>
-            <Badge variant="neutral" className="bg-emerald-50 text-emerald-900 border-emerald-200 text-xs">
-              REP-FIN-01
-            </Badge>
           </div>
-          <p className="text-sm text-slate-500 mt-1">
-            From the ledger. Revenue counts verified payments only; pending online payments are listed apart.
-          </p>
         </div>
         <div className="flex items-center gap-2 print:hidden">
           <select
@@ -215,7 +209,7 @@ export default function FinancialReportsPage() {
             {[
               ['Billed', report.totals.billedEtb],
               ['Discounts & exemptions', report.totals.discountsEtb],
-              ['Collected (allocated)', report.totals.collectedEtb],
+              ['Collected', report.totals.collectedEtb],
               ['Outstanding', report.totals.outstandingEtb],
               ['Verified revenue', report.totals.verifiedRevenueEtb],
               ['Refunded', report.totals.refundedEtb],
@@ -290,9 +284,9 @@ export default function FinancialReportsPage() {
             <Card className="p-4">
               <DonutChart
                 title="Refunds by status"
-                explanation="Refund requests grouped by workflow state (Pending, Approved, Processed, Rejected) by total ETB."
+                explanation="Refund requests grouped by status."
                 slices={report.refunds.map((f) => ({
-                  label: f.status,
+                  label: readable(f.status),
                   value: f.amountEtb,
                   note: `${f.count} request${f.count === 1 ? '' : 's'}`,
                 }))}
@@ -331,22 +325,22 @@ export default function FinancialReportsPage() {
             </Card>
             <Card className="p-4 space-y-2">
               <h2 className="text-sm font-bold text-slate-800">Verified collections by month</h2>
-              <Table head={['Month', 'Amount']} rows={report.collectionsByMonth.map((m) => [m.month, ETB(m.amountEtb)])} />
+              <Table head={['Month', 'Amount']} rows={report.collectionsByMonth.map((m) => [monthLabel(m.month), ETB(m.amountEtb)])} />
             </Card>
             <Card className="p-4 space-y-2">
-              <h2 className="text-sm font-bold text-slate-800">Payment attempts (pending, failed, verified)</h2>
+              <h2 className="text-sm font-bold text-slate-800">Payment attempts</h2>
               <Table
                 head={['Channel', 'Status', 'Count', 'Amount']}
-                rows={report.paymentStates.map((p) => [PROVIDER_LABEL[p.provider] ?? p.provider, p.status, p.count, ETB(p.amountEtb)])}
+                rows={report.paymentStates.map((p) => [PROVIDER_LABEL[p.provider] ?? p.provider, readable(p.status), p.count, ETB(p.amountEtb)])}
               />
             </Card>
             <Card className="p-4 space-y-2">
               <h2 className="text-sm font-bold text-slate-800">Invoice status</h2>
-              <Table head={['Status', 'Invoices']} rows={report.byInvoiceStatus.map((s) => [s.status, s.count])} />
+              <Table head={['Status', 'Invoices']} rows={report.byInvoiceStatus.map((s) => [INVOICE_STATUS_LABEL[s.status] ?? readable(s.status), s.count])} />
             </Card>
             <Card className="p-4 space-y-2">
               <h2 className="text-sm font-bold text-slate-800">Refunds</h2>
-              <Table head={['Status', 'Count', 'Amount']} rows={report.refunds.map((f) => [f.status, f.count, ETB(f.amountEtb)])} />
+              <Table head={['Status', 'Count', 'Amount']} rows={report.refunds.map((f) => [readable(f.status), f.count, ETB(f.amountEtb)])} />
             </Card>
           </div>
           <p className="text-[11px] text-slate-400">Generated {new Date(report.generatedAt).toLocaleString()} · {yearName}</p>

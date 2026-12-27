@@ -1,5 +1,7 @@
 'use client';
 
+import { sectionLabel } from '@/lib/display-text';
+import { confirmDialog } from '@/components/ui/confirm-dialog';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import {
@@ -280,7 +282,6 @@ function SubjectManager({
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div>
             <h3 className="text-sm font-bold text-slate-900">Subjects ({visible.length}{visible.length !== subjects.length ? ` of ${subjects.length}` : ''})</h3>
-            <p className="text-[11px] text-slate-500">Archiving keeps every mark and result; an archived subject cannot be registered again until it is restored.</p>
           </div>
           <div className="flex flex-wrap gap-2">
             <select value={filterGrade} onChange={(e) => setFilterGrade(e.target.value)} className="p-2 rounded-lg border border-slate-300 bg-white" aria-label="Filter subjects by grade">
@@ -410,11 +411,11 @@ function SubjectManager({
                               <button
                                 type="button"
                                 disabled={busy}
-                                onClick={() => {
+                                onClick={async () => {
                                   const msg = active
-                                    ? `Archive ${s.name}? It will no longer be offered for registration. Students' existing marks and results stay; registrations without marks in open years are dropped.`
-                                    : `Restore ${s.name}? Its active grade courses register their students again.`;
-                                  if (window.confirm(msg)) {
+                                    ? `It will no longer be offered for registration. Students' existing marks and results stay; registrations without marks in open years are dropped.`
+                                    : `Its active grade courses register their students again.`;
+                                  if (await confirmDialog({ title: `${active ? 'Archive' : 'Restore'} ${s.name}?`, message: msg, confirmLabel: active ? 'Archive' : 'Restore' })) {
                                     void run(() => callApi(`/api/v1/academics/subjects/${s.id}`, 'PATCH', { isActive: !active }), `${s.name} ${active ? 'archived' : 'restored'}.`);
                                   }
                                 }}
@@ -425,8 +426,8 @@ function SubjectManager({
                               <button
                                 type="button"
                                 disabled={busy}
-                                onClick={() => {
-                                  if (window.confirm(`Delete ${s.name} permanently? Only a subject that was never registered, assigned or assessed can be deleted.`)) {
+                                onClick={async () => {
+                                  if (await confirmDialog({ title: `Delete ${s.name} permanently?`, message: 'Only a subject that was never registered, assigned or assessed can be deleted.', confirmLabel: 'Delete', tone: 'danger' })) {
                                     void run(() => callApi(`/api/v1/academics/subjects/${s.id}`, 'DELETE'), `${s.name} deleted.`);
                                   }
                                 }}
@@ -590,17 +591,21 @@ function CourseStorage({
     next.splice(to, 0, item!);
     setArranged(next);
   };
-  const removeAt = (index: number) => {
+  const removeAt = async (index: number) => {
     const item = list[index]!;
     const c = item.course;
     if (c && (c.academicStatus === 'Published' || c.academicStatus === 'MarksEntered')) {
-      const ok = window.confirm(
-        `${item.name} has ${c.academicStatus === 'Published' ? `published results for ${c.studentsWithPublishedResults}` : `marks for ${c.studentsWithMarks}`} student(s).\n\n` +
-          'Removing it from the arrangement stops it for students without marks. Students with marks or published results keep the course and every record. Continue?',
-      );
+      const ok = await confirmDialog({
+        title: `Remove ${item.name}?`,
+        message:
+          `It has ${c.academicStatus === 'Published' ? `published results for ${c.studentsWithPublishedResults}` : `marks for ${c.studentsWithMarks}`} student(s). ` +
+          'Students without marks stop taking it. Students with marks or published results keep the course and every record.',
+        confirmLabel: 'Remove course',
+        tone: 'danger',
+      });
       if (!ok) return;
     } else if (c && c.enrolledStudents > 0) {
-      if (!window.confirm(`${item.name} is registered for ${c.enrolledStudents} student(s) without marks. Removing it drops it from their active courses when you save. Continue?`)) return;
+      if (!(await confirmDialog({ title: `Remove ${item.name}?`, message: `${c.enrolledStudents} student(s) without marks stop taking it when you save.`, confirmLabel: 'Remove course' }))) return;
     }
     setArranged(list.filter((_, i) => i !== index));
   };
@@ -624,7 +629,7 @@ function CourseStorage({
     else move(payload.index, payload.index < index ? index - 1 : index);
   };
 
-  const scopeLabel = `${grade?.name ?? ''}${needsStream ? ` · ${streams.find((s) => s.id === streamId)?.name ?? ''}` : ''}${sectionId ? ` · Section ${gradeSections.find((s) => s.id === sectionId)?.name ?? ''}` : ' (all sections)'}`;
+  const scopeLabel = `${grade?.name ?? ''}${needsStream ? ` · ${streams.find((s) => s.id === streamId)?.name ?? ''}` : ''}${sectionId ? ` · ${sectionLabel(gradeSections.find((s) => s.id === sectionId)?.name ?? '')}` : ' (all sections)'}`;
 
   const summarize = (r: any) => {
     const parts: string[] = [];
@@ -687,11 +692,10 @@ function CourseStorage({
     <Card className="p-5 bg-white border-slate-200 space-y-4 text-xs" data-testid="course-storage">
       <div>
         <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-          <BookOpen className="w-4 h-4 text-[#B07D4F]" /> 3. Course registration &amp; course storage
+          <BookOpen className="w-4 h-4 text-[#B07D4F]" /> 3. Course registration
         </h3>
         <p className="text-slate-500 mt-0.5">
-          Choose the year and grade, then register the grade&apos;s subjects: drag them into the course list (or tick and register), arrange the order, and save.
-          Students enrolled in the grade receive the courses automatically; courses with marks or published results keep every record.
+          Drag subjects into the course list, or tick and register, then save.
         </p>
       </div>
 
@@ -739,7 +743,7 @@ function CourseStorage({
             <option value="">Whole grade</option>
             {gradeSections.map((s) => (
               <option key={s.id} value={s.id}>
-                Section {s.name}
+                {sectionLabel(s.name)}
               </option>
             ))}
           </select>
@@ -968,7 +972,7 @@ function CourseStorage({
                     <td className="py-2 px-3">{c.subject.department?.name ?? '—'}</td>
                     <td className="py-2 px-3">
                       {c.stream?.name ?? 'All streams'}
-                      {c.sectionName ? ` · Section ${c.sectionName}` : ' · All sections'}
+                      {c.sectionName ? ` · ${sectionLabel(c.sectionName)}` : ' · All sections'}
                     </td>
                     <td className="py-2 px-3">{c.semester === 'Both' ? 'Full year' : c.semester}</td>
                     <td className="py-2 px-3 text-right font-mono">{c.enrolledStudents}</td>

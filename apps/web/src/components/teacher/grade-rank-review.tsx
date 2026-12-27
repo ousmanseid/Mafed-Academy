@@ -89,7 +89,7 @@ export function GradeRankReview({ examinations }: { examinations: Array<{ examin
         <div>
           <h2 className="text-sm font-bold text-slate-900">Semester ranking review</h2>
           <p className="text-xs text-slate-500">
-            One overall rank per student from Department Head-approved marks. Provisional until the Registrar publishes.
+            Provisional until the Registrar publishes.
           </p>
         </div>
         <select
@@ -134,30 +134,30 @@ export function GradeRankReview({ examinations }: { examinations: Array<{ examin
             className="max-w-xs h-8 text-xs"
           />
           <div className="overflow-x-auto">
-            <table className="w-full text-xs min-w-[640px]">
+            <table className="register-table">
               <thead>
-                <tr className="text-left text-[10px] uppercase text-slate-500 border-b border-slate-200">
-                  <th className="py-2 pr-3">Rank</th>
-                  <th className="py-2 pr-3">Student</th>
-                  <th className="py-2 pr-3">Section</th>
-                  <th className="py-2 pr-3 text-right">Courses approved</th>
-                  <th className="py-2 pr-3 text-right">Total</th>
-                  <th className="py-2 text-right">Average</th>
+                <tr>
+                  <th className="mid">Rank</th>
+                  <th>Student</th>
+                  <th>Student ID</th>
+                  <th>Section</th>
+                  <th className="num">Courses approved</th>
+                  <th className="num">Total</th>
+                  <th className="num">Average</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody>
                 {shown.map((s) => (
                   <tr key={s.studentEnrollmentId}>
-                    <td className="py-1.5 pr-3 font-mono font-bold text-[#0B1843]">{s.rank ?? '—'}</td>
-                    <td className="py-1.5 pr-3">
-                      {s.studentName} <span className="font-mono text-slate-400">{s.studentCode}</span>
-                    </td>
-                    <td className="py-1.5 pr-3">{s.sectionName ?? '—'}</td>
-                    <td className="py-1.5 pr-3 text-right font-mono">
+                    <td className="mid font-bold">{s.rank ?? '–'}</td>
+                    <th scope="row">{s.studentName}</th>
+                    <td>{s.studentCode}</td>
+                    <td>{s.sectionName ?? '—'}</td>
+                    <td className="num">
                       {s.coursesApproved} / {s.coursesRegistered}
                     </td>
-                    <td className="py-1.5 pr-3 text-right font-mono">{s.totalMarks ?? '—'}</td>
-                    <td className="py-1.5 text-right font-mono">{s.average ?? '—'}</td>
+                    <td className="num">{s.totalMarks ?? '—'}</td>
+                    <td className="num">{s.average ?? '—'}</td>
                   </tr>
                 ))}
               </tbody>

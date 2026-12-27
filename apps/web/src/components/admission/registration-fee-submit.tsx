@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { confirmDialog } from '@/components/ui/confirm-dialog';
 import { CheckCircle2, Loader2, Lock, Send } from 'lucide-react';
 import { ApplicantFeePayment, APPLICANT_PAY_EMAIL_KEY } from './applicant-fee-payment';
 import type { GuardianInvitationResult } from './guardian-invitation-panel';
@@ -56,7 +57,13 @@ export function RegistrationFeeSubmit({
   };
 
   const discard = async () => {
-    if (!window.confirm(`Discard application ${applicationNumber}? Its details and documents are not submitted and you start a new application.`)) return;
+    const go = await confirmDialog({
+      title: `Discard application ${applicationNumber}?`,
+      message: 'Its details and documents are not submitted and you start a new application.',
+      confirmLabel: 'Discard application',
+      tone: 'danger',
+    });
+    if (!go) return;
     setError(null);
     try {
       const res = await fetch(`/api/v1/admissions/applications/${encodeURIComponent(applicationNumber)}/discard`, {

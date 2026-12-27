@@ -1,5 +1,6 @@
 'use client';
 
+import { sectionLabel, readable } from '@/lib/display-text';
 import React, { useState } from 'react';
 import {
   Calendar,
@@ -133,7 +134,7 @@ export function AcademicStructurePanel({
       {subTab === 'YEARS' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <Card className="lg:col-span-5 p-5 bg-white border-slate-200 space-y-4">
-            <h3 className="text-sm font-bold text-slate-900">Create Academic Year (Auto Semester 1 &amp; 2)</h3>
+            <h3 className="text-sm font-bold text-slate-900">Create academic year</h3>
             <div className="space-y-3 text-xs">
               <div className="grid grid-cols-2 gap-2">
                 <div>
@@ -224,7 +225,7 @@ export function AcademicStructurePanel({
                         </span>
                       )}
                       <span className="ml-2 px-2 py-0.5 rounded bg-slate-200 text-slate-700 font-semibold text-[10px]">
-                        {y.status}
+                        {readable(y.status)}
                       </span>
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -361,7 +362,7 @@ export function AcademicStructurePanel({
                     '/api/v1/academics/grades',
                     'POST',
                     { gradeNumber, name: gradeName.trim(), requiresStream },
-                    `Grade "${gradeName}" created in PostgreSQL.`,
+                    `Grade "${gradeName}" created.`,
                   )
                 }
                 className="bg-[#0B1843] text-white text-xs font-bold"
@@ -504,7 +505,7 @@ export function AcademicStructurePanel({
                             `/api/v1/academics/sections/${s.id}`,
                             'PATCH',
                             { isActive: !s.isActive },
-                            `Section ${s.name} ${s.isActive ? 'deactivated' : 'activated'}.`,
+                            `${sectionLabel(s.name)} ${s.isActive ? 'deactivated' : 'activated'}.`,
                           )
                         }
                         className="text-[10px] font-bold text-slate-600 hover:text-slate-900 inline-flex items-center gap-1"

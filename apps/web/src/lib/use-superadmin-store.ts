@@ -10,7 +10,8 @@ export interface TelemetryData {
   databaseConnected: boolean;
   immutableAuditTriggerActive: boolean;
   mailerConfigured: boolean;
-  smsConfigured: boolean;
+  smsState: 'NOT_SET_UP' | 'OFF' | 'ON';
+  smsProblems: string[];
   kelemeAiConfigured: boolean;
   kelemeStatus?: {
     status: string;
@@ -41,12 +42,37 @@ export interface TelemetryData {
 export interface BackupEntry {
   id: string;
   backupType: string;
-  encryptedArchivePath: string;
-  sha256Checksum: string;
-  byteSize: number;
-  status: string;
-  restoreVerifiedAt?: string | null;
+  status: 'Running' | 'Completed' | 'Failed';
   createdAt: string;
+  completedAt: string | null;
+  failureReason: string | null;
+  /** Percent done while running. */
+  progress: number | null;
+  byteSize: number;
+  sha256Checksum: string | null;
+  keyId: string | null;
+  tableCount: number | null;
+  rowCount: number | null;
+  /** Database areas that are not part of the snapshot. */
+  notIncluded: string[];
+  integrityVerifiedAt: string | null;
+  restoreVerifiedAt: string | null;
+  startedBy: string | null;
+  fileFound: boolean | null;
+  keyAvailable: boolean | null;
+  check: {
+    kind: 'Integrity' | 'Rehearsal';
+    status: 'Running' | 'Passed' | 'Failed';
+    startedAt: string | null;
+    finishedAt: string | null;
+    message: string | null;
+  } | null;
+}
+
+/** Why a function is not available yet; null when it is ready. */
+export interface BackupSetup {
+  snapshotProblem: string | null;
+  rehearsalProblem: string | null;
 }
 
 export interface RoleDefinitionEntry {
@@ -114,6 +140,7 @@ function useSuperAdminStoreState(enabled = true) {
   const pathname = useOptionalPathname();
   const [telemetry, setTelemetry] = useState<TelemetryData | null>(null);
   const [backups, setBackups] = useState<BackupEntry[]>([]);
+  const [backupSetup, setBackupSetup] = useState<BackupSetup | null>(null);
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
   const [roles, setRoles] = useState<RoleDefinitionEntry[]>([]);
   const [lockouts, setLockouts] = useState<LockoutEntry[]>([]);
@@ -159,6 +186,7 @@ function useSuperAdminStoreState(enabled = true) {
               cachedSectionJson<any>('/api/v1/superadmin/backups', { force }).then(({ ok, data }) => {
                 if (ok && data) {
                   setBackups(data.backups || []);
+                  setBackupSetup(data.setup ?? null);
                   loadedSlicesRef.current.add('backups');
                 }
               }),
@@ -244,14 +272,26 @@ function useSuperAdminStoreState(enabled = true) {
     void refresh(false);
   }, [refresh, enabled]);
 
-  const triggerManualBackup = async () => {
-    const res = await fetch('/api/v1/superadmin/backups', { method: 'POST', credentials: 'include' });
+  const reloadBackups = useCallback(async () => {
+    const res = await fetch('/api/v1/superadmin/backups', { credentials: 'include', cache: 'no-store' }).catch(() => null);
+    const data = res?.ok ? await res.json().catch(() => null) : null;
+    if (!data) return false;
+    setBackups(data.backups || []);
+    setBackupSetup(data.setup ?? null);
+    return true;
+  }, []);
+
+  /** The server records the job and answers at once; the work goes on there and the list shows how it ends. */
+  const startBackupJob = async (path: string) => {
+    const res = await fetch(`/api/v1/superadmin/backups${path}`, { method: 'POST', credentials: 'include' });
     const data = await res.json().catch(() => ({}));
-    if (res.ok && data?.success) {
-      void refresh(true, true); // confirmed by the server: reload in the background
-    }
-    return data;
+    expireClientCache('/api/v1/superadmin/backups');
+    await reloadBackups();
+    return { ok: res.ok && data?.success === true, data };
   };
+  const triggerManualBackup = () => startBackupJob('');
+  const checkBackup = (id: string) => startBackupJob(`/${encodeURIComponent(id)}/verify`);
+  const rehearseBackup = (id: string) => startBackupJob(`/${encodeURIComponent(id)}/rehearsal`);
 
   const releaseLockout = async (userId: string) => {
     const res = await fetch(`/api/v1/superadmin/lockouts/${encodeURIComponent(userId)}/unlock`, {
@@ -304,7 +344,11 @@ function useSuperAdminStoreState(enabled = true) {
     sessions,
     profile,
     refresh,
+    backupSetup,
+    reloadBackups,
     triggerManualBackup,
+    checkBackup,
+    rehearseBackup,
     releaseLockout,
     revokeSession,
     updateProfile,

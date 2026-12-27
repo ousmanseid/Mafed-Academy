@@ -1,9 +1,11 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { readable } from '@/lib/display-text';
 import Link from 'next/link';
 import { useGradeHeadStore } from '@/lib/use-gradehead-store';
 import { Activity, Plus, ArrowLeft, AlertTriangle, Loader2 } from 'lucide-react';
+import { FilterBar, matchesSearch, optionsFrom, useFilters } from '@/components/ui/filter-bar';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -34,7 +36,7 @@ export default function TeacherGradeProbationPage() {
         triggerReason: triggerReason.trim(),
         interventionPlan: interventionPlan.trim(),
       });
-      toast.success('Academic probation case recorded in PostgreSQL.');
+      toast.success('Academic probation case recorded.');
       setIsAdding(false);
       setTriggerReason('');
       setInterventionPlan('');
@@ -58,19 +60,23 @@ export default function TeacherGradeProbationPage() {
     }
   };
 
+  const filters = useFilters({ search: '', status: '' });
+  const visible = probation.cases.filter(
+    (c) =>
+      matchesSearch(filters.applied.search, c.studentName, c.studentCode, c.triggerReason) &&
+      (!filters.applied.status || c.status === filters.applied.status),
+  );
+
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
           <Link href="/teacher/grade" className="text-xs font-bold text-[#0B1843] hover:underline inline-flex items-center gap-1 mb-2">
-            <ArrowLeft className="w-3.5 h-3.5" /> Grade Cohort Overview
+            <ArrowLeft className="w-3.5 h-3.5" /> Grade Overview
           </Link>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900">
             Academic Probation &amp; At-Risk Plans
           </h1>
-          <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Monitor students with failing averages or excessive absences and manage structured academic interventions.
-          </p>
         </div>
 
         <Button
@@ -108,9 +114,7 @@ export default function TeacherGradeProbationPage() {
             </div>
             <div>
               <span className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Semester Average</span>
-              <p className="h-10 flex items-center px-3 rounded-lg border border-dashed border-slate-200 text-xs text-slate-500 bg-slate-50">
-                Calculated automatically from the student&apos;s published results
-              </p>
+                <p className="text-xs text-slate-500">From published results</p>
             </div>
             <div className="md:col-span-2">
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Trigger Reason</label>
@@ -139,18 +143,29 @@ export default function TeacherGradeProbationPage() {
         </Card>
       )}
 
+      {probation.cases.length > 0 && (
+        <FilterBar
+          filters={filters}
+          resultCount={visible.length}
+          fields={[
+            { id: 'search', type: 'search', label: 'Search', placeholder: 'Student or reason' },
+            { id: 'status', type: 'select', label: 'Status', allLabel: 'All statuses', options: optionsFrom(probation.cases, (r) => r.status, readable) },
+          ]}
+        />
+      )}
+
       {loading && probation.cases.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
           <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
-          <span>Loading academic probation docket...</span>
+          <span>Loading...</span>
         </Card>
       ) : probation.cases.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500">
-          No students are currently on academic probation in this grade.
+          No students on probation.
         </Card>
       ) : (
         <div className="space-y-4">
-          {probation.cases.map((c) => (
+          {visible.map((c) => (
             <Card key={c.id} className="p-5 bg-white border-slate-200 shadow-sm">
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                 <div>
@@ -161,7 +176,7 @@ export default function TeacherGradeProbationPage() {
                       <span>{c.studentName}</span>
                     </h3>
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
-                      {c.status}
+                      {readable(c.status)}
                     </span>
                   </div>
                   <p className="text-xs text-slate-700 mt-1">

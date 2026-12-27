@@ -1,9 +1,11 @@
 'use client';
 
 import React, { useState } from 'react';
+import { readable } from '@/lib/display-text';
 import { useItSupportStore } from '@/lib/use-itsupport-store';
 import { ClipboardCheck, Plus, AlertTriangle, Loader2 } from 'lucide-react';
 import { toast } from '@/lib/toast';
+import { FilterBar, inDateRange, matchesSearch, optionsFrom, useFilters } from '@/components/ui/filter-bar';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -22,7 +24,7 @@ export default function ItSupportTicketsPage() {
     setSubmitting(true);
     try {
       await createTicket({ category, summary: summary.trim() });
-      toast.success('Support incident logged in PostgreSQL.');
+      toast.success('Ticket created.');
       setIsCreating(false);
       setSummary('');
     } catch (err) {
@@ -37,7 +39,7 @@ export default function ItSupportTicketsPage() {
     setSubmitting(true);
     try {
       await updateTicketStatus(id, status);
-      toast.success(`Ticket moved to ${status}.`);
+      toast.success(`Ticket moved to ${readable(status)}.`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to update ticket.');
     } finally {
@@ -45,19 +47,23 @@ export default function ItSupportTicketsPage() {
     }
   };
 
+  const filters = useFilters({ search: '', status: '', category: '', assignee: '', from: '', to: '' });
+  const visible = tickets.filter(
+    (r) =>
+      matchesSearch(filters.applied.search, r.ticketCode, r.summary, r.requesterName) &&
+      inDateRange(r.createdAt, filters.applied.from, filters.applied.to) &&
+      (!filters.applied.status || r.status === filters.applied.status) &&
+      (!filters.applied.category || r.category === filters.applied.category) &&
+      (!filters.applied.assignee || r.assigneeName === filters.applied.assignee),
+  );
+
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-            Incident Response
-          </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
-            IT Helpdesk Tickets &amp; Incident Queue
+            Support tickets
           </h1>
-          <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Triage login lockouts, activation issues, classroom hardware faults, and Super Admin escalations.
-          </p>
         </div>
 
         <Button
@@ -65,7 +71,7 @@ export default function ItSupportTicketsPage() {
           className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl text-xs font-bold cursor-pointer"
         >
           <Plus className="w-4 h-4 mr-1.5 text-[#B07D4F]" />
-          {isCreating ? 'Cancel' : 'Log Support Ticket'}
+          {isCreating ? 'Cancel' : 'New ticket'}
         </Button>
       </div>
 
@@ -86,18 +92,18 @@ export default function ItSupportTicketsPage() {
                 onChange={(e) => setCategory(e.target.value)}
                 className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs bg-white"
               >
-                <option value="LoginIssue">LoginIssue</option>
-                <option value="ActivationLink">ActivationLink</option>
+                <option value="LoginIssue">Login issue</option>
+                <option value="ActivationLink">Activation link</option>
                 <option value="Hardware">Hardware</option>
                 <option value="Network">Network</option>
               </select>
             </div>
             <div className="md:col-span-2">
-              <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Incident Summary</label>
+              <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Summary</label>
               <Input
                 value={summary}
                 onChange={(e) => setSummary(e.target.value)}
-                placeholder="Describe technical issue, affected room, or requester details..."
+                placeholder="Problem, room and requester..."
                 required
               />
             </div>
@@ -110,28 +116,43 @@ export default function ItSupportTicketsPage() {
         </Card>
       )}
 
+      {tickets.length > 0 && (
+        <FilterBar
+          filters={filters}
+          resultCount={visible.length}
+          fields={[
+            { id: 'search', type: 'search', label: 'Search', placeholder: 'Ticket number, summary or requester' },
+            { id: 'status', type: 'select', label: 'Status', allLabel: 'All statuses', options: optionsFrom(tickets, (r) => r.status, readable) },
+            { id: 'category', type: 'select', label: 'Category', allLabel: 'All categories', options: optionsFrom(tickets, (r) => r.category, readable) },
+            { id: 'assignee', type: 'select', label: 'Assigned to', allLabel: 'Anyone', options: optionsFrom(tickets, (r) => r.assigneeName) },
+            { id: 'from', type: 'date', label: 'Logged from' },
+            { id: 'to', type: 'date', label: 'Logged to' },
+          ]}
+        />
+      )}
+
       {loading && tickets.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
           <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
-          <span>Loading IT support tickets...</span>
+          <span>Loading...</span>
         </Card>
       ) : tickets.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500">
-          No IT helpdesk tickets logged yet.
+          No tickets yet.
         </Card>
       ) : (
         <div className="space-y-4">
-          {tickets.map((t) => (
+          {visible.map((t) => (
             <Card key={t.id} className="p-5 bg-white border-slate-200 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
                   <ClipboardCheck className="w-4 h-4 text-[#0B1843]" />
                   <span className="font-mono text-xs font-bold text-[#0B1843]">{t.ticketCode}</span>
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
-                    {t.category}
+                    {readable(t.category)}
                   </span>
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
-                    {t.status}
+                    {readable(t.status)}
                   </span>
                 </div>
                 <p className="text-sm font-bold text-slate-900 mt-1">{t.summary}</p>

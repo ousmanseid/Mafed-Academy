@@ -1,8 +1,10 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { showThenRefresh } from '@/lib/client-cache';
-import { Bell, X, CheckCheck, Shield, AlertCircle, Info } from 'lucide-react';
+import { Bell, X, CheckCheck, Shield, Wallet, Info } from 'lucide-react';
+import { plainMessage } from '@/lib/display-text';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { notifyNotificationsChanged } from '@/lib/notification-badge';
 
@@ -23,6 +25,11 @@ export function NotificationDrawer({
   onClose: () => void;
 }) {
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [unreadOnly, setUnreadOnly] = useState(false);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   const load = useCallback(() => {
     void showThenRefresh<any>(
@@ -32,7 +39,9 @@ export function NotificationDrawer({
         else if (Array.isArray(data)) setNotifications(data);
       },
       { fresh: true },
-    );
+    )
+      .catch(() => undefined)
+      .finally(() => setLoaded(true));
   }, []);
 
   useEffect(() => {
@@ -40,6 +49,21 @@ export function NotificationDrawer({
   }, [isOpen, load]);
   // A notification that arrives while the drawer is open appears without reopening it.
   useRealtimeSync(['notifications'], load, isOpen);
+
+  // Opens with focus inside, closes with Escape and gives focus back to the bell.
+  useEffect(() => {
+    if (!isOpen) return;
+    const opener = document.activeElement as HTMLElement | null;
+    closeRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onCloseRef.current();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      opener?.focus?.();
+    };
+  }, [isOpen]);
 
   const handleMarkAllRead = async () => {
     try {
@@ -69,9 +93,23 @@ export function NotificationDrawer({
 
   if (!isOpen) return null;
 
-  return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/30 backdrop-blur-xs">
-      <div className="w-full max-w-md bg-white h-full shadow-2xl border-l border-slate-200 flex flex-col">
+  const unreadCount = notifications.filter((n) => !n.readAt).length;
+  const visible = unreadOnly ? notifications.filter((n) => !n.readAt) : notifications;
+
+  // Drawn on the page itself, above the header it is opened from and the floating assistant.
+  return createPortal(
+    <div
+      className="fixed inset-0 z-50 flex justify-end bg-stitch-primary/25"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Notifications"
+        className="w-full max-w-md bg-white h-full shadow-2xl border-l border-slate-200 flex flex-col animate-slide-in-right"
+      >
         <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Bell className="w-4 h-4 text-stitch-primary" />
@@ -87,19 +125,44 @@ export function NotificationDrawer({
                 <span>Mark all read</span>
               </button>
             )}
-            <button onClick={onClose} className="p-1 rounded-lg hover:bg-slate-100 text-slate-400">
-              <X className="w-4 h-4" />
+            <button
+              ref={closeRef}
+              type="button"
+              onClick={onClose}
+              aria-label="Close notifications"
+              className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-slate-800"
+            >
+              <X className="w-4 h-4" aria-hidden />
             </button>
           </div>
         </div>
 
+        <div className="flex gap-1 border-b border-slate-100 px-4 py-2" role="group" aria-label="Show">
+          {[
+            { label: 'All', on: !unreadOnly, pick: false },
+            { label: `Unread (${unreadCount})`, on: unreadOnly, pick: true },
+          ].map((tab) => (
+            <button
+              key={tab.label}
+              type="button"
+              aria-pressed={tab.on}
+              onClick={() => setUnreadOnly(tab.pick)}
+              className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                tab.on ? 'bg-stitch-primary-50 text-stitch-primary' : 'text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
         <div className="flex-1 overflow-y-auto p-4 space-y-3">
-          {notifications.length === 0 ? (
+          {visible.length === 0 ? (
             <div className="py-16 text-center text-xs text-slate-500">
-              No notifications in your inbox yet.
+              {!loaded ? 'Loading notifications…' : unreadOnly ? 'You have read every notification.' : 'No notifications in your inbox yet.'}
             </div>
           ) : (
-            notifications.map((n) => (
+            visible.map((n) => (
               <div
                 key={n.id}
                 role={n.readAt ? undefined : 'button'}
@@ -125,22 +188,23 @@ export function NotificationDrawer({
                     {n.category === 'Security' ? (
                       <Shield className="w-3.5 h-3.5 text-stitch-crimson" />
                     ) : n.category === 'Finance' ? (
-                      <AlertCircle className="w-3.5 h-3.5 text-stitch-gold-600" />
+                      <Wallet className="w-3.5 h-3.5 text-stitch-gold-600" />
                     ) : (
                       <Info className="w-3.5 h-3.5 text-stitch-primary" />
                     )}
-                    {n.title}
+                    {plainMessage(n.title)}
                   </span>
-                  <span className="text-[10px] font-mono text-slate-400">
+                  <span className="shrink-0 pl-2 text-[11px] text-slate-500">
                     {new Date(n.createdAt).toLocaleDateString()}
                   </span>
                 </div>
-                <p className="text-slate-600 leading-relaxed">{n.body}</p>
+                <p className="text-slate-600 leading-relaxed">{plainMessage(n.body)}</p>
               </div>
             ))
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

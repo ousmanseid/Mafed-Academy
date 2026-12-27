@@ -240,7 +240,7 @@ describe('UnifiedProfile (client)', () => {
     installFetch(ActorCode.ACT_12);
     await render(<UnifiedProfile />);
     await flush();
-    expect(host!.textContent).toContain('Choose which notifications you receive');
+    expect(host!.textContent).toContain('Account and security notifications are always delivered.');
 
     const financeEmail = host!.querySelector('button[aria-label="Finance: Email"]') as HTMLButtonElement;
     const securityEmail = host!.querySelector('button[aria-label="Security: Email"]') as HTMLButtonElement;

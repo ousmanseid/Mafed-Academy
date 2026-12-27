@@ -1,4 +1,5 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
+import type { MarkSubmission } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { LeadershipAppointmentService } from '../staff/leadership-appointment.service.js';
@@ -44,6 +45,15 @@ export interface ReviewGradeMarksDto {
  * - Status transitions are compare-and-set, so two concurrent reviewers cannot both act.
  * - Only a return to the teacher unlocks the student marks for editing.
  */
+/**
+ * What a server-side caller has just read and checked itself, so it is not read again: the sheet, and the reviewer's
+ * active appointment that covers it. The status is still compared and set inside the transaction.
+ */
+export interface CheckedReview {
+  submission: MarkSubmission;
+  appointmentId: string;
+}
+
 @Injectable()
 export class MarkVerificationService {
   private readonly logger = new Logger(MarkVerificationService.name);
@@ -138,11 +148,13 @@ export class MarkVerificationService {
   /**
    * Tier 1: Department Head Review of Subject Marks (BR-018, IC-05, TC-037)
    */
-  async reviewDepartmentSubjectMarks(dto: ReviewSubjectMarksDto, approverUserId: string) {
+  async reviewDepartmentSubjectMarks(dto: ReviewSubjectMarksDto, approverUserId: string, checked?: CheckedReview) {
     assertSubmissionId(dto.markSubmissionId);
-    const submission = await this.prisma.markSubmission.findUnique({
-      where: { id: dto.markSubmissionId },
-    });
+    const submission =
+      checked?.submission ??
+      (await this.prisma.markSubmission.findUnique({
+        where: { id: dto.markSubmissionId },
+      }));
 
     if (!submission) {
       throw Errors.notFound(`Mark submission ${dto.markSubmissionId} not found.`);
@@ -166,12 +178,9 @@ export class MarkVerificationService {
       throw Errors.validation('Mandatory comments/feedback must be provided when returning marks to teacher.');
     }
 
-    const appointmentId = await this.resolveScopedAppointment(
-      'DepartmentHead',
-      approverUserId,
-      submission,
-      dto.appointmentId,
-    );
+    const appointmentId =
+      checked?.appointmentId ??
+      (await this.resolveScopedAppointment('DepartmentHead', approverUserId, submission, dto.appointmentId));
 
     const result = await this.prisma.$transaction(async (tx) => {
       const newStatus = dto.decision === 'Approved' ? 'SubjectApproved' : 'ReturnedToTeacher';
@@ -228,9 +237,10 @@ export class MarkVerificationService {
    * Tier 2: Head of Grade Review of Grade Results (BR-018, IC-05, TC-033).
    * A return goes back to the Department Head (WF-06), who either re-approves or returns to the teacher.
    */
-  async reviewHeadOfGradeMarks(dto: ReviewGradeMarksDto, approverUserId: string) {
+  async reviewHeadOfGradeMarks(dto: ReviewGradeMarksDto, approverUserId: string, checked?: CheckedReview) {
     assertSubmissionId(dto.markSubmissionId);
-    const [submission, priorStageApproval] = await Promise.all([
+    // With `checked`, the caller has already ruled out that this reviewer approved the sheet as Department Head.
+    const [submission, priorStageApproval] = checked ? [checked.submission, null] : await Promise.all([
       this.prisma.markSubmission.findUnique({ where: { id: dto.markSubmissionId } }),
       dto.decision === 'Approved' && typeof (this.prisma as any).markApproval?.findFirst === 'function'
         ? this.prisma.markApproval.findFirst({
@@ -272,12 +282,9 @@ export class MarkVerificationService {
       throw Errors.validation('Mandatory comments must be provided when returning marks.');
     }
 
-    const appointmentId = await this.resolveScopedAppointment(
-      'HeadOfGrade',
-      approverUserId,
-      submission,
-      dto.appointmentId,
-    );
+    const appointmentId =
+      checked?.appointmentId ??
+      (await this.resolveScopedAppointment('HeadOfGrade', approverUserId, submission, dto.appointmentId));
 
     const result = await this.prisma.$transaction(async (tx) => {
       const newStatus = dto.decision === 'Approved' ? 'GradeApproved' : 'ReturnedToDeptHead';

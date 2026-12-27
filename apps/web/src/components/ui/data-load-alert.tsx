@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { CloudOff } from 'lucide-react';
 import { DATA_LOAD_EVENT, DATA_RETRY_EVENT, type DataLoadEventDetail } from '@/lib/section-loader';
 
 /**
@@ -37,22 +38,30 @@ export function DataLoadAlert() {
     });
 
   return (
-    <div className="fixed bottom-4 right-4 z-[100] flex max-w-md flex-col gap-2" aria-live="polite">
+    <div
+      data-print-hide
+      className="fixed bottom-4 left-4 right-24 z-[100] flex max-w-md flex-col gap-2 sm:left-1/2 sm:right-auto sm:w-full sm:-translate-x-1/2"
+      aria-live="polite"
+    >
       {entries.map(([source, sections]) => (
         <div
           key={source}
           role="alert"
           data-testid={`data-load-alert-${source}`}
-          className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800 shadow-lg"
+          className="flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-4 text-sm shadow-stitch-hover"
         >
-          <p className="font-semibold">Some information could not be loaded</p>
-          <p className="mt-1">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-700">
+            <CloudOff className="h-4 w-4" aria-hidden />
+          </span>
+          <div className="min-w-0">
+          <p className="font-semibold text-stitch-primary">Some information could not be loaded</p>
+          <p className="mt-1 text-xs leading-relaxed text-slate-600">
             {sections.join(', ')}. The values shown for these sections may be empty or out of date.
           </p>
           <div className="mt-3 flex gap-2">
             <button
               type="button"
-              className="rounded-md bg-red-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-800"
+              className="rounded-lg bg-stitch-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-stitch-primary-700"
               onClick={() => {
                 dismiss(source);
                 window.dispatchEvent(new CustomEvent(DATA_RETRY_EVENT, { detail: { source } }));
@@ -62,11 +71,12 @@ export function DataLoadAlert() {
             </button>
             <button
               type="button"
-              className="rounded-md border border-red-300 px-3 py-1.5 text-xs font-semibold text-red-800 hover:bg-red-100"
+              className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
               onClick={() => dismiss(source)}
             >
               Dismiss
             </button>
+          </div>
           </div>
         </div>
       ))}

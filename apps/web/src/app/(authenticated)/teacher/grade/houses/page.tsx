@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { readable } from '@/lib/display-text';
 import Link from 'next/link';
 import { useGradeHeadStore } from '@/lib/use-gradehead-store';
 import { Award, Plus, ArrowLeft, AlertTriangle, Loader2 } from 'lucide-react';
@@ -32,7 +33,7 @@ export default function TeacherGradeHousesPage() {
         prefectTitle: prefectTitle.trim() || undefined,
         reason: reason.trim(),
       });
-      toast.success('House recognition & points persisted to PostgreSQL.');
+      toast.success('House recognition & points saved.');
       setIsAdding(false);
       setReason('');
       setPrefectTitle('');
@@ -48,14 +49,11 @@ export default function TeacherGradeHousesPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
           <Link href="/teacher/grade" className="text-xs font-bold text-[#0B1843] hover:underline inline-flex items-center gap-1 mb-2">
-            <ArrowLeft className="w-3.5 h-3.5" /> Grade Cohort Overview
+            <ArrowLeft className="w-3.5 h-3.5" /> Grade Overview
           </Link>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900">
             House Points &amp; Prefect Appointments
           </h1>
-          <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Co-curricular recognition, inter-house competition points, and student leadership citations in your grade.
-          </p>
         </div>
 
         <Button
@@ -104,12 +102,12 @@ export default function TeacherGradeHousesPage() {
               <Input value={prefectTitle} onChange={(e) => setPrefectTitle(e.target.value)} placeholder="e.g., Grade House Captain" />
             </div>
             <div className="md:col-span-2">
-              <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Citation Reason</label>
+              <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Reason</label>
               <Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Achievement or leadership service details..." required />
             </div>
             <div className="md:col-span-3 flex justify-end">
               <Button type="submit" disabled={submitting} className="bg-[#0B1843] text-white text-xs font-bold px-6 cursor-pointer">
-                {submitting ? 'Recording...' : 'Record Citation'}
+                {submitting ? 'Recording...' : 'Record'}
               </Button>
             </div>
           </form>
@@ -138,9 +136,9 @@ export default function TeacherGradeHousesPage() {
           )}
 
           <Card className="p-6 bg-white border-slate-200 shadow-sm space-y-3">
-            <h2 className="text-base font-bold text-slate-900">Recent House &amp; Prefect Citations</h2>
+            <h2 className="text-base font-bold text-slate-900">Recent awards</h2>
             {houses.records.length === 0 ? (
-              <p className="text-xs text-slate-500">No house citations recorded yet in this grade.</p>
+              <p className="text-xs text-slate-500">No awards yet.</p>
             ) : (
               <div className="space-y-2">
                 {houses.records.map((r) => (
@@ -148,7 +146,7 @@ export default function TeacherGradeHousesPage() {
                     <div>
                       <span className="font-bold text-slate-900">{r.houseName}</span>
                       <span className="mx-2 text-slate-300">·</span>
-                      <span className="text-[#0B1843] font-bold">{r.category}</span>
+                      <span className="text-[#0B1843] font-bold">{readable(r.category)}</span>
                       {r.prefectTitle && <span className="ml-2 text-amber-700 font-bold">({r.prefectTitle})</span>}
                       <p className="text-slate-600 mt-0.5">{r.reason}</p>
                     </div>

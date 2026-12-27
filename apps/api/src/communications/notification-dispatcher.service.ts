@@ -47,7 +47,7 @@ export interface DispatchedNotificationResult {
  * Rules:
  * - Isolation Rule TC-053: Notifications are strictly child/parent isolated.
  *   Recipients of student-contextual notifications MUST be verified guardians with notificationAccess = true.
- * - Multi-channel logging: Every notification records delivery rows for InApp, SMS, Email
+ * - Multi-channel logging: Every notification records delivery rows for InApp and Email. SMS has its own table (sms_message)
  * - Unread tracking & authoritative read receipt timestamps
  */
 @Injectable()
@@ -174,7 +174,8 @@ export class NotificationDispatcherService {
         deliveries: [],
       };
     }
-    const channels = requestedChannels.filter((channel) => channel !== 'Email' || emailAllowed);
+    // SMS rows were written here as 'Pending' and never sent. The worker sends SMS, from school events only.
+    const channels = requestedChannels.filter((channel) => channel !== 'SMS' && (channel !== 'Email' || emailAllowed));
 
     const result = await this.prisma.$transaction(async (tx) => {
       // 3. Create Notification record
@@ -288,7 +289,7 @@ export class NotificationDispatcherService {
     category: NotificationCategory,
     title: string,
     body: string,
-    channels: DeliveryChannel[] = ['InApp', 'SMS'],
+    channels: DeliveryChannel[] = ['InApp'],
   ) {
     const links = await this.prisma.parentStudentLink.findMany({
       where: {

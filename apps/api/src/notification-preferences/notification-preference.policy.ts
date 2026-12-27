@@ -36,6 +36,9 @@ export const MANDATORY_NOTIFICATION_CATEGORIES = ['Security'] as const;
 
 export type PreferenceChannel = 'inApp' | 'email';
 
+/** Categories a guardian can get by SMS. Unlike the other channels, SMS is off until the guardian chooses it. */
+export const SMS_NOTIFICATION_CATEGORIES: readonly string[] = ['Academic', 'Attendance', 'Finance', 'Announcement'];
+
 export interface NotificationCategoryDefinition {
   key: NotificationCategoryKey;
   label: string;
@@ -49,7 +52,7 @@ export const NOTIFICATION_CATEGORY_DEFINITIONS: NotificationCategoryDefinition[]
     key: 'Academic',
     label: 'Academic & work updates',
     description:
-      'Results publication, graded assignments, marks workflow steps, teaching assignments, leave decisions and approval requests.',
+      'Registration, promotion, supplementary exams, results publication, graded assignments, marks workflow steps, teaching assignments, leave decisions and approval requests.',
     mandatory: false,
     channels: ['inApp', 'email'],
   },
@@ -63,14 +66,15 @@ export const NOTIFICATION_CATEGORY_DEFINITIONS: NotificationCategoryDefinition[]
   {
     key: 'Finance',
     label: 'Fees & billing',
-    description: 'Fee invoices and overdue payment reminders. Official receipts and refund decisions always send.',
+    description: 'Fee invoices and overdue payment reminders. Official receipts and refund decisions are always emailed.',
     mandatory: false,
     channels: ['inApp', 'email'],
   },
   {
     key: 'Announcement',
     label: 'Announcements & meetings',
-    description: 'School announcements, conference scheduling and recruitment alerts for staff.',
+    description:
+      'School announcements, meetings at the school and recruitment alerts for staff. In an emergency the school can text every guardian.',
     mandatory: false,
     channels: ['inApp', 'email'],
   },

@@ -3,7 +3,6 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
 import { RefundsBoard } from '@/components/finance/refunds-board';
 import { AdjustmentsBoard } from '@/components/finance/adjustments-board';
 
@@ -27,14 +26,8 @@ export default function RefundsAdjustmentsPage() {
             <ArrowLeft className="w-5 h-5" />
           </Link>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 font-serif">Refunds &amp; Adjustments</h1>
-          <Badge variant="neutral" className="bg-amber-50 text-amber-900 border-amber-200 text-xs">
-            BR-024 · BR-025 · SC-06
-          </Badge>
         </div>
-        <p className="text-sm text-slate-500 mt-1">
-          Refunds need the Director’s approval. Approval reverses the payment’s allocations and reopens the invoice
-          balance; the original payment and receipt are kept. Discounts and exemptions lower what a payer still owes.
-        </p>
+          <p className="text-sm text-slate-500 mt-1">Approval by the Director reverses the payment and reopens the invoice balance.</p>
       </div>
       <div role="tablist" aria-label="Refunds and adjustments" className="flex gap-1 border-b border-slate-200">
         {TABS.map((t) => (

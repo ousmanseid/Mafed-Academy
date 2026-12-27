@@ -84,14 +84,14 @@ describe('SemesterResultsView', () => {
     await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
     const text = container.textContent ?? '';
 
-    expect(text).toContain('Final Exam (60)');
+    expect(text).toContain('Final (60)');
     expect(text).toContain('Section 9A');
     expect(text).toContain('Published');
     expect(text).toMatch(/Overall rank\s*4\s*\/\s*38/);
     const mathRow = [...container.querySelectorAll('tbody tr')].find((tr) => tr.textContent?.includes('Mathematics'))!;
-    expect([...mathRow.querySelectorAll('td')].map((td) => td.textContent)).toEqual(['1', 'MathematicsMATH', '12', '20', '52', '84']);
+    expect([...mathRow.querySelectorAll('td')].map((td) => td.textContent)).toEqual(['1', 'Mathematics', '12', '20', '52', '84']);
     // A course mixing an earlier old-structure examination says so instead of showing parts that do not add up.
-    expect(text).toContain('Includes an earlier examination marked before Test and Assignment were used');
+    expect(text).toContain('Includes an examination marked without separate test and assignment');
     expect(text).not.toMatch(/letter grade|Subject rank|Midterm/i);
   });
 
@@ -143,8 +143,8 @@ describe('SemesterResultsView', () => {
     await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
     const text = container.textContent ?? '';
 
-    expect(text).toContain('Previous School');
-    expect(text).toContain('PREVIOUS SCHOOL');
+    expect(text).toContain('Previous school');
+    expect(text).toContain('Previous school: Bole Academy');
     expect(text).toContain('Bole Academy');
   });
 });

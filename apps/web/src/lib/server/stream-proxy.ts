@@ -1,5 +1,6 @@
 import { headers } from 'next/headers';
 import { getBackendApiBaseUrl } from './api-proxy';
+import { forwardedClientIp } from './client-ip';
 
 /**
  * Proxies streaming / binary responses (PDFs, images, SSE event streams) from the NestJS API
@@ -38,7 +39,8 @@ export async function proxyStreamResponse(
   if (incomingCookie) outboundHeaders.set('cookie', incomingCookie);
   if (incomingAuth) outboundHeaders.set('authorization', incomingAuth);
   if (incomingUa) outboundHeaders.set('user-agent', incomingUa);
-  if (incomingForwardedFor) outboundHeaders.set('x-forwarded-for', incomingForwardedFor);
+  // "unknown" keeps the API from recording this server's own address as the visitor's.
+  outboundHeaders.set('x-forwarded-for', forwardedClientIp(incomingForwardedFor) ?? 'unknown');
   if (extraHeaders) {
     for (const [k, v] of Object.entries(extraHeaders)) {
       outboundHeaders.set(k, v);

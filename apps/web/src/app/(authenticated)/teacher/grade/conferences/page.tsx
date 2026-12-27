@@ -1,13 +1,16 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { readable } from '@/lib/display-text';
 import Link from 'next/link';
 import { useGradeHeadStore } from '@/lib/use-gradehead-store';
 import { HeartHandshake, Plus, ArrowLeft, AlertTriangle, Loader2 } from 'lucide-react';
+import { FilterBar, inDateRange, matchesSearch, optionsFrom, useFilters } from '@/components/ui/filter-bar';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { toast } from '@/lib/toast';
+import { confirmDialog } from '@/components/ui/confirm-dialog';
 
 export default function TeacherGradeConferencesPage() {
   const { conferencesState, loading, error, scheduleConference, updateConferenceStatus } = useGradeHeadStore();
@@ -18,7 +21,8 @@ export default function TeacherGradeConferencesPage() {
   const [proposedSlot, setProposedSlot] = useState(() => {
     const d = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000);
     d.setHours(10, 0, 0, 0);
-    return d.toISOString().slice(0, 16);
+    // The field shows local time, so the default must be local too.
+    return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
   });
 
   useEffect(() => {
@@ -32,8 +36,13 @@ export default function TeacherGradeConferencesPage() {
     if (!studentId || !proposedSlot) return;
     setSubmitting(true);
     try {
-      await scheduleConference({ studentId, proposedSlot: new Date(proposedSlot).toISOString() });
-      toast.success('Parent conference scheduled and guardian notified.');
+      const saved: any = await scheduleConference({ studentId, proposedSlot: new Date(proposedSlot).toISOString() });
+      const invited = (saved?.data ?? saved)?.guardiansInvited;
+      toast.success(
+        invited === 0
+          ? 'Conference scheduled. No verified guardian can be told: please contact the family yourself.'
+          : 'Conference scheduled. The guardian will be told.',
+      );
       setIsAdding(false);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to schedule conference.');
@@ -44,10 +53,15 @@ export default function TeacherGradeConferencesPage() {
 
   const handleStatus = async (id: string, status: 'Accepted' | 'Declined' | 'Completed') => {
     if (submitting) return;
+    if (
+      status === 'Declined' &&
+      !(await confirmDialog({ title: 'Cancel this meeting?', message: 'Verified guardians will be told that it is cancelled.', confirmLabel: 'Cancel the meeting', cancelLabel: 'Keep it' }))
+    )
+      return;
     setSubmitting(true);
     try {
       await updateConferenceStatus(id, status);
-      toast.success(`Conference marked ${status}.`);
+      toast.success(status === 'Declined' ? 'Conference cancelled.' : `Conference marked ${status}.`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to update conference.');
     } finally {
@@ -55,19 +69,25 @@ export default function TeacherGradeConferencesPage() {
     }
   };
 
+  const filters = useFilters({ search: '', status: '', from: '', to: '' });
+  const { conferences } = conferencesState;
+  const visible = conferences.filter(
+    (c) =>
+      matchesSearch(filters.applied.search, c.studentName, c.studentCode, c.guardianName) &&
+      (!filters.applied.status || c.status === filters.applied.status) &&
+      inDateRange(c.proposedSlot, filters.applied.from, filters.applied.to),
+  );
+
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
           <Link href="/teacher/grade" className="text-xs font-bold text-[#0B1843] hover:underline inline-flex items-center gap-1 mb-2">
-            <ArrowLeft className="w-3.5 h-3.5" /> Grade Cohort Overview
+            <ArrowLeft className="w-3.5 h-3.5" /> Grade Overview
           </Link>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900">
-            Parent Conferences Docket
+            Parent conferences
           </h1>
-          <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Schedule and track pastoral and academic parent conferences for students in your grade.
-          </p>
         </div>
 
         <Button
@@ -116,6 +136,19 @@ export default function TeacherGradeConferencesPage() {
         </Card>
       )}
 
+      {conferences.length > 0 && (
+        <FilterBar
+          filters={filters}
+          resultCount={visible.length}
+          fields={[
+            { id: 'search', type: 'search', label: 'Search', placeholder: 'Student or guardian' },
+            { id: 'status', type: 'select', label: 'Status', allLabel: 'All statuses', options: optionsFrom(conferences, (r) => r.status, readable) },
+            { id: 'from', type: 'date', label: 'From' },
+            { id: 'to', type: 'date', label: 'To' },
+          ]}
+        />
+      )}
+
       {loading && conferencesState.conferences.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
           <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
@@ -123,11 +156,11 @@ export default function TeacherGradeConferencesPage() {
         </Card>
       ) : conferencesState.conferences.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500">
-          No parent conferences scheduled yet in this grade.
+          No parent conferences yet.
         </Card>
       ) : (
         <div className="space-y-4">
-          {conferencesState.conferences.map((conf) => (
+          {visible.map((conf) => (
             <Card key={conf.id} className="p-5 bg-white border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
@@ -136,21 +169,24 @@ export default function TeacherGradeConferencesPage() {
                     {conf.studentName} ({conf.studentCode})
                   </h3>
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#F2F4FA] text-[#0B1843] border border-[#D4DCF0]">
-                    {conf.status}
+                    {readable(conf.status)}
                   </span>
                 </div>
                 <p className="text-xs text-slate-600 mt-1">
-                  Guardian: <strong>{conf.guardianName}</strong> · Slot: {new Date(conf.proposedSlot).toLocaleString()}
+                  Guardian: <strong>{conf.guardianName ?? 'No verified guardian'}</strong> · Time: {new Date(conf.proposedSlot).toLocaleString()}
                 </p>
               </div>
 
-              {conf.status !== 'Completed' && (
+              {conf.status !== 'Completed' && conf.status !== 'Declined' && (
                 <div className="flex gap-2 shrink-0">
                   {conf.status === 'Pending' && (
                     <Button size="sm" variant="outline" disabled={submitting} onClick={() => handleStatus(conf.id, 'Accepted')} className="text-xs font-bold cursor-pointer">
                       Accept
                     </Button>
                   )}
+                  <Button size="sm" variant="outline" disabled={submitting} onClick={() => handleStatus(conf.id, 'Declined')} className="text-xs font-bold cursor-pointer">
+                    Cancel meeting
+                  </Button>
                   <Button size="sm" disabled={submitting} onClick={() => handleStatus(conf.id, 'Completed')} className="bg-[#0B1843] text-white text-xs font-bold cursor-pointer">
                     Mark Completed
                   </Button>

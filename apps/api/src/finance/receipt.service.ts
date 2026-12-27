@@ -41,6 +41,20 @@ export interface IssueReceiptResult {
   verification: ReceiptVerificationPayload;
 }
 
+type SealedReceipt = { receiptNumber: string; paymentId: string; amountEtb: unknown; issuedAt: Date | string };
+
+function receiptSeal(r: SealedReceipt): string {
+  return crypto
+    .createHash('sha256')
+    .update(`${r.receiptNumber}:${r.paymentId}:${Number(r.amountEtb)}:${new Date(r.issuedAt).toISOString()}:MAFED_ACADEMY`)
+    .digest('hex');
+}
+
+/** Address for the receipt's QR code. The `vfy` code is what lets the public page confirm the payer and the amount. */
+export function receiptVerifyPath(r: SealedReceipt): string {
+  return `/verify/receipt/${encodeURIComponent(r.receiptNumber)}?vfy=${receiptSeal(r).slice(0, 16)}`;
+}
+
 /**
  * Enterprise Receipt Service
  * Source Authority: MOD-10, IC-13, EV-08, TC-045
@@ -392,14 +406,10 @@ export class ReceiptService {
       return { valid: false, message: 'Receipt not found' };
     }
 
-    const seal = crypto
-      .createHash('sha256')
-      .update(
-        `${receipt.receiptNumber}:${receipt.paymentId}:${Number(receipt.amountEtb)}:${new Date(receipt.issuedAt).toISOString()}:MAFED_ACADEMY`,
-      )
-      .digest('hex');
-    const code = String(vfy ?? '').trim().toLowerCase();
-    const sealVerified = code.length >= 16 && seal.startsWith(code);
+    const seal = receiptSeal(receipt);
+    const code = Buffer.from(String(vfy ?? '').trim().toLowerCase());
+    const expected = Buffer.from(seal).subarray(0, code.length);
+    const sealVerified = code.length >= 16 && code.length === expected.length && crypto.timingSafeEqual(code, expected);
 
     const base = {
       valid: true,

@@ -1,11 +1,11 @@
 'use client';
 
 import { getActorDisplayName } from '@mafed/shared';
+import { plainMessage, readable, sectionLabel } from '@/lib/display-text';
 import React, { useState, useEffect } from 'react';
 import { useHrStore } from '@/lib/use-hr-store';
 import type { EmployeeRecord } from '@/lib/hr-data';
 import {
-  Search,
   UserPlus,
   Building,
   Phone,
@@ -19,6 +19,7 @@ import {
   Send,
 } from 'lucide-react';
 import { toast } from '@/lib/toast';
+import { FilterBar, matchesSearch, optionsFrom, useFilters } from '@/components/ui/filter-bar';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -84,9 +85,7 @@ export default function HrEmployeesPage() {
     resendEmployeeActivation,
   } = useHrStore();
 
-  const [search, setSearch] = useState('');
-  const [deptFilter, setDeptFilter] = useState('ALL');
-  const [statusFilter, setStatusFilter] = useState('ALL');
+  const filters = useFilters({ search: '', department: '', status: '', employmentType: '' });
   const [drawerMode, setDrawerMode] = useState<'none' | 'employee' | 'existing-teacher'>('none');
   const [submitting, setSubmitting] = useState(false);
 
@@ -171,7 +170,7 @@ export default function HrEmployeesPage() {
         hireDate,
       });
 
-      toast.success(`Employee ${created.employeeCode} registered and persisted in PostgreSQL.`);
+      toast.success(`Employee ${created.employeeCode} registered.`);
       setDrawerMode('none');
       setFullName('');
       setEmail('');
@@ -220,15 +219,15 @@ export default function HrEmployeesPage() {
 
       if (Array.isArray(res?.policyConflictFlags) && res.policyConflictFlags.length > 0) {
         for (const w of res.policyConflictFlags as Array<{ roleCode: string; message: string }>) {
-          toast.warning(`Role-Assignment Governance Policy (${getActorDisplayName(w.roleCode, 'Role')})`, { description: w.message });
+          toast.warning(`${getActorDisplayName(w.roleCode, 'Role')} needs attention`, { description: plainMessage(w.message) });
         }
       }
 
       const emailStatus = res?.emailDelivery?.sent
         ? 'Activation email sent.'
-        : `Activation invite not sent (${res?.emailDelivery?.status}${res?.emailDelivery?.missingConfig?.length ? `: configure ${res.emailDelivery.missingConfig.join(', ')}` : ''}).`;
+        : `Activation email not sent${res?.emailDelivery?.missingConfig?.length ? ': email is not set up' : ''}.`;
       (res?.emailDelivery?.sent ? toast.success : toast.warning)(
-        `Existing teacher ${res?.employee?.employeeCode} registered with Teacher account (${res?.username}, ${res?.accountStatus}). ${emailStatus}`,
+        `Teacher ${res?.employee?.employeeCode} registered. Username: ${res?.username}. ${emailStatus}`,
       );
       setDrawerMode('none');
       setTFirstName('');
@@ -295,7 +294,7 @@ export default function HrEmployeesPage() {
         qualifiedSubjectIds: validQualifiedForDept,
       });
       await openDossier(dossier.id);
-      toast.success(`Employee ${dossier.employeeCode} profile & subject qualifications updated.`);
+      toast.success(`Employee ${dossier.employeeCode} updated.`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to update employee.');
     } finally {
@@ -310,7 +309,7 @@ export default function HrEmployeesPage() {
       (res?.emailDelivery?.sent ? toast.success : toast.error)(
         res?.emailDelivery?.sent
           ? `Activation email sent to ${res.email}.`
-          : `Activation email not sent (${res?.emailDelivery?.status}${res?.emailDelivery?.missingConfig?.length ? `: configure ${res.emailDelivery.missingConfig.join(', ')}` : ''}).`,
+          : `Activation email not sent${res?.emailDelivery?.missingConfig?.length ? ': email is not set up' : ''}.`,
       );
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to resend activation link.');
@@ -319,31 +318,22 @@ export default function HrEmployeesPage() {
     }
   };
 
-  const filteredEmployees = employees.filter((emp) => {
-    const matchesSearch =
-      emp.fullName.toLowerCase().includes(search.toLowerCase()) ||
-      emp.employeeCode.toLowerCase().includes(search.toLowerCase()) ||
-      emp.roleTitle.toLowerCase().includes(search.toLowerCase()) ||
-      (emp.teachingMajor || '').toLowerCase().includes(search.toLowerCase());
-    const matchesDept = deptFilter === 'ALL' || emp.department === deptFilter;
-    const labels = teacherStatusLabels(emp).map((l) => l.key);
-    const matchesStatus = statusFilter === 'ALL' || labels.includes(statusFilter);
-    return matchesSearch && matchesDept && matchesStatus;
-  });
+  const { search, department, status, employmentType: employment } = filters.applied;
+  const filteredEmployees = employees.filter(
+    (emp) =>
+      matchesSearch(search, emp.fullName, emp.employeeCode, emp.roleTitle, emp.teachingMajor) &&
+      (!department || emp.department === department) &&
+      (!employment || emp.employmentType === employment) &&
+      (!status || teacherStatusLabels(emp).some((l) => l.key === status)),
+  );
 
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-            Staff Directory &amp; Existing Teacher Onboarding · MOD-11
-          </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
-            Faculty &amp; Administrative Employee Directory
+            Employees
           </h1>
-          <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Register existing working teachers directly into service, manage employment contracts &amp; history, and issue secure account activation invites.
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -379,10 +369,10 @@ export default function HrEmployeesPage() {
           <div className="border-b border-slate-100 pb-3">
             <h2 className="text-base font-serif font-black text-slate-900 flex items-center gap-2">
               <GraduationCap className="w-5 h-5 text-[#B07D4F]" />
-              <span>Register Existing Working Teacher (Direct Onboarding Without Application)</span>
+              <span>Register existing teacher</span>
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Creates 1 Employee record, 1 Teacher account with a unique username and one-time temporary password sent by email (mandatory first-login password change). Formal Department Head / Head of Grade roles create Draft appointments for Director confirmation (BR-021).
+              Creates the employee and teacher account and emails a one-time password.
             </p>
           </div>
 
@@ -454,7 +444,7 @@ export default function HrEmployeesPage() {
             {deptSubjects.length > 0 && (
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                  Qualified Teaching Subjects (Used by Department Head Assignment Enforcement)
+                  Subjects they can teach
                 </label>
                 <div className="flex flex-wrap gap-2">
                   {deptSubjects.map((subj) => {
@@ -469,7 +459,7 @@ export default function HrEmployeesPage() {
                           : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                           }`}
                       >
-                        {subj.name} ({subj.code})
+                        {subj.name}
                       </button>
                     );
                   })}
@@ -478,9 +468,9 @@ export default function HrEmployeesPage() {
             )}
 
             <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
-              <strong className="block text-slate-800">System Responsibilities &amp; Governance Policy</strong>
+              <strong className="block text-slate-800">Responsibilities</strong>
               <p className="text-[11px] text-slate-600">
-                Standard <strong>Teacher</strong> access is granted automatically. Selecting formal leadership duties creates a <strong>Draft Appointment</strong> flagged for School Director confirmation rather than silently bypassing Director authority:
+                Leadership roles take effect only after the Director confirms them.
               </p>
               <div className="flex flex-wrap gap-4 pt-1">
                 <label className="flex items-center gap-2 font-semibold text-slate-700">
@@ -492,7 +482,7 @@ export default function HrEmployeesPage() {
                     checked={tReqDeptHead}
                     onChange={(e) => setTReqDeptHead(e.target.checked)}
                   />
-                  Department Head Responsibility (Draft for Director)
+                  Department Head
                 </label>
                 <label className="flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
                   <input
@@ -500,7 +490,7 @@ export default function HrEmployeesPage() {
                     checked={tReqGradeHead}
                     onChange={(e) => setTReqGradeHead(e.target.checked)}
                   />
-                  Head of Grade Responsibility (Draft for Director)
+                  Head of Grade
                 </label>
               </div>
             </div>
@@ -510,7 +500,7 @@ export default function HrEmployeesPage() {
                 Cancel
               </Button>
               <Button type="submit" disabled={submitting} className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 text-xs font-bold rounded-xl">
-                {submitting ? 'Provisioning...' : 'Register Existing Teacher & Send Activation'}
+                {submitting ? 'Registering...' : 'Register and send activation'}
               </Button>
             </div>
           </form>
@@ -522,7 +512,7 @@ export default function HrEmployeesPage() {
         <Card className="p-6 bg-white border border-slate-200/80 rounded-3xl shadow-lg space-y-4">
           <div className="border-b border-slate-100 pb-3">
             <h2 className="text-base font-serif font-black text-slate-900">
-              New Employee Registration (P-1, MOD-11)
+              New employee
             </h2>
           </div>
 
@@ -596,7 +586,7 @@ export default function HrEmployeesPage() {
             <div className="flex justify-end gap-3 pt-2">
               <Button type="button" variant="outline" onClick={() => setDrawerMode('none')} className="rounded-xl text-xs">Cancel</Button>
               <Button type="submit" disabled={submitting} className="bg-[#0B1843] text-white text-xs font-bold rounded-xl">
-                {submitting ? 'Saving...' : 'Create Employee Record'}
+                {submitting ? 'Saving...' : 'Create employee'}
               </Button>
             </div>
           </form>
@@ -612,12 +602,9 @@ export default function HrEmployeesPage() {
                 <span className="font-mono text-xs font-bold text-[#0B1843] bg-[#F2F4FA] border border-[#D4DCF0] px-2.5 py-0.5 rounded">
                   {dossier.employeeCode}
                 </span>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
-                  Source: {dossier.registrationSource || 'DirectHR'}
-                </span>
                 {dossier.userAccount && (
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-sky-50 text-sky-800 border border-sky-200">
-                    Account ({dossier.userAccount.username}): {dossier.userAccount.status}
+                    Account ({dossier.userAccount.username}): {readable(dossier.userAccount.status)}
                   </span>
                 )}
               </div>
@@ -662,7 +649,7 @@ export default function HrEmployeesPage() {
                 }}
                 className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-xs"
               >
-                <option value="">Unassigned (Cross-Department Eligible)</option>
+                <option value="">Unassigned</option>
                 {departments.map((d) => (
                   <option key={d.id} value={d.id}>{d.name}</option>
                 ))}
@@ -672,7 +659,7 @@ export default function HrEmployeesPage() {
               <label className="block font-bold text-slate-700 mb-1">Employment Status</label>
               <select value={editStatus} onChange={(e) => setEditStatus(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-xs">
                 <option value="Active">Active</option>
-                <option value="OnLeave">OnLeave</option>
+                <option value="OnLeave">On leave</option>
                 <option value="Suspended">Suspended</option>
                 <option value="Exited">Exited</option>
               </select>
@@ -689,11 +676,8 @@ export default function HrEmployeesPage() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <strong className="text-slate-800 block">
-                    Authorized Qualified Subjects (Department Head Assignment Scope)
+                    Subjects they can teach
                   </strong>
-                  <span className="text-[11px] text-slate-500">
-                    Select one or more subjects in the assigned department that this teacher is qualified to teach across Grades 9–12.
-                  </span>
                 </div>
                 <div className="flex gap-2">
                   <button
@@ -728,7 +712,7 @@ export default function HrEmployeesPage() {
                           : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
                       }`}
                     >
-                      {subj.name} ({subj.code})
+                      {subj.name}
                     </button>
                   );
                 })}
@@ -741,7 +725,7 @@ export default function HrEmployeesPage() {
               <h4 className="font-bold text-slate-800">Contracts ({dossier.employmentContracts?.length || 0})</h4>
               {(dossier.employmentContracts || []).map((c: any) => (
                 <p key={c.id} className="text-[11px] text-slate-600">
-                  v{c.versionNo} · {c.contractType} · {Number(c.salaryEtb).toLocaleString()} ETB ({c.status})
+                  v{c.versionNo} · {readable(c.contractType)} · {Number(c.salaryEtb).toLocaleString()} ETB ({readable(c.status)})
                 </p>
               ))}
             </div>
@@ -752,7 +736,7 @@ export default function HrEmployeesPage() {
               ) : (
                 dossier.appointments.map((a: any) => (
                   <p key={a.id} className="text-[11px] text-slate-600">
-                    {a.appointmentType} · <strong>{a.status}</strong> ({String(a.startDate).split('T')[0]})
+                    {readable(a.appointmentType)} · <strong>{readable(a.status)}</strong> ({String(a.startDate).split('T')[0]})
                   </p>
                 ))
               )}
@@ -760,7 +744,7 @@ export default function HrEmployeesPage() {
             <div className="p-3.5 rounded-2xl border border-slate-200 space-y-1.5">
               <h4 className="font-bold text-slate-800">Roles &amp; Leave History</h4>
               <p className="text-[11px] text-slate-600">
-                Roles: {(dossier.userAccount?.roles || []).map((r: any) => r.code).join(', ') || 'None provisioned'}
+                Roles: {(dossier.userAccount?.roles || []).map((r: any) => getActorDisplayName(r.code, r.code)).join(', ') || 'None'}
               </p>
               <p className="text-[11px] text-slate-600">
                 Leave Requests: {dossier.leaveRequests?.length || 0}
@@ -786,40 +770,18 @@ export default function HrEmployeesPage() {
         </Card>
       )}
 
-      {/* Search and Filter */}
-      <div className="flex flex-col sm:flex-row gap-3">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search employee by name, code, major, or role..."
-            className="pl-10 rounded-xl bg-white border-slate-200 text-xs"
-          />
-        </div>
-
-        <select
-          value={deptFilter}
-          onChange={(e) => setDeptFilter(e.target.value)}
-          className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 focus:outline-hidden"
-        >
-          <option value="ALL">All Departments</option>
-          {departments.map((d) => (
-            <option key={d.id} value={d.name}>{d.name}</option>
-          ))}
-        </select>
-
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 focus:outline-hidden"
-        >
-          <option value="ALL">All Statuses</option>
-          {TEACHER_STATUS_FILTERS.map((f) => (
-            <option key={f.key} value={f.key}>{f.label}</option>
-          ))}
-        </select>
-      </div>
+      {employees.length > 0 && (
+        <FilterBar
+          filters={filters}
+          resultCount={filteredEmployees.length}
+          fields={[
+            { id: 'search', type: 'search', label: 'Search', placeholder: 'Name, code, role or major' },
+            { id: 'department', type: 'select', label: 'Department', allLabel: 'All departments', options: optionsFrom(employees, (e) => e.department) },
+            { id: 'status', type: 'select', label: 'Status', allLabel: 'All statuses', options: TEACHER_STATUS_FILTERS.map((s) => ({ value: s.key, label: s.label })) },
+            { id: 'employmentType', type: 'select', label: 'Employment', allLabel: 'All types', options: optionsFrom(employees, (e) => e.employmentType, readable) },
+          ]}
+        />
+      )}
 
       {/* Employee Grid */}
       {loading ? (
@@ -828,7 +790,7 @@ export default function HrEmployeesPage() {
         </div>
       ) : filteredEmployees.length === 0 ? (
         <Card className="p-8 bg-white border border-slate-200/80 rounded-2xl text-center text-xs text-slate-500">
-          No employees match your filter criteria.
+          No employees match.
         </Card>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
@@ -864,7 +826,7 @@ export default function HrEmployeesPage() {
                       : 'bg-red-50 text-red-800'
                       }`}
                   >
-                    {emp.contractStatus}
+                    {readable(emp.contractStatus)}
                   </span>
                 </div>
 
@@ -884,14 +846,14 @@ export default function HrEmployeesPage() {
                   <div className="flex items-center gap-2">
                     <Calendar className="w-3.5 h-3.5 text-slate-400" />
                     <span className="text-[11px]">
-                      {emp.tenureYears} Years Tenure · {emp.campusAllocation}
+                      {emp.tenureYears} years · {emp.campusAllocation}
                     </span>
                   </div>
                   {(emp.activeAssignments?.length ?? 0) > 0 && (
                     <div className="text-[11px] text-slate-600 bg-slate-50 border border-slate-100 rounded-lg px-2.5 py-1.5 space-y-0.5">
                       {emp.activeAssignments!.slice(0, 3).map((a) => (
                         <div key={a.id}>
-                          {a.gradeName} · Section {a.sectionName} · {a.subjectName}{' '}
+                          {a.gradeName} · {sectionLabel(a.sectionName)} · {a.subjectName}{' '}
                           <span className="text-slate-400">({a.academicYearName})</span>
                         </div>
                       ))}
@@ -910,7 +872,7 @@ export default function HrEmployeesPage() {
                   className="text-xs font-bold text-[#0B1843] hover:underline inline-flex items-center gap-1"
                 >
                   <Eye className="w-3.5 h-3.5" />
-                  <span>Full Dossier</span>
+                  <span>Profile</span>
                 </button>
                 <span className="font-bold text-[#0B1843]">
                   {emp.salaryMonthlyEtb > 0

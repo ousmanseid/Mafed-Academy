@@ -1,16 +1,12 @@
 'use client';
+import { readable } from '@/lib/display-text';
 
 import React from 'react';
 import Link from 'next/link';
 import {
-  Shield,
   ArrowLeft,
   CheckCircle,
   FileCheck,
-  Building,
-  Award,
-  Calendar,
-  AlertCircle,
   Download,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
@@ -30,17 +26,12 @@ export default function BoardAccreditationPage() {
           <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
             <Link href="/board" className="hover:underline flex items-center gap-1">
               <ArrowLeft className="w-3.5 h-3.5" />
-              <span>School Board Executive Review</span>
+              <span>Board</span>
             </Link>
-            <span>/</span>
-            <span>Accreditation & Standards</span>
           </div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Ministry of Education Accreditation & Regulatory Standing
+            Accreditation
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Ministry of Education institutional licensure and statutory condition audit — awaiting live standing data
-          </p>
         </div>
 
         <button
@@ -77,31 +68,27 @@ export default function BoardAccreditationPage() {
               <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="text-lg font-extrabold text-slate-900">{acc.regulatoryBody}</h2>
                 <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-bold">
-                  {acc.standing}
+                  {readable(acc.standing)}
                 </span>
               </div>
-              <p className="font-mono text-xs text-slate-500 mt-1">Official Licensure Ref: {acc.licenseNumber}</p>
+              <p className="font-mono text-xs text-slate-500 mt-1">Licence number: {acc.licenseNumber}</p>
             </div>
           </div>
 
           <div className="text-left md:text-right text-xs space-y-0.5">
-            <span className="text-[10px] uppercase font-bold text-slate-400 block">Chief Regulatory Inspector:</span>
+            <span className="text-[10px] uppercase font-bold text-slate-400 block">Lead inspector:</span>
             <span className="font-bold text-slate-800">{acc.inspectionLeadOfficer}</span>
           </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 mt-6 text-xs">
           <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100">
-            <span className="text-slate-400 text-[10px] uppercase font-bold block mb-1">Last Statutory Inspection</span>
+            <span className="text-slate-400 text-[10px] uppercase font-bold block mb-1">Last inspection</span>
             <span className="font-mono font-bold text-slate-900">{acc.lastInspectionDate}</span>
           </div>
           <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100">
-            <span className="text-slate-400 text-[10px] uppercase font-bold block mb-1">Next Quadrennial Renewal</span>
+            <span className="text-slate-400 text-[10px] uppercase font-bold block mb-1">Next renewal</span>
             <span className="font-mono font-bold text-emerald-700">{acc.nextRenewalDate}</span>
-          </div>
-          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100">
-            <span className="text-slate-400 text-[10px] uppercase font-bold block mb-1">Accreditation Tier</span>
-            <span className="font-bold text-slate-900">Awaiting live accreditation data</span>
           </div>
         </div>
       </Card>
@@ -111,7 +98,7 @@ export default function BoardAccreditationPage() {
         <div className="flex items-center gap-2 pb-3 border-b border-slate-100">
           <FileCheck className="w-4 h-4 text-stitch-gold-700" />
           <h3 className="text-sm font-bold text-slate-900">
-            Statutory Conditions & Compliance Record
+            Accreditation conditions
           </h3>
         </div>
 
@@ -120,7 +107,7 @@ export default function BoardAccreditationPage() {
             <div key={idx} className="flex items-start gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-100 text-xs">
               <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
               <div className="space-y-0.5">
-                <span className="font-bold text-slate-800">Condition #{idx + 1}: Verification pending</span>
+                <span className="font-bold text-slate-800">Condition {idx + 1}: not yet verified</span>
                 <p className="text-slate-600 leading-relaxed">{cond}</p>
               </div>
             </div>

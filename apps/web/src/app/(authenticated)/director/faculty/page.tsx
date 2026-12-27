@@ -1,34 +1,30 @@
 'use client';
 
-import React, { useState } from 'react';
+import React from 'react';
+import { readable } from '@/lib/display-text';
 import { useDirectorStore } from '@/lib/use-director-store';
-import { Users, Search, AlertTriangle, Loader2 } from 'lucide-react';
+import { Users, AlertTriangle, Loader2 } from 'lucide-react';
+import { FilterBar, matchesSearch, optionsFrom, useFilters } from '@/components/ui/filter-bar';
 import { Card } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
 
 export default function DirectorFacultyPage() {
   const { facultyState, loading, error } = useDirectorStore();
-  const [search, setSearch] = useState('');
+  const filters = useFilters({ search: '', department: '', type: '' });
+  const { search, department, type } = filters.applied;
 
   const filtered = facultyState.employees.filter(
-    (e: any) =>
-      String(e.fullName || '').toLowerCase().includes(search.toLowerCase()) ||
-      String(e.employeeCode || '').toLowerCase().includes(search.toLowerCase()) ||
-      String(e.department || '').toLowerCase().includes(search.toLowerCase()),
+    (e) =>
+      matchesSearch(search, e.fullName, e.employeeCode, e.roleTitle) &&
+      (!department || e.department === department) &&
+      (!type || (e.employmentType || 'Permanent') === type),
   );
 
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="border-b border-slate-200 pb-5">
-        <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-          Faculty &amp; Workforce Governance
-        </span>
         <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
-          Institutional Faculty Directory &amp; Payroll Overview
+          Staff &amp; payroll
         </h1>
-        <p className="text-xs sm:text-sm text-slate-600 mt-1">
-          School-wide staff allocation, department roster, and contract expenditure summary.
-        </p>
       </div>
 
       {error && (
@@ -59,24 +55,26 @@ export default function DirectorFacultyPage() {
         </Card>
       </div>
 
-      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-center gap-3">
-        <Search className="w-4 h-4 text-slate-400" />
-        <Input
-          placeholder="Search faculty by name, employee code, or department..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="h-9 text-xs border-slate-200"
+      {facultyState.employees.length > 0 && (
+        <FilterBar
+          filters={filters}
+          resultCount={filtered.length}
+          fields={[
+            { id: 'search', type: 'search', label: 'Search', placeholder: 'Name, code or role' },
+            { id: 'department', type: 'select', label: 'Department', allLabel: 'All departments', options: optionsFrom(facultyState.employees, (e) => e.department) },
+            { id: 'type', type: 'select', label: 'Contract type', allLabel: 'All types', options: optionsFrom(facultyState.employees, (e) => e.employmentType || 'Permanent', readable) },
+          ]}
         />
-      </div>
+      )}
 
       <Card className="bg-white border-slate-200 shadow-sm overflow-x-auto">
         {loading && facultyState.employees.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
             <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
-            <span>Loading institutional staff directory...</span>
+            <span>Loading...</span>
           </div>
         ) : filtered.length === 0 ? (
-          <div className="p-8 text-center text-sm text-slate-500">No faculty members matched your filter.</div>
+          <div className="p-8 text-center text-sm text-slate-500">No staff match.</div>
         ) : (
           <table className="w-full text-left border-collapse min-w-[760px]">
             <thead>
@@ -101,10 +99,10 @@ export default function DirectorFacultyPage() {
                     <p className="font-medium text-slate-800">{emp.roleTitle}</p>
                     <p className="text-[11px] text-slate-500">{emp.department}</p>
                   </td>
-                  <td className="py-3 px-4">{emp.employmentType || 'Permanent'}</td>
+                  <td className="py-3 px-4">{readable(emp.employmentType || 'Permanent')}</td>
                   <td className="py-3 px-5">
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#F2F4FA] text-[#0B1843] border border-[#D4DCF0]">
-                      {emp.status || 'Active'}
+                      {readable(emp.status || 'Active')}
                     </span>
                   </td>
                 </tr>

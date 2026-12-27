@@ -33,12 +33,12 @@ describe('ACT-08: Teacher / Subject Faculty Specification & Classroom Governance
     const labels = TEACHER_NAV_ITEMS.map((item) => item.label);
     expect(labels).toContain('Dashboard');
     expect(labels).toContain('Teaching Timetable');
-    expect(labels).toContain('Period Attendance');
-    expect(labels).toContain('Classroom Gradebook');
+    expect(labels).toContain('Attendance');
+    expect(labels).toContain('Gradebook');
     expect(labels).toContain('Assignments & Tasks');
-    expect(labels).toContain('Submissions Grading');
+    expect(labels).toContain('Grade Submissions');
     expect(labels).toContain('Lesson Plans & Syllabus');
-    expect(labels).toContain('Student Pastoral Notes');
+    expect(labels).toContain('Student Notes');
     expect(labels.some((l) => /keleme/i.test(l))).toBe(false);
     expect(KELEME_NAV_BY_ACTOR[ActorCode.ACT_08]?.href).toBe('/teacher/keleme');
     expect(labels.some((l) => /profile/i.test(l))).toBe(false);

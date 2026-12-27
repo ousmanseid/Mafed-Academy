@@ -103,6 +103,9 @@ export interface CurriculumItemDto {
   academicYearId: string;
   gradeId: string;
   streamId?: string | null;
+  /** Set when the course belongs to one section only; empty for the whole grade. */
+  sectionId?: string | null;
+  sectionName?: string | null;
   subjectId: string;
   weeklyPeriods: number;
   passingMark?: number | string | null;
@@ -192,6 +195,14 @@ export interface RegistrarStudentRow {
     pathway: string;
     status: string;
   } | null;
+}
+
+/** A row of the paged roster: the enrollment shown for the chosen filters and its annual result. */
+export interface RosterStudentRow extends RegistrarStudentRow {
+  rosterEnrollment: RegistrarStudentEnrollmentItem | null;
+  resultOutcome: 'Pass' | 'Fail' | 'Pending';
+  progressionStatus: string | null;
+  annualAverage: number | null;
 }
 
 export interface GuardianDirectoryRow {

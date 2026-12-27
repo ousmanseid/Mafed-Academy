@@ -1,10 +1,11 @@
 /**
  * Browser client for the Finance billing desk (/api/v1/finance/billing/*). Every call goes to the
- * server with `no-store`: financial records are never cached in the browser across users or sessions.
- * The one exception is the reference (academic years, grades, fee categories), which holds no financial record.
+ * server with `no-store`. `billingShow` additionally keeps the last answer in this tab's memory (dropped at
+ * sign-out and after every finance change) to fill a reopened list at once, and always asks the server again.
  */
 
-import { cachedJsonFetch } from '@/lib/client-cache';
+import { cachedJsonFetch, showThenRefresh } from '@/lib/client-cache';
+import { plainMessage } from '@/lib/display-text';
 
 export const ETB = (n: number | null | undefined) =>
   `ETB ${Number(n ?? 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -24,13 +25,25 @@ function errorMessage(body: any, status: number): { message: string; subCode?: s
   const message =
     (typeof e?.message === 'string' && e.message) ||
     (status === 403 ? 'You do not have permission for this action.' : `Request failed (${status}).`);
-  return { message, subCode: e?.subCode ?? e?.details?.subCode };
+  return { message: plainMessage(message), subCode: e?.subCode ?? e?.details?.subCode };
 }
 
-export async function billingGet<T>(path: string, query?: Record<string, string | number | undefined | null>): Promise<T> {
+type BillingQuery = Record<string, string | number | undefined | null>;
+
+function billingUrl(path: string, query?: BillingQuery): string {
   const qs = new URLSearchParams();
   for (const [k, v] of Object.entries(query ?? {})) if (v !== undefined && v !== null && v !== '') qs.set(k, String(v));
-  const res = await fetch(`/api/v1/finance/billing/${path}${qs.size ? `?${qs}` : ''}`, {
+  return `/api/v1/finance/billing/${path}${qs.size ? `?${qs}` : ''}`;
+}
+
+/** Shows the list as last seen in this tab, then the server's current answer. Rejects when the server refuses. */
+export async function billingShow<T>(path: string, query: BillingQuery, show: (data: T) => void): Promise<void> {
+  const res = await showThenRefresh<any>(billingUrl(path, query), (body) => show(unwrap<T>(body)), { fresh: true });
+  if (!res.ok) throw new BillingError(plainMessage(res.error), res.status ?? 0);
+}
+
+export async function billingGet<T>(path: string, query?: BillingQuery): Promise<T> {
+  const res = await fetch(billingUrl(path, query), {
     credentials: 'include',
     cache: 'no-store',
   });
@@ -274,6 +287,15 @@ export interface FinanceReport {
 }
 
 /** Human labels for invoice kinds (the badge next to the payer). */
+export const PROVIDER_LABEL: Record<string, string> = {
+  chapa: 'Chapa',
+  bank: 'Bank transfer',
+  telebirr: 'Telebirr',
+  cbebirr: 'CBE Birr',
+  mpesa: 'M-Pesa',
+  cash: 'Cash',
+};
+
 export const INVOICE_KIND_LABEL: Record<string, string> = {
   Student: 'Student',
   Admission: 'Applicant · application fee',

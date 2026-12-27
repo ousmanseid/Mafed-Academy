@@ -282,8 +282,14 @@ export async function syncCourseRegistrationsForCourses(
     return totals;
   }
 
-  const enrollments: Array<{ id: string; studentId: string; sectionId: string | null }> =
-    await db.studentEnrollment.findMany({
+  // A semester is dropped only when no other active entry still offers it: a subject can have one entry per
+  // semester, or an entry of the whole grade next to one of a stream or section.
+  const mayDrop = courses.some((c) => !c.isActive || expandCurriculumSemester(c.semester).length < ACADEMIC_SEMESTERS.length);
+  const [enrollments, offered]: [
+    Array<{ id: string; studentId: string; sectionId: string | null; streamId?: string | null }>,
+    Array<{ subjectId: string; semester: string; streamId: string | null; sectionId: string | null }>,
+  ] = await Promise.all([
+    db.studentEnrollment.findMany({
       where: {
         academicYearId: scope.academicYearId,
         gradeId: scope.gradeId,
@@ -291,13 +297,45 @@ export async function syncCourseRegistrationsForCourses(
         ...(scope.streamId ? { streamId: scope.streamId } : {}),
         ...(scope.sectionId ? { sectionId: scope.sectionId } : {}),
       },
-      select: { id: true, studentId: true, sectionId: true },
+      select: { id: true, studentId: true, sectionId: true, streamId: true },
       take: 2500,
-    });
+    }),
+    mayDrop && typeof db.curriculum?.findMany === 'function'
+      ? db.curriculum.findMany({
+          where: {
+            academicYearId: scope.academicYearId,
+            gradeId: scope.gradeId,
+            subjectId: { in: [...new Set(courses.map((c) => c.subjectId))] },
+            isActive: true,
+            subject: { isActive: true },
+          },
+          select: { subjectId: true, semester: true, streamId: true, sectionId: true },
+          take: 5000,
+        })
+      : [],
+  ]);
 
   if (enrollments.length === 0) return totals;
 
   const enrollmentIds = enrollments.map((e) => e.id);
+  /** The enrollments that lose these semesters of the subject, grouped by what exactly they lose. */
+  const losing = (subjectId: string, semesters: AcademicSemester[]) => {
+    const entries = (offered ?? []).filter((o) => o.subjectId === subjectId);
+    const groups = new Map<string, { semesters: AcademicSemester[]; ids: string[] }>();
+    for (const enr of enrollments) {
+      const kept = new Set(
+        entries
+          .filter((o) => (!o.streamId || o.streamId === enr.streamId) && (!o.sectionId || o.sectionId === enr.sectionId))
+          .flatMap((o) => expandCurriculumSemester(o.semester)),
+      );
+      const lost = semesters.filter((sem) => !kept.has(sem));
+      if (lost.length === 0) continue;
+      const group = groups.get(lost.join('|')) ?? { semesters: lost, ids: [] };
+      group.ids.push(enr.id);
+      groups.set(lost.join('|'), group);
+    }
+    return [...groups.values()];
+  };
   // A subject given twice (one row per semester) is applied in the order given, after the batch.
   const batch = courses.filter((c, i) => courses.findIndex((o) => o.subjectId === c.subjectId) === i);
   const repeated = courses.filter((c) => !batch.includes(c));
@@ -336,22 +374,25 @@ export async function syncCourseRegistrationsForCourses(
   const canUpdate = typeof db.studentCourseRegistration.updateMany === 'function';
   const dropUnassessed = async (subjectId: string, semesters: AcademicSemester[]) => {
     if (!canUpdate) return;
-    const res = await db.studentCourseRegistration.updateMany({
-      where: {
-        studentEnrollmentId: { in: enrollmentIds },
-        subjectId,
-        semester: { in: semesters },
-        status: 'Registered',
-        enrollment: {
-          studentMarks: { none: { assessmentComponent: { subjectId } } },
-          publishedResults: { none: { subjectId } },
-          markSubmissionLines: { none: { markSubmission: { subjectId } } },
-          assignmentSubmissions: { none: { assignment: { teacherAssignment: { subjectId } } } },
+    // At most three groups: Semester 1, Semester 2, or both.
+    const drop = (group: { semesters: AcademicSemester[]; ids: string[] }) =>
+      db.studentCourseRegistration.updateMany({
+        where: {
+          studentEnrollmentId: { in: group.ids },
+          subjectId,
+          semester: { in: group.semesters },
+          status: 'Registered',
+          enrollment: {
+            studentMarks: { none: { assessmentComponent: { subjectId } } },
+            publishedResults: { none: { subjectId } },
+            markSubmissionLines: { none: { markSubmission: { subjectId } } },
+            assignmentSubmissions: { none: { assignment: { teacherAssignment: { subjectId } } } },
+          },
         },
-      },
-      data: { status: 'Dropped' },
-    });
-    totals.droppedUnassessed += Number(res?.count ?? 0);
+        data: { status: 'Dropped' },
+      });
+    const results = await Promise.all(losing(subjectId, semesters).map(drop));
+    totals.droppedUnassessed += results.reduce((sum, res) => sum + Number(res?.count ?? 0), 0);
   };
 
   const syncCourse = async (c: (typeof items)[number]) => {

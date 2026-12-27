@@ -6,11 +6,9 @@ import {
   Calendar,
   Mail,
   GraduationCap,
-  Sparkles,
   ArrowRight,
-  ShieldCheck,
 } from 'lucide-react';
-import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '../ui/card';
+import { Card, CardHeader, CardTitle, CardContent, CardFooter } from '../ui/card';
 import { Input, Select } from '../ui/input';
 import { Button } from '../ui/button';
 import { PhoneInput } from '../ui/phone-input';
@@ -219,14 +217,7 @@ export const Step1PersonalInfo: React.FC<Step1PersonalInfoProps> = ({
                 Student Identification &amp; Enrollment Level
               </CardTitle>
             </div>
-            <div className="hidden sm:flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0B1843]/5 border border-[#0B1843]/15 text-[#0B1843] text-xs font-semibold">
-              <ShieldCheck className="w-4 h-4 text-[#0B1843]" />
-              <span>Official Record</span>
-            </div>
           </div>
-          <CardDescription className="text-slate-500 text-xs sm:text-sm mt-1">
-            Provide the candidate student's legal name, birth information, and requested grade level for enrollment.
-          </CardDescription>
         </CardHeader>
 
         <CardContent className="p-6 sm:p-8 space-y-6">
@@ -277,9 +268,6 @@ export const Step1PersonalInfo: React.FC<Step1PersonalInfoProps> = ({
               <span className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
                 <GraduationCap className="w-4 h-4 text-[#0B1843]" />
                 Admission Pathway
-              </span>
-              <span className="text-[11px] text-slate-500">
-                Select whether candidate is new to MAFED or transferring in Grade 10+
               </span>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

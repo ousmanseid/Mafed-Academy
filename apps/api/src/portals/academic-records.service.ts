@@ -7,8 +7,10 @@ import { Prisma } from '@prisma/client';
 import { ActorCode, Errors } from '@mafed/shared';
 import { planCurriculumCourses, registerEnrollmentCourses } from '../academics/course-enrollment.js';
 import { assertRecordFitsPlan, canonicalGradeLabel, canonicalYearLabel, computePreviousHistoryPlan } from './previous-history-slots.js';
-import { evaluateAnnualProgressionRule } from '../examinations/academic-calculation.js';
+import { reportCardPromotion } from '../examinations/academic-calculation.js';
+import { AcademicProgressionService } from '../examinations/academic-progression.service.js';
 import { PrismaService, runWithConcurrency } from '../database/prisma.service.js';
+import { assertStudying } from '../student-records/student-record-policy.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { IamMailerService } from '../iam/iam-mailer.service.js';
 import { RealtimeService } from '../events/realtime.service.js';
@@ -125,7 +127,17 @@ export class AcademicRecordsService {
     private readonly audit: AuditLogService,
     private readonly mailer: IamMailerService,
     @Optional() private readonly realtime?: RealtimeService,
+    @Optional() private readonly progression?: AcademicProgressionService,
   ) { }
+
+  /** Previous-school marks are part of the annual average, so a change to them decides the open years again. */
+  private async refreshDecisions(studentId: string, userId: string) {
+    try {
+      await this.progression?.reevaluateStudent(studentId, userId);
+    } catch (err) {
+      this.logger.warn(`Annual decision not refreshed after a previous-school change: ${(err as Error)?.message ?? err}`);
+    }
+  }
 
   private formatPersonName(person: { firstName: string; middleName: string; lastName: string }): string {
     return [person.firstName, person.middleName, person.lastName].filter(Boolean).join(' ');
@@ -469,6 +481,7 @@ export class AcademicRecordsService {
 
     // Inside a caller's transaction the caller publishes once the whole batch has committed.
     if (!tx) {
+      if (isExternal && !isMinistry) await this.refreshDecisions(student.id, caller.userId);
       bumpSyncEpoch('results');
       bumpSyncEpoch('academics');
       bumpSyncEpoch('registrar');
@@ -572,6 +585,7 @@ export class AcademicRecordsService {
       },
       { timeout: 30000 },
     );
+    await this.refreshDecisions(student.id, caller.userId);
     bumpSyncEpoch('results');
     bumpSyncEpoch('academics');
     bumpSyncEpoch('registrar');
@@ -774,6 +788,7 @@ export class AcademicRecordsService {
         tx,
       );
     });
+    await this.refreshDecisions(student.id, caller.userId);
     bumpSyncEpoch('registrar');
     bumpSyncEpoch('results');
     bumpSyncEpoch('academics');
@@ -822,6 +837,7 @@ export class AcademicRecordsService {
         tx,
       );
     });
+    await this.refreshDecisions(student.id, caller.userId);
     bumpSyncEpoch('results');
     bumpSyncEpoch('academics');
     bumpSyncEpoch('registrar');
@@ -933,39 +949,13 @@ export class AcademicRecordsService {
         : null;
 
     // A previous school's promotion decision is stored as printed, never derived here.
-    let promoStatus: string | null = null;
-    if (!external && sem1 && sem2 && annualAvg !== null) {
-      const bySub = new Map<string, { subjectId: string; code: string; name: string; s1: number | null; s2: number | null }>();
-      const pushSem = (rec: typeof sem1, field: 's1' | 's2') => {
-        for (const s of Array.isArray(rec.subjectsJson) ? (rec.subjectsJson as any[]) : []) {
-          const id = String(s.subjectId || s.subjectCode || s.subjectName || '').trim();
-          if (!id) continue;
-          const maxM = Number(s.maxMarks || 100);
-          const pct = maxM > 0 ? Math.round(((Number(s.score ?? 0) / maxM) * 100) * 100) / 100 : null;
-          const cur = bySub.get(id) ?? { subjectId: id, code: String(s.subjectCode || ''), name: String(s.subjectName || ''), s1: null, s2: null };
-          cur[field] = pct;
-          bySub.set(id, cur);
-        }
-      };
-      pushSem(sem1, 's1');
-      pushSem(sem2, 's2');
-      if (bySub.size > 0) {
-        const evalRes = evaluateAnnualProgressionRule({
-          subjects: [...bySub.values()].map((x) => ({
-            subjectId: x.subjectId,
-            code: x.code,
-            name: x.name,
-            semester1: x.s1,
-            semester2: x.s2,
-            semester1Registered: x.s1 !== null,
-            semester2Registered: x.s2 !== null,
-            annualAverage: null,
-          })),
-        });
-        if (evalRes.decisionOutcome === 'Pass') promoStatus = 'Promoted';
-        else if (evalRes.decisionOutcome === 'Fail') promoStatus = 'Retained';
-      }
-    }
+    const outcome = !external && sem1 && sem2
+      ? reportCardPromotion(sem1.subjectsJson, sem2.subjectsJson, {
+          semester1: EXTERNAL_RECORD_SOURCES.has(sem1.sourceType),
+          semester2: EXTERNAL_RECORD_SOURCES.has(sem2.sourceType),
+        })
+      : null;
+    const promoStatus = outcome === 'Not promoted' ? 'Retained' : outcome;
 
     await db.studentAcademicRecord.updateMany({
       where: {
@@ -1224,7 +1214,8 @@ export class AcademicRecordsService {
 
         const subjectsAnnual = Array.from(subjectMap.values()).map((row) => {
           const vals = [row.semester1Score, row.semester2Score].filter((v): v is number => v !== null);
-          const avg = vals.length > 0 ? Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 100) / 100 : 0;
+          // One semester alone is not an annual average.
+          const avg = s1 && s2 && vals.length > 0 ? Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 100) / 100 : null;
           return {
             subjectName: row.subjectName,
             semester1Score: row.semester1Score,
@@ -1238,7 +1229,7 @@ export class AcademicRecordsService {
         const maxTotalMarks = (s1?.maxTotalMarks ?? 0) + (s2?.maxTotalMarks ?? 0);
         const avgs = [s1?.average, s2?.average].filter((v): v is number => typeof v === 'number');
         const annualAverage =
-          avgs.length > 0 ? Math.round((avgs.reduce((a, b) => a + b, 0) / avgs.length) * 100) / 100 : 0;
+          avgs.length === 2 ? Math.round((avgs.reduce((a, b) => a + b, 0) / 2) * 100) / 100 : null;
 
         const allCohortYear = allCohortYearRecords
           ? allCohortYearRecords.filter(
@@ -1259,6 +1250,7 @@ export class AcademicRecordsService {
           studentAvgMap.set(r.studentId, list);
         }
         const cohortAnnualAverages = Array.from(studentAvgMap.entries())
+          .filter(([, vals]) => vals.length === 2)
           .map(([sid, vals]) => ({
             sid,
             avg: vals.reduce((a, b) => a + b, 0) / vals.length,
@@ -1272,8 +1264,15 @@ export class AcademicRecordsService {
           average: annualAverage,
           annualRank: rankIdx >= 0 ? rankIdx + 1 : null,
           cohortSize: cohortAnnualAverages.length,
-          promotionStatus:
-            s1?.promotionStatus || s2?.promotionStatus || (annualAverage >= 50 ? 'Promoted' : 'Needs Review'),
+          // Recorded here: decided by the promotion rule. From another school: as that school printed it.
+          promotionStatus: [s1, s2].every((s) => !s || EXTERNAL_RECORD_SOURCES.has(s.sourceType))
+            ? s1?.promotionStatus || s2?.promotionStatus || null
+            : s1 && s2
+              ? reportCardPromotion(s1.subjects, s2.subjects, {
+                  semester1: EXTERNAL_RECORD_SOURCES.has(s1.sourceType),
+                  semester2: EXTERNAL_RECORD_SOURCES.has(s2.sourceType),
+                })
+              : null,
           subjects: subjectsAnnual,
         };
       }
@@ -1319,101 +1318,6 @@ export class AcademicRecordsService {
   }
 
   /**
-   * Withdraws a student cleanly while preserving full academic, enrollment, and finance history.
-   */
-  async withdrawStudent(
-    studentIdOrCode: string,
-    dto: { withdrawalDate?: string; reason: string; remarks?: string },
-    caller: { userId: string; actorCode: string },
-  ) {
-    if (!dto.reason || dto.reason.trim().length < 5) {
-      throw Errors.validation('Withdrawal reason must be at least 5 characters.');
-    }
-
-    const student = await this.prisma.student.findFirst({
-      where: { OR: [{ id: studentIdOrCode }, { studentCode: studentIdOrCode }] },
-      include: { enrollments: { orderBy: { enrolledAt: 'desc' } }, person: true },
-    });
-    if (!student) {
-      throw Errors.notFound(`Student '${studentIdOrCode}' not found.`);
-    }
-
-    if (student.currentLifecycleStatus === 'Withdrawn') {
-      throw Errors.conflict(`Student ${student.studentCode} is already withdrawn.`);
-    }
-
-    const withdrawalDate = dto.withdrawalDate ? new Date(dto.withdrawalDate) : new Date();
-    const latestEnr = student.enrollments[0];
-
-    const withdrawal = await this.prisma.$transaction(async (tx) => {
-      const created = await tx.studentWithdrawal.create({
-        data: {
-          studentId: student.id,
-          academicYearId: latestEnr?.academicYearId || null,
-          enrollmentId: latestEnr?.id || null,
-          withdrawalDate,
-          reason: dto.reason.trim(),
-          recordedByUserId: caller.userId,
-          reactivationNotes: dto.remarks?.trim() || null,
-        },
-      });
-
-      await tx.student.update({
-        where: { id: student.id },
-        data: {
-          currentLifecycleStatus: 'Withdrawn',
-          withdrawalDate,
-          withdrawalReason: dto.reason.trim(),
-          withdrawnByUserId: caller.userId,
-        },
-      });
-
-      await tx.studentEnrollment.updateMany({
-        where: { studentId: student.id, status: 'Active' },
-        data: { status: 'Withdrawn' },
-      });
-
-      await this.audit.log(
-        {
-          entityType: 'StudentWithdrawal',
-          entityId: created.id,
-          action: 'WITHDRAW',
-          actorCode: caller.actorCode,
-          actorUserId: caller.userId,
-          afterState: {
-            studentCode: student.studentCode,
-            withdrawalDate: withdrawalDate.toISOString(),
-            reason: dto.reason.trim(),
-          },
-        },
-        tx,
-      );
-
-      return created;
-    });
-
-    this.realtime?.publish({
-      domain: 'students',
-      action: 'STUDENT_WITHDRAWN',
-      targetStudentId: student.id,
-      actorCode: caller.actorCode,
-    });
-    this.realtime?.publish({
-      domain: 'registrar',
-      action: 'STUDENT_WITHDRAWN',
-      targetStudentId: student.id,
-      actorCode: caller.actorCode,
-    });
-
-    return {
-      success: true,
-      withdrawal,
-      studentCode: student.studentCode,
-      status: 'Withdrawn',
-    };
-  }
-
-  /**
    * Searches withdrawn / previously enrolled returning students with full history & withdrawal details.
    */
   async searchWithdrawnAndPreviousStudents(query?: string) {
@@ -1430,7 +1334,7 @@ export class AcademicRecordsService {
         ],
       }
       : {
-        OR: [{ currentLifecycleStatus: 'Withdrawn' }, { withdrawals: { some: {} } }],
+        OR: [{ currentLifecycleStatus: { in: ['Withdrawn', 'Transferred_Out'] } }, { withdrawals: { some: {} } }],
       };
 
     const [students, years, grades, sections] = await Promise.all([
@@ -1511,6 +1415,15 @@ export class AcademicRecordsService {
     ]);
     if (!student) {
       throw Errors.notFound('Student not found for reactivation.');
+    }
+    assertStudying(student.currentLifecycleStatus, { returning: true });
+    // Marks belong to the grade they were earned in: the year's enrollment is reopened, never moved to another grade.
+    const sameYear = await this.prisma.studentEnrollment.findFirst({
+      where: { studentId: student.id, academicYearId: dto.targetAcademicYearId, gradeId: { not: dto.targetGradeId } },
+      select: { id: true },
+    });
+    if (sameYear) {
+      throw Errors.conflict('This student was in another grade in that academic year. Choose that grade or another year.', 'STUDENT_ALREADY_ENROLLED_IN_YEAR');
     }
     if (!grade) throw Errors.notFound('Target grade not found.');
 

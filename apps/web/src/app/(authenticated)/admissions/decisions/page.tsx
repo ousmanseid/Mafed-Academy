@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState } from 'react';
+import { readable } from '@/lib/display-text';
 import Link from 'next/link';
 import {
   AlertTriangle,
@@ -9,11 +10,9 @@ import {
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { useRealtimeSync } from '@/hooks/use-realtime-sync';
-import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache, expireClientCache } from '@/lib/client-cache';
+import { ApplicationFilterBar, useApplicationList } from '@/components/admission/application-filters';
+import { invalidateClientCache } from '@/lib/client-cache';
 import {
-  normalizeApplicationRecord,
-  NormalizedApplicationRecord,
   evaluateFinanceTransferReadiness,
   getReadableAdmissionStatus,
   getAdmissionStatusBadgeClass,
@@ -21,38 +20,11 @@ import {
 import { toast } from '@/lib/toast';
 
 export default function AdmissionsDecisionsPage() {
-  const [applicants, setApplicants] = useState<NormalizedApplicationRecord[]>(() => {
-    const cached = getCachedSnapshot<{ data?: any[] }>('/api/v1/admissions/applications');
-    return Array.isArray(cached?.data) ? cached.data.map(normalizeApplicationRecord) : [];
-  });
-  const [isLoading, setIsLoading] = useState(
-    () => !getCachedSnapshot<{ data?: any[] }>('/api/v1/admissions/applications')?.data,
-  );
+  const list = useApplicationList();
+  const { rows: applicants, isLoading, reload: loadApplications } = list;
   const [rejectingAppNumber, setRejectingAppNumber] = useState<string | null>(null);
   const [rejectionReason, setRejectionReason] = useState('');
   const [submittingAppNumber, setSubmittingAppNumber] = useState<string | null>(null);
-
-  const loadApplications = useCallback(async (silent = false, force = false) => {
-    if (!silent && (force || !getCachedSnapshot('/api/v1/admissions/applications'))) setIsLoading(true);
-    try {
-      if (force) expireClientCache('/api/v1/admissions/applications');
-      const { ok, data: json } = await cachedJsonFetch<{ data?: any[] }>(
-        '/api/v1/admissions/applications',
-        { ttlMs: 15_000, force },
-      );
-      if (ok && json?.data) {
-        setApplicants((json.data as any[]).map(normalizeApplicationRecord));
-      }
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadApplications();
-  }, [loadApplications]);
-
-  useRealtimeSync(['admissions', 'finance'], () => void loadApplications(true, true));
 
   const submitDecision = async (appNumber: string, payload: Record<string, any>, successMsg: string) => {
     if (submittingAppNumber) return false;
@@ -77,7 +49,7 @@ export default function AdmissionsDecisionsPage() {
       invalidateClientCache('/api/v1/admissions/');
       invalidateClientCache('/api/v1/finance/');
       invalidateClientCache('/api/v1/registrar/');
-      const emailHint = json?.emailStatus && json.emailStatus !== 'SENT' ? ` (email notice: ${json.emailStatus})` : '';
+      const emailHint = json?.emailStatus && json.emailStatus !== 'SENT' ? ' The e-mail notice was not confirmed as sent.' : '';
       toast.success(`${successMsg}${emailHint}`);
       void loadApplications(true, true); // confirmed by the server: close the dialog now, the list reloads behind it
       return true;
@@ -90,15 +62,9 @@ export default function AdmissionsDecisionsPage() {
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-            Outcome Determinations · Formal Workflow Dispatch
-          </span>
-          <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
-            Admission Decisions &amp; Offer Issuance
+          <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900">
+            Admission decisions
           </h1>
-          <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Approve eligible candidates (auto-forwarding to Finance), place candidates on waitlist, or record audited rejections.
-          </p>
         </div>
         <Button variant="outline" size="sm" onClick={() => void loadApplications(false, true)} className="text-xs self-start">
           <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${isLoading ? 'animate-spin' : ''}`} /> Refresh
@@ -110,7 +76,7 @@ export default function AdmissionsDecisionsPage() {
           <div className="flex items-center justify-between border-b border-slate-100 pb-2">
             <h3 className="text-sm font-bold text-red-900 flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 text-red-600" />
-              Mandatory Admission Rejection Reason ({rejectingAppNumber})
+              Rejection reason ({rejectingAppNumber})
             </h3>
             <button
               onClick={() => {
@@ -135,7 +101,7 @@ export default function AdmissionsDecisionsPage() {
                 const ok = await submitDecision(
                   rejectingAppNumber,
                   { action: 'REJECT', reason: rejectionReason.trim() },
-                  `Application ${rejectingAppNumber} formally rejected and applicant notified.`,
+                  `Application ${rejectingAppNumber} rejected and applicant notified.`,
                 );
                 if (ok) {
                   setRejectingAppNumber(null);
@@ -144,18 +110,20 @@ export default function AdmissionsDecisionsPage() {
               }}
               className="bg-red-700 hover:bg-red-800 text-white rounded-xl text-xs font-bold"
             >
-              Confirm Official Rejection
+              Confirm rejection
             </Button>
           </div>
         </Card>
       )}
+
+      <ApplicationFilterBar list={list} />
 
       <Card className="bg-white border border-slate-200/80 rounded-3xl overflow-hidden shadow-xs">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 border-b border-slate-100 text-slate-500 font-bold uppercase text-[10px]">
               <tr>
-                <th className="py-3 px-6">Dossier Ref</th>
+                <th className="py-3 px-6">Application</th>
                 <th className="py-3 px-4">Candidate &amp; Grade</th>
                 <th className="py-3 px-4">Documents</th>
                 <th className="py-3 px-4">Current Status</th>
@@ -163,6 +131,13 @@ export default function AdmissionsDecisionsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 font-sans">
+              {applicants.length === 0 && (
+                <tr>
+                  <td colSpan={5} className="py-10 text-center text-slate-400">
+                    {isLoading ? 'Loading applications...' : list.filters.active ? 'No applications match these filters.' : 'No applications yet.'}
+                  </td>
+                </tr>
+              )}
               {applicants.map((app) => {
                 const readiness = evaluateFinanceTransferReadiness(app);
                 const canDecide = readiness.canDecideStatus;
@@ -183,7 +158,7 @@ export default function AdmissionsDecisionsPage() {
                       </span>
                       {app.pathway === 'Transfer' && app.transferRecord && (
                         <span className="block text-[10px] text-slate-500">
-                          Clearance: {app.transferRecord.verificationStatus}
+                          Clearance: {readable(app.transferRecord.verificationStatus)}
                         </span>
                       )}
                     </td>

@@ -47,12 +47,11 @@ export class ExaminationSetupService {
     @Optional() private readonly realtime?: RealtimeService,
   ) { }
 
-  async list(academicYearId?: string) {
-    const year =
-      academicYearId ??
-      (await this.prisma.academicYear.findFirst({ where: { status: 'Active' }, select: { id: true } }))?.id;
-    if (!year) return { academicYearId: null, terms: [], examinations: [] };
-    const [terms, exams, grades, curriculum] = await Promise.all([
+  private lastYearId: string | null = null;
+
+  private readYear(year: string) {
+    // Flat reads side by side: nested relations would be fetched one after the other.
+    return Promise.all([
       this.prisma.term.findMany({
         where: { academicYearId: year },
         orderBy: { sequenceNo: 'asc' },
@@ -61,26 +60,56 @@ export class ExaminationSetupService {
       this.prisma.examination.findMany({
         where: { academicYearId: year },
         orderBy: [{ examWindowStart: 'asc' }, { name: 'asc' }],
-        include: {
-          assessmentComponents: { select: { id: true, subjectId: true, name: true, maxScore: true, weightPercent: true } },
-          entryWindows: { select: { category: true, opensAt: true, closesAt: true, isActive: true } },
-        },
         take: 300,
+      }),
+      this.prisma.assessmentComponent.findMany({
+        where: { examination: { academicYearId: year } },
+        select: { id: true, examinationId: true, subjectId: true, name: true, maxScore: true, weightPercent: true },
+        take: 20000,
+      }),
+      this.prisma.assessmentEntryWindow.findMany({
+        where: { examination: { academicYearId: year } },
+        select: { examinationId: true, category: true, opensAt: true, closesAt: true, isActive: true },
+        take: 1000,
       }),
       this.prisma.grade.findMany({ where: { isActive: true }, orderBy: { gradeNumber: 'asc' }, select: { id: true, name: true } }),
       // Subjects taught per grade this year (the curriculum), grouped with stream metadata for assessment component setup.
       this.prisma.curriculum.findMany({
         where: { academicYearId: year, isActive: true, subject: { isActive: true } },
-        select: {
-          gradeId: true,
-          streamId: true,
-          semester: true,
-          stream: { select: { id: true, code: true, name: true } },
-          subject: { select: { id: true, code: true, name: true } },
-        },
+        select: { gradeId: true, streamId: true, semester: true, subjectId: true },
         take: 1500,
       }),
+      this.prisma.subject.findMany({ select: { id: true, code: true, name: true }, take: 1000 }),
+      this.prisma.stream.findMany({ select: { id: true, name: true }, take: 100 }),
     ]);
+  }
+
+  async list(academicYearId?: string) {
+    // Two academic years can be active together (one closing, one starting), so the year is always chosen by name.
+    const yearsRead = Promise.all([
+      this.prisma.academicYear.findMany({
+        orderBy: [{ isCurrent: 'desc' }, { startDate: 'desc' }],
+        select: { id: true, name: true, isCurrent: true },
+        take: 30,
+      }),
+      this.prisma.examination.groupBy({ by: ['academicYearId'], _count: { _all: true } }),
+    ]);
+    // The year asked for, or the one shown last time, is read while the list of years is; a wrong guess is read again.
+    const guess = academicYearId ?? this.lastYearId;
+    const early = guess ? this.readYear(guess) : null;
+    early?.catch(() => undefined);
+    const [years, perYear] = await yearsRead;
+    const examinationsIn = new Map(perYear.map((r) => [r.academicYearId, r._count._all]));
+    const year = academicYearId ?? years[0]?.id;
+    if (!year) return { academicYearId: null, years: [], terms: [], examinations: [] };
+    if (!academicYearId) this.lastYearId = year;
+    const [terms, exams, components, windows, grades, curriculumRows, subjects, streams] = await (early && guess === year ? early : this.readYear(year));
+    const subjectById = new Map(subjects.map((s) => [s.id, s]));
+    const streamById = new Map(streams.map((s) => [s.id, s]));
+    const curriculum = curriculumRows.flatMap((c) => {
+      const subject = subjectById.get(c.subjectId);
+      return subject ? [{ ...c, subject, stream: c.streamId ? streamById.get(c.streamId) ?? null : null }] : [];
+    });
     const subjectsByGrade: Record<
       string,
       Array<{
@@ -113,6 +142,7 @@ export class ExaminationSetupService {
 
     return {
       academicYearId: year,
+      years: years.map((y) => ({ ...y, examinations: examinationsIn.get(y.id) ?? 0 })),
       terms: terms.map((t) => ({ ...t, semester: semesterForTerm(t) })),
       grades,
       subjectsByGrade,
@@ -126,9 +156,9 @@ export class ExaminationSetupService {
         examWindowStart: e.examWindowStart,
         examWindowEnd: e.examWindowEnd,
         assessments: examAssessments(e.requiredAssessments),
-        components: e.assessmentComponents,
+        components: components.filter((c) => c.examinationId === e.id).map(({ examinationId: _exam, ...c }) => c),
         entryWindows: describeWindows(
-          new Map(e.entryWindows.map((w) => [w.category as AssessmentCategory, { ...w, category: w.category as AssessmentCategory }])),
+          new Map(windows.filter((w) => w.examinationId === e.id).map((w) => [w.category as AssessmentCategory, { ...w, category: w.category as AssessmentCategory }])),
           examAssessments(e.requiredAssessments),
         ),
       })),

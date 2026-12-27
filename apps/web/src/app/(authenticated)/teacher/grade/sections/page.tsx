@@ -29,7 +29,7 @@ export default function TeacherGradeSectionsPage() {
     setSubmitting(true);
     try {
       await reassignSection(studentEnrollmentId, targetSectionId);
-      toast.success('Student section allocation balanced and audited.');
+      toast.success('Student moved.');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to reassign section.');
     } finally {
@@ -41,14 +41,11 @@ export default function TeacherGradeSectionsPage() {
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="border-b border-slate-200 pb-5">
         <Link href="/teacher/grade" className="text-xs font-bold text-[#0B1843] hover:underline inline-flex items-center gap-1 mb-2">
-          <ArrowLeft className="w-3.5 h-3.5" /> Grade Cohort Overview
+          <ArrowLeft className="w-3.5 h-3.5" /> Grade Overview
         </Link>
         <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900">
           Section Balancing &amp; Cohort Rosters
         </h1>
-        <p className="text-xs sm:text-sm text-slate-600 mt-1">
-          Inspect live classroom capacities, gender distribution, and balance section assignments within the grade.
-        </p>
       </div>
 
       {error && (
@@ -61,7 +58,7 @@ export default function TeacherGradeSectionsPage() {
       {loading && sectionsState.sections.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
           <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
-          <span>Loading grade section distributions...</span>
+          <span>Loading sections...</span>
         </Card>
       ) : (
         <>
@@ -76,7 +73,7 @@ export default function TeacherGradeSectionsPage() {
                   {s.enrolledCount} / {s.capacity}
                 </p>
                 <p className="text-[11px] text-slate-500">
-                  {s.streamName} · Room {s.roomCode} · M: {s.maleCount} / F: {s.femaleCount}
+                  {s.streamName} · Room {s.roomCode} · Male: {s.maleCount} · Female: {s.femaleCount}
                 </p>
               </Card>
             ))}
@@ -84,7 +81,7 @@ export default function TeacherGradeSectionsPage() {
 
           {sectionsState.enrollments.length > 0 && sectionsState.sections.length > 1 && (
             <Card className="p-6 bg-white border-slate-200 shadow-sm">
-              <h2 className="text-sm font-bold text-slate-900 mb-4">Reassign Student Section (Capacity Guarded)</h2>
+              <h2 className="text-sm font-bold text-slate-900 mb-4">Move student to another section</h2>
               <form onSubmit={handleBalance} className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <select
                   value={studentEnrollmentId}

@@ -15,6 +15,7 @@ import {
 import { Card } from '@/components/ui/card';
 import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
 import { useAdminStore } from '@/lib/use-admin-store';
+import { readable } from '@/lib/display-text';
 
 export default function AdministratorConsolePage() {
   const {
@@ -38,7 +39,7 @@ export default function AdministratorConsolePage() {
         >
           <Layers className="w-5 h-5 mx-auto text-stitch-primary group-hover:scale-110 transition-transform mb-1.5" />
           <span className="block text-xs font-bold text-slate-900">Master Data</span>
-          <span className="block text-[10px] text-slate-500 mt-0.5">MOD-02 Catalog</span>
+          <span className="block text-[10px] text-slate-500 mt-0.5">Subjects</span>
         </Link>
         <Link
           href="/admin/calendar"
@@ -54,7 +55,7 @@ export default function AdministratorConsolePage() {
         >
           <Clock className="w-5 h-5 mx-auto text-blue-600 group-hover:scale-110 transition-transform mb-1.5" />
           <span className="block text-xs font-bold text-slate-900">Timetables</span>
-          <span className="block text-[10px] text-slate-500 mt-0.5">MOD-04 Matrix</span>
+          <span className="block text-[10px] text-slate-500 mt-0.5">Schedules</span>
         </Link>
         <Link
           href="/admin/facilities"
@@ -70,7 +71,7 @@ export default function AdministratorConsolePage() {
         >
           <Megaphone className="w-5 h-5 mx-auto text-purple-600 group-hover:scale-110 transition-transform mb-1.5" />
           <span className="block text-xs font-bold text-slate-900">Notices</span>
-          <span className="block text-[10px] text-slate-500 mt-0.5">MOD-13 Dispatch</span>
+          <span className="block text-[10px] text-slate-500 mt-0.5">Announcements</span>
         </Link>
         <Link
           href="/admin/assets"
@@ -90,11 +91,6 @@ export default function AdministratorConsolePage() {
             <span className="text-2xl font-extrabold text-slate-900 font-heading">
               {metrics.totalFacilities}
             </span>
-            <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded">Registered</span>
-          </div>
-          <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center gap-1">
-            <Building className="w-3.5 h-3.5 text-slate-400" />
-            <span>Classrooms and labs</span>
           </div>
         </Card>
 
@@ -118,25 +114,15 @@ export default function AdministratorConsolePage() {
           <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Published Notices</span>
           <div className="flex items-baseline justify-between mt-2">
             <span className="text-2xl font-extrabold text-slate-900 font-heading">{announcements.length}</span>
-            <span className="text-xs font-bold text-sky-600 bg-sky-50 px-2 py-0.5 rounded">MOD-13</span>
-          </div>
-          <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center gap-1">
-            <BellRing className="w-3.5 h-3.5 text-slate-400" />
-            <span>Published announcements</span>
           </div>
         </Card>
 
         <Card className="p-5 bg-white border-stitch-border">
-          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Section Balance</span>
+          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Active Sections</span>
           <div className="flex items-baseline justify-between mt-2">
             <span className="text-2xl font-extrabold text-slate-900 font-heading">
-              {metrics.totalSections} Sections
+              {metrics.totalSections}
             </span>
-            <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded">Active</span>
-          </div>
-          <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center gap-1">
-            <Layers className="w-3.5 h-3.5 text-slate-400" />
-            <span>Active class sections</span>
           </div>
         </Card>
       </div>
@@ -151,9 +137,6 @@ export default function AdministratorConsolePage() {
                 <BellRing className="w-4 h-4 text-stitch-gold-700" />
                 Active Institutional Announcements
               </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Live broadcasts displayed across public website and authenticated role dashboards
-              </p>
             </div>
             <Link
               href="/admin/announcements"
@@ -173,13 +156,13 @@ export default function AdministratorConsolePage() {
                   </div>
                   <p className="text-slate-600 text-xs mb-1.5 line-clamp-2">{item.content}</p>
                   <div className="flex items-center gap-2 text-slate-500 text-[11px]">
-                    <span className="font-semibold text-stitch-gold-700">{item.audienceScope || '—'}</span>
+                    <span className="font-semibold text-stitch-gold-700">{readable(item.audienceScope) || '—'}</span>
                     <span>•</span>
                     <span className="font-mono text-slate-400">{item.publishedAt || '—'}</span>
                   </div>
                 </div>
                 <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold shrink-0">
-                  {item.status || '—'}
+                  {readable(item.status) || '—'}
                 </span>
               </div>
             ))}

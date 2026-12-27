@@ -80,6 +80,8 @@ export const envSchema = z.object({
   EMAIL_RETRY_INTERVAL_MS: z.coerce.number().int().min(30000).optional().default(120000),
   // ZERO-MOCK: simulated providers are not an accepted configuration value.
   SMS_PROVIDER: z.enum(['ethiotelecom', 'twilio']).default('ethiotelecom'),
+  // Used by the worker, which sends the SMS. All three are needed (see docs/INTEGRATIONS.md, INT-02).
+  SMS_GATEWAY_URL: z.string().optional().default(''),
   SMS_API_KEY: z.string().optional().default(''),
   SMS_SENDER_ID: z.string().default('MAFED'),
 
@@ -152,7 +154,14 @@ export const envSchema = z.object({
 
   // Backup (SC-32)
   BACKUP_ENCRYPTION_KEY: z.string().optional().default(''),
+  // Keys of earlier snapshots, comma-separated: they can open old snapshots but never make new ones.
+  BACKUP_ENCRYPTION_PREVIOUS_KEYS: z.string().optional().default(''),
   BACKUP_STORAGE_PATH: z.string().default('./storage/backups'),
+  // A separate, empty database for restore tests. Never the live one.
+  BACKUP_RECOVERY_DATABASE_URL: z.string().optional().default(''),
+
+  // Signs the code in the QR of student ID cards.
+  ID_CARD_SIGNING_SECRET: z.string().optional().default(''),
 }).superRefine((env, ctx) => {
   // Chapa TEST-MODE-ONLY guard: applies in every environment (development, test and production).
   // Messages name the setting only; credential values are never echoed.
@@ -181,6 +190,7 @@ export const envSchema = z.object({
     ['TOKEN_ENCRYPTION_KEY', env.TOKEN_ENCRYPTION_KEY],
     ['CSRF_SECRET', env.CSRF_SECRET],
     ['BACKUP_ENCRYPTION_KEY', env.BACKUP_ENCRYPTION_KEY],
+    ['ID_CARD_SIGNING_SECRET', env.ID_CARD_SIGNING_SECRET],
     ['TELEBIRR_WEBHOOK_SECRET', env.TELEBIRR_WEBHOOK_SECRET],
     ['CBE_BIRR_WEBHOOK_SECRET', env.CBE_BIRR_WEBHOOK_SECRET],
   ];
@@ -188,6 +198,10 @@ export const envSchema = z.object({
     if (!value || developmentSecretPattern.test(value)) {
       fail(String(key), 'Development, mock, or placeholder secrets are prohibited in production.');
     }
+  }
+
+  if (env.BACKUP_ENCRYPTION_KEY.trim().length < 32) {
+    fail('BACKUP_ENCRYPTION_KEY', 'BACKUP_ENCRYPTION_KEY must be at least 32 characters.');
   }
 
   if (env.CORS_ALLOWED_ORIGINS.split(',').some((origin) => /localhost|127\.0\.0\.1/i.test(origin))) {

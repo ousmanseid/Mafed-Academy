@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { readable } from '@/lib/display-text';
 import { useDirectorStore } from '@/lib/use-director-store';
 import {
   Shield,
@@ -63,15 +64,9 @@ export default function DirectorAppealsPage() {
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="border-b border-slate-200 pb-5">
-        <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-          Exclusive Executive Authority · BR-021 / WF-16 / TC-058
-        </span>
         <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
-          Executive Approvals, Hiring &amp; Appeals Docket
+          Approvals &amp; appeals
         </h1>
-        <p className="text-xs sm:text-sm text-slate-600 mt-1">
-          Approve or decline HR-submitted hiring candidates, adjudicate score correction petitions, review account restriction appeals, and resolve escalated discipline cases.
-        </p>
       </div>
 
       {error && (
@@ -84,7 +79,7 @@ export default function DirectorAppealsPage() {
       {/* Tabs */}
       <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
         {[
-          { key: 'hiring', label: `Hiring Sign-Offs (${appeals.hiringDocket.length})` },
+          { key: 'hiring', label: `Hiring approvals (${appeals.hiringDocket.length})` },
           { key: 'corrections', label: `Mark Corrections (${appeals.correctionRequests.length})` },
           { key: 'restrictions', label: `Restriction Appeals (${appeals.restrictionAppeals.length})` },
           { key: 'disciplinary', label: `Disciplinary Cases (${appeals.disciplinaryCases.length})` },
@@ -107,7 +102,7 @@ export default function DirectorAppealsPage() {
       {loading && appeals.hiringDocket.length === 0 && appeals.correctionRequests.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
           <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
-          <span>Loading executive appeals and approvals docket...</span>
+          <span>Loading...</span>
         </Card>
       ) : null}
 
@@ -126,7 +121,7 @@ export default function DirectorAppealsPage() {
                       <span className="font-mono text-xs font-bold text-[#0B1843]">{item.applicationCode}</span>
                       <h3 className="text-base font-bold text-slate-900">{item.candidateName}</h3>
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
-                        {item.status}
+                        {readable(item.status)}
                       </span>
                     </div>
                     <p className="text-xs text-slate-600 mt-1">
@@ -153,12 +148,12 @@ export default function DirectorAppealsPage() {
                           void runAction(
                             item.id,
                             () => decideHiring(item.id, 'Approved', reasonNote[item.id]),
-                            `Hiring approved for ${item.candidateName}. HR has been notified to send the employment contract; no further Director approval is required.`,
+                            `Hiring approved for ${item.candidateName}. HR will send the contract.`,
                           )
                         }
                         className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
                       >
-                        <CheckCircle2 className="w-4 h-4 mr-1" /> Approve Hiring (BR-021)
+                        <CheckCircle2 className="w-4 h-4 mr-1" /> Approve Hiring
                       </Button>
                       <Button
                         size="sm"
@@ -187,7 +182,7 @@ export default function DirectorAppealsPage() {
       {activeTab === 'hiring' && (appeals.hiringDecided?.length ?? 0) > 0 && (
         <div className="space-y-2">
           <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-            Recently decided · HR handles contract and onboarding (no further Director action)
+            Recently decided
           </h3>
           <Card className="bg-white border-slate-200 shadow-sm divide-y divide-slate-100">
             {appeals.hiringDecided!.map((item) => (
@@ -212,7 +207,7 @@ export default function DirectorAppealsPage() {
         <div className="space-y-4">
           {appeals.correctionRequests.length === 0 ? (
             <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500">
-              No post-publication mark correction petitions recorded.
+              No mark corrections.
             </Card>
           ) : (
             appeals.correctionRequests.map((c) => (
@@ -225,7 +220,7 @@ export default function DirectorAppealsPage() {
                         {c.studentName} ({c.studentCode}) — {c.subjectName}
                       </h3>
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
-                        {c.status}
+                        {readable(c.status)}
                       </span>
                     </div>
                     <p className="text-xs text-slate-600 mt-1">
@@ -249,7 +244,7 @@ export default function DirectorAppealsPage() {
                             void runAction(
                               `corr:${c.id}`,
                               () => decideCorrection(c.id, 'Approved', reasonNote[`corr:${c.id}`]?.trim() || 'Approved by School Director'),
-                              'Correction approved (ready to mint N+1 revision).',
+                              'Correction approved. Publish it to update the mark.',
                             )
                           }
                           className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
@@ -269,7 +264,7 @@ export default function DirectorAppealsPage() {
                             void runAction(
                               `corr:${c.id}`,
                               () => decideCorrection(c.id, 'Rejected', note),
-                              'Correction petition rejected.',
+                              'Correction rejected.',
                             );
                           }}
                           className="text-red-700 border-red-200 text-xs font-bold cursor-pointer"
@@ -286,12 +281,12 @@ export default function DirectorAppealsPage() {
                           void runAction(
                             `corr:${c.id}`,
                             () => publishCorrection(c.id),
-                            'Revision N+1 published (IC-06 append-only preserved).',
+                            'Corrected mark published. The earlier mark is kept in the history.',
                           )
                         }
                         className="bg-[#0B1843] text-white text-xs font-bold cursor-pointer"
                       >
-                        <Award className="w-4 h-4 mr-1" /> Publish Version N+1
+                        <Award className="w-4 h-4 mr-1" /> Publish corrected mark
                       </Button>
                     )}
                   </div>
@@ -306,7 +301,7 @@ export default function DirectorAppealsPage() {
         <div className="space-y-4">
           {appeals.restrictionAppeals.length === 0 ? (
             <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500">
-              No account restriction appeals are pending adjudication.
+              No restriction appeals pending.
             </Card>
           ) : (
             appeals.restrictionAppeals.map((r) => (
@@ -319,7 +314,7 @@ export default function DirectorAppealsPage() {
                         {r.fullName} (@{r.username})
                       </h3>
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
-                        {r.outcome}
+                        {readable(r.outcome)}
                       </span>
                     </div>
                     <p className="text-xs text-slate-600 mt-1">
@@ -383,7 +378,7 @@ export default function DirectorAppealsPage() {
         <div className="space-y-4">
           {appeals.disciplinaryCases.length === 0 ? (
             <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500">
-              No disciplinary cases on institutional docket.
+              No disciplinary cases.
             </Card>
           ) : (
             appeals.disciplinaryCases.map((d) => (
@@ -395,10 +390,10 @@ export default function DirectorAppealsPage() {
                         {d.studentName} ({d.studentCode})
                       </h3>
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-red-50 text-red-700 border border-red-200">
-                        {d.severity}
+                        {readable(d.severity)}
                       </span>
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#F2F4FA] text-[#0B1843] border border-[#D4DCF0]">
-                        {d.status}
+                        {readable(d.status)}
                       </span>
                     </div>
                     <p className="text-xs text-slate-600 mt-1">{d.summary}</p>

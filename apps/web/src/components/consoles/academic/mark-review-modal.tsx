@@ -68,7 +68,7 @@ export const MarkReviewModal: React.FC<MarkReviewModalProps> = ({
           <div className="flex items-center gap-2">
             <ShieldAlert className="w-5 h-5 text-stitch-gold-700" />
             <h3 className="text-sm font-bold text-slate-900 font-heading">
-              Grade Amendment Determination (IC-05, IC-06)
+              Grade Amendment Determination
             </h3>
           </div>
           <button
@@ -85,7 +85,7 @@ export const MarkReviewModal: React.FC<MarkReviewModalProps> = ({
           <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 leading-relaxed">
             <span className="font-bold flex items-center gap-1.5 mb-1">
               <Lock className="w-3.5 h-3.5 text-amber-700" />
-              Locked Assessment Safeguard (IC-05)
+              Locked Assessment Safeguard
             </span>
             This assessment is sealed. Modifying published marks requires dual leadership sign-off and mandatory justification under institutional policy.
           </div>
@@ -149,7 +149,7 @@ export const MarkReviewModal: React.FC<MarkReviewModalProps> = ({
               disabled={isSubmitting || !justification.trim()}
               className="px-4 py-2 rounded-xl bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-600 shadow-2xs"
             >
-              {isSubmitting ? 'Recording Dual Sign-off...' : 'Certify & Amend Mark (IC-06)'}
+              {isSubmitting ? 'Recording Dual Sign-off...' : 'Certify & Amend Mark'}
             </Button>
           </div>
         </form>

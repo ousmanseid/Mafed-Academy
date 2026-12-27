@@ -48,6 +48,7 @@ describe('Zero-Mock Integrity: Password Service', () => {
 describe('Zero-Mock Integrity: Production Environment Guards', () => {
   const validProductionEnv = {
     NODE_ENV: 'production',
+    ID_CARD_SIGNING_SECRET: 'k'.repeat(40),
     DATABASE_URL: 'postgresql://smis_app:real-password@db.internal:5432/smis',
     SESSION_SECRET: 'a-very-strong-production-session-secret-2026',
     COOKIE_SIGNING_SECRET: 'production-cookie-signing-secret-2026',

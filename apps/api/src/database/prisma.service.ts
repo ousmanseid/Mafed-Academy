@@ -2,6 +2,7 @@ import { Injectable, type OnModuleDestroy, type OnModuleInit, Logger } from '@ne
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { ConfigService } from '@nestjs/config';
 import { PrismaClient } from '@prisma/client';
+import { createPgAdapter, isDriverConnectionLoss, isDriverPoolTimeout } from './pg-driver.js';
 
 /**
  * Genuine connectivity loss: the database could not be reached or a socket was dropped. Retrying is
@@ -46,6 +47,19 @@ export async function runWithConcurrency<
   return results as { [K in keyof T]: Awaited<ReturnType<T[K]>> };
 }
 
+/**
+ * Prisma checks a pooled connection with an extra round trip when it hands it out more than 15 seconds after its
+ * last check (fixed in the engine, not configurable). In a school most requests arrive after a quiet spell, so nearly
+ * every query cost two round trips to the database instead of one. While people use the system the pool does that
+ * check in the background, right after it falls due, so requests find connections that are already checked.
+ */
+const POOL_CHECK_INTERVAL_MS = 15_100;
+/** Requests rarely use more connections at once; the pool hands out the most recently used ones first. */
+const WARM_CONNECTIONS = 12;
+/** Without a request for this long the checks stop, so an idle hosted database can go to sleep. */
+const KEEP_WARM_AFTER_REQUEST_MS = 10 * 60_000;
+
+const STATEMENT_CACHE_SIZE = '500';
 const MAX_IDLE_CONNECTION_LIFETIME_SECONDS = '3600';
 
 /**
@@ -84,6 +98,12 @@ export function buildPooledDatabaseUrl(rawUrl?: string): string | undefined {
       parsed.searchParams.set('pool_timeout', '20');
     }
 
+    // Preparing a statement on a connection costs a round trip of its own. The default of 100 is far below the number
+    // of different statements this API uses, so they kept being dropped and prepared again.
+    if (parsed.searchParams.get('pgbouncer') !== 'true' && !parsed.searchParams.has('statement_cache_size')) {
+      parsed.searchParams.set('statement_cache_size', STATEMENT_CACHE_SIZE);
+    }
+
     if (!parsed.searchParams.has('max_idle_connection_lifetime')) {
       parsed.searchParams.set('max_idle_connection_lifetime', MAX_IDLE_CONNECTION_LIFETIME_SECONDS);
     }
@@ -93,6 +113,8 @@ export function buildPooledDatabaseUrl(rawUrl?: string): string | undefined {
     return trimmed;
   }
 }
+
+const driverLog = new Logger('PostgresDriver');
 
 /**
  * Enterprise Prisma Service
@@ -106,6 +128,10 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
   /** Prevents nested withRetry(prisma.delegate.findMany) from multiplying retry loops. */
   private readonly retryScope = new AsyncLocalStorage<boolean>();
 
+  private lastRequestAt = 0;
+  private warmTimer: ReturnType<typeof setTimeout> | null = null;
+  private warming = false;
+
   constructor(config: ConfigService) {
     const isProduction = config.get<string>('NODE_ENV') === 'production';
     const rawUrl = config.get<string>('DATABASE_URL');
@@ -113,7 +139,12 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     const logQueries = config.get<string>('PRISMA_LOG_QUERIES') === 'true';
 
     super({
-      ...(resolvedUrl ? { datasources: { db: { url: resolvedUrl } } } : {}),
+      // DATABASE_DRIVER=engine goes back to Prisma's own engine without a code change.
+      ...(!resolvedUrl
+        ? {}
+        : config.get<string>('DATABASE_DRIVER') === 'engine'
+          ? { datasources: { db: { url: resolvedUrl } } }
+          : { adapter: createPgAdapter(resolvedUrl, (err) => driverLog.warn(`Database connection closed: ${err.message}`)) }),
       transactionOptions: {
         maxWait: 15000,
         timeout: 30000,
@@ -159,7 +190,7 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
 
   /** True when the pool could not hand out a connection in time (saturation, not breakage). */
   public isPoolTimeoutError(err: unknown): boolean {
-    return !!err && typeof err === 'object' && (err as { code?: unknown }).code === 'P2024';
+    return !!err && typeof err === 'object' && ((err as { code?: unknown }).code === 'P2024' || isDriverPoolTimeout(err));
   }
 
   /** True when the query engine itself is not running, so no query can succeed until it is (re)started. */
@@ -179,7 +210,7 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     if (typeof code === 'string' && CONNECTION_LOSS_CODES.has(code)) {
       return true;
     }
-    if (this.isEngineDisconnectedError(err)) return true;
+    if (this.isEngineDisconnectedError(err) || isDriverConnectionLoss(err)) return true;
     const msg = String((err as { message?: unknown }).message || '');
     return (
       msg.includes("Can't reach database server") ||
@@ -277,7 +308,33 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     }
   }
 
+  /** Called for every API request: keeps the pool's connections checked while the system is in use. */
+  keepWarm(): void {
+    this.lastRequestAt = Date.now();
+    if (!this.warmTimer && !this.warming) void this.warmPool();
+  }
+
+  private async warmPool(): Promise<void> {
+    this.warming = true;
+    try {
+      // All at once, so each statement takes a connection of its own.
+      await Promise.all(Array.from({ length: WARM_CONNECTIONS }, () => this.$queryRaw`SELECT 1`));
+    } catch {
+      // The next request reports a real connection problem; this is only preparation.
+    } finally {
+      this.warming = false;
+    }
+    if (Date.now() - this.lastRequestAt > KEEP_WARM_AFTER_REQUEST_MS) return;
+    this.warmTimer = setTimeout(() => {
+      this.warmTimer = null;
+      void this.warmPool();
+    }, POOL_CHECK_INTERVAL_MS);
+    this.warmTimer.unref();
+  }
+
   async onModuleDestroy(): Promise<void> {
+    this.lastRequestAt = 0;
+    if (this.warmTimer) clearTimeout(this.warmTimer);
     await this.$disconnect();
     this.logger.log('Prisma disconnected gracefully.');
   }

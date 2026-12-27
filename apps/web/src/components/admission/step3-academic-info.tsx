@@ -123,9 +123,6 @@ export const Step3AcademicInfo: React.FC<Step3AcademicInfoProps> = ({
               </CardDescription>
             </div>
           </div>
-          <Badge variant="active" size="sm" dot>
-            {isTransfer ? 'Transfer (Grade 10+)' : 'New Student Entry'}
-          </Badge>
         </div>
       </CardHeader>
 
@@ -233,7 +230,7 @@ export const Step3AcademicInfo: React.FC<Step3AcademicInfoProps> = ({
           ) : (
             <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center gap-2.5 text-xs text-slate-700">
               <ShieldCheck className="h-4 w-4 text-[#0B1843] shrink-0" />
-              General Secondary Curriculum (No stream specialization required before Grade 11)
+              General secondary (no stream before Grade 11)
             </div>
           )}
         </div>

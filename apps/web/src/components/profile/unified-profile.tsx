@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import { readable } from '@/lib/display-text';
 import {
   UserCircle2,
   KeyRound,
@@ -266,8 +267,7 @@ function PersonalTab({
         <div>
           <h2 className="text-sm font-bold text-slate-900">Personal information</h2>
           <p className="text-xs text-slate-500 mt-1">
-            Your name, username and login email are managed by the school office. You can update your contact
-            details below.
+            Name, username and login email are managed by the school office.
           </p>
         </div>
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -495,14 +495,13 @@ function SecurityTab({ user }: { user: AccountUser }) {
     <Card className="p-6 bg-white border-stitch-border space-y-4">
       <div>
         <h2 className="text-sm font-bold text-slate-900">Account &amp; security</h2>
-        <p className="text-xs text-slate-500 mt-1">Your sign-in account as recorded by the school.</p>
       </div>
       <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
         <InfoTile label="Role" value={profileRoleName(user.actorCode, user.roleTitle)} />
         {roleNames.length > 1 ? <InfoTile label="All roles" value={roleNames.join(', ')} /> : null}
         <InfoTile label="Username" value={user.username ? `@${user.username}` : ''} mono />
         <InfoTile label="Login email" value={user.email} />
-        <InfoTile label="Account status" value={user.status} />
+        <InfoTile label="Account status" value={readable(user.status)} />
         <InfoTile label="Last sign-in" value={formatDateTime(user.lastLoginAt)} />
         <InfoTile label="Two-step verification" value={user.mfaEnabled ? 'Enabled' : 'Not enabled'} />
         <InfoTile
@@ -515,7 +514,7 @@ function SecurityTab({ user }: { user: AccountUser }) {
           <p className="text-[10px] font-bold uppercase text-slate-500">Active appointments</p>
           {appointments.map((apt) => (
             <div key={apt.id} className="p-3 rounded-xl border border-slate-100 bg-slate-50 text-xs font-semibold text-slate-800">
-              {apt.appointmentType}
+              {readable(apt.appointmentType)}
               {apt.endDate ? <span className="font-normal text-slate-500"> · until {formatDateTime(apt.endDate).split(',')[0]}</span> : null}
             </div>
           ))}

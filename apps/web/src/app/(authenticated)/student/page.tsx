@@ -1,8 +1,9 @@
 'use client';
 
 import React, { useState } from 'react';
-import { StudentAcademicRecordsPanel } from '@/components/academics/academic-record-views';
-import { useSemesterResults } from '@/components/academics/semester-results-view';
+import { readable } from '@/lib/display-text';
+import { StudentAcademicRecordsView } from '@/components/academics/academic-record-views';
+import { useStudentYearResults } from '@/components/academics/year-results-table';
 import Link from 'next/link';
 import {
   GraduationCap,
@@ -53,11 +54,16 @@ export default function StudentDashboardPage() {
   } = useStudentStore();
 
   const effectiveSubjects = enrolledSubjects || [];
-  // The average and the one overall rank come from the same published semester results as the Results page.
-  const { data: semesterResults } = useSemesterResults();
-  const semesterSummary = semesterResults?.summary ?? null;
-  const latestRankText = semesterSummary?.overallRank
-    ? `${semesterSummary.semester} rank ${semesterSummary.overallRank} / ${semesterSummary.rankedStudents}`
+  // The average and rank come from the results table further down the page: one read, one calculation.
+  const yearResults = useStudentYearResults();
+  const resultRow = yearResults.data?.table?.student ?? null;
+  const semesterSummary = !resultRow
+    ? null
+    : resultRow.semester2.average !== null
+      ? { semester: 'Semester 2', ...resultRow.semester2 }
+      : { semester: 'Semester 1', ...resultRow.semester1 };
+  const latestRankText = semesterSummary?.gradeRank
+    ? `${semesterSummary.semester} rank ${semesterSummary.gradeRank}${semesterSummary.rankedGradeCount ? ` / ${semesterSummary.rankedGradeCount}` : ''}`
     : 'Rank appears when results are published';
 
   const [quickUploadModalOpen, setQuickUploadModalOpen] = useState(false);
@@ -142,8 +148,8 @@ export default function StudentDashboardPage() {
         actions={
           <div className="flex flex-wrap items-center gap-2.5">
             <Link
-              href={profile.cardSerial ? `/verify/id-card/${encodeURIComponent(profile.cardSerial)}` : '/profile'}
-              target={profile.cardSerial ? '_blank' : undefined}
+              href={profile.cardVerifyUrl || '/profile'}
+              target={profile.cardVerifyUrl ? '_blank' : undefined}
               className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-stitch-surface border border-stitch-border text-slate-800 text-xs font-bold hover:bg-slate-100 transition-colors shadow-2xs"
             >
               <QrCode className="w-4 h-4 text-stitch-gold-700" />
@@ -185,8 +191,8 @@ export default function StudentDashboardPage() {
           </div>
           <div className="flex items-baseline justify-between mt-2">
             <span className="text-3xl font-extrabold text-slate-900 font-heading">
-              {semesterSummary?.semesterAverage !== null && semesterSummary?.semesterAverage !== undefined
-                ? `${Number(semesterSummary.semesterAverage).toFixed(1)}%`
+              {semesterSummary?.average !== null && semesterSummary?.average !== undefined
+                ? `${Number(semesterSummary.average).toFixed(1)}%`
                 : '—'}
             </span>
             {semesterSummary && (
@@ -229,7 +235,7 @@ export default function StudentDashboardPage() {
             </span>
           </div>
           <div className="mt-3 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between">
-            <span>{attendance.filter((a) => a.status === 'Present').length} / {attendance.length} Sessions Logged</span>
+            <span>{attendance.filter((a) => a.status === 'Present').length} / {attendance.length} sessions present</span>
             <Link href="/student/attendance" className="text-stitch-primary font-bold hover:underline flex items-center gap-0.5">
               <span>View Log</span>
               <ArrowRight className="w-3 h-3" />
@@ -260,7 +266,7 @@ export default function StudentDashboardPage() {
           <div className="mt-3 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between">
             <span>{feeTotalsLoaded ? `Paid: ${totalPaidEtb.toLocaleString()} ETB` : 'Loading fees…'}</span>
             <Link href="/student/finance" className="text-stitch-primary font-bold hover:underline flex items-center gap-0.5">
-              <span>Ledger & Slips</span>
+              <span>View fees</span>
               <ArrowRight className="w-3 h-3" />
             </Link>
           </div>
@@ -301,7 +307,6 @@ export default function StudentDashboardPage() {
                 <Calendar className="w-5 h-5 text-stitch-gold-700" />
                 <div>
                   <h2 className="text-sm font-bold text-slate-900">Today&apos;s Class Schedule · {currentDay}</h2>
-                  <p className="text-xs text-slate-500">7 periods scheduled from 08:30 to 15:25</p>
                 </div>
               </div>
               <Link
@@ -322,7 +327,6 @@ export default function StudentDashboardPage() {
                   <div className="flex items-center gap-3">
                     <div className="w-9 h-9 rounded-lg bg-stitch-surface border border-stitch-border flex flex-col items-center justify-center shrink-0">
                       <span className="text-[10px] text-slate-500 font-bold uppercase">P{p.periodNo}</span>
-                      <span className="text-[9px] text-slate-400 font-mono">0{p.periodNo}</span>
                     </div>
                     <div>
                       <div className="flex items-center gap-2">
@@ -357,8 +361,7 @@ export default function StudentDashboardPage() {
               <div className="flex items-center gap-2">
                 <BookOpen className="w-5 h-5 text-stitch-primary" />
                 <div>
-                  <h2 className="text-sm font-bold text-slate-900">Active Coursework & Submissions</h2>
-                  <p className="text-xs text-slate-500">Continuous Assessment deliverables (20% weight)</p>
+                  <h2 className="text-sm font-bold text-slate-900">Assignments</h2>
                 </div>
               </div>
               <Link
@@ -425,7 +428,7 @@ export default function StudentDashboardPage() {
                 <h3 className="text-sm font-bold text-slate-900">Announcements</h3>
               </div>
               <Link href="/student/announcements" className="text-xs font-bold text-stitch-primary hover:underline">
-                Feed
+                View all
               </Link>
             </div>
 
@@ -434,7 +437,7 @@ export default function StudentDashboardPage() {
                 <div key={item.id} className="p-3 rounded-lg bg-slate-50 border border-slate-200">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-stitch-gold-800 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
-                      {item.category}
+                      {readable(item.category)}
                     </span>
                     <span className="text-[10px] text-slate-400">{item.publishedDate}</span>
                   </div>
@@ -447,7 +450,7 @@ export default function StudentDashboardPage() {
 
           {/* Quick Access Portals */}
           <Card className="p-6 bg-white border-stitch-border">
-            <h3 className="text-sm font-bold text-slate-900 mb-3">Student Self-Service Portals</h3>
+            <h3 className="text-sm font-bold text-slate-900 mb-3">Quick links</h3>
             <div className="grid grid-cols-2 gap-2 text-xs">
               <Link
                 href="/profile"
@@ -461,21 +464,21 @@ export default function StudentDashboardPage() {
                 className="p-3 rounded-xl bg-stitch-surface border border-stitch-border font-bold text-slate-800 hover:bg-slate-100 transition-colors flex flex-col items-center text-center gap-1.5"
               >
                 <AlertCircle className="w-5 h-5 text-stitch-gold-700" />
-                <span>Service Tickets</span>
+                <span>Requests</span>
               </Link>
               <Link
                 href="/student/finance"
                 className="p-3 rounded-xl bg-stitch-surface border border-stitch-border font-bold text-slate-800 hover:bg-slate-100 transition-colors flex flex-col items-center text-center gap-1.5"
               >
                 <DollarSign className="w-5 h-5 text-emerald-700" />
-                <span>Fee Ledger</span>
+                <span>Fees</span>
               </Link>
               <Link
                 href="/student/keleme"
                 className="p-3 rounded-xl bg-stitch-surface border border-stitch-border font-bold text-slate-800 hover:bg-slate-100 transition-colors flex flex-col items-center text-center gap-1.5"
               >
                 <Sparkles className="w-5 h-5 text-stitch-gold" />
-                <span>Keleme AI</span>
+                <span>Keleme</span>
               </Link>
             </div>
           </Card>
@@ -484,7 +487,7 @@ export default function StudentDashboardPage() {
 
       {/* Registered Courses (with Registrar-approved marks) & Academic History */}
       <Card className="p-6 bg-white border-stitch-border">
-        <StudentAcademicRecordsPanel />
+        <StudentAcademicRecordsView results={yearResults} />
       </Card>
 
       {/* Quick Assignment Upload Modal */}

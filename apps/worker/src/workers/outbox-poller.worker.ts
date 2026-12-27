@@ -4,10 +4,24 @@
  * retry backoff, and Dead-Letter Queue recording.
  */
 
+import { createHash } from 'node:crypto';
 import { OutboxEventType } from '@mafed/shared';
 import { QueueService, Job } from '../queue/queue.service.js';
 import type { WorkerDbClient } from '../db/prisma.js';
 import type { DispatchNotificationDto, NotificationDispatcherWorker } from './notification-dispatcher.worker.js';
+import {
+  dueVerb,
+  enqueueAbsenceSms,
+  enqueueAdmissionSms,
+  enqueueApplicantSms,
+  enqueueFeeReminderSms,
+  enqueueReceiptSms,
+  isAdmissionNews,
+  readFeeReminder,
+  personName,
+} from './sms-outbox.js';
+import { enqueueResultsSms, enqueueStudentNewsSms, isStudentNews, readStudentNews } from './student-news.js';
+import { ANNOUNCEMENT_RECIPIENT_EVENT, enqueueAnnouncementSms, fanOutAnnouncement, readAnnouncement, readAnnouncementReader } from './announcement-news.js';
 
 export interface OutboxEventRecord {
   id: string;
@@ -31,6 +45,21 @@ export interface OutboxPollResult {
 }
 
 const DB_MAX_ATTEMPTS = 5;
+
+/** Who was already told by an event with several recipients. Kept in the event's payload between attempts. */
+interface DeliveryProgress {
+  told: Record<string, { done: boolean; notificationId?: string }>;
+  error?: unknown;
+}
+
+/** What the next attempt must know, so that it repeats only the part that failed. */
+function payloadForRetry(error: unknown, payload: Record<string, any>): Record<string, any> | undefined {
+  const err = (error ?? {}) as { smsOnly?: boolean; told?: DeliveryProgress['told']; notificationId?: string };
+  if (err.smsOnly) return { ...payload, smsOnly: true };
+  if (err.told) return { ...payload, told: err.told };
+  if (err.notificationId && !payload.notificationId) return { ...payload, notificationId: err.notificationId };
+  return undefined;
+}
 
 export class OutboxPollerWorker {
   private readonly queueService: QueueService;
@@ -183,11 +212,7 @@ export class OutboxPollerWorker {
           const isDeadLetter = nextAttempts >= DB_MAX_ATTEMPTS;
           const backoffMs = Math.min(60_000 * nextAttempts, 300_000);
           const errMsg = err instanceof Error ? err.message.slice(0, 300) : String(err).slice(0, 300);
-          const preservedNotificationId = (err as { notificationId?: string } | null)?.notificationId;
-          const updatedPayload =
-            preservedNotificationId && !rowPayload.notificationId
-              ? { ...rowPayload, notificationId: preservedNotificationId }
-              : undefined;
+          const updatedPayload = payloadForRetry(err, rowPayload);
 
           await prisma.outboxEvent.update({
             where: { id: row.id },
@@ -253,13 +278,8 @@ export class OutboxPollerWorker {
     const res = await this.dispatcher.dispatch(dto);
     const suppressedByPreference = res.emailDetail === 'SUPPRESSED_BY_PREFERENCE';
     const emailFailed = Boolean(dto.recipientEmail) && !res.emailSent && !suppressedByPreference;
-    const smsOnlyFailed = !dto.recipientEmail && Boolean(dto.recipientPhone) && !res.smsSent;
-    if (emailFailed || smsOnlyFailed || (res.status === 'FAILED' && !suppressedByPreference)) {
-      const detail = emailFailed
-        ? res.emailDetail || 'EMAIL_FAILED'
-        : smsOnlyFailed
-          ? res.smsDetail || 'SMS_FAILED'
-          : res.emailDetail || res.smsDetail || 'DISPATCH_FAILED';
+    if (emailFailed || (res.status === 'FAILED' && !suppressedByPreference)) {
+      const detail = res.emailDetail || (emailFailed ? 'EMAIL_FAILED' : 'DISPATCH_FAILED');
       const err = new Error(`Dispatch failed for ${dto.type}${eventId ? ` (${eventId})` : ''}: ${detail}`);
       if (res.inAppCreated && res.notificationId) {
         (err as { notificationId?: string }).notificationId = res.notificationId;
@@ -285,28 +305,66 @@ export class OutboxPollerWorker {
     }
   }
 
+  /** Tells everyone. One failed email must not hold back the others: the event then fails at its end and is retried for that person only. */
   private async deliverUniqueRecipients(
-    recipients: Array<{ userId?: string; email?: string | null; phone?: string | null; name?: string | null }>,
-    buildDto: (r: { userId?: string; email?: string | null; phone?: string | null; name?: string | null }) => DispatchNotificationDto | null,
-    eventId?: string,
+    recipients: Array<{ userId?: string; email?: string | null; name?: string | null }>,
+    buildDto: (r: { userId?: string; email?: string | null; name?: string | null }) => DispatchNotificationDto | null,
+    eventId: string | undefined,
+    progress: DeliveryProgress,
   ): Promise<void> {
     const seen = new Set<string>();
     for (const r of recipients) {
       const email = r.email?.trim() || undefined;
-      const phone = r.phone?.trim() || undefined;
       const userId = r.userId || undefined;
-      if (!email && !phone && !userId) continue;
-      const identityKey = email ? `e:${email.toLowerCase()}` : userId ? `u:${userId}` : `p:${phone}`;
+      if (!email && !userId) continue;
+      const identityKey = email ? `e:${email.toLowerCase()}` : `u:${userId}`;
       if (seen.has(identityKey)) continue;
       seen.add(identityKey);
 
-      const dto = buildDto({ ...r, email, phone, userId });
+      const dto = buildDto({ ...r, email, userId });
       if (!dto) continue;
       if (dto.dedupeKey && dto.recipientEmail && (await this.isEmailAlreadyDispatched(dto.dedupeKey))) {
         continue;
       }
-      await this.deliverOrEnqueue('send-email-sms', dto, eventId);
+      // The message is part of the key: one event can tell a guardian about two children.
+      const key = createHash('sha256').update(`${identityKey}|${dto.message}`).digest('hex').slice(0, 16);
+      const before = progress.told[key];
+      if (before?.done) continue;
+      try {
+        await this.deliverOrEnqueue('send-email-sms', before?.notificationId ? { ...dto, notificationId: before.notificationId } : dto, eventId);
+        progress.told[key] = { done: true };
+      } catch (err) {
+        progress.error ??= err;
+        const notificationId = (err as { notificationId?: string } | null)?.notificationId ?? before?.notificationId;
+        if (notificationId) progress.told[key] = { done: false, notificationId };
+      }
     }
+  }
+
+  /** The student and the verified guardians who may see the fees. */
+  private async feeRecipients(studentId: string): Promise<Array<{ userId?: string; email?: string | null; name?: string | null }>> {
+    const targets: Array<{ userId?: string; email?: string | null; name?: string | null }> = [];
+    if (typeof this.prisma?.student?.findUnique !== 'function') return targets;
+    const stu = await this.prisma.student
+      .findUnique({
+        where: { id: studentId },
+        include: {
+          person: { select: { firstName: true, lastName: true, primaryEmail: true, userAccount: { select: { id: true, email: true } } } },
+          parentStudentLinks: {
+            where: { verificationStatus: 'Verified', notificationAccess: true, financialAccess: true, isActive: true },
+            include: { guardian: { include: { person: { select: { firstName: true, lastName: true, primaryEmail: true, userAccount: { select: { id: true, email: true } } } } } } },
+          },
+        },
+      })
+      .catch(() => null);
+    if (stu?.person) {
+      targets.push({ userId: stu.person.userAccount?.id, email: stu.person.primaryEmail || stu.person.userAccount?.email, name: `${stu.person.firstName} ${stu.person.lastName}`.trim() });
+    }
+    for (const l of stu?.parentStudentLinks || []) {
+      const gp = l.guardian?.person;
+      if (gp) targets.push({ userId: gp.userAccount?.id, email: gp.primaryEmail || gp.userAccount?.email, name: `${gp.firstName} ${gp.lastName}`.trim() });
+    }
+    return targets;
   }
 
   private async routeEventToNotificationQueue(
@@ -316,11 +374,34 @@ export class OutboxPollerWorker {
     payload: Record<string, any>,
     eventId?: string,
   ): Promise<void> {
-    const recipientPhone = payload.applicantPhone || payload.parentPhone || payload.payerPhone || payload.recipientPhone;
     const recipientEmail = payload.applicantEmail || payload.parentEmail || payload.recipientEmail;
     const recipientUserId = payload.recipientUserId || payload.userId;
     const notificationId = typeof payload.notificationId === 'string' ? payload.notificationId : undefined;
 
+    // SMS rows are always added before the email of the same event. They have their own unique key, so an email that was
+    // already sent cannot hide them and an email that is retried cannot repeat them. A problem while adding them must not
+    // hold the email back: it is reported after the email, and the retry then does the SMS part only.
+    let smsError: unknown;
+    const progress: DeliveryProgress = { told: { ...(payload.told ?? {}) } };
+    const addSms = async (add: (prisma: WorkerDbClient) => Promise<number>) => {
+      if (!this.prisma) return;
+      await add(this.prisma).catch((err) => {
+        smsError = err ?? new Error('SMS_NOT_STORED');
+      });
+    };
+    /** Steps of the admission workflow. The API has already sent their emails, so there is nothing else to do for them. */
+    const addAdmissionSms = async (): Promise<boolean> => {
+      if (!isAdmissionNews(payload.admissionNews)) return false;
+      await addSms((prisma) =>
+        enqueueAdmissionSms(prisma, {
+          applicationId: payload.applicationId || aggregateId,
+          news: payload.admissionNews,
+          round: String(payload.round ?? 'first'),
+          sourceEventId: eventId,
+        }),
+      );
+      return true;
+    };
     switch (eventType) {
       case 'email.dispatch_requested': {
         const dedupeKey = typeof payload.dedupeKey === 'string' ? payload.dedupeKey : undefined;
@@ -349,8 +430,9 @@ export class OutboxPollerWorker {
 
       case OutboxEventType.EV_01_APPLICATION_SUBMITTED:
       case 'application.submitted': {
+        if (await addAdmissionSms()) break;
         let email = recipientEmail;
-        let phone = recipientPhone;
+        let phone = payload.applicantPhone;
         let appNo = payload.applicationNumber || aggregateId;
         if (!email && typeof this.prisma?.application?.findUnique === 'function') {
           const app = await this.prisma.application
@@ -362,7 +444,20 @@ export class OutboxPollerWorker {
             appNo = app.applicationNumber || appNo;
           }
         }
-        if (phone || email || recipientUserId) {
+        const applicationId = payload.applicationId || aggregateId;
+        if (phone) {
+          await addSms((prisma) =>
+            enqueueApplicantSms(prisma, {
+              phone,
+              key: `application:${applicationId}`,
+              template: 'APPLICATION_CONFIRMATION',
+              body: `Mafed Academy: Your application ${appNo} has been received.`,
+              sourceEventId: eventId,
+            }),
+          );
+        }
+        if (payload.smsOnly) break;
+        if (email || recipientUserId) {
           const dedupeKey = email ? `adm_submit_${appNo}_${email.toLowerCase()}` : undefined;
           if (dedupeKey && (await this.isEmailAlreadyDispatched(dedupeKey))) break;
           await this.deliverOrEnqueue(
@@ -371,7 +466,6 @@ export class OutboxPollerWorker {
               notificationId,
               type: 'APPLICATION_CONFIRMATION',
               dedupeKey,
-              recipientPhone: phone,
               recipientEmail: email,
               recipientUserId,
               category: 'Announcement',
@@ -386,13 +480,13 @@ export class OutboxPollerWorker {
 
       case OutboxEventType.EV_02_ADMISSION_DECISION_OR_OFFER:
       case 'offer.extended':
-        if (recipientPhone || recipientEmail || recipientUserId) {
+        if (await addAdmissionSms()) break;
+        if (recipientEmail || recipientUserId) {
           await this.deliverOrEnqueue(
             'send-email-sms',
             {
               notificationId,
               type: 'ADMISSION_OFFER',
-              recipientPhone,
               recipientEmail,
               recipientUserId,
               category: 'Announcement',
@@ -408,7 +502,16 @@ export class OutboxPollerWorker {
       case 'payment.receipt_minted': {
         const receiptNo = payload.receiptNumber || aggregateId;
         const amountLabel = payload.amount ?? payload.amountEtb;
-        if (recipientPhone || recipientEmail || recipientUserId) {
+        await addSms((prisma) =>
+          enqueueReceiptSms(prisma, {
+            paymentId: payload.paymentId || aggregateId,
+            receiptNumber: receiptNo,
+            amount: amountLabel,
+            sourceEventId: eventId,
+          }),
+        );
+        if (payload.smsOnly) break;
+        if (recipientEmail || recipientUserId) {
           const dedupeKey = recipientEmail ? `fin_rct_${receiptNo}_${String(recipientEmail).trim().toLowerCase()}` : undefined;
           if (dedupeKey && (await this.isEmailAlreadyDispatched(dedupeKey))) break;
           await this.deliverOrEnqueue(
@@ -417,7 +520,6 @@ export class OutboxPollerWorker {
               notificationId,
               type: 'PAYMENT_RECEIPT',
               dedupeKey,
-              recipientPhone,
               recipientEmail,
               recipientUserId,
               category: 'Finance',
@@ -435,32 +537,14 @@ export class OutboxPollerWorker {
               select: { studentId: true, applicationId: true, payerUserId: true },
             })
             .catch(() => null);
-          const targets: Array<{ userId?: string; email?: string | null; phone?: string | null; name?: string | null }> = [];
+          const targets: Array<{ userId?: string; email?: string | null; name?: string | null }> = [];
           if (pay?.studentId && typeof this.prisma.student?.findUnique === 'function') {
-            const stu = await this.prisma.student
-              .findUnique({
-                where: { id: pay.studentId },
-                include: {
-                  person: { select: { firstName: true, lastName: true, primaryEmail: true, primaryPhone: true, userAccount: { select: { id: true, email: true } } } },
-                  parentStudentLinks: {
-                    where: { verificationStatus: 'Verified', notificationAccess: true, isActive: true },
-                    include: { guardian: { include: { person: { select: { firstName: true, lastName: true, primaryEmail: true, primaryPhone: true, userAccount: { select: { id: true, email: true } } } } } } },
-                  },
-                },
-              })
-              .catch(() => null);
-            if (stu?.person) {
-              targets.push({ userId: stu.person.userAccount?.id, email: stu.person.primaryEmail || stu.person.userAccount?.email, phone: stu.person.primaryPhone, name: `${stu.person.firstName} ${stu.person.lastName}`.trim() });
-            }
-            for (const l of stu?.parentStudentLinks || []) {
-              const gp = l.guardian?.person;
-              if (gp) targets.push({ userId: gp.userAccount?.id, email: gp.primaryEmail || gp.userAccount?.email, phone: gp.primaryPhone, name: `${gp.firstName} ${gp.lastName}`.trim() });
-            }
+            targets.push(...(await this.feeRecipients(pay.studentId)));
           } else if (pay?.applicationId && typeof this.prisma.application?.findUnique === 'function') {
             const app = await this.prisma.application
-              .findUnique({ where: { id: pay.applicationId }, select: { applicantEmail: true, applicantPhone: true, studentName: true } })
+              .findUnique({ where: { id: pay.applicationId }, select: { applicantEmail: true, studentName: true } })
               .catch(() => null);
-            if (app) targets.push({ email: app.applicantEmail, phone: app.applicantPhone, name: app.studentName });
+            if (app) targets.push({ email: app.applicantEmail, name: app.studentName });
           }
           await this.deliverUniqueRecipients(
             targets,
@@ -470,14 +554,65 @@ export class OutboxPollerWorker {
               dedupeKey: r.email ? `fin_rct_${receiptNo}_${r.email.toLowerCase()}` : undefined,
               recipientUserId: r.userId,
               recipientEmail: r.email || undefined,
-              recipientPhone: r.phone || undefined,
               category: 'Finance',
               title: `Official Payment Receipt (${receiptNo})`,
               message: `Dear ${r.name || 'Payer'},\n\nOfficial payment receipt ${receiptNo} has been issued${amountLabel ? ` for ETB ${amountLabel}` : ''}.`,
             }),
             eventId,
+            progress,
           );
         }
+        break;
+      }
+
+      case 'student.news': {
+        if (!this.prisma || !isStudentNews(payload.news)) break;
+        const message = await readStudentNews(this.prisma, payload.news, aggregateId, payload);
+        if (!message) break;
+        await addSms((prisma) => enqueueStudentNewsSms(prisma, message, eventId));
+        if (payload.smsOnly) break;
+        await this.deliverUniqueRecipients(
+          message.targets,
+          (r) => ({
+            type: 'STUDENT_NEWS',
+            templateId: 'STUDENT_NEWS',
+            dedupeKey: r.email ? `stu_news_${eventId}_${createHash('sha256').update(r.email.toLowerCase()).digest('hex').slice(0, 16)}` : undefined,
+            recipientUserId: r.userId,
+            recipientEmail: r.email || undefined,
+            category: message.category,
+            title: message.title,
+            message: `Dear ${r.name || 'Parent / Guardian'},\n\n${message.body}`,
+          }),
+          eventId,
+          progress,
+        );
+        break;
+      }
+
+      // Saved by the API's fee-reminder.service.ts, which decides who is due one and how often.
+      case 'fee.reminder_due': {
+        if (!this.prisma) break;
+        const reminder = await readFeeReminder(this.prisma, aggregateId, Array.isArray(payload.obligationIds) ? payload.obligationIds : []);
+        if (!reminder) break;
+        await addSms((prisma) => enqueueFeeReminderSms(prisma, reminder, eventId ?? aggregateId));
+        if (payload.smsOnly) break;
+        const amount = reminder.unpaidEtb.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        const payment = reminder.unpaidFees > 1 ? 'first payment' : 'payment';
+        await this.deliverUniqueRecipients(
+          await this.feeRecipients(reminder.studentId),
+          (r) => ({
+            type: 'FEE_REMINDER',
+            templateId: 'FEE_REMINDER',
+            dedupeKey: r.email ? `fee_rem_${eventId}_${createHash('sha256').update(r.email.toLowerCase()).digest('hex').slice(0, 16)}` : undefined,
+            recipientUserId: r.userId,
+            recipientEmail: r.email || undefined,
+            category: 'Finance',
+            title: 'School Fee Reminder',
+            message: `Dear ${r.name || 'Parent / Guardian'},\n\nETB ${amount} in school fees for ${reminder.studentName} is not paid yet. The ${payment} ${dueVerb(reminder.firstDueDate)} due on ${reminder.firstDueDate}.\n\nYou can see the fees in the portal. If you have already paid, please ignore this message.`,
+          }),
+          eventId,
+          progress,
+        );
         break;
       }
 
@@ -510,6 +645,7 @@ export class OutboxPollerWorker {
               message: `Dear ${r.name},\n\nThe School Director has approved tariff ${vLabel}. Student billing and portal fee schedules are now active.`,
             }),
             eventId,
+            progress,
           );
         }
         break;
@@ -625,6 +761,7 @@ export class OutboxPollerWorker {
               message: `Dear ${r.name},\n\nStudent marks (${payload.studentCount ?? ''} entries) were submitted and await your Department Head review.`,
             }),
             eventId,
+            progress,
           );
         }
         break;
@@ -632,13 +769,24 @@ export class OutboxPollerWorker {
 
       case OutboxEventType.EV_06_RESULTS_PUBLISHED:
       case 'results.published':
-        if (recipientPhone || recipientEmail || recipientUserId) {
+        // The API sends the email and the in-app notice. A correction concerns one student: see 'student.news'.
+        if (payload.resultPublicationId && payload.examinationId && !payload.correctionRequestId) {
+          await addSms((prisma) =>
+            enqueueResultsSms(prisma, {
+              resultPublicationId: payload.resultPublicationId,
+              examinationId: payload.examinationId,
+              examinationName: payload.examinationName || 'examination',
+              sourceEventId: eventId,
+            }),
+          );
+        }
+        if (payload.smsOnly) break;
+        if (recipientEmail || recipientUserId) {
           await this.deliverOrEnqueue(
             'send-email-sms',
             {
               notificationId,
               type: 'RESULTS_PUBLISHED',
-              recipientPhone,
               recipientEmail,
               recipientUserId,
               category: 'Academic',
@@ -653,13 +801,12 @@ export class OutboxPollerWorker {
       case OutboxEventType.EV_11_ANNOUNCEMENT_OR_ALERT_PUBLISHED:
       case 'announcement.published': {
         if (payload.alertType === 'STUDENT_ABSENCE' || aggregateType === 'attendance_alert' || aggregateType === 'AttendanceRecord') {
-          if (recipientPhone || recipientEmail || recipientUserId) {
+          if (recipientEmail || recipientUserId) {
             await this.deliverOrEnqueue(
               'send-email-sms',
               {
                 notificationId,
                 type: 'ATTENDANCE_ALERT',
-                recipientPhone,
                 recipientEmail,
                 recipientUserId,
                 category: 'Attendance',
@@ -673,6 +820,16 @@ export class OutboxPollerWorker {
             );
             break;
           }
+          if (Array.isArray(payload.studentEnrollmentIds) && payload.attendanceDate) {
+            await addSms((prisma) =>
+              enqueueAbsenceSms(prisma, {
+                studentEnrollmentIds: payload.studentEnrollmentIds,
+                attendanceDate: payload.attendanceDate,
+                sourceEventId: eventId,
+              }),
+            );
+          }
+          if (payload.smsOnly) break;
           if (Array.isArray(payload.studentEnrollmentIds) && payload.studentEnrollmentIds.length > 0 && typeof this.prisma?.studentEnrollment?.findMany === 'function') {
             const enrollments = await this.prisma.studentEnrollment
               .findMany({
@@ -683,7 +840,7 @@ export class OutboxPollerWorker {
                       person: { select: { firstName: true, lastName: true } },
                       parentStudentLinks: {
                         where: { verificationStatus: 'Verified', notificationAccess: true, isActive: true },
-                        include: { guardian: { include: { person: { select: { firstName: true, lastName: true, primaryEmail: true, primaryPhone: true, userAccount: { select: { id: true, email: true } } } } } } },
+                        include: { guardian: { include: { person: { select: { firstName: true, lastName: true, primaryEmail: true, userAccount: { select: { id: true, email: true } } } } } } },
                       },
                     },
                   },
@@ -697,7 +854,6 @@ export class OutboxPollerWorker {
               const targets = (enr.student?.parentStudentLinks || []).map((l: any) => ({
                 userId: l.guardian?.person?.userAccount?.id,
                 email: l.guardian?.person?.primaryEmail || l.guardian?.person?.userAccount?.email,
-                phone: l.guardian?.person?.primaryPhone,
                 name: `${l.guardian?.person?.firstName ?? ''} ${l.guardian?.person?.lastName ?? ''}`.trim() || 'Parent / Guardian',
               }));
               await this.deliverUniqueRecipients(
@@ -708,12 +864,12 @@ export class OutboxPollerWorker {
                   dedupeKey: r.email ? `att_abs_${dateStr}_p${periodNo}_${enr.studentId}_${r.email.toLowerCase()}` : undefined,
                   recipientUserId: r.userId,
                   recipientEmail: r.email || undefined,
-                  recipientPhone: r.phone || undefined,
                   category: 'Attendance',
                   title: `Student Attendance Notice (${sName})`,
                   message: `Dear ${r.name},\n\n${sName} was recorded absent on ${dateStr} during Period ${periodNo}.`,
                 }),
                 eventId,
+                progress,
               );
             }
           }
@@ -723,7 +879,6 @@ export class OutboxPollerWorker {
             {
               notificationId,
               type: 'SCHOOL_ANNOUNCEMENT',
-              recipientPhone,
               recipientEmail: recipientEmail || undefined,
               recipientUserId,
               category: 'Announcement',
@@ -734,41 +889,36 @@ export class OutboxPollerWorker {
             },
             eventId,
           );
-        } else if (aggregateType === 'Announcement' && typeof this.prisma?.userAccount?.findMany === 'function') {
-          const scope = String(payload.audienceScope || 'AllAuthenticated');
-          if (scope !== 'Public') {
-            const filter = (payload.audienceFilter as Record<string, any> | null) || {};
-            const users = await this.prisma.userAccount
-              .findMany({
-                where: {
-                  status: 'Active',
-                  ...(scope === 'Role' && filter.roleCode ? { userRoles: { some: { revokedAt: null, role: { code: String(filter.roleCode) } } } } : {}),
-                },
-                select: { id: true, email: true, username: true, person: { select: { firstName: true, lastName: true, primaryEmail: true } } },
-                take: 100,
-              })
-              .catch(() => []);
-            const annId = payload.announcementId || aggregateId;
-            await this.deliverUniqueRecipients(
-              users.map((u: any) => ({
-                userId: u.id,
-                email: u.email || u.person?.primaryEmail,
-                name: `${u.person?.firstName ?? ''} ${u.person?.lastName ?? ''}`.trim() || u.username || 'Member',
-              })),
-              (r) => ({
-                type: 'SCHOOL_ANNOUNCEMENT',
-                templateId: 'SCHOOL_ANNOUNCEMENT',
-                dedupeKey: `wrk_ann_${annId}_${r.userId || r.email}`,
-                recipientUserId: r.userId,
-                recipientEmail: r.email || undefined,
-                category: 'Announcement',
-                title: payload.title || 'Mafed Academy Official Announcement',
-                message: `Dear ${r.name},\n\nA new announcement has been published: "${payload.title || 'Official Notice'}". Sign in to the Mafed Academy Portal to read the full notice.`,
-              }),
-              eventId,
-            );
-          }
+        } else if (aggregateType === 'Announcement' && this.prisma) {
+          const announcement = await readAnnouncement(this.prisma, payload.announcementId || aggregateId);
+          if (!announcement) break;
+          await addSms((prisma) => enqueueAnnouncementSms(prisma, announcement, eventId));
+          if (!payload.smsOnly) await fanOutAnnouncement(this.prisma, announcement);
         }
+        break;
+      }
+
+      case ANNOUNCEMENT_RECIPIENT_EVENT: {
+        const announcement = this.prisma && (await readAnnouncement(this.prisma, aggregateId));
+        const user = announcement && (await readAnnouncementReader(this.prisma!, announcement, payload.userId));
+        if (!user) break;
+        const dedupeKey = `wrk_ann_${announcement.id}_${user.id}`;
+        if (await this.isEmailAlreadyDispatched(dedupeKey)) break;
+        await this.deliverOrEnqueue(
+          'send-email-sms',
+          {
+            notificationId,
+            type: 'SCHOOL_ANNOUNCEMENT',
+            templateId: 'SCHOOL_ANNOUNCEMENT',
+            dedupeKey,
+            recipientUserId: user.id,
+            recipientEmail: user.email || user.person?.primaryEmail || undefined,
+            category: 'Announcement',
+            title: announcement.title,
+            message: `Dear ${personName(user.person) || user.username || 'Member'},\n\nA new announcement has been published: "${announcement.title}". Sign in to the Mafed Academy Portal to read the full notice.`,
+          },
+          eventId,
+        );
         break;
       }
 
@@ -803,6 +953,14 @@ export class OutboxPollerWorker {
       default:
         console.info(`[OutboxPoller] No notification route for ${eventType} (${aggregateType}:${aggregateId}).`);
         break;
+    }
+    if (progress.error) {
+      const reason = progress.error instanceof Error ? progress.error.message : String(progress.error);
+      throw Object.assign(new Error(reason), { told: progress.told });
+    }
+    if (smsError) {
+      const detail = (smsError as { code?: string; name?: string }).code ?? (smsError as Error).name;
+      throw Object.assign(new Error(`SMS not stored for ${eventType}: ${detail}`), { smsOnly: true });
     }
   }
 
@@ -851,6 +1009,7 @@ export class OutboxPollerWorker {
           data: {
             status: dead ? 'DeadLetter' : 'Failed',
             attempts,
+            payload: payloadForRetry(err, (row.payload as Record<string, any>) || {}),
           },
         });
         throw err;

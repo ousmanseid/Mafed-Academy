@@ -1,7 +1,7 @@
 'use client';
 
+import { yearLabel } from '@/lib/display-text';
 import React from 'react';
-import { Calendar, CalendarDays } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { useAdminStore } from '@/lib/use-admin-store';
 
@@ -21,14 +21,9 @@ export default function AcademicCalendarPage() {
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
       {/* Header */}
       <div>
-        <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
-          <Calendar className="w-4 h-4" />
-          <span>MOD-01 · Academic Calendar & Terms</span>
-        </div>
         <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-          {yearName ? `Academic Year ${yearName}` : 'Academic Calendar'}
+          {yearName ? `Academic Year ${yearLabel(yearName)}` : 'Academic Calendar'}
         </h1>
-        <p className="text-xs text-slate-500 mt-1">Terms of the current academic year as configured in the system</p>
       </div>
 
       {loadError && (
@@ -98,17 +93,6 @@ export default function AcademicCalendarPage() {
         })}
       </div>
 
-      {/* Calendar events */}
-      <Card className="p-5 bg-white border-stitch-border text-xs text-slate-600 flex items-start gap-2">
-        <CalendarDays className="w-4 h-4 text-stitch-gold-700 shrink-0 mt-0.5" />
-        <div>
-          <p className="font-bold text-slate-900">Holidays, exam windows and milestones</p>
-          <p className="mt-0.5">
-            The system does not yet expose calendar events (holidays, examination periods, staff development days), so
-            none are listed here. Term dates above come from the current academic year.
-          </p>
-        </div>
-      </Card>
     </div>
   );
 }

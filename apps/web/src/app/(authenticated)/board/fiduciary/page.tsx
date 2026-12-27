@@ -2,7 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Download, Info } from 'lucide-react';
+import { ArrowLeft, Download } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { useBoardStore } from '@/lib/use-board-store';
 
@@ -24,15 +24,10 @@ export default function BoardFiduciaryPage() {
           <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
             <Link href="/board" className="hover:underline flex items-center gap-1">
               <ArrowLeft className="w-3.5 h-3.5" />
-              <span>School Board Executive Review</span>
+              <span>Board</span>
             </Link>
-            <span>/</span>
-            <span>Fiduciary Oversight</span>
           </div>
-          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Fee Billing & Collection Position</h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Invoiced, collected and outstanding student fees{current?.label ? ` · ${current.label}` : ''}
-          </p>
+          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Fee collection{current?.label ? ` · ${current.label}` : ''}</h1>
         </div>
 
         <button
@@ -66,24 +61,20 @@ export default function BoardFiduciaryPage() {
         <Card className="p-5 bg-white border-stitch-border">
           <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Total Invoiced</span>
           <div className="text-2xl font-black text-slate-900 mt-2">{etb(current?.totalInvoicedEtb)}</div>
-          <div className="mt-2 text-[11px] text-slate-500">Student fee invoices issued</div>
         </Card>
         <Card className="p-5 bg-white border-stitch-border">
           <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Total Collected</span>
           <div className="text-2xl font-black text-emerald-700 mt-2">{etb(current?.totalCollectedEtb)}</div>
-          <div className="mt-2 text-[11px] text-slate-500">Confirmed payments received</div>
         </Card>
         <Card className="p-5 bg-white border-stitch-border">
           <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Outstanding</span>
           <div className="text-2xl font-black text-amber-700 mt-2">{etb(current?.totalOutstandingEtb)}</div>
-          <div className="mt-2 text-[11px] text-slate-500">Invoiced but not yet collected</div>
         </Card>
         <Card className="p-5 bg-white border-stitch-border">
           <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Collection Rate</span>
           <div className="text-2xl font-black text-stitch-gold-700 mt-2">
             {current ? `${current.collectionRatePercent}%` : '—'}
           </div>
-          <div className="mt-2 text-[11px] text-slate-500">Collected ÷ invoiced</div>
         </Card>
       </div>
 
@@ -91,13 +82,6 @@ export default function BoardFiduciaryPage() {
         <Card className="p-5 bg-white border-stitch-border text-xs text-slate-500">No finance figures are available yet.</Card>
       )}
 
-      <Card className="p-5 bg-stitch-surface border border-stitch-border flex items-start gap-3 text-xs text-slate-600">
-        <Info className="w-4 h-4 text-stitch-gold shrink-0 mt-0.5" />
-        <p>
-          These are the only finance figures the system computes for the board. Payroll, operating expenses, bank and
-          mobile-money balances, reserves and audit opinions are not recorded in the system and are therefore not shown.
-        </p>
-      </Card>
     </div>
   );
 }

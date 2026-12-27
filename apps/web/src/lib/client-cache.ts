@@ -1,5 +1,7 @@
 'use client';
 
+import { plainMessage } from './display-text';
+
 export type CachedJsonResult<T> =
   | { ok: true; data: T }
   | { ok: false; data: null; error: string; status?: number };
@@ -88,7 +90,9 @@ function getCacheScope(path: string): string | null {
     };
     if (!session.id || !session.actorCode) return null;
 
-    const roles = Array.isArray(session.roles) ? [...session.roles].sort().join(',') : '';
+    // An account always holds at least its main role: a profile stored without a role list must give the same key as
+    // the one the console stores a moment later, or everything already loaded is asked for a second time.
+    const roles = [...new Set(session.roles?.length ? session.roles : [session.actorCode])].sort().join(',');
     return `${session.id}:${session.actorCode}:${roles}`;
   } catch {
     return null;
@@ -106,8 +110,8 @@ function responseError(payload: unknown): string | null {
     message?: unknown;
     error?: unknown;
   };
-  if (typeof body.message === 'string' && body.message.trim()) return body.message;
-  if (typeof body.error === 'string' && body.error.trim()) return body.error;
+  if (typeof body.message === 'string' && body.message.trim()) return plainMessage(body.message);
+  if (typeof body.error === 'string' && body.error.trim()) return plainMessage(body.error);
   if (
     body.error &&
     typeof body.error === 'object' &&
@@ -115,7 +119,7 @@ function responseError(payload: unknown): string | null {
     typeof body.error.message === 'string' &&
     body.error.message.trim()
   ) {
-    return body.error.message;
+    return plainMessage(body.error.message);
   }
   return null;
 }

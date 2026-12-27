@@ -40,7 +40,7 @@ describe('C265 - Authenticated Console Shell Components (UP-1, UP-2)', () => {
       React.createElement(AuthenticatedLayout, { user: TEST_USER }, React.createElement('div', null, 'Main Workspace Content'))
     );
     expect(html).toContain('MAFED ACADEMY');
-    expect(html).toContain('SMIS Enterprise');
+    expect(html).toContain('School Management');
     // Role names come from the shared actor mapping; raw actor codes are never shown.
     expect(html).toContain('Super Admin Workspace');
     expect(html).not.toMatch(/ACT-\d{2}/);

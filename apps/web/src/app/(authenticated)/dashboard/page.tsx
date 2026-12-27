@@ -109,7 +109,7 @@ export default function DashboardRedirectPage() {
           <WifiOff className="w-8 h-8 text-amber-600 mx-auto" />
           <p className="text-sm font-bold text-slate-900">Unable to reach the server</p>
           <p className="text-xs text-slate-500">
-            Your workspace could not be resolved because the server is temporarily unavailable
+            The server is temporarily unavailable
             {problem.status ? ` (HTTP ${problem.status})` : ''}. You have not been signed out. Retrying
             automatically…
           </p>
@@ -130,7 +130,7 @@ export default function DashboardRedirectPage() {
       ) : problem?.kind === 'unmapped' ? (
         <div className="max-w-md text-center space-y-3 bg-white border border-slate-200 rounded-2xl p-6">
           <ShieldAlert className="w-8 h-8 text-amber-600 mx-auto" />
-          <p className="text-sm font-bold text-slate-900">Workspace Resolution Error</p>
+          <p className="text-sm font-bold text-slate-900">Account not set up</p>
           <p className="text-xs text-slate-500">{problem.message}</p>
           <Link href="/login" className="inline-block px-4 py-2 rounded-xl bg-[#162A63] text-white text-xs font-bold">
             Return to Sign In

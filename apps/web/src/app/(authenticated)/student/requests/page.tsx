@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { readable } from '@/lib/display-text';
 import {
   MessageSquare,
   PlusCircle,
@@ -8,15 +9,11 @@ import {
   CheckCircle,
   AlertCircle,
   Building,
-  User,
   Send,
-  HelpCircle,
-  FileText,
 } from 'lucide-react';
+import { FilterBar, matchesSearch, optionsFrom, useFilters } from '@/components/ui/filter-bar';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
-import { ActorCode } from '@mafed/shared';
 import { useStudentStore } from '@/lib/use-student-store';
 import { ServiceRequestItem } from '@/lib/student-data';
 import { AcademicDocumentRequests } from './academic-document-requests';
@@ -85,21 +82,22 @@ export default function StudentRequestsPage() {
   // Re-sync selected ticket
   const currentSelected = requests.find((r) => r.id === selectedTicket?.id) || requests[0] || null;
 
+  const filters = useFilters({ search: '', status: '', category: '' });
+  const visible = requests.filter(
+    (r) =>
+      matchesSearch(filters.applied.search, r.ticketNumber, r.subject, r.description) &&
+      (!filters.applied.status || r.status === filters.applied.status) &&
+      (!filters.applied.category || r.category === filters.applied.category),
+  );
+
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-stitch-border shadow-xs">
         <div>
-          <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
-            <MessageSquare className="w-4 h-4 text-stitch-gold" />
-            <span>Student Service Desk & Institutional Grievances · FR-022</span>
-          </div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Requests & Complaints Portal
+            Requests & complaints
           </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Submit formal inquiries, document requisitions, attendance corrections, and academic appeals
-          </p>
         </div>
 
         <div className="flex items-center gap-2">
@@ -108,15 +106,11 @@ export default function StudentRequestsPage() {
             className="bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-700 shadow-xs"
           >
             <PlusCircle className="w-4 h-4 mr-1.5" />
-            Create Service Ticket
+            New request
           </Button>
         </div>
       </div>
 
-      <PrivilegeBanner
-        actorCode={ActorCode.ACT_11}
-        customNotice="Official Student Service Desk: All communications are permanently recorded in the institutional audit log. Standard response time is 24–48 hours during school working days."
-      />
 
       <AcademicDocumentRequests />
 
@@ -130,7 +124,19 @@ export default function StudentRequestsPage() {
             </h3>
           </div>
 
-          {requests.map((ticket) => {
+          {requests.length > 0 && (
+            <FilterBar
+              filters={filters}
+              resultCount={visible.length}
+              fields={[
+                { id: 'search', type: 'search', label: 'Search', placeholder: 'Number, subject or text' },
+                { id: 'status', type: 'select', label: 'Status', allLabel: 'All statuses', options: optionsFrom(requests, (r) => r.status, readable) },
+                { id: 'category', type: 'select', label: 'Category', allLabel: 'All categories', options: optionsFrom(requests, (r) => r.category) },
+              ]}
+            />
+          )}
+
+          {visible.map((ticket) => {
             const isSelected = currentSelected?.id === ticket.id;
             return (
               <Card
@@ -158,7 +164,7 @@ export default function StudentRequestsPage() {
                     {ticket.status === 'Resolved' && <CheckCircle className="w-3 h-3" />}
                     {ticket.status === 'In Progress' && <Clock className="w-3 h-3" />}
                     {ticket.status === 'Submitted' && <AlertCircle className="w-3 h-3" />}
-                    {ticket.status}
+                    {readable(ticket.status)}
                   </span>
                 </div>
 
@@ -166,7 +172,7 @@ export default function StudentRequestsPage() {
                 <p className="text-[11px] text-slate-500 line-clamp-1 mt-0.5">{ticket.description}</p>
 
                 <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between text-[10px] text-slate-400">
-                  <span className="font-medium text-stitch-primary">{ticket.category}</span>
+                  <span className="font-medium text-stitch-primary">{readable(ticket.category)}</span>
                   <span className="font-mono">{new Date(ticket.submittedAt).toLocaleDateString()}</span>
                 </div>
               </Card>
@@ -194,7 +200,7 @@ export default function StudentRequestsPage() {
                           : 'bg-slate-100 text-slate-700'
                       }`}
                     >
-                      {currentSelected.priority} Priority
+                      {readable(currentSelected.priority)} Priority
                     </span>
                   </div>
 
@@ -211,7 +217,7 @@ export default function StudentRequestsPage() {
                     <span>Office: <strong className="text-slate-800">{currentSelected.assignedOffice}</strong></span>
                   </span>
                   <span>·</span>
-                  <span>Category: <strong className="text-slate-800">{currentSelected.category}</strong></span>
+                  <span>Category: <strong className="text-slate-800">{readable(currentSelected.category)}</strong></span>
                 </div>
               </div>
 
@@ -311,7 +317,7 @@ export default function StudentRequestsPage() {
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <PlusCircle className="w-5 h-5 text-stitch-primary" />
-                <h3 className="text-base font-bold text-slate-900">Create Official Service Ticket</h3>
+                <h3 className="text-base font-bold text-slate-900">New request</h3>
               </div>
               <button
                 onClick={closeNewTicketModal}

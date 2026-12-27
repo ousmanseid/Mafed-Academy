@@ -2,11 +2,14 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { getActorDisplayName } from '@mafed/shared';
-import { Download, FileText, RefreshCw, Search, X } from 'lucide-react';
+import { Download, RefreshCw, Search, X } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { toast } from '@/lib/toast';
+import { readable } from '@/lib/display-text';
 import { showThenRefresh } from '@/lib/client-cache';
 import { downloadCsv } from '@/lib/export-csv';
+import { ipText } from '@/lib/ip-display';
+import { IpAddress } from '@/components/consoles/super-admin/ip-address';
 
 interface AuditRow {
   id: string;
@@ -76,7 +79,7 @@ export default function ForensicAuditTrailPage() {
         );
         if (!res.ok) throw new Error(res.error);
       } catch (err) {
-        if (mine === seq.current) toast.error('Audit trail not loaded', { description: (err as Error).message });
+        if (mine === seq.current) toast.error('Audit log not loaded', { description: (err as Error).message });
       } finally {
         if (mine === seq.current) setLoading(false);
       }
@@ -108,7 +111,7 @@ export default function ForensicAuditTrailPage() {
         r.targetLabel ?? '',
         r.targetId ?? '',
         r.summary ?? '',
-        r.ipAddress ?? '',
+        ipText(r.ipAddress),
       ]),
     );
     toast.success(`Exported ${rows.length} audit rows.`);
@@ -120,12 +123,7 @@ export default function ForensicAuditTrailPage() {
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4" data-print-hide>
         <div>
-          <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
-            <FileText className="w-4 h-4" />
-            <span>Immutable audit log</span>
-          </div>
-          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Forensic Audit Trail</h1>
-          <p className="text-xs text-slate-500 mt-1">Append-only record of who did what, on which record, and when. Rows cannot be edited or deleted.</p>
+          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Audit log</h1>
         </div>
         <div className="flex items-center gap-2">
           <button type="button" onClick={() => void load(false)} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold hover:bg-slate-50">
@@ -142,7 +140,7 @@ export default function ForensicAuditTrailPage() {
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
           <input
             type="text"
-            placeholder="User, username, action, entity, record id, reason…"
+            placeholder="Search user, action, record or reason…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className={`${input} w-full pl-9`}
@@ -150,7 +148,7 @@ export default function ForensicAuditTrailPage() {
         </div>
         <select aria-label="Category" value={category} onChange={(e) => setCategory(e.target.value)} className={input}>
           {CATEGORIES.map((c) => (
-            <option key={c} value={c}>{c || 'All categories'}</option>
+            <option key={c} value={c}>{c ? readable(c) : 'All categories'}</option>
           ))}
         </select>
         <label className="flex items-center gap-1 text-[11px] text-slate-600">From <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className={input} /></label>
@@ -188,16 +186,15 @@ export default function ForensicAuditTrailPage() {
                       </div>
                     </td>
                     <td className="p-3">
-                      <div className="font-mono font-bold text-slate-800">{log.action}</div>
-                      {log.eventCategory && <div className="text-[10px] text-slate-500">{log.eventCategory}</div>}
+                      <div className="font-mono font-bold text-slate-800">{readable(log.action)}</div>
+                      {log.eventCategory && <div className="text-[10px] text-slate-500">{readable(log.eventCategory)}</div>}
                     </td>
                     <td className="p-3">
-                      <div className="font-bold text-slate-800">{log.targetEntity ?? '—'}</div>
+                      <div className="font-bold text-slate-800">{readable(log.targetEntity) || '—'}</div>
                       <div className="text-[10px] text-slate-500">{log.targetLabel ?? ''}</div>
-                      <div className="text-[10px] text-slate-400 font-mono">{log.targetId ?? ''}</div>
                     </td>
                     <td className="p-3 text-slate-700 max-w-xs truncate">{log.summary ?? '—'}</td>
-                    <td className="p-3 font-mono text-[11px] text-slate-600">{log.ipAddress ?? '—'}</td>
+                    <td className="p-3 font-mono text-[11px] text-slate-600"><IpAddress value={log.ipAddress} /></td>
                   </tr>
                 ))
               )}
@@ -223,8 +220,8 @@ export default function ForensicAuditTrailPage() {
           <div className="w-full max-w-2xl max-h-[85vh] overflow-y-auto rounded-2xl bg-white p-5 space-y-3 text-xs" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-start justify-between gap-2">
               <div>
-                <h2 className="text-sm font-extrabold text-slate-900 font-mono">{detail.action}</h2>
-                <p className="text-slate-500">{new Date(detail.createdAt).toLocaleString()} · {detail.eventCategory ?? 'Uncategorised'}</p>
+                <h2 className="text-sm font-extrabold text-slate-900 font-mono">{readable(detail.action)}</h2>
+                <p className="text-slate-500">{new Date(detail.createdAt).toLocaleString()} · {readable(detail.eventCategory) || 'Uncategorised'}</p>
               </div>
               <button type="button" onClick={() => setDetail(null)} className="p-1 rounded-lg hover:bg-slate-100" aria-label="Close">
                 <X className="w-4 h-4" />
@@ -236,26 +233,26 @@ export default function ForensicAuditTrailPage() {
               <dt className="text-slate-500">Role</dt>
               <dd>{detail.actorRole ? getActorDisplayName(detail.actorRole, detail.actorRole) : 'Automated'}</dd>
               <dt className="text-slate-500">Entity</dt>
-              <dd>{detail.targetEntity ?? '—'} {detail.targetLabel ? `· ${detail.targetLabel}` : ''}</dd>
-              <dt className="text-slate-500">Record ID</dt>
-              <dd className="font-mono break-all">{detail.targetId ?? '—'}</dd>
+              <dd>{readable(detail.targetEntity) || '—'} {detail.targetLabel ? `· ${detail.targetLabel}` : ''}</dd>
               <dt className="text-slate-500">Reason</dt>
               <dd>{detail.reason ?? '—'}</dd>
               <dt className="text-slate-500">IP address</dt>
-              <dd className="font-mono">{detail.ipAddress ?? '—'}</dd>
-              <dt className="text-slate-500">Audit row</dt>
-              <dd className="font-mono break-all">{detail.id}</dd>
+              <dd><IpAddress value={detail.ipAddress} /></dd>
             </dl>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {(['beforeRedacted', 'afterRedacted'] as const).map((k) => (
-                <div key={k}>
-                  <p className="font-bold text-slate-700 mb-1">{k === 'beforeRedacted' ? 'Before' : 'After'}</p>
-                  <pre className="rounded-lg bg-slate-50 border border-slate-200 p-2 text-[10px] whitespace-pre-wrap break-all">
-                    {detail[k] ? JSON.stringify(detail[k], null, 2) : '—'}
-                  </pre>
-                </div>
-              ))}
-            </div>
+            <details>
+              <summary className="cursor-pointer font-bold text-slate-700">Technical details</summary>
+              <p className="mt-2 text-slate-500">Record ID: <span className="font-mono break-all">{detail.targetId ?? '—'}</span></p>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mt-2">
+                {(['beforeRedacted', 'afterRedacted'] as const).map((k) => (
+                  <div key={k}>
+                    <p className="font-bold text-slate-700 mb-1">{k === 'beforeRedacted' ? 'Before' : 'After'}</p>
+                    <pre className="rounded-lg bg-slate-50 border border-slate-200 p-2 text-[10px] whitespace-pre-wrap break-all">
+                      {detail[k] ? JSON.stringify(detail[k], null, 2) : '—'}
+                    </pre>
+                  </div>
+                ))}
+              </div>
+            </details>
           </div>
         </div>
       )}

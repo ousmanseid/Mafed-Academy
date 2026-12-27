@@ -1,7 +1,8 @@
 'use client';
 
+import { readable } from '@/lib/display-text';
 import React, { useState } from 'react';
-import { useProgressiveRows } from '@/lib/use-progressive-rows';
+import { usePagedRows } from '@/lib/use-paged-rows';
 import { useTeacherStore } from '@/lib/use-teacher-store';
 import {
   Users,
@@ -14,7 +15,7 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { toast } from '@/lib/toast';
-import { ClassYearResults } from '@/components/academics/year-results-table';
+import { ResultRegister } from '@/components/academics/result-register';
 
 export default function TeacherStudentsPage() {
   const { students, teacherAssignments, loading, error, addPastoralNote } = useTeacherStore();
@@ -39,7 +40,7 @@ export default function TeacherStudentsPage() {
       s.sectionName.toLowerCase().includes(search.toLowerCase())
     );
   });
-  const drawnStudents = useProgressiveRows(filtered);
+  const { shown: drawnStudents, pager } = usePagedRows(filtered, `${selectedAssignmentId}|${search}`);
 
   const handleSaveNote = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -51,7 +52,7 @@ export default function TeacherStudentsPage() {
         noteType,
         summary: summary.trim(),
       });
-      toast.success('Pastoral observation recorded in PostgreSQL.');
+      toast.success('Pastoral observation recorded.');
       setActiveEnrollmentId(null);
       setSummary('');
     } catch (err) {
@@ -64,15 +65,9 @@ export default function TeacherStudentsPage() {
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="border-b border-slate-200 pb-5">
-        <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-          BR-017 Scoped Class Rosters · MOD-07
-        </span>
         <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
           Assigned Students &amp; Pastoral Notes
         </h1>
-        <p className="text-xs sm:text-sm text-slate-600 mt-1">
-          Students enrolled exclusively in your assigned teaching sections with live attendance summaries and behavioral notes.
-        </p>
       </div>
 
       {error && (
@@ -112,7 +107,7 @@ export default function TeacherStudentsPage() {
       {activeEnrollmentId && (
         <Card className="p-6 bg-emerald-50/40 border-emerald-200 shadow-sm">
           <form onSubmit={handleSaveNote} className="space-y-4">
-            <h3 className="text-sm font-bold text-slate-900">Record Student Pastoral / Academic Note</h3>
+            <h3 className="text-sm font-bold text-slate-900">Add student note</h3>
             <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
               <select
                 value={noteType}
@@ -147,7 +142,7 @@ export default function TeacherStudentsPage() {
       {loading && students.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
           <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
-          <span>Loading scoped student rosters...</span>
+          <span>Loading students...</span>
         </Card>
       ) : filtered.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500">
@@ -192,7 +187,7 @@ export default function TeacherStudentsPage() {
                   {stu.pastoralNotes.map((n) => (
                     <div key={n.id} className="text-xs bg-slate-50 px-3 py-2 rounded-lg flex items-center justify-between gap-2">
                       <span>
-                        <strong className="text-[#0B1843]">[{n.noteType}]</strong> {n.summary}
+                        <strong className="text-[#0B1843]">[{readable(n.noteType)}]</strong> {n.summary}
                       </span>
                       <span className="text-[10px] text-slate-400 shrink-0">
                         {new Date(n.createdAt).toLocaleDateString()}
@@ -203,11 +198,12 @@ export default function TeacherStudentsPage() {
               )}
             </Card>
           ))}
+          {pager}
         </div>
       )}
 
-      {/* Year results of the classes and subjects taught (First Semester, Second Semester, Average). */}
-      <ClassYearResults mode="teacher" />
+      {/* Results of the classes and subjects taught. */}
+      <ResultRegister mode="teacher" />
     </div>
   );
 }

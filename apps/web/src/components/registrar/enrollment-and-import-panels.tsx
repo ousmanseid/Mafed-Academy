@@ -1,5 +1,6 @@
 'use client';
 
+import { StudentPicker } from './student-picker';
 import { GradeCoursePickerCell } from './history-course-picker';
 import React, { useState, useMemo } from 'react';
 import {
@@ -103,7 +104,6 @@ function prepareHistoricalRecords(records: HistoricalRecordBlock[]) {
 interface EnrollmentRegistrationModalProps {
   mode: 'APPLICANT' | 'DIRECT';
   applicant?: ReadyApplicationRow | null;
-  existingStudents: RegistrarStudentRow[];
   years: AcademicYearDto[];
   grades: GradeDto[];
   sections: SectionDto[];
@@ -133,7 +133,6 @@ interface EnrollmentRegistrationModalProps {
 export function EnrollmentRegistrationModal({
   mode,
   applicant,
-  existingStudents,
   years,
   grades: allGrades,
   sections,
@@ -157,7 +156,8 @@ export function EnrollmentRegistrationModal({
 
   // Direct Registration Identity Fields
   const [directStudentType, setDirectStudentType] = useState<'NEW' | 'EXISTING'>('NEW');
-  const [existingStudentId, setExistingStudentId] = useState('');
+  const [existingStudent, setExistingStudent] = useState<RegistrarStudentRow | null>(null);
+  const existingStudentId = existingStudent?.id ?? '';
   const [fullName, setFullName] = useState(applicant?.studentName || '');
   const [email, setEmail] = useState(applicant?.email || '');
   const [phone, setPhone] = useState(applicant?.phone || '');
@@ -265,9 +265,8 @@ export function EnrollmentRegistrationModal({
     ]);
   };
 
-  const handleExistingPick = (id: string) => {
-    setExistingStudentId(id);
-    const st = existingStudents.find((s) => s.id === id);
+  const handleExistingPick = (st: RegistrarStudentRow | null) => {
+    setExistingStudent(st);
     if (st) {
       setFullName(st.fullName);
       setEmail(st.email);
@@ -280,8 +279,12 @@ export function EnrollmentRegistrationModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+    if (mode === 'DIRECT' && directStudentType === 'EXISTING' && !existingStudent) {
+      setErrorMsg('Choose the existing student first.');
+      return;
+    }
     if (mode === 'DIRECT' && directStudentType === 'NEW' && (!fullName.trim() || !email.trim())) {
-      setErrorMsg('Student full name and email are required to dispatch portal login credentials.');
+      setErrorMsg('Enter the student\'s full name and email.');
       return;
     }
     if (mode === 'DIRECT' && directStudentType === 'NEW' && !isValidEthiopianPhone(phone)) {
@@ -449,7 +452,7 @@ export function EnrollmentRegistrationModal({
           <div>
             <span className="text-[11px] font-bold uppercase tracking-wider text-[#0B1843]">
               {mode === 'APPLICANT'
-                ? `Official Matriculation · ${applicant?.applicationNumber}`
+                ? `Application ${applicant?.applicationNumber}`
                 : 'Registrar Direct Student Registration'}
             </span>
             <h3 className="text-lg font-bold text-slate-900 font-serif">
@@ -487,26 +490,14 @@ export function EnrollmentRegistrationModal({
                   className={`px-3 py-1.5 rounded-lg font-bold ${directStudentType === 'EXISTING' ? 'bg-[#0B1843] text-white' : 'bg-white border border-slate-300'
                     }`}
                 >
-                  Existing Student in Registry
+                  Existing student
                 </button>
               </div>
 
               {directStudentType === 'EXISTING' ? (
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">Select Existing Student</label>
-                  <select
-                    required
-                    value={existingStudentId}
-                    onChange={(e) => handleExistingPick(e.target.value)}
-                    className="w-full p-2.5 rounded-lg border border-slate-300 bg-white"
-                  >
-                    <option value="">-- Choose Student --</option>
-                    {existingStudents.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.studentCode} — {s.fullName} ({s.lifecycleStatus})
-                      </option>
-                    ))}
-                  </select>
+                  <span className="font-bold text-slate-700 block mb-1">Existing student</span>
+                  <StudentPicker label="Find the existing student" value={existingStudent} onPick={handleExistingPick} />
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -522,7 +513,7 @@ export function EnrollmentRegistrationModal({
                     />
                   </div>
                   <div>
-                    <label className="font-bold block mb-1">Portal Credentials Email</label>
+                    <label className="font-bold block mb-1">Email for sign-in details</label>
                     <input
                       type="email"
                       required
@@ -646,9 +637,6 @@ export function EnrollmentRegistrationModal({
               <div>
                 <span className="font-bold text-purple-950 block">
                   Previous School Multi-Year Numerical Academic Records (Optional / Transfer Grade 10+)
-                </span>
-                <span className="text-[11px] text-purple-800">
-                  Enter Semester 1 &amp; Semester 2 numerical scores directly (no letter grades or GPA).
                 </span>
               </div>
               <Button type="button" size="sm" variant="outline" onClick={addHistoricalTerm}>
@@ -848,7 +836,7 @@ export function EnrollmentRegistrationModal({
                 Account and Guardian Relationship
               </span>
               <p className="text-[11px] text-slate-600 mt-0.5">
-                Required: Choose whether the student manages their own portal independently or requires an independent Guardian account with email activation.
+                Who manages the account (required)
               </p>
             </div>
 
@@ -870,7 +858,7 @@ export function EnrollmentRegistrationModal({
                 <div>
                   <span className="font-bold text-slate-900 block">1. Self</span>
                   <span className="text-[11px] text-slate-600">
-                    Student manages their own account with emailed credentials &amp; first-login password change.
+                    The student manages their own account.
                     {applicationGuardian
                       ? ' The guardian on the application still receives their own linked parent account invitation.'
                       : ''}
@@ -895,7 +883,7 @@ export function EnrollmentRegistrationModal({
                 <div>
                   <span className="font-bold text-slate-900 block">2. Guardian</span>
                   <span className="text-[11px] text-slate-600">
-                    Creates or reuses an independent Guardian account, links to this student, and sends guardian email activation.
+                    A guardian account is linked and receives an activation email.
                   </span>
                 </div>
               </label>
@@ -941,7 +929,7 @@ export function EnrollmentRegistrationModal({
                 {guardianMode === 'EXISTING' ? (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="sm:col-span-2">
-                      <label className="font-bold block mb-1">Select Existing Guardian Account (No Duplicate Created)</label>
+                      <label className="font-bold block mb-1">Existing guardian account</label>
                       <select
                         value={selectedGuardianId}
                         onChange={(e) => setSelectedGuardianId(e.target.value)}
@@ -1144,7 +1132,7 @@ export function ExcelImportModal({
         return;
       }
       const createdCount = json.data?.importedCount ?? json.data?.created?.length ?? validRows.length;
-      await onImported(`Excel migration committed: ${createdCount} students registered and emailed.`);
+      await onImported(`Import finished: ${createdCount} students registered and emailed.`);
       onClose();
     } finally {
       setIsBusy(false);
@@ -1158,7 +1146,7 @@ export function ExcelImportModal({
           <div className="flex items-center gap-2">
             <FileSpreadsheet className="w-5 h-5 text-[#0B1843]" />
             <h3 className="text-lg font-bold text-slate-900 font-serif">
-              Bulk Student &amp; Historical Record Migration (Excel)
+              Import students from Excel
             </h3>
           </div>
           <button onClick={onClose} className="text-slate-400 hover:text-slate-700">
@@ -1168,8 +1156,7 @@ export function ExcelImportModal({
 
         <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs">
           <div>
-            <span className="font-bold text-slate-900 block">Step 1: Download Structured Template (.xlsx)</span>
-            <span className="text-slate-500">Includes sample columns for Student, Cohort Placement, and Subject Marks.</span>
+            <span className="font-bold text-slate-900 block">Step 1: Download the template (.xlsx)</span>
           </div>
           <a
             href="/api/v1/registrar/import/template"

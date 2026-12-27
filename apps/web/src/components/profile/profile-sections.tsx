@@ -1,5 +1,6 @@
 'use client';
 
+import { readable, sectionLabel } from '@/lib/display-text';
 import React from 'react';
 import { Briefcase, BookOpen, GraduationCap, Users, ShieldCheck } from 'lucide-react';
 import { Card } from '@/components/ui/card';
@@ -50,7 +51,7 @@ export function StaffEmploymentSection({ staff }: { staff: StaffRecord }) {
         <InfoTile label="Department" value={staff.department} />
         <InfoTile label="Job title" value={staff.roleTitle} />
         <InfoTile label="Hire date" value={formatDate(staff.hireDate)} />
-        <InfoTile label="Employment status" value={staff.employmentStatus} />
+        <InfoTile label="Employment status" value={readable(staff.employmentStatus)} />
         {staff.teachingMajor ? <InfoTile label="Teaching major" value={staff.teachingMajor} /> : null}
       </div>
       {staff.appointments && staff.appointments.length > 0 && (
@@ -82,14 +83,14 @@ function AppointmentsList({
           className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl border border-slate-100 bg-slate-50 text-xs"
         >
           <span className="font-bold text-slate-900">
-            {apt.appointmentType}
+            {readable(apt.appointmentType)}
             {apt.departmentName ? ` · ${apt.departmentName}` : ''}
             {apt.gradeName ? ` · ${apt.gradeName}` : ''}
           </span>
           <span className="text-slate-500">
             {formatDate(apt.startDate)}
             {apt.endDate ? ` – ${formatDate(apt.endDate)}` : ''}
-            {apt.status ? ` · ${apt.status}` : ''}
+            {apt.status ? ` · ${readable(apt.status)}` : ''}
           </span>
         </div>
       ))}
@@ -134,7 +135,7 @@ export function TeacherSection({ teacher }: { teacher: TeacherRecord }) {
           <InfoTile label="Department" value={teacher.departmentName} />
           <InfoTile label="Teaching major" value={teacher.teachingMajor} />
           <InfoTile label="Hire date" value={formatDate(teacher.hireDate)} />
-          <InfoTile label="Employment status" value={teacher.employmentStatus} />
+          <InfoTile label="Employment status" value={readable(teacher.employmentStatus)} />
           {teacher.qualifiedSubjects && teacher.qualifiedSubjects.length > 0 ? (
             <InfoTile label="Qualified subjects" value={teacher.qualifiedSubjects.join(', ')} />
           ) : null}
@@ -289,10 +290,10 @@ export function StudentSection({ student }: { student: StudentRecord }) {
           <InfoTile label="Academic year" value={profile.academicYear} />
           <InfoTile label="Grade" value={profile.grade} />
           <InfoTile label="Section" value={profile.section} />
-          <InfoTile label="Stream" value={profile.stream} />
-          <InfoTile label="Status" value={profile.enrollmentStatus} />
-          <InfoTile label="Account managed by" value={profile.accountManagementMode} />
-          {profile.gender ? <InfoTile label="Gender" value={profile.gender} /> : null}
+          <InfoTile label="Stream" value={readable(profile.stream)} />
+          <InfoTile label="Status" value={readable(profile.enrollmentStatus)} />
+          <InfoTile label="Account managed by" value={readable(profile.accountManagementMode)} />
+          {profile.gender ? <InfoTile label="Gender" value={readable(profile.gender)} /> : null}
         </div>
         {enrollments.length > 0 && (
           <div className="space-y-2">
@@ -304,10 +305,10 @@ export function StudentSection({ student }: { student: StudentRecord }) {
               >
                 <span className="font-bold text-slate-900">
                   {e.academicYearName || e.academicYear} · {e.gradeName}
-                  {e.sectionName ? ` · Section ${e.sectionName}` : ''}
+                  {e.sectionName ? ` · ${sectionLabel(e.sectionName)}` : ''}
                   {e.streamName ? ` · ${e.streamName}` : ''}
                 </span>
-                <span className="text-slate-500">{e.status}</span>
+                <span className="text-slate-500">{readable(e.status)}</span>
               </div>
             ))}
           </div>

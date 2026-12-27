@@ -1,4 +1,5 @@
 import type { ViewableDocumentItem } from '@/components/documents/document-viewer';
+import type { DocumentCheck } from '@/components/admission/document-check';
 
 export interface NormalizedApplicationDocument extends ViewableDocumentItem {
   id: string;
@@ -11,6 +12,8 @@ export interface NormalizedApplicationDocument extends ViewableDocumentItem {
   downloadUrl: string;
   byteSize: number;
   createdAt?: string;
+  /** Latest automatic check; null when it never ran or the viewer may not see it. */
+  check: DocumentCheck | null;
 }
 
 export interface NormalizedApplicationRecord {
@@ -107,6 +110,7 @@ export function normalizeApplicationRecord(raw: any): NormalizedApplicationRecor
         d.downloadUrl || (d.documentFileId ? `/api/v1/files/${d.documentFileId}/download` : d.fileUrl || ''),
       byteSize: Number(d.byteSize || 0),
       createdAt: d.createdAt || d.uploadedAt,
+      check: d.check ?? null,
     };
   });
 
@@ -206,11 +210,11 @@ export function evaluateFinanceTransferReadiness(app: NormalizedApplicationRecor
   } else if (!isComplete) {
     blockerReason = 'Application is missing required student, email, grade/stream, or previous school details.';
   } else if (app.documents.length === 0) {
-    blockerReason = 'Supporting documents must be uploaded and verified before sending to Finance.';
+    blockerReason = 'No supporting documents have been uploaded.';
   } else if (!allDocsVerified) {
-    blockerReason = 'Verify all supporting documents before clicking Approve & Send to Finance.';
+    blockerReason = 'Some documents did not pass the automatic check. Review them, then accept them or request a correction.';
   } else if (!transferCleared) {
-    blockerReason = 'Verify prior school transfer clearance before sending this transfer application to Finance.';
+    blockerReason = 'The transfer clearance from the previous school is not verified yet.';
   }
 
   return {

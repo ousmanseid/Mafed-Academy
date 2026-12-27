@@ -1,12 +1,12 @@
 'use client';
 
-import React, { useCallback, useEffect, useState, useRef } from 'react';
+import { readable, sectionLabel } from '@/lib/display-text';
+import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { showThenRefresh } from '@/lib/client-cache';
 import { BookOpen, History, RefreshCw } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
-import { SemesterResultsView } from './semester-results-view';
-import { StudentYearResults } from './year-results-table';
+import { StudentYearResultsView, useStudentYearResults } from './year-results-table';
 
 export interface HistorySubjectRow {
   /** MAFED course the row is linked to (history chosen from course storage). */
@@ -21,6 +21,13 @@ export interface HistorySubjectRow {
   maxMarks: number;
 }
 
+interface HistoryTotals {
+  average: number | null;
+  total?: number | null;
+  rank: number | string | null;
+  cohortSize: number | null;
+}
+
 export interface HistoryEntry {
   key: string;
   origin: 'MAFED' | 'External';
@@ -31,10 +38,12 @@ export interface HistoryEntry {
   gradeName: string;
   sectionName: string | null;
   isMinistryExam?: boolean;
+  /** Marks of a year the student also spent at MAFED: they are drawn in that year's results table, not here. */
+  partOfYearTable?: boolean;
   subjects: HistorySubjectRow[];
-  semester1: { average: number | null; rank: number | string | null; cohortSize: number | null } | null;
-  semester2: { average: number | null; rank: number | string | null; cohortSize: number | null } | null;
-  yearly: { average: number | null; rank: number | string | null; cohortSize: number | null } | null;
+  semester1: HistoryTotals | null;
+  semester2: HistoryTotals | null;
+  yearly: HistoryTotals | null;
   ministry?: {
     score: number | null;
     maxScore: number;
@@ -89,6 +98,26 @@ function rankLabel(r: { rank: number | string | null; cohortSize?: number | null
   return r.cohortSize ? `${r.rank} / ${r.cohortSize}` : String(r.rank);
 }
 
+/** Total, average and rank of an earlier year, as recorded (a previous school) or as calculated then (MAFED). */
+export function HistorySummaryRows({ entry }: { entry: HistoryEntry }) {
+  const columns = [entry.semester1, entry.semester2, entry.yearly];
+  const lines = [
+    { key: 'total', label: 'TOTAL', of: (t: HistoryTotals | null) => fmt(t?.total) },
+    { key: 'average', label: 'AVERAGE', of: (t: HistoryTotals | null) => fmt(t?.average) },
+    { key: 'grade', label: 'RANK', of: (t: HistoryTotals | null) => rankLabel(t) },
+  ];
+  return (
+    <>
+      {lines.map((l, i) => (
+        <tr key={l.key} data-total={l.key} {...(i === 0 ? { 'data-first': '' } : {})}>
+          <th scope="row">{l.label}</th>
+          {columns.map((t, n) => <td key={n} className={`num ${n === 2 ? 'avg' : 'sem'}`}>{l.of(t) ?? dash}</td>)}
+        </tr>
+      ))}
+    </>
+  );
+}
+
 export function AcademicHistoryList({
   entries,
   isLoading,
@@ -110,6 +139,20 @@ export function AcademicHistoryList({
     <div className="space-y-4">
       {entries.map((e) => {
         const showSemesters = !e.isMinistryExam;
+        if (e.partOfYearTable) {
+          const semesters = [e.semester1 && 'Semester 1', e.semester2 && 'Semester 2'].filter(Boolean).join(' and ');
+          return (
+            <div key={e.key} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-slate-800" data-testid="year-table-record">
+              <span>
+                <strong>{e.gradeName} · {e.academicYear}</strong>: {semesters} marks from {e.schoolName || 'the previous school'} are part of the results table of that year.
+              </span>
+              <span className="flex gap-3">
+                {onEdit && <button type="button" onClick={() => onEdit(e)} className="font-bold text-[#0B1843] hover:underline" data-testid="edit-history">Edit marks</button>}
+                {onDelete && <button type="button" onClick={() => onDelete(e)} className="font-bold text-rose-700 hover:underline">Remove</button>}
+              </span>
+            </div>
+          );
+        }
         if (e.isMinistryExam && e.ministry) {
           const m = e.ministry;
           return (
@@ -143,9 +186,7 @@ export function AcademicHistoryList({
               </div>
               {m.score === null && (
                 <p className="mt-2 text-[11px] text-amber-800">
-                  This older record was entered per subject
-                  {m.legacySubjectAverage !== null && m.legacySubjectAverage !== undefined ? ` (subject average ${fmt(m.legacySubjectAverage)})` : ''}.
-                  Re-enter the single Ministry result out of 100 to correct it.
+                  Entered per subject{m.legacySubjectAverage !== null && m.legacySubjectAverage !== undefined ? ` (average ${fmt(m.legacySubjectAverage)})` : ''}. Enter the single result out of 100.
                 </p>
               )}
             </Card>
@@ -160,13 +201,13 @@ export function AcademicHistoryList({
                 </div>
                 <div className="text-[11px] text-slate-500">
                   {e.schoolName || 'School not recorded'}
-                  {e.sectionName ? ` · Section ${e.sectionName}` : ''}
+                  {e.sectionName ? ` · ${sectionLabel(e.sectionName)}` : ''}
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 {e.origin === 'External' && (
                   <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-950 border border-amber-300">
-                    PREVIOUS SCHOOL
+                    Previous school
                   </span>
                 )}
                 <span
@@ -189,66 +230,50 @@ export function AcademicHistoryList({
               </div>
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead className="text-[10px] uppercase tracking-wide text-slate-500">
+              <table className="register-table min-w-[520px]">
+                <thead>
                   <tr>
-                    <th className="py-1 text-left">Subject</th>
+                    <th>Subject</th>
                     {showSemesters ? (
                       <>
-                        <th className="py-1 text-right">Semester 1</th>
-                        <th className="py-1 text-right">Semester 2</th>
-                        <th className="py-1 text-right">Yearly avg.</th>
+                        <th className="mid sem">Semester 1</th>
+                        <th className="mid sem">Semester 2</th>
+                        <th className="mid avg">Annual Average</th>
                       </>
                     ) : (
-                      <th className="py-1 text-right">Score</th>
+                      <th className="num">Score</th>
                     )}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody>
                   {e.subjects.map((s) => (
                     <tr key={s.subjectName}>
-                      <td className="py-1 font-medium text-slate-800">{s.subjectName}</td>
+                      <td className="font-medium text-slate-800">{s.subjectName}</td>
                       {showSemesters ? (
                         <>
-                          <td className="py-1 text-right font-mono">
+                          <td className="num">
                             {fmt(s.semester1) ?? dash}
                             {s.semester1 !== null && s.maxMarks && s.maxMarks !== 100 && <span className="text-[10px] text-slate-400"> / {s.maxMarks}</span>}
                           </td>
-                          <td className="py-1 text-right font-mono">
+                          <td className="num">
                             {fmt(s.semester2) ?? dash}
                             {s.semester2 !== null && s.maxMarks && s.maxMarks !== 100 && <span className="text-[10px] text-slate-400"> / {s.maxMarks}</span>}
                           </td>
-                          <td className="py-1 text-right font-mono font-bold">{fmt(s.yearlyAverage) ?? dash}</td>
+                          <td className="num avg">{fmt(s.yearlyAverage) ?? dash}</td>
                         </>
                       ) : (
-                        <td className="py-1 text-right font-mono font-bold">
+                        <td className="num font-bold">
                           {fmt(s.score ?? null) ?? dash}
                           {s.maxMarks && s.maxMarks !== 100 ? ` / ${s.maxMarks}` : ''}
                         </td>
                       )}
                     </tr>
                   ))}
+                  {showSemesters && <HistorySummaryRows entry={e} />}
                 </tbody>
               </table>
             </div>
-            <div className="flex flex-wrap gap-2 text-[11px] font-mono">
-              {e.semester1 && (
-                <span className="px-2 py-0.5 rounded bg-slate-100">
-                  S1 avg {fmt(e.semester1.average) ?? '—'}{rankLabel(e.semester1) ? ` · Rank ${rankLabel(e.semester1)}` : ''}
-                </span>
-              )}
-              {e.semester2 && (
-                <span className="px-2 py-0.5 rounded bg-slate-100">
-                  S2 avg {fmt(e.semester2.average) ?? '—'}{rankLabel(e.semester2) ? ` · Rank ${rankLabel(e.semester2)}` : ''}
-                </span>
-              )}
-              {e.yearly && (e.yearly.average !== null || e.yearly.rank) && (
-                <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-900 font-bold">
-                  Yearly avg {fmt(e.yearly.average) ?? '—'}{rankLabel(e.yearly) ? ` · Rank ${rankLabel(e.yearly)}` : ''}
-                </span>
-              )}
-              {e.promotionStatus && <span className="px-2 py-0.5 rounded bg-slate-100">{e.promotionStatus}</span>}
-            </div>
+            {e.promotionStatus && <p className="text-[11px] text-slate-600">{readable(e.promotionStatus)}</p>}
           </Card>
         );
       })}
@@ -315,43 +340,51 @@ export function useStudentAcademicHistory(studentId?: string) {
   return { history, requirements, plan, error, isLoading, reload: load };
 }
 
-/** Semester results (Test, Assignment, Final, Total, one overall rank) + Academic History for one student. */
+/**
+ * Everything on record about one student's results, in school order: earlier schools and the Ministry examination,
+ * then one register for each grade attended at Mafed. No grade and year appears twice.
+ */
 export function StudentAcademicRecordsPanel({ studentId }: { studentId?: string }) {
+  return <StudentAcademicRecordsView studentId={studentId} results={useStudentYearResults(studentId)} />;
+}
+
+/** The same panel for a page that already reads the year results. */
+export function StudentAcademicRecordsView({ studentId, results }: { studentId?: string; results: ReturnType<typeof useStudentYearResults> }) {
   const { history, error, isLoading, reload } = useStudentAcademicHistory(studentId);
-  const [showBreakdown, setShowBreakdown] = useState(false);
+  const elsewhere = useEntriesOutsideYearTable(history, results.data?.years);
   return (
     <div className="space-y-6">
+      {(isLoading || error || (elsewhere && elsewhere.length > 0)) && (
+        <section className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+              <History className="w-4 h-4 text-[#0B1843]" /> Before Mafed Academy
+            </h3>
+            {error && (
+              <button type="button" onClick={() => void reload()} className="text-[11px] text-slate-500 hover:text-slate-900 inline-flex items-center gap-1">
+                <RefreshCw className="w-3 h-3" /> Retry
+              </button>
+            )}
+          </div>
+          {error && <p className="text-xs text-rose-700">{error}</p>}
+          <AcademicHistoryList entries={elsewhere ? [...elsewhere].reverse() : null} isLoading={isLoading} />
+        </section>
+      )}
       <section className="space-y-3">
         <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-          <BookOpen className="w-4 h-4 text-[#0B1843]" /> Results — First Semester, Second Semester, Average
+          <BookOpen className="w-4 h-4 text-[#0B1843]" /> Academic results
         </h3>
-        <StudentYearResults studentId={studentId} />
-        <div data-print-hide>
-          <button type="button" onClick={() => setShowBreakdown((v) => !v)} className="text-[11px] font-bold text-[#0B1843] hover:underline">
-            {showBreakdown ? 'Hide' : 'Show'} assessment breakdown (Test, Assignment, Final) per semester
-          </button>
-          {/* Loaded only when asked for: the year table above already answers the common question. */}
-          {showBreakdown && (
-            <div className="pt-3">
-              <SemesterResultsView studentId={studentId} />
-            </div>
-          )}
-        </div>
-      </section>
-      <section className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-            <History className="w-4 h-4 text-[#0B1843]" /> Academic History
-          </h3>
-          {error && (
-            <button type="button" onClick={() => void reload()} className="text-[11px] text-slate-500 hover:text-slate-900 inline-flex items-center gap-1">
-              <RefreshCw className="w-3 h-3" /> Retry
-            </button>
-          )}
-        </div>
-        {error && <p className="text-xs text-rose-700">{error}</p>}
-        <AcademicHistoryList entries={history} isLoading={isLoading} />
+        <StudentYearResultsView results={results} />
       </section>
     </div>
   );
+}
+
+/** History entries whose year is not already offered by the results table. `keepRecords`: the Registrar edits them. */
+export function useEntriesOutsideYearTable(entries: HistoryEntry[] | null, years: Array<{ enrollmentId?: string }> | undefined, keepRecords = false) {
+  return useMemo(() => {
+    if (!entries) return null;
+    const shown = new Set((years ?? []).map((y) => `enrollment:${y.enrollmentId}`));
+    return entries.filter((e) => (e.partOfYearTable ? keepRecords : !shown.has(e.key)));
+  }, [entries, years, keepRecords]);
 }

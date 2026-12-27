@@ -1,8 +1,8 @@
 'use client';
 
+import { sectionLabel } from '@/lib/display-text';
 import React, { useState } from 'react';
 import {
-  Calendar as CalendarIcon,
   Clock,
   MapPin,
   User,
@@ -13,8 +13,6 @@ import {
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
-import { ActorCode } from '@mafed/shared';
 import { useStudentStore } from '@/lib/use-student-store';
 
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'] as const;
@@ -44,16 +42,12 @@ export default function StudentTimetablePage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-stitch-border shadow-xs">
         <div>
-          <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
-            <CalendarIcon className="w-4 h-4 text-stitch-gold" />
-            <span>Official Class Timetable · published by the Head of Grade</span>
-          </div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Class Schedule & Laboratory Hours
+            Class timetable
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
             {profile.grade && /^grade/i.test(profile.grade) ? profile.grade : profile.grade ? `Grade ${profile.grade}` : ''}
-            {profile.section ? ` · Section ${profile.section}` : ''}
+            {profile.section ? ` · ${sectionLabel(profile.section)}` : ''}
             {profile.stream ? ` · ${profile.stream}` : ''}
             {profile.homeroomTeacher ? ` · Homeroom: ${profile.homeroomTeacher}` : ''}
           </p>
@@ -88,10 +82,6 @@ export default function StudentTimetablePage() {
         </div>
       </div>
 
-      <PrivilegeBanner
-        actorCode={ActorCode.ACT_11}
-        customNotice="Official class schedule for the current semester, published by your Head of Grade. Changes appear here as soon as a new version is published."
-      />
 
       {/* Day Selector Pills */}
       <div className="flex items-center gap-2 overflow-x-auto pb-1" data-print-hide>
@@ -144,7 +134,7 @@ export default function StudentTimetablePage() {
                     >
                       <div className="flex items-center justify-between">
                         <span className="text-[10px] font-bold font-mono text-slate-400">
-                          P0{p.periodNo} · {p.startTime}
+                          Period {p.periodNo} · {p.startTime}
                         </span>
                         {p.isLab && (
                           <span className="text-[9px] font-bold bg-amber-50 text-amber-700 px-1.5 py-0.5 rounded border border-amber-200">
@@ -181,7 +171,7 @@ export default function StudentTimetablePage() {
               <div className="flex items-start gap-4">
                 <div className="w-12 h-12 rounded-xl bg-stitch-surface border border-stitch-border flex flex-col items-center justify-center shrink-0">
                   <span className="text-[10px] font-bold text-slate-400 uppercase">Period</span>
-                  <span className="text-sm font-mono font-bold text-slate-800">0{p.periodNo}</span>
+                  <span className="text-sm font-mono font-bold text-slate-800">{p.periodNo}</span>
                 </div>
 
                 <div>

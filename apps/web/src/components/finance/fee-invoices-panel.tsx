@@ -1,5 +1,6 @@
 'use client';
 
+import { showThenRefresh } from '@/lib/client-cache';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertCircle, CheckCircle, Clock, CreditCard, Loader2, Receipt, XCircle } from 'lucide-react';
 import { Card } from '@/components/ui/card';
@@ -101,6 +102,9 @@ function statusBadge(status: string, verified?: boolean) {
  * The browser never sends an amount: the API charges the invoice's remaining balance, and an
  * invoice is only marked paid after the API has verified the transaction with Chapa.
  */
+const invoicesUrl = (studentId?: string) =>
+  `/api/v1/finance/chapa/invoices${studentId ? `?studentId=${encodeURIComponent(studentId)}` : ''}`;
+
 export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string; payerLabel?: string }) {
   const [data, setData] = useState<InvoicesResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -118,16 +122,17 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
   const load = useCallback(async () => {
     const id = ++requestId.current;
     try {
-      const qs = studentId ? `?studentId=${encodeURIComponent(studentId)}` : '';
-      const res = await fetch(`/api/v1/finance/chapa/invoices${qs}`, { credentials: 'include', cache: 'no-store' });
-      const body = await res.json().catch(() => null);
-      if (id !== requestId.current) return; // a newer request (e.g. ward switch) superseded this one
-      if (!res.ok) {
-        setError(body?.error?.message || body?.message || 'Unable to load fee invoices.');
-        return;
-      }
-      setData(unwrap(body) as InvoicesResponse);
-      setError(null);
+      // The fees as last seen in this tab first, then always the server's current answer.
+      const res = await showThenRefresh<any>(
+        invoicesUrl(studentId),
+        (body) => {
+          if (id !== requestId.current) return; // a newer request (e.g. ward switch) superseded this one
+          setData(unwrap(body) as InvoicesResponse);
+          setLoading(false);
+        },
+        { fresh: true, fallbackError: 'Unable to load fee invoices.' },
+      );
+      if (id === requestId.current) setError(res.ok ? null : res.error);
     } catch {
       if (id === requestId.current) setError('Unable to reach the server. Check your connection and try again.');
     } finally {
@@ -136,6 +141,9 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
   }, [studentId]);
 
   useEffect(() => {
+    // Another child's fees never stay on screen while this one's load.
+    setData(null);
+    setSelected(null);
     setLoading(true);
     void load();
   }, [load]);
@@ -440,7 +448,7 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
               <PaymentMethodPicker methods={online?.methods ?? []} value={method} onChange={setMethod} />
             </fieldset>
             <SecuredByChapa />
-            <p className="text-[11px] text-slate-500">Chapa opens in a new tab. This page stays open and the invoice updates once Chapa confirms the payment.</p>
+            <p className="text-[11px] text-slate-500">Chapa opens in a new tab.</p>
             {paying && (
               <div className="text-xs bg-sky-50 border border-sky-200 text-sky-900 rounded-lg p-2.5 flex gap-2" role="status" aria-live="polite">
                 <Loader2 className="w-4 h-4 shrink-0 animate-spin" />

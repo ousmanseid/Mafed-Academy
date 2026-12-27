@@ -106,14 +106,14 @@ export const SuperAdminSystemHealthPanel: React.FC<SystemHealthPanelProps> = ({
 
   return (
     <div className={cn('grid grid-cols-1 lg:grid-cols-2 gap-6', className)}>
-      {/* Panel 1: Security Lockout Management (SC-02) */}
+      {/* Panel 1: Security Lockout Management */}
       <Card className="p-6 bg-white border-stitch-border flex flex-col justify-between">
         <div>
           <div className="flex items-center justify-between pb-4 border-b border-slate-100">
             <div>
               <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                 <ShieldAlert className="w-4 h-4 text-red-500" />
-                Active Account Lockouts (SC-02)
+                Active Account Lockouts
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
                 Accounts locked due to exceeding 5 consecutive authentication failures
@@ -176,7 +176,7 @@ export const SuperAdminSystemHealthPanel: React.FC<SystemHealthPanelProps> = ({
 
         <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
           <span>Automatic unlock window: 30 minutes</span>
-          <span className="font-mono">BR-029 Security Rule</span>
+          <span className="font-mono">Security rule</span>
         </div>
       </Card>
 

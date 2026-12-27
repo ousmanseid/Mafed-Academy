@@ -8,6 +8,7 @@ export interface StudentProfile {
   id: string;
   studentIdNumber: string; // Permanent Student ID (IC-01: never reused)
   cardSerial: string; // Digital ID serial
+  cardVerifyUrl?: string;
   qrTokenHash: string;
   fullName: string;
   firstName: string;
@@ -173,6 +174,7 @@ export interface StudentNotificationItem {
   message: string;
   category: 'ASSIGNMENT' | 'ATTENDANCE' | 'EXAMINATION' | 'RESULT' | 'FINANCE' | 'SERVICE';
   timestamp: string;
+  createdAt?: string;
   isRead: boolean;
   actionUrl: string;
 }

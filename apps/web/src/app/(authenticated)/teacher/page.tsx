@@ -76,13 +76,13 @@ export default function TeacherOverviewPage() {
               <div className="flex items-start justify-between gap-4">
                 <div>
                   <span className="text-[10px] font-bold uppercase tracking-widest text-[#B07D4F]">
-                    Active Leadership Appointment · Department Head
+                    Department Head
                   </span>
                   <h2 className="text-lg font-serif font-black mt-1">
-                    Department Head: {deptLeadership.departmentName}
+                    {deptLeadership.departmentName}
                   </h2>
                   <p className="text-xs text-slate-200/80 mt-1">
-                    {deptLeadership.pendingMarkSubmissions} mark batch(es) awaiting moderation ·{' '}
+                    {deptLeadership.pendingMarkSubmissions} mark submission(s) to review ·{' '}
                     {deptLeadership.pendingLessonReviews} lesson plan review(s) pending.
                   </p>
                 </div>
@@ -91,7 +91,7 @@ export default function TeacherOverviewPage() {
               <div className="mt-4 flex flex-wrap gap-2">
                 <Link href="/teacher/department">
                   <Button size="sm" className="bg-[#B07D4F] hover:bg-[#B07D4F]/90 text-slate-950 font-bold text-xs cursor-pointer">
-                    Open Department Desk <ArrowRight className="w-3.5 h-3.5 ml-1" />
+                    Open department <ArrowRight className="w-3.5 h-3.5 ml-1" />
                   </Button>
                 </Link>
                 <Link href="/teacher/department/moderation">
@@ -108,10 +108,10 @@ export default function TeacherOverviewPage() {
               <div className="flex items-start justify-between gap-4">
                 <div>
                   <span className="text-[10px] font-bold uppercase tracking-widest text-amber-400">
-                    Active Leadership Appointment · Head of Grade
+                    Head of Grade
                   </span>
                   <h2 className="text-lg font-serif font-black mt-1">
-                    Head of Grade: {gradeLeadership.gradeName}
+                    {gradeLeadership.gradeName}
                   </h2>
                   <p className="text-xs text-slate-300 mt-1">
                     {gradeLeadership.openDisciplinaryCases} open case(s) ·{' '}
@@ -124,12 +124,12 @@ export default function TeacherOverviewPage() {
               <div className="mt-4 flex flex-wrap gap-2">
                 <Link href="/teacher/grade">
                   <Button size="sm" className="bg-amber-400 hover:bg-amber-500 text-slate-950 font-bold text-xs cursor-pointer">
-                    Open Grade Cohort Desk <ArrowRight className="w-3.5 h-3.5 ml-1" />
+                    Open grade <ArrowRight className="w-3.5 h-3.5 ml-1" />
                   </Button>
                 </Link>
                 <Link href="/teacher/grade/cases">
                   <Button size="sm" variant="outline" className="border-slate-600 text-white hover:bg-slate-800 font-bold text-xs cursor-pointer">
-                    Disciplinary Docket ({gradeLeadership.openDisciplinaryCases})
+                    Disciplinary cases ({gradeLeadership.openDisciplinaryCases})
                   </Button>
                 </Link>
               </div>
@@ -159,7 +159,7 @@ export default function TeacherOverviewPage() {
             {loading && !overview ? '...' : metrics?.attendanceNotRecorded ?? 0}
           </p>
           <span className="text-[11px] text-slate-500 mt-1 inline-block">
-            {metrics?.totalStudentsCount ?? 0} enrolled student(s) (BR-017)
+            {metrics?.totalStudentsCount ?? 0} enrolled student(s)
           </span>
         </Card>
         <Card className="p-5 bg-white border-slate-200 shadow-sm">
@@ -277,7 +277,7 @@ export default function TeacherOverviewPage() {
           <div className="flex items-center justify-between">
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
               <BookOpen className="w-4 h-4 text-[#0B1843]" />
-              <span>Active Class Assignments (BR-017)</span>
+              <span>Active Class Assignments</span>
             </h2>
             <Link href="/teacher/students" className="text-xs font-bold text-[#0B1843] hover:underline">
               Student Roster →
@@ -397,7 +397,7 @@ function AwaitingAssignmentPanel({ overview }: { overview: NonNullable<ReturnTyp
               subject. Once your assignment is completed, your classes and student information will appear here.
             </p>
             <p className="text-[11px] text-slate-400">
-              This page checks for new assignments automatically
+              Updates automatically
               {overview.checkedAt ? ` · last checked ${new Date(overview.checkedAt).toLocaleTimeString()}` : ''}.
             </p>
           </div>

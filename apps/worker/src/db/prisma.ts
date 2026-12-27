@@ -11,9 +11,16 @@ export interface WorkerDbClient {
     update(args: any): Promise<any>;
     updateMany?(args: any): Promise<{ count: number }>;
     create(args: any): Promise<any>;
+    createMany?(args: any): Promise<{ count: number }>;
   };
   systemConfig?: {
     upsert(args: any): Promise<any>;
+    findUnique?(args: any): Promise<any | null>;
+  };
+  smsMessage?: {
+    createMany(args: any): Promise<{ count: number }>;
+    findMany(args: any): Promise<any[]>;
+    updateMany(args: any): Promise<{ count: number }>;
   };
   notification: {
     create(args: any): Promise<any>;
@@ -45,16 +52,26 @@ export interface WorkerDbClient {
   student?: {
     findUnique(args: any): Promise<any | null>;
   };
+  supplementaryExamRecord?: {
+    findUnique(args: any): Promise<any | null>;
+  };
+  monthlyObligation?: {
+    findMany(args: any): Promise<any[]>;
+  };
   studentEnrollment?: {
     findMany(args: any): Promise<any[]>;
   };
   parentStudentLink?: {
     findUnique(args: any): Promise<any | null>;
+    findMany?(args: any): Promise<any[]>;
   };
   employee?: {
     findUnique(args: any): Promise<any | null>;
   };
   feeVersion?: {
+    findUnique(args: any): Promise<any | null>;
+  };
+  meetingRequest?: {
     findUnique(args: any): Promise<any | null>;
   };
   announcement?: {
@@ -73,7 +90,7 @@ export interface WorkerDbClient {
     findUnique(args: any): Promise<any | null>;
   };
   notificationPreference?: {
-    findMany(args: any): Promise<Array<{ userId: string }>>;
+    findMany(args: any): Promise<Array<{ userId: string; sms?: boolean | null; inApp?: boolean; email?: boolean }>>;
   };
   auditLog: {
     create(args: any): Promise<any>;

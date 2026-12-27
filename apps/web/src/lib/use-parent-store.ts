@@ -69,8 +69,9 @@ export interface GuardianWardItem {
   enrollments: GuardianWardEnrollmentItem[];
   enrolledSubjects: any[];
   academicHistory: any[];
-  digitalIdCard: { id: string; cardSerial: string; status: string; issuedAt: string } | null;
+  digitalIdCard: { id: string; cardSerial: string; verifyUrl?: string | null; status: string; issuedAt: string } | null;
   cumulativeAverage: number | null;
+  averageLabel: string;
   cohortRank: string;
   cohortRankLabel: string;
   attendance: Array<{
@@ -144,6 +145,7 @@ const EMPTY_WARD: GuardianWardItem = {
   academicHistory: [],
   digitalIdCard: null,
   cumulativeAverage: null,
+  averageLabel: 'Annual average',
   cohortRank: 'Verification Pending',
   cohortRankLabel: 'Verification Pending',
   attendance: [],
@@ -262,6 +264,7 @@ function useParentStoreState(enabled = true) {
         academicHistory: Array.isArray(w.academicHistory) ? w.academicHistory : [],
         digitalIdCard: w.digitalIdCard || null,
         cumulativeAverage: w.cumulativeAverage ?? null,
+        averageLabel: w.averageLabel || 'Annual average',
         cohortRank: w.cohortRankLabel || 'Awaiting Cohort Ranking',
         cohortRankLabel: w.cohortRankLabel || 'Awaiting Cohort Ranking',
         attendance: Array.isArray(w.attendance) ? w.attendance : [],
@@ -297,7 +300,7 @@ function useParentStoreState(enabled = true) {
         (json.announcements || []).map((a: any) => ({
           id: a.id,
           title: a.title,
-          content: a.content,
+          content: String(a.content || a.bodySanitized || ''),
           category: a.category || 'Academic',
           publishedDate: a.publishedAt ? new Date(a.publishedAt).toLocaleDateString() : '',
           authorName: 'MAFED Academy Directorate',

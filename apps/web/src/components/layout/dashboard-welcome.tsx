@@ -2,7 +2,8 @@
 
 import React from 'react';
 import { cn } from '@/lib/utils';
-import { describeUserRole, getWelcomeMessage, useAuthenticatedUser } from './authenticated-user-context';
+import { describeUserRole, useAuthenticatedUser } from './authenticated-user-context';
+import { WelcomeMessage } from './welcome-message';
 
 export interface DashboardWelcomeProps {
   /** Optional controls shown on the right (refresh, primary actions). */
@@ -18,15 +19,12 @@ export interface DashboardWelcomeProps {
  */
 export function DashboardWelcome({ actions, meta, className }: DashboardWelcomeProps) {
   const user = useAuthenticatedUser();
-  const welcome = getWelcomeMessage(user);
   const roleLabel = describeUserRole(user);
 
   return (
     <div className={cn('flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4', className)}>
       <div className="min-w-0">
-        <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 font-heading tracking-tight">
-          {welcome}
-        </h1>
+        <WelcomeMessage className="text-2xl sm:text-3xl font-extrabold text-slate-900 font-heading tracking-tight" />
         {(roleLabel || meta) && (
           <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-slate-500">
             {roleLabel && (

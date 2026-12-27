@@ -62,6 +62,8 @@ describe('Notification preferences (Part 4)', () => {
     store = createPreferenceStore();
     prisma = {
       notificationPreference: store.delegate,
+      guardian: { findFirst: vi.fn().mockResolvedValue(null) },
+      systemConfig: { findMany: vi.fn().mockResolvedValue([]) },
       $transaction: vi.fn(async (cb: any) => cb(prisma)),
     };
     audit = { log: vi.fn().mockResolvedValue(undefined) };

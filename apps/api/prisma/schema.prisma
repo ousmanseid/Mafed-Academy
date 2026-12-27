@@ -71,6 +71,7 @@ model UserAccount {
   activationTokens        ActivationToken[]
   kelemeConversations     KelemeConversation[]
   notificationPreferences NotificationPreference[]
+  smsMessages             SmsMessage[]
 
   @@index([email])
   @@index([status, createdAt])
@@ -373,6 +374,8 @@ model Student {
   courseRegistrations StudentCourseRegistration[]
   annualDecisions     AnnualAcademicDecision[]
   supplementaryExams  SupplementaryExamRecord[]
+  statusCases         StudentStatusCase[]
+  officialDocuments   OfficialDocument[]
 
   @@index([currentLifecycleStatus, createdAt])
   @@map("student")
@@ -401,9 +404,11 @@ model StudentEnrollment {
   publishedResults      PublishedResult[]
   correctionRequests    CorrectionRequest[]
   courseRegistrations   StudentCourseRegistration[]
-  annualDecision        AnnualAcademicDecision?   @relation("SourceEnrollmentDecision")
-  progressedFrom        AnnualAcademicDecision?   @relation("ProgressionTargetEnrollment")
+  annualDecision        AnnualAcademicDecision?     @relation("SourceEnrollmentDecision")
+  progressedFrom        AnnualAcademicDecision?     @relation("ProgressionTargetEnrollment")
+  resultRegister        AcademicResultRegister      @relation(fields: [academicYearId, gradeId], references: [academicYearId, gradeId], onDelete: Restrict)
   supplementaryExams    SupplementaryExamRecord[]
+  statusCases           StudentStatusCase[]
 
   @@unique([studentId, academicYearId], name: "ic_02_unique_student_year") // IC-02: 1 enrollment per student per academic year
   @@index([academicYearId, gradeId, sectionId])
@@ -808,13 +813,37 @@ model ApplicationDocument {
   verificationStatus String   @default("Pending") @map("verification_status") @db.VarChar(30) // Pending, Verified, Rejected
   createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz
 
-  application           Application            @relation(fields: [applicationId], references: [id], onDelete: Cascade)
-  documentFile          DocumentFile           @relation(fields: [documentFileId], references: [id], onDelete: Restrict)
+  application           Application              @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  documentFile          DocumentFile             @relation(fields: [documentFileId], references: [id], onDelete: Restrict)
   documentVerifications DocumentVerification[]
+  authentications       DocumentAuthentication[]
 
   @@index([applicationId])
   @@index([documentFileId])
   @@map("application_document")
+}
+
+/// One automatic check of an application document. Partial unique index (one row "Processing" per document) lives in migration 000056.
+model DocumentAuthentication {
+  id                    String    @id @default(uuid()) @db.Uuid
+  applicationDocumentId String    @map("application_document_id") @db.Uuid
+  documentFileId        String    @map("document_file_id") @db.Uuid
+  trigger               String    @db.VarChar(20) // Upload, Officer, Recovery
+  requestedByUserId     String?   @map("requested_by_user_id") @db.Uuid
+  status                String    @default("Processing") @db.VarChar(30) // Processing, Verified, VerificationFailed, NeedsManualReview
+  method                String    @default("InternalChecks") @db.VarChar(40)
+  summary               String?   @db.Text
+  checksJson            Json?     @map("checks_json")
+  extractedJson         Json?     @map("extracted_json")
+  error                 String?   @db.Text
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  startedAt             DateTime? @map("started_at") @db.Timestamptz
+  finishedAt            DateTime? @map("finished_at") @db.Timestamptz
+
+  applicationDocument ApplicationDocument @relation(fields: [applicationDocumentId], references: [id], onDelete: Cascade)
+
+  @@index([applicationDocumentId, createdAt(sort: Desc)])
+  @@map("document_authentication")
 }
 
 model DocumentVerification {
@@ -943,12 +972,13 @@ model AcademicYear {
   status    String   @default("Active") @db.VarChar(30)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
 
-  terms               Term[]
-  sections            Section[]
-  curricula           Curriculum[]
-  timetables          Timetable[]
-  annualDecisions     AnnualAcademicDecision[]
-  supplementaryExams  SupplementaryExamRecord[]
+  terms              Term[]
+  sections           Section[]
+  curricula          Curriculum[]
+  timetables         Timetable[]
+  annualDecisions    AnnualAcademicDecision[]
+  resultRegisters    AcademicResultRegister[]
+  supplementaryExams SupplementaryExamRecord[]
 
   @@map("academic_year")
 }
@@ -976,12 +1006,13 @@ model Grade {
   requiresStream Boolean @default(false) @map("requires_stream") // true for G11, G12
   isActive       Boolean @default(true) @map("is_active")
 
-  streamGrades        StreamGrade[]
-  sections            Section[]
-  curricula           Curriculum[]
-  subjectLinks        SubjectGrade[]
-  annualDecisions     AnnualAcademicDecision[]
-  supplementaryExams  SupplementaryExamRecord[]
+  streamGrades       StreamGrade[]
+  sections           Section[]
+  curricula          Curriculum[]
+  subjectLinks       SubjectGrade[]
+  annualDecisions    AnnualAcademicDecision[]
+  resultRegisters    AcademicResultRegister[]
+  supplementaryExams SupplementaryExamRecord[]
 
   @@map("grade")
 }
@@ -1339,18 +1370,19 @@ model Feedback {
 // ==============================================================================
 
 model Examination {
-  id              String   @id @default(uuid()) @db.Uuid
-  academicYearId  String   @map("academic_year_id") @db.Uuid
-  termId          String   @map("term_id") @db.Uuid
-  gradeId         String   @map("grade_id") @db.Uuid
-  name            String   @db.VarChar(120)
-  examWindowStart DateTime @map("exam_window_start") @db.Date
-  examWindowEnd   DateTime @map("exam_window_end") @db.Date
-  status          String   @default("Draft") @db.VarChar(30) // Draft, Active, Completed, Closed
+  id                  String   @id @default(uuid()) @db.Uuid
+  academicYearId      String   @map("academic_year_id") @db.Uuid
+  termId              String   @map("term_id") @db.Uuid
+  gradeId             String   @map("grade_id") @db.Uuid
+  name                String   @db.VarChar(120)
+  examWindowStart     DateTime @map("exam_window_start") @db.Date
+  examWindowEnd       DateTime @map("exam_window_end") @db.Date
+  status              String   @default("Draft") @db.VarChar(30) // Draft, Active, Completed, Closed
   /// Assessments this examination uses (comma-separated: test, assignment, final). Default = the full set.
-  requiredAssessments String @default("test,assignment,final") @map("assessment_components") @db.VarChar(40)
-  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz
+  requiredAssessments String   @default("test,assignment,final") @map("assessment_components") @db.VarChar(40)
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz
 
+  resultRegister       AcademicResultRegister  @relation(fields: [academicYearId, gradeId], references: [academicYearId, gradeId], onDelete: Restrict)
   assessmentComponents AssessmentComponent[]
   entryWindows         AssessmentEntryWindow[]
   markSubmissions      MarkSubmission[]
@@ -1759,14 +1791,14 @@ model Receipt {
 }
 
 model Refund {
-  id                String   @id @default(uuid()) @db.Uuid
-  paymentId         String   @map("payment_id") @db.Uuid
-  amountEtb         Decimal  @map("amount_etb") @db.Decimal(12, 2)
-  reason            String   @db.Text
-  status            String   @default("Pending") @db.VarChar(30) // Pending, Approved, Processed, Rejected
-  requestedByUserId String   @map("requested_by_user_id") @db.Uuid
-  approvedByUserId  String?  @map("approved_by_user_id") @db.Uuid // ACT-03 Director co-approval
-  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz
+  id                String    @id @default(uuid()) @db.Uuid
+  paymentId         String    @map("payment_id") @db.Uuid
+  amountEtb         Decimal   @map("amount_etb") @db.Decimal(12, 2)
+  reason            String    @db.Text
+  status            String    @default("Pending") @db.VarChar(30) // Pending, Approved, Processed, Rejected
+  requestedByUserId String    @map("requested_by_user_id") @db.Uuid
+  approvedByUserId  String?   @map("approved_by_user_id") @db.Uuid // ACT-03 Director co-approval
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz
   reviewComment     String?   @map("review_comment") @db.Text // Director's comment (required to reject)
   reviewedAt        DateTime? @map("reviewed_at") @db.Timestamptz
   processedByUserId String?   @map("processed_by_user_id") @db.Uuid // Finance: refund paid out to the payer
@@ -1881,6 +1913,27 @@ model Announcement {
   @@map("announcement")
 }
 
+/// One row per email address that asked for the public school newsletter (double opt-in).
+/// Tokens are stored only as SHA-256 hashes. The address is always stored in lower case (database check).
+model NewsletterSubscription {
+  id                   String    @id @default(uuid()) @db.Uuid
+  email                String    @unique @db.VarChar(254)
+  status               String    @default("Pending") @db.VarChar(20) // Pending, Active, Unsubscribed
+  confirmTokenHash     String?   @unique @map("confirm_token_hash") @db.VarChar(64)
+  confirmExpiresAt     DateTime? @map("confirm_expires_at") @db.Timestamptz
+  unsubscribeTokenHash String?   @unique @map("unsubscribe_token_hash") @db.VarChar(64)
+  consentAt            DateTime? @map("consent_at") @db.Timestamptz
+  consentVersion       String?   @map("consent_version") @db.VarChar(40)
+  lastEmailAt          DateTime? @map("last_email_at") @db.Timestamptz
+  confirmedAt          DateTime? @map("confirmed_at") @db.Timestamptz
+  unsubscribedAt       DateTime? @map("unsubscribed_at") @db.Timestamptz
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt            DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@index([status, confirmedAt])
+  @@map("newsletter_subscription")
+}
+
 model Notification {
   id               String    @id @default(uuid()) @db.Uuid
   recipientUserId  String    @map("recipient_user_id") @db.Uuid
@@ -1920,6 +1973,8 @@ model NotificationPreference {
   category  String   @db.VarChar(40) // Academic, Attendance, Finance, Announcement
   inApp     Boolean  @default(true) @map("in_app")
   email     Boolean  @default(true)
+  /// Null: never chosen, so the guardian's preferred channel decides.
+  sms       Boolean?
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
@@ -1927,6 +1982,37 @@ model NotificationPreference {
 
   @@unique([userId, category])
   @@map("notification_preference")
+}
+
+/// One SMS to one number. The unique key makes a second copy of the same message impossible.
+/// Accepted: the provider took it. Delivered: the provider confirmed it. Unknown: it may have gone out, never resent.
+model SmsMessage {
+  id                String    @id @default(uuid()) @db.Uuid
+  dedupeKey         String    @unique @map("dedupe_key") @db.VarChar(200)
+  sourceEventId     String?   @map("source_event_id") @db.Uuid
+  category          String    @db.VarChar(40)
+  template          String    @db.VarChar(60)
+  recipientUserId   String?   @map("recipient_user_id") @db.Uuid
+  phone             String    @db.VarChar(20)
+  body              String    @db.Text
+  status            String    @default("Pending") @db.VarChar(20) // Pending, Sending, Accepted, Delivered, Failed, Unknown, Expired
+  attempts          Int       @default(0)
+  nextAttemptAt     DateTime  @default(now()) @map("next_attempt_at") @db.Timestamptz
+  expiresAt         DateTime  @map("expires_at") @db.Timestamptz
+  claimedAt         DateTime? @map("claimed_at") @db.Timestamptz
+  providerMessageId String?   @map("provider_message_id") @db.VarChar(120)
+  lastError         String?   @map("last_error") @db.VarChar(300)
+  acceptedAt        DateTime? @map("accepted_at") @db.Timestamptz
+  deliveredAt       DateTime? @map("delivered_at") @db.Timestamptz
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  recipient UserAccount? @relation(fields: [recipientUserId], references: [id], onDelete: SetNull)
+
+  @@index([status, nextAttemptAt])
+  @@index([createdAt(sort: Desc)])
+  @@index([recipientUserId])
+  @@map("sms_message")
 }
 
 model Conversation {
@@ -2282,15 +2368,15 @@ model HiringDecision {
 // ==============================================================================
 
 model DocumentRequest {
-  id                String    @id @default(uuid()) @db.Uuid
-  studentId         String    @map("student_id") @db.Uuid
-  requestedByUserId String    @map("requested_by_user_id") @db.Uuid
-  docType           String    @map("doc_type") @db.VarChar(60) // Transcript, EnrollmentCertificate, Recommendation
-  status            String    @default("Submitted") @db.VarChar(30) // Submitted, Processing, Issued, Rejected
-  issuedByUserId    String?   @map("issued_by_user_id") @db.Uuid
-  issuedFileId      String?   @map("issued_file_id") @db.Uuid
-  issuedAt          DateTime? @map("issued_at") @db.Timestamptz
-  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  id                  String    @id @default(uuid()) @db.Uuid
+  studentId           String    @map("student_id") @db.Uuid
+  requestedByUserId   String    @map("requested_by_user_id") @db.Uuid
+  docType             String    @map("doc_type") @db.VarChar(60) // Transcript, GraduationCertificate, EnrollmentCertificate, Recommendation
+  status              String    @default("Submitted") @db.VarChar(30) // Submitted, Processing, Verified, Issued, Rejected
+  issuedByUserId      String?   @map("issued_by_user_id") @db.Uuid
+  issuedFileId        String?   @map("issued_file_id") @db.Uuid
+  issuedAt            DateTime? @map("issued_at") @db.Timestamptz
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz
   /// Why the document is needed (optional, written by the requester).
   purpose             String?   @db.Text
   /// Registrar's note on the last decision; mandatory for a rejection.
@@ -2298,14 +2384,78 @@ model DocumentRequest {
   /// Staff user who last moved the request (Processing / Issued / Rejected).
   handledByUserId     String?   @map("handled_by_user_id") @db.Uuid
   processingStartedAt DateTime? @map("processing_started_at") @db.Timestamptz
+  /// Transcripts and graduation certificates: the Registrar's verification, before management approves.
+  verifiedByUserId    String?   @map("verified_by_user_id") @db.Uuid
+  verifiedAt          DateTime? @map("verified_at") @db.Timestamptz
+  /// Fingerprint of what the Registrar verified: approval stops when the results changed since.
+  verifiedContentHash String?   @map("verified_content_hash") @db.Char(64)
   /// When the request was issued or rejected.
   decidedAt           DateTime? @map("decided_at") @db.Timestamptz
   updatedAt           DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  officialDocument OfficialDocument?
 
   @@index([status, createdAt])
   @@index([studentId, createdAt])
   @@index([requestedByUserId, createdAt])
   @@map("document_request")
+}
+
+/// A transfer, withdrawal or graduation: verified by the Registrar, decided by the Director.
+/// Partial unique index (one open case per student) lives in migration 000057.
+model StudentStatusCase {
+  id                String    @id @default(uuid()) @db.Uuid
+  kind              String    @db.VarChar(20) // Transfer, Withdrawal, Graduation
+  status            String    @default("PendingApproval") @db.VarChar(20) // PendingApproval, Approved, Rejected, Cancelled
+  studentId         String    @map("student_id") @db.Uuid
+  enrollmentId      String?   @map("enrollment_id") @db.Uuid
+  annualDecisionId  String?   @map("annual_decision_id") @db.Uuid
+  reason            String    @db.Text
+  destinationSchool String?   @map("destination_school") @db.VarChar(200)
+  effectiveDate     DateTime  @map("effective_date") @db.Date
+  clearanceJson     Json?     @map("clearance_json")
+  previousStatus    String    @map("previous_status") @db.VarChar(30)
+  verifiedByUserId  String    @map("verified_by_user_id") @db.Uuid
+  verifiedAt        DateTime  @default(now()) @map("verified_at") @db.Timestamptz
+  decidedByUserId   String?   @map("decided_by_user_id") @db.Uuid
+  decidedAt         DateTime? @map("decided_at") @db.Timestamptz
+  decisionNote      String?   @map("decision_note") @db.Text
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  student        Student                 @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  enrollment     StudentEnrollment?      @relation(fields: [enrollmentId], references: [id], onDelete: Restrict)
+  annualDecision AnnualAcademicDecision? @relation(fields: [annualDecisionId], references: [id], onDelete: Restrict)
+
+  @@index([status, createdAt(sort: Desc)])
+  @@index([studentId, createdAt(sort: Desc)])
+  @@index([annualDecisionId])
+  @@index([enrollmentId])
+  @@map("student_status_case")
+}
+
+/// An issued transcript or graduation certificate exactly as approved. Never edited or deleted (trigger in 000057).
+model OfficialDocument {
+  id                String    @id @default(uuid()) @db.Uuid
+  documentNumber    String    @unique @map("document_number") @db.VarChar(30)
+  docType           String    @map("doc_type") @db.VarChar(40) // Transcript, GraduationCertificate
+  studentId         String    @map("student_id") @db.Uuid
+  documentRequestId String    @unique @map("document_request_id") @db.Uuid
+  verificationCode  String    @unique @map("verification_code") @db.VarChar(32)
+  contentJson       Json      @map("content_json")
+  contentHash       String    @map("content_hash") @db.Char(64)
+  status            String    @default("Valid") @db.VarChar(20) // Valid, Revoked
+  verifiedByUserId  String    @map("verified_by_user_id") @db.Uuid
+  issuedByUserId    String    @map("issued_by_user_id") @db.Uuid
+  issuedAt          DateTime  @default(now()) @map("issued_at") @db.Timestamptz
+  revokedAt         DateTime? @map("revoked_at") @db.Timestamptz
+  revokedByUserId   String?   @map("revoked_by_user_id") @db.Uuid
+  revokedReason     String?   @map("revoked_reason") @db.Text
+
+  student Student         @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  request DocumentRequest @relation(fields: [documentRequestId], references: [id], onDelete: Restrict)
+
+  @@index([studentId, issuedAt(sort: Desc)])
+  @@map("official_document")
 }
 
 model DigitalIdCard {
@@ -2547,11 +2697,27 @@ model BackupRecord {
   encryptedArchivePath String    @map("encrypted_archive_path") @db.Text
   sha256Checksum       String    @map("sha256_checksum") @db.Char(64)
   byteSize             BigInt    @map("byte_size")
-  status               String    @default("Completed") @db.VarChar(30)
+  status               String    @default("Completed") @db.VarChar(30) // Running, Completed, Failed
   restoreVerifiedAt    DateTime? @map("restore_verified_at") @db.Timestamptz // Rehearsal verification (SC-32, UC-46)
   triggeredByUserId    String?   @map("triggered_by_user_id") @db.Uuid
   createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  startedAt            DateTime? @map("started_at") @db.Timestamptz
+  completedAt          DateTime? @map("completed_at") @db.Timestamptz
+  heartbeatAt          DateTime? @map("heartbeat_at") @db.Timestamptz // Renewed while a job runs; a stale one means it was interrupted
+  failureReason        String?   @map("failure_reason") @db.Text
+  keyId                String?   @map("key_id") @db.VarChar(32) // Identifies the encryption key; never the key itself
+  formatVersion        Int?      @map("format_version")
+  tableCount           Int?      @map("table_count")
+  rowCount             BigInt?   @map("row_count")
+  integrityVerifiedAt  DateTime? @map("integrity_verified_at") @db.Timestamptz
+  checkKind            String?   @map("check_kind") @db.VarChar(20) // Integrity, Rehearsal
+  checkStatus          String?   @map("check_status") @db.VarChar(20) // Running, Passed, Failed
+  checkStartedAt       DateTime? @map("check_started_at") @db.Timestamptz
+  checkFinishedAt      DateTime? @map("check_finished_at") @db.Timestamptz
+  checkMessage         String?   @map("check_message") @db.Text
+  detailsJson          Json?     @map("details_json")
 
+  @@index([createdAt(sort: Desc)])
   @@map("backup_record")
 }
 
@@ -2645,6 +2811,27 @@ model AcademicProbationCase {
   @@map("academic_probation_case")
 }
 
+/// One academic result register per grade and academic year. Every enrollment, examination and annual decision of
+/// that grade and year belongs to it (composite foreign keys), so Semester 1, Semester 2 and annual results are
+/// parts of one register. Rows are opened by database triggers; previous-school records stay in
+/// student_academic_record and are never part of a register.
+model AcademicResultRegister {
+  id             String   @id @default(uuid()) @db.Uuid
+  academicYearId String   @map("academic_year_id") @db.Uuid
+  gradeId        String   @map("grade_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  academicYear AcademicYear             @relation(fields: [academicYearId], references: [id], onDelete: Restrict)
+  grade        Grade                    @relation(fields: [gradeId], references: [id], onDelete: Restrict)
+  enrollments  StudentEnrollment[]
+  examinations Examination[]
+  decisions    AnnualAcademicDecision[]
+
+  @@unique([academicYearId, gradeId])
+  @@index([createdAt])
+  @@map("academic_result_register")
+}
+
 /// Official annual academic decision (Mathematics >= 50%, English >= 50%, Overall >= 50%) and progression outcome
 /// for one student's academic-year enrollment. Evaluated strictly from official published semester results (and
 /// verified transfer Semester 1 history for Semester-2 admits). Never overwrites published semester snapshots.
@@ -2692,7 +2879,9 @@ model AnnualAcademicDecision {
   student               Student                   @relation(fields: [studentId], references: [id], onDelete: Restrict)
   academicYear          AcademicYear              @relation(fields: [academicYearId], references: [id], onDelete: Restrict)
   grade                 Grade                     @relation(fields: [gradeId], references: [id], onDelete: Restrict)
+  resultRegister        AcademicResultRegister    @relation(fields: [academicYearId, gradeId], references: [academicYearId, gradeId], onDelete: Restrict)
   supplementaryExams    SupplementaryExamRecord[]
+  statusCases           StudentStatusCase[]
 
   @@index([academicYearId, gradeId, status])
   @@index([studentId, academicYearId])

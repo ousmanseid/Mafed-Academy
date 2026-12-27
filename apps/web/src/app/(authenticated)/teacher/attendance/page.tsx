@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import { readable } from '@/lib/display-text';
 import Link from 'next/link';
 import {
   CheckCircle,
@@ -15,7 +16,6 @@ import {
 } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { Card } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { extractApiError } from '@/lib/api-error';
@@ -154,23 +154,20 @@ export default function PeriodAttendancePage() {
     let cancelled = false;
     (async () => {
       try {
-        const [asgFetch, expFetch] = await Promise.all([
-          cachedJsonFetch<TeachingAssignment[]>('/api/v1/teacher/attendance/assignments', {
-            ttlMs: 45_000,
-            fallbackError: 'Unable to load your teaching assignments.',
-          }),
-          cachedJsonFetch<AbsenceExplanationInboxItem[]>('/api/v1/teacher/attendance/explanations', {
-            ttlMs: 15_000,
-          }),
-        ]);
+        // The class list opens as soon as the classes are known; the explanations fill in on their own.
+        void cachedJsonFetch<AbsenceExplanationInboxItem[]>('/api/v1/teacher/attendance/explanations', { ttlMs: 15_000 }).then((res) => {
+          if (!cancelled) setExplanations(res.ok && Array.isArray(res.data) ? res.data : []);
+        });
+        const asgFetch = await cachedJsonFetch<TeachingAssignment[]>('/api/v1/teacher/attendance/assignments', {
+          ttlMs: 45_000,
+          fallbackError: 'Unable to load your teaching assignments.',
+        });
         if (!asgFetch.ok) {
           throw new Error(asgFetch.error);
         }
         const data = asgFetch.data;
-        const expData = expFetch.ok ? expFetch.data : [];
         if (cancelled) return;
         setAssignments(data);
-        setExplanations(Array.isArray(expData) ? expData : []);
         if (data.length > 0) {
           setSelectedKey((prev) =>
             prev && data.some((d) => assignmentKey(d) === prev) ? prev : assignmentKey(data[0]!),
@@ -284,11 +281,11 @@ export default function PeriodAttendancePage() {
       });
 
       if (!response.ok) {
-        throw new Error(await readApiError(response, 'Unable to commit the roll-call.'));
+        throw new Error(await readApiError(response, 'Unable to save attendance.'));
       }
       const result: SaveResult = await response.json();
       toast.success(
-        `Period ${selectedPeriod} (${selectedDate}) roll-call saved to the attendance ledger${
+        `Period ${selectedPeriod} (${selectedDate}) attendance saved${
           result.totalRecorded ? ` (${result.totalRecorded} records)` : ''
         }.`,
       );
@@ -296,7 +293,7 @@ export default function PeriodAttendancePage() {
       invalidateClientCache('/api/v1/teacher/attendance/explanations');
       setReloadTick((t) => t + 1);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Unable to commit the roll-call.');
+      toast.error(error instanceof Error ? error.message : 'Unable to save attendance.');
     } finally {
       setIsSaving(false);
     }
@@ -319,7 +316,7 @@ export default function PeriodAttendancePage() {
       if (!res.ok) {
         throw new Error(await readApiError(res, 'Unable to submit attendance correction.'));
       }
-      toast.success(`Audited correction logged for ${correctingRecord.studentName}.`);
+      toast.success(`Attendance corrected for ${correctingRecord.studentName}.`);
       setCorrectingRecord(null);
       setCorrectionReason('');
       invalidateClientCache('/api/v1/teacher/attendance/records');
@@ -348,7 +345,7 @@ export default function PeriodAttendancePage() {
       if (!res.ok) {
         throw new Error(await readApiError(res, 'Unable to review absence explanation.'));
       }
-      toast.success(`Absence explanation ${status.toLowerCase()} cleanly.`);
+      toast.success(`Absence explanation ${status.toLowerCase()}.`);
       invalidateClientCache('/api/v1/teacher/attendance/explanations');
       invalidateClientCache('/api/v1/teacher/attendance/records');
       setReloadTick((t) => t + 1);
@@ -368,15 +365,9 @@ export default function PeriodAttendancePage() {
               <ArrowLeft className="w-5 h-5" />
             </Link>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900 font-serif">
-              Period Attendance Roll-Call
+              Attendance
             </h1>
-            <Badge variant="neutral" className="bg-amber-50 text-amber-900 border-amber-200 text-xs">
-              Rule BR-010 / IC-14
-            </Badge>
           </div>
-          <p className="text-sm text-slate-500 mt-1">
-            Record session attendance across all 6 MAFED statuses, review past sessions, submit audited corrections, and review absence explanations.
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
@@ -419,9 +410,9 @@ export default function PeriodAttendancePage() {
       <div className="p-4 rounded-xl bg-amber-50/80 border border-amber-200 text-amber-900 text-xs flex items-start gap-3">
         <Shield className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
         <div>
-          <div className="font-bold text-sm text-amber-950">Immutable Attendance Ledger &amp; 6-Status Standard (BR-010 / IC-14)</div>
+          <div className="font-bold text-sm text-amber-950">Attendance records are permanent</div>
           <p className="mt-0.5 leading-relaxed text-amber-900">
-            Attendance records cannot be deleted. Corrections always preserve an append-only audit row with mandatory justification.
+            They cannot be deleted. To correct one, enter the reason; the original entry is kept.
           </p>
         </div>
       </div>
@@ -431,7 +422,7 @@ export default function PeriodAttendancePage() {
         <Card className="p-5 bg-amber-50 border-amber-200 shadow-sm">
           <form onSubmit={handleCorrectionSubmit} className="space-y-3">
             <h3 className="text-sm font-bold text-slate-900">
-              Submit Audited Correction for {correctingRecord.studentName} (Current: {correctingRecord.currentStatus})
+              Correct attendance for {correctingRecord.studentName} (Current: {readable(correctingRecord.currentStatus)})
             </h3>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <select
@@ -448,7 +439,7 @@ export default function PeriodAttendancePage() {
               <Input
                 value={correctionReason}
                 onChange={(e) => setCorrectionReason(e.target.value)}
-                placeholder="Mandatory audit reason (min 10 chars)..."
+                placeholder="Reason (at least 10 characters)"
                 className="md:col-span-2 bg-white text-xs"
                 minLength={10}
                 required
@@ -456,7 +447,7 @@ export default function PeriodAttendancePage() {
             </div>
             <div className="flex gap-2">
               <Button type="submit" disabled={submittingCorrection} className="bg-[#0C1840] text-white text-xs font-bold cursor-pointer">
-                {submittingCorrection ? 'Saving Audit Row...' : 'Save Correction'}
+                {submittingCorrection ? 'Saving...' : 'Save Correction'}
               </Button>
               <Button type="button" variant="outline" onClick={() => setCorrectingRecord(null)} className="text-xs font-bold">
                 Cancel
@@ -467,7 +458,7 @@ export default function PeriodAttendancePage() {
       )}
 
       {state === 'loading' && (
-        <Card state="loading" emptyTitle="Loading roster" emptyDescription="Reading your assignments and live section roster…" />
+        <Card state="loading" emptyTitle="Loading roster" emptyDescription="Please wait…" />
       )}
 
       {state === 'error' && !selectedAssignment && (
@@ -478,7 +469,7 @@ export default function PeriodAttendancePage() {
         <Card
           state="empty"
           emptyTitle="No assigned roster available"
-          emptyDescription="No active teaching assignment or enrolled students were found for the selected class."
+          emptyDescription="No students found for this class."
         />
       )}
 
@@ -504,8 +495,8 @@ export default function PeriodAttendancePage() {
                   <tr>
                     <th className="py-2.5 px-3">Student ID</th>
                     <th className="py-2.5 px-3">Full Name</th>
-                    <th className="py-2.5 px-3 text-center">Status (6 MAFED Codes)</th>
-                    <th className="py-2.5 px-3 text-right">Audit / Corrections</th>
+                    <th className="py-2.5 px-3 text-center">Status</th>
+                    <th className="py-2.5 px-3 text-right">Corrections</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -560,7 +551,7 @@ export default function PeriodAttendancePage() {
                               </button>
                               {existingRec.corrections[0] && (
                                 <span className="text-[10px] text-slate-500 max-w-[200px] truncate">
-                                  Last: {existingRec.corrections[0].previousStatus} → {existingRec.corrections[0].correctedStatus}
+                                  Last: {readable(existingRec.corrections[0].previousStatus)} → {readable(existingRec.corrections[0].correctedStatus)}
                                 </span>
                               )}
                             </div>
@@ -582,7 +573,7 @@ export default function PeriodAttendancePage() {
                 className="inline-flex items-center gap-2 px-4 py-2 bg-stitch-primary text-white text-xs font-semibold rounded-lg hover:bg-stitch-primary-700 shadow-sm transition-colors disabled:opacity-60 cursor-pointer"
               >
                 {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                {isSaving ? 'Committing…' : 'Save Period Attendance (BR-010)'}
+                {isSaving ? 'Committing…' : 'Save Period Attendance'}
               </button>
             </div>
           </form>
@@ -597,15 +588,12 @@ export default function PeriodAttendancePage() {
               <FileText className="w-4 h-4 text-[#0C1840]" />
               <span>Submitted Absence Explanations ({explanations.length})</span>
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Review explanations and supporting evidence submitted by students or parents for your assigned classes.
-            </p>
           </div>
         </div>
 
         {explanations.length === 0 ? (
           <p className="text-xs text-slate-500 py-4 text-center">
-            No absence explanations have been submitted for your assigned sections yet.
+            No absence explanations yet.
           </p>
         ) : (
           <div className="space-y-3">
@@ -622,7 +610,7 @@ export default function PeriodAttendancePage() {
                       {exp.sectionName} · {exp.attendanceDate} {exp.periodNo ? `Period ${exp.periodNo}` : 'Daily'}
                     </span>
                     <span className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[#0C1840] text-[10px] font-bold">
-                      {exp.status}
+                      {readable(exp.status)}
                     </span>
                   </div>
                   <p className="text-slate-700">{exp.explanationText}</p>

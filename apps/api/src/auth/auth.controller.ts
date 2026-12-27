@@ -16,6 +16,7 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypt
 import { PasswordService } from './password.service.js';
 import { SessionService, type SmisSession } from './session.service.js';
 import { MfaService } from './mfa.service.js';
+import { normalizeIp } from '../config/client-ip.js';
 import { RateLimiterService } from '../common/guards/rate-limiter.service.js';
 import { normalizePhoneOnWrite } from '../common/phone-input.js';
 import { addisTodayDateOnly, isDateOnlyRangeActive } from '../common/date-only.js';
@@ -102,7 +103,7 @@ export class AuthController {
           userId: params.userId ?? null,
           identifierHash: hashIdentifier(params.identifier),
           outcome: params.outcome,
-          ipAddress: params.ipAddress ? params.ipAddress.slice(0, 45) : null,
+          ipAddress: normalizeIp(params.ipAddress),
           userAgent: params.userAgent ?? null,
         },
       }),
@@ -1050,7 +1051,7 @@ export class AuthController {
       const loginHistoryId = randomUUID();
       const auditId = randomUUID();
       const expiresAt = new Date(loginTimestamp.getTime() + 8 * 60 * 60 * 1000);
-      const safeIp = req.ip ? req.ip.slice(0, 45) : null;
+      const safeIp = normalizeIp(req.ip);
       const ua = typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : null;
       const identifierHash = hashIdentifier(identifier);
       const afterJson = JSON.stringify({

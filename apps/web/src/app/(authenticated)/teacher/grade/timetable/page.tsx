@@ -1,7 +1,9 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarClock, Loader2, Pencil, Plus, Send, Trash2, X } from 'lucide-react';
+import { readable, sectionLabel } from '@/lib/display-text';
+import { confirmDialog } from '@/components/ui/confirm-dialog';
+import { Loader2, Pencil, Plus, Send, Trash2, X } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
@@ -264,25 +266,29 @@ export default function GradeTimetablePage() {
       void loadOverview(true);
     }, form.slotId ? 'Period updated.' : 'Period added.');
 
-  const removeSlot = (slot: Slot) =>
+  const removeSlot = async (slot: Slot) =>
     detail &&
-    window.confirm(`Remove ${slot.subjectName} on ${slot.dayName} ${slot.startTime}?`) &&
+    (await confirmDialog({ title: 'Remove this period?', message: `${slot.subjectName} on ${slot.dayName} at ${slot.startTime}.`, confirmLabel: 'Remove period', tone: 'danger' })) &&
     run(async () => {
       setDetail(await call<Detail>(`/api/v1/gradehead/timetables/${detail.timetable.id}/slots/${slot.id}`, { method: 'DELETE' }));
       void loadOverview(true);
     }, 'Period removed.');
 
-  const publish = () =>
+  const publish = async () =>
     detail &&
-    window.confirm('Publish this timetable? Students, guardians and teachers will see it immediately and the previous version is archived.') &&
+    (await confirmDialog({
+      title: 'Publish this timetable?',
+      message: 'Students, guardians and teachers will see it immediately and the previous version is archived.',
+      confirmLabel: 'Publish',
+    })) &&
     run(async () => {
       setDetail(await call<Detail>(`/api/v1/gradehead/timetables/${detail.timetable.id}/publish`, { method: 'POST', body: '{}' }));
       await loadOverview(true);
     }, 'Timetable published. Students, guardians and teachers now see this version.');
 
-  const discard = () =>
+  const discard = async () =>
     detail &&
-    window.confirm('Discard this draft? The published timetable (if any) stays as it is.') &&
+    (await confirmDialog({ title: 'Discard this draft?', message: 'The published timetable (if any) stays as it is.', confirmLabel: 'Discard draft', tone: 'danger' })) &&
     run(async () => {
       await call(`/api/v1/gradehead/timetables/${detail.timetable.id}`, { method: 'DELETE' });
       setDetail(null);
@@ -300,14 +306,7 @@ export default function GradeTimetablePage() {
   return (
     <div className="space-y-5 max-w-7xl mx-auto pb-12">
       <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
-        <div className="flex items-center gap-2 text-xs font-bold text-amber-700 uppercase tracking-wider mb-1">
-          <CalendarClock className="w-4 h-4" /> Head of Grade
-        </div>
         <h1 className="text-2xl font-extrabold text-slate-900">Grade timetable</h1>
-        <p className="text-xs text-slate-500 mt-1">
-          Build the weekly timetable of each section from the grade&apos;s curriculum and assigned teachers. Teacher, classroom and section clashes
-          are blocked, including against other grades&apos; published timetables. Publishing makes it the timetable students, guardians and teachers see.
-        </p>
       </div>
 
       <Card className="p-4 bg-white border-slate-200 grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -350,8 +349,8 @@ export default function GradeTimetablePage() {
         <Card className="p-4 bg-white border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <p className="text-xs text-slate-600">
             {published
-              ? 'To change the live timetable, open a draft. It starts as a copy of the published version; students keep seeing the published one until you publish the draft.'
-              : 'No timetable exists for this semester yet. Create a draft to start scheduling.'}
+              ? 'Open a draft to make changes. The published timetable stays live until you publish the draft.'
+              : 'No timetable for this semester yet.'}
           </p>
           <Button onClick={startDraft} disabled={busy || !yearId} className="bg-[#0B1843] text-white text-xs font-bold whitespace-nowrap">
             <Plus className="w-4 h-4 mr-1" /> {published ? 'Open a draft to edit' : 'Create draft timetable'}
@@ -368,7 +367,7 @@ export default function GradeTimetablePage() {
               </span>{' '}
               · version {detail.timetable.versionNo} ·{' '}
               <span className={`px-2 py-0.5 rounded font-bold ${detail.timetable.status === 'Draft' ? 'bg-amber-100 text-amber-900' : 'bg-emerald-100 text-emerald-800'}`}>
-                {detail.timetable.status}
+                {readable(detail.timetable.status)}
               </span>
               {detail.conflictCount > 0 && (
                 <span className="ml-2 px-2 py-0.5 rounded bg-red-100 text-red-800 font-bold">{detail.conflictCount} clash(es) with other grades</span>
@@ -394,7 +393,7 @@ export default function GradeTimetablePage() {
                 onClick={() => { setSectionId(s.id); setForm(null); }}
                 className={`px-3 py-1.5 rounded-lg text-xs font-bold border ${s.id === sectionId ? 'bg-[#0B1843] text-white border-[#0B1843]' : 'bg-white text-slate-700 border-slate-200'}`}
               >
-                Section {s.name} ({detail.slots.filter((x) => x.sectionId === s.id).length})
+                {sectionLabel(s.name)} ({detail.slots.filter((x) => x.sectionId === s.id).length})
               </button>
             ))}
             {detail.sections.length === 0 && <p className="text-xs text-slate-500">This grade has no active sections in this academic year.</p>}
@@ -465,14 +464,14 @@ export default function GradeTimetablePage() {
               {form && (
                 <div className="border border-indigo-200 bg-indigo-50/40 rounded-lg p-3 space-y-3" data-testid="slot-form">
                   <div className="flex items-center justify-between">
-                    <p className="text-xs font-bold text-slate-800">{form.slotId ? 'Edit period' : 'Add period'} · Section {section.name}</p>
+                    <p className="text-xs font-bold text-slate-800">{form.slotId ? 'Edit period' : 'Add period'} · {sectionLabel(section.name)}</p>
                     <button type="button" aria-label="Close" onClick={() => setForm(null)}>
                       <X className="w-4 h-4 text-slate-500" />
                     </button>
                   </div>
                   <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-2">
                     <label className={`${label} col-span-2`}>
-                      Subject (curriculum)
+                      Subject
                       <select
                         className={select}
                         aria-label="Subject"
@@ -490,7 +489,7 @@ export default function GradeTimetablePage() {
                       </select>
                     </label>
                     <label className={`${label} col-span-2`}>
-                      Teacher (assigned)
+                      Teacher
                       <select className={select} aria-label="Teacher" value={form.teacherEmployeeId} onChange={(e) => setForm({ ...form, teacherEmployeeId: e.target.value })}>
                         {(subject?.teachers ?? []).length === 0 && <option value="">No teacher assigned to this subject</option>}
                         {(subject?.teachers ?? []).map((t) => (
@@ -549,7 +548,7 @@ export default function GradeTimetablePage() {
               )}
 
               <div className="text-[11px] text-slate-600">
-                <p className="font-bold text-slate-800 mb-1">Curriculum coverage · Section {section.name}</p>
+                <p className="font-bold text-slate-800 mb-1">Subjects scheduled · {sectionLabel(section.name)}</p>
                 <div className="flex flex-wrap gap-1.5">
                   {section.subjects.map((s) => (
                     <span

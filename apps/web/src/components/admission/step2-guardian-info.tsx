@@ -2,11 +2,9 @@
 
 import React, { useRef, useState } from 'react';
 import {
-  Users,
   User,
   Mail,
   MapPin,
-  ShieldCheck,
   ArrowLeft,
   ArrowRight,
   FileText,
@@ -200,13 +198,9 @@ export const Step2GuardianInfo: React.FC<Step2GuardianInfoProps> = ({
                 Parent / Guardian Identification &amp; Contact
               </CardTitle>
             </div>
-            <div className="hidden sm:flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0B1843]/5 border border-[#0B1843]/15 text-[#0B1843] text-xs font-semibold">
-              <Users className="w-4 h-4 text-[#0B1843]" />
-              <span>Primary Contact</span>
-            </div>
           </div>
           <CardDescription className="text-slate-500 text-xs sm:text-sm mt-1">
-            Official communications, application notices, and payment receipts will be sent to the contact details provided here.
+            Notices and receipts are sent to these contacts.
           </CardDescription>
         </CardHeader>
 
@@ -329,7 +323,7 @@ export const Step2GuardianInfo: React.FC<Step2GuardianInfoProps> = ({
                 <p className="text-xs text-red-600 font-medium">{errors.guardianIdDocument}</p>
               ) : (
                 <p className="text-xs text-stitch-slate-muted">
-                  Kebele ID, National ID (Fayda) or passport. Stored securely and reviewed by the Registrar.
+                  Kebele ID, National ID (Fayda) or passport.
                 </p>
               )}
             </div>

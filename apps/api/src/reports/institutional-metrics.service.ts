@@ -413,7 +413,7 @@ export class InstitutionalMetricsService {
     } else {
       targetYear = await this.prisma.academicYear.findFirst({
         where: { status: 'Active' },
-        orderBy: { startDate: 'desc' },
+        orderBy: [{ isCurrent: 'desc' }, { startDate: 'desc' }],
       });
     }
 
@@ -779,7 +779,7 @@ export class InstitutionalMetricsService {
 
       const activeYear = await this.prisma.academicYear.findFirst({
         where: { status: 'Active' },
-        orderBy: { startDate: 'desc' },
+        orderBy: [{ isCurrent: 'desc' }, { startDate: 'desc' }],
       });
       const yearId = activeYear?.id;
 

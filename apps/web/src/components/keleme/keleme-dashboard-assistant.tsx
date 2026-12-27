@@ -26,7 +26,7 @@ export const KELEME_SUGGESTIONS_BY_ACTOR: Partial<Record<ActorCode, string[]>> =
   [ActorCode.ACT_06]: ['Which accepted contracts are ready for HR teacher onboarding?', 'Summarize active vacancies & pending leave requests', 'Draft a professional interview invitation email'],
   [ActorCode.ACT_07]: ['Which fee tariffs are waiting for Director approval?', 'Summarize school fee collections, outstanding arrears & pending refunds', 'What does owner policy say about new-applicant registration fees?'],
   [ActorCode.ACT_08]: ['Show my assigned classes, subjects & student counts', 'Show my published teaching timetable', 'Help me design a clear classroom lesson outline'],
-  [ActorCode.ACT_09]: ['Show my department teacher coverage & pending mark approvals', 'Which department teachers are awaiting assignment?', 'How does Department Head moderation enforce IC-05?'],
+  [ActorCode.ACT_09]: ['Show my department teacher coverage & pending mark approvals', 'Which department teachers are awaiting assignment?', 'Why can a Department Head not approve their own marks?'],
   [ActorCode.ACT_10]: ['Show my grade section capacity, coverage & pending packages', 'Which students in my grade have active probation alerts?', 'Show attendance trends across my appointed grade'],
   [ActorCode.ACT_11]: ['What is my semester rank and published results?', 'Compare my previous semester results', 'Explain JavaScript async/await with examples'],
   [ActorCode.ACT_12]: ['List my verified linked children and permissions', 'Show my child published semester results & attendance', 'What fees are outstanding for my children?'],
@@ -206,10 +206,6 @@ export function KelemeDashboardAssistant({ user, guest = false, fullPageHref, fo
           isOpen ? 'pointer-events-none opacity-0 translate-y-2' : 'opacity-100 translate-y-0',
         )}
       >
-        <div className="hidden md:flex items-center gap-2 bg-white/95 backdrop-blur-sm border border-[#D4DCF0] px-3.5 py-1.5 rounded-lg shadow-lg text-xs font-semibold text-[#0B1843] select-none pointer-events-none">
-          <span className="w-2 h-2 rounded-full bg-[#540518]" />
-          <span>Ask Keleme</span>
-        </div>
         <button
           ref={launcherRef}
           type="button"
@@ -219,10 +215,12 @@ export function KelemeDashboardAssistant({ user, guest = false, fullPageHref, fo
           aria-expanded={isOpen}
           aria-label="Open Keleme AI Assistant"
           tabIndex={isOpen ? -1 : 0}
-          className="w-14 h-14 rounded-full bg-[#0B1843] text-white hover:bg-[#540518] border-2 border-[#DFB478] shadow-2xl flex items-center justify-center transition-colors group relative cursor-pointer"
+          className="flex h-12 items-center gap-2 rounded-full border border-stitch-gold-300 bg-white pl-1.5 pr-1.5 md:pr-4 text-sm font-semibold text-stitch-primary shadow-stitch-hover transition-colors hover:border-stitch-gold hover:bg-stitch-gold-50 cursor-pointer"
         >
-          <MessageSquare className="w-6 h-6 text-[#DFB478] transition-transform duration-300 group-hover:scale-110" />
-          <span className="absolute top-0 right-0 w-3.5 h-3.5 bg-[#540518] border-2 border-[#DFB478] rounded-full" />
+          <span className="flex h-9 w-9 items-center justify-center rounded-full bg-stitch-gold-100 text-stitch-gold-700">
+            <MessageSquare className="h-[18px] w-[18px]" aria-hidden />
+          </span>
+          <span className="hidden md:inline">Ask Keleme</span>
         </button>
       </div>
 
@@ -239,14 +237,14 @@ export function KelemeDashboardAssistant({ user, guest = false, fullPageHref, fo
             isOpen ? 'opacity-100 scale-100 translate-y-0' : 'pointer-events-none opacity-0 scale-95 translate-y-3 invisible',
           )}
         >
-          <header className="flex items-center justify-between gap-3 px-4 py-3 bg-[#0B1843] text-white shrink-0">
+          <header className="flex items-center justify-between gap-3 px-4 py-3 bg-white border-b-2 border-stitch-gold-300 shrink-0">
             <div className="flex items-center gap-2.5 min-w-0">
-              <span className="w-9 h-9 rounded-full bg-[#0B1843] border-2 border-[#DFB478] flex items-center justify-center shrink-0">
-                <Sparkles className="w-4 h-4 text-[#DFB478]" />
+              <span className="w-9 h-9 rounded-full bg-stitch-gold-100 text-stitch-gold-700 flex items-center justify-center shrink-0">
+                <Sparkles className="w-4 h-4" aria-hidden />
               </span>
               <div className="min-w-0">
-                <h2 className="font-heading text-sm font-bold text-white leading-tight">Keleme AI Assistant</h2>
-                <p className="text-[11px] text-[#DFB478] truncate">{focus || 'Smart assistant'} · general &amp; school help</p>
+                <h2 className="font-heading text-sm font-bold text-stitch-primary leading-tight">Keleme AI Assistant</h2>
+                <p className="text-[11px] text-slate-600 truncate">{focus || 'School assistant'}</p>
               </div>
             </div>
             <div className="flex items-center gap-1 shrink-0">
@@ -254,7 +252,7 @@ export function KelemeDashboardAssistant({ user, guest = false, fullPageHref, fo
                 <Link
                   href={fullPageHref}
                   onClick={() => setIsOpen(false)}
-                  className="p-1.5 rounded-lg text-slate-200 hover:text-white hover:bg-white/10"
+                  className="p-1.5 rounded-lg text-slate-500 hover:text-stitch-primary hover:bg-slate-100"
                   aria-label="Open the full Keleme workspace"
                   title="Open full workspace"
                 >
@@ -267,7 +265,7 @@ export function KelemeDashboardAssistant({ user, guest = false, fullPageHref, fo
                   setIsOpen(false);
                   launcherRef.current?.focus();
                 }}
-                className="p-1.5 rounded-lg text-slate-200 hover:text-white hover:bg-white/10 cursor-pointer"
+                className="p-1.5 rounded-lg text-slate-500 hover:text-stitch-primary hover:bg-slate-100 cursor-pointer"
                 aria-label="Close Keleme"
                 title="Close (Esc)"
               >
@@ -309,7 +307,7 @@ export function KelemeDashboardAssistant({ user, guest = false, fullPageHref, fo
                 </div>
                 <p className="mt-3 text-sm font-bold text-slate-800">Hello{user.name ? `, ${user.name.split(/\s+/)[0]}` : ''}</p>
                 <p className="mt-1 text-xs text-slate-500 leading-relaxed">
-                  Ask general questions, get help with writing, math or coding, or ask about Mafed Academy and your own account.
+                  Ask about Mafed Academy, your account or anything else.
                 </p>
               </div>
             )}

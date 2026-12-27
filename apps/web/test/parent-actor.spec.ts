@@ -30,11 +30,11 @@ describe('ACT-12: Parent / Guardian Actor Specification & Data Integrity', () =>
 
     const labels = PARENT_NAV_ITEMS.map((item) => item.label);
     expect(labels).toContain('Dashboard');
-    expect(labels).toContain('My Wards & Linking');
-    expect(labels).toContain('Ward Attendance');
+    expect(labels).toContain('My Children');
+    expect(labels).toContain('Attendance');
     expect(labels).toContain('Academic Reports');
     expect(labels).toContain('Tuition & Fees');
-    expect(labels).toContain('School Circulars');
+    expect(labels).toContain('Announcements');
     expect(labels).toContain('Alerts & Messages');
     expect(labels).toContain('Requests & Inquiries');
     expect(labels).toContain('Class Timetable');

@@ -1,5 +1,6 @@
 'use client';
 
+import { readable } from '@/lib/display-text';
 import React, { useCallback, useEffect, useState } from 'react';
 import { FileText, PlusCircle, RefreshCw, Download, X } from 'lucide-react';
 import { Card } from '@/components/ui/card';
@@ -7,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { cachedJsonFetch, getCachedSnapshot, expireClientCache } from '@/lib/client-cache';
 import { toast } from '@/lib/toast';
+import { pdfUrl } from '@/components/student-records/api';
 
 /**
  * Student side of the Registrar's "Academic Requests" docket: file a transcript / enrollment certificate /
@@ -17,13 +19,18 @@ import { toast } from '@/lib/toast';
 interface MyDocumentRequest {
   id: string;
   reference: string;
+  studentId: string;
+  studentName: string;
   docType: string;
   docTypeLabel: string;
   isAcademicDocument: boolean;
   purpose: string | null;
-  status: 'Submitted' | 'Processing' | 'Issued' | 'Rejected';
+  status: 'Submitted' | 'Processing' | 'Verified' | 'Issued' | 'Rejected';
   decisionNote: string | null;
   hasIssuedFile: boolean;
+  officialDocumentId: string | null;
+  documentNumber: string | null;
+  documentStatus: 'Valid' | 'Revoked' | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -32,12 +39,14 @@ const BASE = '/api/v1/student-services/documents';
 const LIST_URL = `${BASE}?category=academic&status=All&pageSize=50`;
 const DOC_TYPES = [
   { value: 'Transcript', label: 'Official transcript' },
+  { value: 'GraduationCertificate', label: 'Graduation certificate (after graduation)' },
   { value: 'EnrollmentCertificate', label: 'Enrollment certificate' },
   { value: 'Recommendation', label: 'Recommendation letter' },
 ];
 const STATUS_STYLE: Record<string, string> = {
   Submitted: 'bg-amber-50 text-amber-800 border-amber-200',
   Processing: 'bg-blue-50 text-blue-800 border-blue-200',
+  Verified: 'bg-indigo-50 text-indigo-800 border-indigo-200',
   Issued: 'bg-emerald-50 text-emerald-800 border-emerald-200',
   Rejected: 'bg-red-50 text-red-700 border-red-200',
 };
@@ -54,7 +63,10 @@ function itemsOf(json: any): MyDocumentRequest[] {
   return Array.isArray(body?.items) ? body.items : [];
 }
 
-export function AcademicDocumentRequests() {
+/** `wards`: the students a guardian may ask for. A student asks for themself and passes nothing. */
+export function AcademicDocumentRequests({ wards }: { wards?: Array<{ studentId: string; fullName: string }> } = {}) {
+  const [chosenWard, setChosenWard] = useState('');
+  const studentId = wards ? chosenWard || wards[0]?.studentId : undefined;
   const [items, setItems] = useState<MyDocumentRequest[]>(() => itemsOf(getCachedSnapshot<any>(LIST_URL)));
   const [loading, setLoading] = useState(() => !getCachedSnapshot<any>(LIST_URL));
   const [formOpen, setFormOpen] = useState(false);
@@ -80,7 +92,7 @@ export function AcademicDocumentRequests() {
   // Status changes by the Registrar arrive as a 'students' event for this student (and as a notification).
   useRealtimeSync(['students'], () => void load(true));
 
-  const openTypes = new Set(items.filter((r) => r.status === 'Submitted' || r.status === 'Processing').map((r) => r.docType));
+  const openTypes = new Set(items.filter((r) => ['Submitted', 'Processing', 'Verified'].includes(r.status) && (!studentId || r.studentId === studentId)).map((r) => r.docType));
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -92,7 +104,7 @@ export function AcademicDocumentRequests() {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ docType, purpose: purpose.trim() || undefined }),
+        body: JSON.stringify({ studentId, docType, purpose: purpose.trim() || undefined }),
       });
       const json = await res.json().catch(() => null);
       if (!res.ok) {
@@ -125,7 +137,6 @@ export function AcademicDocumentRequests() {
           <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
             <FileText className="w-4 h-4 text-stitch-gold-700" /> Academic document requests
           </h3>
-          <p className="text-[11px] text-slate-500">Transcripts, enrollment certificates and recommendation letters from the Registrar.</p>
         </div>
         <div className="flex gap-2">
           <Button variant="outline" size="sm" className="text-xs" onClick={() => void load(true)} disabled={loading}>
@@ -140,6 +151,15 @@ export function AcademicDocumentRequests() {
 
       {formOpen && (
         <form onSubmit={submit} className="space-y-2 rounded-lg border border-slate-200 bg-slate-50/50 p-3">
+          {wards && (
+            <label className="block text-[11px] font-semibold text-slate-700">
+              Child
+              <select value={studentId ?? ''} onChange={(e) => setChosenWard(e.target.value)} className="mt-1 w-full text-xs border border-slate-200 rounded-md px-2 py-2 bg-white">
+                {wards.length === 0 && <option value="">No linked child</option>}
+                {wards.map((w) => <option key={w.studentId} value={w.studentId}>{w.fullName}</option>)}
+              </select>
+            </label>
+          )}
           <label className="block text-[11px] font-semibold text-slate-700">
             Document
             <select
@@ -166,7 +186,7 @@ export function AcademicDocumentRequests() {
             />
           </label>
           {formError && <div className="text-[11px] text-red-700">{formError}</div>}
-          <Button type="submit" size="sm" className="text-xs" disabled={submitting || openTypes.has(docType)}>
+          <Button type="submit" size="sm" className="text-xs" disabled={submitting || openTypes.has(docType) || (wards !== undefined && !studentId)}>
             {submitting ? 'Submitting…' : 'Submit request'}
           </Button>
         </form>
@@ -184,6 +204,9 @@ export function AcademicDocumentRequests() {
                 <div className="font-semibold text-slate-900">
                   {r.docTypeLabel} <span className="font-mono text-[10px] text-slate-500">{r.reference}</span>
                 </div>
+                {wards && <div className="text-slate-600">{r.studentName}</div>}
+                {r.status === 'Verified' && <div className="text-slate-600">Verified by the Registrar, waiting for the Director.</div>}
+                {r.documentNumber && <div className="text-slate-600">Document number {r.documentNumber}{r.documentStatus === 'Revoked' ? ' (revoked)' : ''}</div>}
                 {r.purpose && <div className="text-slate-600">Purpose: {r.purpose}</div>}
                 {r.decisionNote && (
                   <div className={r.status === 'Rejected' ? 'text-red-700' : 'text-slate-600'}>
@@ -196,12 +219,15 @@ export function AcademicDocumentRequests() {
                 </div>
               </div>
               <div className="flex items-center gap-2 shrink-0">
+                {r.officialDocumentId && r.documentStatus === 'Valid' && (
+                  <a href={pdfUrl(r.officialDocumentId, true)} className="inline-flex items-center gap-1 text-xs font-semibold text-[#0B1843] underline"><Download className="w-3.5 h-3.5" /> Download PDF</a>
+                )}
                 {r.status === 'Issued' && r.hasIssuedFile && (
                   <Button variant="outline" size="sm" className="text-xs" onClick={() => void openFile(r.id)}>
                     <Download className="w-3.5 h-3.5 mr-1" /> Download
                   </Button>
                 )}
-                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${STATUS_STYLE[r.status] ?? ''}`}>{r.status}</span>
+                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${STATUS_STYLE[r.status] ?? ''}`}>{readable(r.status)}</span>
               </div>
             </li>
           ))}

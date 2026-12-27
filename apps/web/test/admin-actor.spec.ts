@@ -32,16 +32,16 @@ describe('ACT-02: System & Operational Administrator Specification', () => {
 
     const labels = ADMIN_NAV_ITEMS.map((item) => item.label);
     expect(labels).toContain('Dashboard');
-    expect(labels).toContain('Academic Master Data');
-    expect(labels).toContain('Academic Calendar & Terms');
-    expect(labels).toContain('Master Timetable Matrix');
-    expect(labels).toContain('Campus Facilities & Labs');
-    expect(labels).toContain('Section Capacity & Rosters');
-    expect(labels).toContain('Announcements & Notices');
-    expect(labels).toContain('Asset & Equipment Issuance');
-    expect(labels).toContain('User Accounts & Access');
-    expect(labels).toContain('Audit Trail & Forensic Logs');
-    expect(labels).toContain('Lockouts & Session Controls');
+    expect(labels).toContain('Grades, Subjects and Years');
+    expect(labels).toContain('Academic Calendar');
+    expect(labels).toContain('Timetables');
+    expect(labels).toContain('Rooms and Facilities');
+    expect(labels).toContain('Sections');
+    expect(labels).toContain('Announcements');
+    expect(labels).toContain('Equipment');
+    expect(labels).toContain('User Accounts');
+    expect(labels).toContain('Activity History');
+    expect(labels).toContain('Sign-ins and Locked Accounts');
     expect(labels.some((l) => /keleme/i.test(l))).toBe(false);
     expect(KELEME_NAV_BY_ACTOR[ActorCode.ACT_02]?.href).toBe('/admin/keleme');
     expect(labels.some((l) => /profile/i.test(l))).toBe(false);

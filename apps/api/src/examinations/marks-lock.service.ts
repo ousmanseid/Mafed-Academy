@@ -1,4 +1,5 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
+import { deferredWrite } from '../database/deferred-write.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { OutboxService } from '../events/outbox.service.js';
@@ -143,7 +144,13 @@ export class MarksLockService {
       // Mark prior current publications in scope as superseded (PR-05):
       // when publishing grade-wide (sectionId null), supersede any prior section-specific OR grade-wide publications for this exam+grade;
       // when publishing a single section, supersede prior publications matching that section OR any whole-grade snapshot if re-issuing.
-      await tx.resultPublication.updateMany({
+      const raw = typeof tx.$executeRaw === 'function';
+      if (raw) {
+        await deferredWrite(tx, Prisma.sql`
+          UPDATE result_publication SET is_current = false
+          WHERE examination_id = ${dto.examinationId}::uuid AND grade_id = ${dto.gradeId}::uuid AND is_current
+            ${dto.sectionId ? Prisma.sql`AND section_id = ${dto.sectionId}::uuid` : Prisma.empty}`);
+      } else await tx.resultPublication.updateMany({
         where: {
           examinationId: dto.examinationId,
           gradeId: dto.gradeId,
@@ -190,7 +197,17 @@ export class MarksLockService {
       }
 
       if (rowsToCreate.length > 0) {
-        if (typeof (tx.publishedResult as any).createMany === 'function') {
+        if (raw) {
+          await deferredWrite(tx, Prisma.sql`
+            INSERT INTO published_result (id, result_publication_id, student_enrollment_id, subject_id, final_score, component_snapshot_json)
+            SELECT gen_random_uuid(), ${publication.id}::uuid, u.enrollment_id::uuid, u.subject_id::uuid, u.score::numeric(6,2), u.snapshot::jsonb
+            FROM UNNEST(
+              ${rowsToCreate.map((r) => r.studentEnrollmentId)}::text[],
+              ${rowsToCreate.map((r) => r.subjectId)}::text[],
+              ${rowsToCreate.map((r) => r.finalScore.toString())}::text[],
+              ${rowsToCreate.map((r) => JSON.stringify(r.componentSnapshotJson ?? null))}::text[]
+            ) AS u(enrollment_id, subject_id, score, snapshot)`);
+        } else if (typeof (tx.publishedResult as any).createMany === 'function') {
           await (tx.publishedResult as any).createMany({ data: rowsToCreate });
         } else {
           await Promise.all(rowsToCreate.map((data) => tx.publishedResult.create({ data })));
@@ -199,7 +216,9 @@ export class MarksLockService {
 
       const submissionIds = submissions.map((s) => s.id);
       if (submissionIds.length > 0) {
-        if (typeof (tx.markSubmission as any).updateMany === 'function') {
+        if (raw) {
+          await deferredWrite(tx, Prisma.sql`UPDATE mark_submission SET status = 'Published' WHERE id = ANY(${submissionIds}::uuid[])`);
+        } else if (typeof (tx.markSubmission as any).updateMany === 'function') {
           await (tx.markSubmission as any).updateMany({
             where: { id: { in: submissionIds } },
             data: { status: 'Published' },
@@ -228,6 +247,7 @@ export class MarksLockService {
             examinationId: dto.examinationId,
             gradeId: dto.gradeId,
             sectionId: dto.sectionId || null,
+            examinationName: exam.name,
             versionNo: nextVersionNo,
             publishedResultCount: publishedResults.length,
             publishedByUserId: publisherUserId,
@@ -268,8 +288,13 @@ export class MarksLockService {
     // Best effort (the notifier logs its own failures): publication does not wait for the notices.
     void this.notifier?.notifyPublished(result.enrollmentIds, exam.name);
     void this.notifier?.notifyTeachersPublished(result.submissionIds, exam.name);
-    await this.progression
+    // The results are published at this point. The pass/fail decisions follow by themselves, and open pages refresh
+    // once more when they are ready.
+    void this.progression
       ?.evaluateAcademicYearGrade(exam.academicYearId, dto.gradeId, publisherUserId)
+      .then(() => {
+        for (const scope of ['results', 'academics', 'registrar', 'students', 'parents'] as const) bumpSyncEpoch(scope);
+      })
       .catch((err: any) => {
         this.logger.warn(`Post-publication annual decision evaluation skipped: ${err?.message || err}`);
       });
@@ -373,48 +398,22 @@ export class MarksLockService {
    * and what each reviewer decided before publishing (final approval) or returning.
    */
   async listPublicationPackages(filter: { academicYearId?: string; examinationId?: string } = {}) {
-    const yearRow = await this.prisma.academicYear.findFirst({
-      where: filter.academicYearId ? { id: filter.academicYearId } : { status: 'Active' },
+    const yearRead = this.prisma.academicYear.findFirst({
+      where: filter.academicYearId ? { id: filter.academicYearId } : {},
+      orderBy: [{ isCurrent: 'desc' }, { startDate: 'desc' }],
       select: { id: true, name: true, code: true },
     });
+    // The year asked for, or the one shown last time, is read while the year is looked up. If the current year has
+    // changed since, that read is thrown away and the right year is read.
+    const guess = filter.academicYearId ?? this.lastYearId;
+    const early = guess ? this.readPackageRows(guess, filter.examinationId) : null;
+    early?.catch(() => undefined);
+    const yearRow = await yearRead;
     const year = filter.academicYearId ?? yearRow?.id;
     if (!year) return { academicYearId: null, examinations: [] };
-
-
-    const ofExams = { academicYearId: year, ...(filter.examinationId ? { id: filter.examinationId } : {}) };
-    const [exams, terms, grades, sections, subjects, submissions, publications] = await Promise.all([
-      this.prisma.examination.findMany({
-        where: ofExams,
-        orderBy: [{ examWindowStart: 'asc' }, { name: 'asc' }],
-        select: { id: true, name: true, status: true, gradeId: true, termId: true },
-      }),
-      this.prisma.term.findMany({ where: { academicYearId: year }, select: { id: true, name: true, sequenceNo: true } }),
-      this.prisma.grade.findMany({ select: { id: true, name: true } }),
-      this.prisma.section.findMany({ where: { academicYearId: year }, select: { id: true, name: true, gradeId: true } }),
-      this.prisma.subject.findMany({ select: { id: true, name: true, code: true } }),
-      this.prisma.markSubmission.findMany({
-        where: { examination: ofExams },
-        orderBy: { createdAt: 'desc' },
-        select: {
-          id: true,
-          examinationId: true,
-          sectionId: true,
-          subjectId: true,
-          status: true,
-          submittedAt: true,
-          submittedByUserId: true,
-          _count: { select: { markSubmissionLines: true } },
-          markApprovals: {
-            orderBy: { createdAt: 'asc' },
-            select: { approvalStage: true, decision: true, comments: true, createdAt: true },
-          },
-        },
-      }),
-      this.prisma.resultPublication.findMany({
-        where: { examination: ofExams, isCurrent: true },
-        select: { examinationId: true, sectionId: true, versionNo: true, publishedAt: true },
-      }),
-    ]);
+    if (!filter.academicYearId) this.lastYearId = year;
+    const { exams, terms, grades, sections, subjects, submissions, approvals, publications, allRegRows, lateJoiners, prevRecords, submitters } =
+      await (early && guess === year ? early : this.readPackageRows(year, filter.examinationId));
     if (exams.length === 0) return { academicYearId: year, examinations: [] };
     const termById = new Map(terms.map((t) => [t.id, t]));
     const gradeName = new Map(grades.map((g) => [g.id, g.name]));
@@ -424,54 +423,9 @@ export class MarksLockService {
       const key = `${sub.examinationId}:${sub.sectionId}:${sub.subjectId}`;
       if (!latest.has(key)) latest.set(key, sub);
     }
-    const submitterIds = [...new Set([...latest.values()].map((s) => s.submittedByUserId))];
 
-
-    // Batch course registrations and filter out Semester-2 transfers + Previous-School satisfied Semester 1 slots.
-    const examGradeIds = [...new Set(exams.map((e) => e.gradeId))];
-    const [submitters, allRegRows, prevRecords] = await Promise.all([
-      submitterIds.length
-        ? this.prisma.userAccount.findMany({
-          where: { id: { in: submitterIds } },
-          select: { id: true, person: { select: { firstName: true, lastName: true } } },
-        })
-        : Promise.resolve([]),
-      examGradeIds.length
-        ? this.prisma.studentCourseRegistration.findMany({
-          where: {
-            academicYearId: year,
-            gradeId: { in: examGradeIds },
-            status: 'Registered',
-            enrollment: { status: { in: ['Active', 'Repeating'] } },
-          },
-          select: {
-            gradeId: true,
-            sectionId: true,
-            subjectId: true,
-            semester: true,
-            studentEnrollmentId: true,
-            studentId: true,
-            enrollment: { select: { admissionSemester: true } },
-          },
-          take: 20000,
-        })
-        : Promise.resolve([]),
-
-      typeof (this.prisma as any).studentAcademicRecord?.findMany === 'function'
-        ? this.prisma.studentAcademicRecord.findMany({
-          where: {
-            sourceType: { in: PREVIOUS_SOURCES },
-            semester: { in: ['Semester 1', 'Semester 2'] },
-            student: { enrollments: { some: { academicYearId: year, gradeId: { in: examGradeIds }, status: { in: ['Active', 'Repeating'] } } } },
-          },
-          select: { studentId: true, academicYearId: true, academicYear: true, gradeId: true, grade: true, semester: true, subjectsJson: true },
-          take: 5000,
-        })
-        : Promise.resolve([]),
-    ]);
-    const submitterName = new Map(
-      submitters.map((u) => [u.id, `${u.person?.firstName ?? ''} ${u.person?.lastName ?? ''}`.trim()]),
-    );
+    const joinedLate = new Set(lateJoiners.map((e) => e.id));
+    const submitterName = new Map(submitters.map((u) => [u.id, u.name.trim()]));
     const yearKeys = new Set([yearRow?.name, yearRow?.code].filter(Boolean).map((y) => canonicalYearLabel(y!)));
     const prevCovered = new Set<string>();
     for (const rec of prevRecords) {
@@ -494,7 +448,7 @@ export class MarksLockService {
         if (r.gradeId !== exam.gradeId) continue;
         if (semester && r.semester !== semester) continue;
         if (!r.sectionId) continue;
-        if (r.semester === 'Semester 1' && Number(r.enrollment?.admissionSemester ?? 0) >= 2) continue;
+        if (r.semester === 'Semester 1' && joinedLate.has(r.studentEnrollmentId)) continue;
         const subName = (subjectById.get(r.subjectId)?.name ?? '').trim().toLowerCase();
         if (
           prevCovered.has(`${r.studentId}|${r.gradeId}|${r.semester}|${r.subjectId}`) ||
@@ -528,7 +482,7 @@ export class MarksLockService {
               submittedAt: sub?.submittedAt ?? null,
               teacherName: sub ? submitterName.get(sub.submittedByUserId) || null : null,
               studentLines: sub?._count.markSubmissionLines ?? 0,
-              approvals: sub?.markApprovals ?? [],
+              approvals: sub ? approvals.filter((a) => a.markSubmissionId === sub.id).map(({ markSubmissionId: _sheet, ...a }) => a) : [],
             };
           });
           const publication = publications.find((p) => p.examinationId === exam.id && p.sectionId === sec.id)
@@ -557,6 +511,77 @@ export class MarksLockService {
       });
     }
     return { academicYearId: year, examinations };
+  }
+
+  /** The default year of the last read, so the next one does not wait for the lookup. */
+  private lastYearId: string | null = null;
+
+  private async readPackageRows(year: string, examinationId?: string) {
+    const ofExams = { academicYearId: year, ...(examinationId ? { id: examinationId } : {}) };
+    const enrolled = { status: { in: ['Active', 'Repeating', 'Completed'] } }; // a finished year keeps its students and results
+    // Everything the year decides is read side by side; nested relations would be fetched one after the other.
+    const [exams, terms, grades, sections, subjects, submissions, approvals, publications, allRegRows, lateJoiners, prevRecords, submitters] = await Promise.all([
+      this.prisma.examination.findMany({
+        where: ofExams,
+        orderBy: [{ examWindowStart: 'asc' }, { name: 'asc' }],
+        select: { id: true, name: true, status: true, gradeId: true, termId: true },
+      }),
+      this.prisma.term.findMany({ where: { academicYearId: year }, select: { id: true, name: true, sequenceNo: true } }),
+      this.prisma.grade.findMany({ select: { id: true, name: true } }),
+      this.prisma.section.findMany({ where: { academicYearId: year }, select: { id: true, name: true, gradeId: true } }),
+      this.prisma.subject.findMany({ select: { id: true, name: true, code: true } }),
+      this.prisma.markSubmission.findMany({
+        where: { examination: ofExams },
+        orderBy: { createdAt: 'desc' },
+        select: {
+          id: true,
+          examinationId: true,
+          sectionId: true,
+          subjectId: true,
+          status: true,
+          submittedAt: true,
+          submittedByUserId: true,
+          _count: { select: { markSubmissionLines: true } },
+        },
+      }),
+      this.prisma.markApproval.findMany({
+        where: { markSubmission: { examination: ofExams } },
+        orderBy: { createdAt: 'asc' },
+        select: { markSubmissionId: true, approvalStage: true, decision: true, comments: true, createdAt: true },
+      }),
+      this.prisma.resultPublication.findMany({
+        where: { examination: ofExams, isCurrent: true },
+        select: { examinationId: true, sectionId: true, versionNo: true, publishedAt: true },
+      }),
+      this.prisma.studentCourseRegistration.findMany({
+        where: { academicYearId: year, status: 'Registered', enrollment: enrolled },
+        select: { gradeId: true, sectionId: true, subjectId: true, semester: true, studentEnrollmentId: true, studentId: true },
+        take: 20000,
+      }),
+      // Students who joined in the second semester have no first-semester marks here.
+      this.prisma.studentEnrollment.findMany({
+        where: { academicYearId: year, admissionSemester: { gte: 2 } },
+        select: { id: true },
+        take: 20000,
+      }),
+      this.prisma.studentAcademicRecord.findMany({
+        where: {
+          sourceType: { in: PREVIOUS_SOURCES },
+          semester: { in: ['Semester 1', 'Semester 2'] },
+          student: { enrollments: { some: { academicYearId: year, ...enrolled } } },
+        },
+        select: { studentId: true, academicYearId: true, academicYear: true, gradeId: true, grade: true, semester: true, subjectsJson: true },
+        take: 5000,
+      }),
+      this.prisma.$queryRaw<Array<{ id: string; name: string }>>`
+        SELECT DISTINCT ua.id::text AS id, CONCAT_WS(' ', p.first_name, p.last_name) AS name
+        FROM mark_submission ms
+        JOIN examination e ON e.id = ms.examination_id
+        JOIN user_account ua ON ua.id = ms.submitted_by_user_id
+        JOIN person p ON p.id = ua.person_id
+        WHERE e.academic_year_id = ${year}::uuid`,
+    ]);
+    return { exams, terms, grades, sections, subjects, submissions, approvals, publications, allRegRows, lateJoiners, prevRecords, submitters };
   }
 
   /** Student-level lines of one package, for the Registrar's verification before final approval. */

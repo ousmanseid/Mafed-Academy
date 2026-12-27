@@ -1,22 +1,19 @@
 'use client';
 
 import React, { useState } from 'react';
+import { readable, sectionLabel } from '@/lib/display-text';
 import {
-  UserCheck,
   CheckCircle,
-  XCircle,
   Clock,
-  AlertTriangle,
   UploadCloud,
   FileText,
   AlertCircle,
   Calendar,
   Lock,
 } from 'lucide-react';
+import { FilterBar, optionsFrom, useFilters } from '@/components/ui/filter-bar';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
-import { ActorCode } from '@mafed/shared';
 import { useParentStore } from '@/lib/use-parent-store';
 
 export default function ParentAttendancePage() {
@@ -24,11 +21,12 @@ export default function ParentAttendancePage() {
     activeWard,
     activeAttendance,
     isAcademicAccessAllowed,
+    isLoading,
     submitAbsenceExplanation,
     createParentRequest,
   } = useParentStore();
 
-  const [selectedStatusFilter, setSelectedStatusFilter] = useState<string>('ALL');
+  const filters = useFilters({ status: '', subject: '', from: '', to: '' });
 
   // Submit explanation modal state
   const [explanationModalOpen, setExplanationModalOpen] = useState(false);
@@ -44,10 +42,16 @@ export default function ParentAttendancePage() {
   const [discrepancyNotes, setDiscrepancyNotes] = useState('');
   const [ticketSuccess, setTicketSuccess] = useState<string | null>(null);
 
-  const filteredAttendance =
-    selectedStatusFilter === 'ALL'
-      ? activeAttendance
-      : activeAttendance.filter((a) => a.status === selectedStatusFilter);
+  const { status, subject, from, to } = filters.applied;
+  const filteredAttendance = activeAttendance.filter((a) => {
+    const day = a.attendanceDate.slice(0, 10);
+    return (
+      (!status || a.status === status) &&
+      (!subject || a.subjectName === subject) &&
+      (!from || day >= from) &&
+      (!to || day <= to)
+    );
+  });
 
   const handleExplanationSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -96,16 +100,23 @@ export default function ParentAttendancePage() {
     }
   };
 
+  if (!isAcademicAccessAllowed && isLoading) {
+    return (
+      <p role="status" className="p-8 text-center text-xs text-slate-500">
+        Loading…
+      </p>
+    );
+  }
   if (!isAcademicAccessAllowed) {
     return (
       <div className="space-y-6 max-w-7xl mx-auto pb-12">
         <Card className="p-8 bg-amber-50/60 border-2 border-dashed border-amber-300 rounded-2xl text-center space-y-3">
           <Lock className="w-10 h-10 text-amber-700 mx-auto" />
           <h2 className="text-lg font-bold text-slate-900 font-heading">
-            Attendance Records Restricted (IC-04)
+            Attendance locked
           </h2>
           <p className="text-xs text-amber-800 max-w-lg mx-auto">
-            You do not have verified academic access for <strong>{activeWard.fullName}</strong>. Please ensure the guardianship link has been certified by the Registrar Office.
+            Visible after the Registrar verifies your link to <strong>{activeWard.fullName}</strong>.
           </p>
         </Card>
       </div>
@@ -117,15 +128,11 @@ export default function ParentAttendancePage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-stitch-border shadow-xs">
         <div>
-          <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
-            <UserCheck className="w-4 h-4 text-stitch-gold" />
-            <span>Ward Attendance &amp; Medical Leave Oversight · FR-011, UC-22</span>
-          </div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Attendance Log for {activeWard.fullName}
+            Attendance · {activeWard.fullName}
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            {activeWard.grade} · {activeWard.section} · {activeWard.stream} · Student ID: {activeWard.studentCode}
+            {activeWard.grade} · {sectionLabel(activeWard.section)} · {readable(activeWard.stream)} · Student ID: {activeWard.studentCode}
           </p>
         </div>
 
@@ -149,10 +156,6 @@ export default function ParentAttendancePage() {
         </div>
       </div>
 
-      <PrivilegeBanner
-        actorCode={ActorCode.ACT_12}
-        customNotice="Parent Attendance Portal: Parents are legally permitted to view daily presence and submit absence justifications. Official status corrections are reviewed and approved by the Discipline & Attendance Office."
-      />
 
       {/* 4 KPI Metric Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
@@ -163,7 +166,7 @@ export default function ParentAttendancePage() {
           <span className="text-2xl font-extrabold text-slate-900 font-heading mt-1 block">
             {activeWard.attendancePct.toFixed(1)}%
           </span>
-          <span className="text-[10px] font-bold text-emerald-600">MoE Exam Eligible (&ge;85%)</span>
+          <span className="text-[10px] font-bold text-emerald-600">Exams need 85% or more</span>
         </Card>
 
         <Card className="p-4 bg-white border-stitch-border">
@@ -183,7 +186,6 @@ export default function ParentAttendancePage() {
           <span className="text-2xl font-extrabold text-blue-600 font-heading mt-1 block">
             {activeWard.excusedSessions}
           </span>
-          <span className="text-[10px] text-slate-500">Medical Certificate Verified</span>
         </Card>
 
         <Card className="p-4 bg-white border-stitch-border">
@@ -193,7 +195,6 @@ export default function ParentAttendancePage() {
           <span className="text-2xl font-extrabold text-slate-800 font-heading mt-1 block">
             {activeWard.unexcusedSessions}
           </span>
-          <span className="text-[10px] text-slate-500">Zero Flagged Infractions</span>
         </Card>
       </div>
 
@@ -202,25 +203,22 @@ export default function ParentAttendancePage() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
           <div className="flex items-center gap-2">
             <Calendar className="w-4 h-4 text-stitch-gold-700" />
-            <h3 className="text-sm font-bold text-slate-900">Recorded Session Log</h3>
+            <h3 className="text-sm font-bold text-slate-900">Sessions</h3>
           </div>
 
-          <div className="flex items-center gap-1.5 overflow-x-auto text-xs">
-            {['ALL', 'Present', 'AbsentExcused', 'Late'].map((st) => (
-              <button
-                key={st}
-                onClick={() => setSelectedStatusFilter(st)}
-                className={`px-3 py-1.5 rounded-lg font-bold transition-colors ${
-                  selectedStatusFilter === st
-                    ? 'bg-stitch-primary text-white shadow-2xs'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                }`}
-              >
-                {st === 'ALL' ? 'All Sessions' : st}
-              </button>
-            ))}
-          </div>
         </div>
+
+        <FilterBar
+          className="mt-4"
+          filters={filters}
+          resultCount={filteredAttendance.length}
+          fields={[
+            { id: 'status', type: 'select', label: 'Status', allLabel: 'All statuses', options: optionsFrom(activeAttendance, (a) => a.status, readable) },
+            { id: 'subject', type: 'select', label: 'Course', allLabel: 'All courses', options: optionsFrom(activeAttendance, (a) => a.subjectName) },
+            { id: 'from', type: 'date', label: 'From' },
+            { id: 'to', type: 'date', label: 'To' },
+          ]}
+        />
 
         <div className="mt-4 overflow-x-auto">
           <table className="w-full text-left text-xs">
@@ -231,7 +229,7 @@ export default function ParentAttendancePage() {
                 <th className="py-2.5 px-3">Course</th>
                 <th className="py-2.5 px-3">Instructor</th>
                 <th className="py-2.5 px-3">Status</th>
-                <th className="py-2.5 px-3">Parent Note / Explanation</th>
+                <th className="py-2.5 px-3">Note</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -276,7 +274,7 @@ export default function ParentAttendancePage() {
                       {rec.status === 'Present' && <CheckCircle className="w-3 h-3" />}
                       {rec.status === 'AbsentExcused' && <CheckCircle className="w-3 h-3" />}
                       {rec.status === 'Late' && <Clock className="w-3 h-3" />}
-                      {rec.status}
+                      {readable(rec.status)}
                     </span>
                   </td>
                   <td className="py-3 px-3 text-slate-600">
@@ -324,9 +322,9 @@ export default function ParentAttendancePage() {
             {explanationSuccess ? (
               <div className="py-6 text-center space-y-2">
                 <CheckCircle className="w-12 h-12 text-emerald-600 mx-auto" />
-                <h4 className="text-sm font-bold text-slate-900">Parent Explanation Logged!</h4>
+                <h4 className="text-sm font-bold text-slate-900">Explanation sent</h4>
                 <p className="text-xs text-slate-500">
-                  The medical note has been logged and queued for Registrar &amp; Faculty attendance review.
+                  The school will review it.
                 </p>
               </div>
             ) : (
@@ -351,7 +349,7 @@ export default function ParentAttendancePage() {
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                    Detailed Reason &amp; Explanation
+                    Reason
                   </label>
                   <textarea
                     rows={3}
@@ -422,9 +420,9 @@ export default function ParentAttendancePage() {
             {ticketSuccess ? (
               <div className="py-6 text-center space-y-2">
                 <CheckCircle className="w-12 h-12 text-emerald-600 mx-auto" />
-                <h4 className="text-sm font-bold text-slate-900">Discrepancy Logged!</h4>
+                <h4 className="text-sm font-bold text-slate-900">Report sent</h4>
                 <p className="text-xs text-slate-500">
-                  Ticket <strong className="font-mono text-slate-800">{ticketSuccess}</strong> routed to the Discipline &amp; Attendance Office.
+                  Ticket <strong className="font-mono text-slate-800">{ticketSuccess}</strong> sent to the attendance office.
                 </p>
               </div>
             ) : (

@@ -1,21 +1,16 @@
 'use client';
 
+import { sectionLabel } from '@/lib/display-text';
 import React, { useState } from 'react';
 import {
-  Award,
-  CheckCircle,
   Printer,
-  ShieldCheck,
   HelpCircle,
   Lock,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
-import { ActorCode } from '@mafed/shared';
 import { useParentStore } from '@/lib/use-parent-store';
 import { StudentAcademicRecordsPanel } from '@/components/academics/academic-record-views';
-import { PreliminaryResultsPanel } from '@/components/academics/preliminary-results-panel';
 
 export default function ParentResultsPage() {
   const {
@@ -36,11 +31,11 @@ export default function ParentResultsPage() {
         <Card className="p-8 bg-amber-50/60 border-2 border-dashed border-amber-300 rounded-2xl text-center space-y-3">
           <Lock className="w-10 h-10 text-amber-700 mx-auto" />
           <h2 className="text-lg font-bold text-slate-900 font-heading">
-            Academic Performance Records Restricted (IC-04)
+            Results locked
           </h2>
           <p className="text-xs text-amber-800 max-w-lg mx-auto">
-            Under MAFED institutional data access policy IC-04, published numerical report cards are protected until guardianship documents for{' '}
-            <strong>{activeWard.fullName || 'this student'}</strong> are verified by the Registrar Office.
+            Visible after the Registrar verifies your link to{' '}
+            <strong>{activeWard.fullName || 'this student'}</strong>.
           </p>
         </Card>
       </div>
@@ -74,15 +69,11 @@ export default function ParentResultsPage() {
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-stitch-border shadow-xs">
         <div>
-          <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
-            <Award className="w-4 h-4 text-stitch-gold" />
-            <span>Certified Numerical Academic Transcripts</span>
-          </div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Numerical Results for {activeWard.fullName}
+            Results · {activeWard.fullName}
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            {activeWard.grade} · {activeWard.section} · Permanent ID: <span className="font-mono font-bold text-[#0B1843]">{activeWard.studentCode}</span>
+            {activeWard.grade} · {sectionLabel(activeWard.section)} · Student ID: <span className="font-mono font-bold text-[#0B1843]">{activeWard.studentCode}</span>
           </p>
         </div>
 
@@ -96,17 +87,6 @@ export default function ParentResultsPage() {
         </div>
       </div>
 
-      <PrivilegeBanner
-        actorCode={ActorCode.ACT_12}
-        customNotice="MAFED Numerical Grading Standard: Guardian Portal displays Test, Assignment and Final Examination (out of 60) marks, course totals, the semester average and one overall semester rank within the grade (no letter grades or course ranks)."
-      />
-
-      {activeWard.studentId && (
-        <Card className="p-6 bg-white border-stitch-border space-y-3">
-          <h2 className="text-sm font-bold text-slate-900">Preliminary marks (not yet official)</h2>
-          <PreliminaryResultsPanel key={`prelim-${activeWard.studentId}`} studentId={activeWard.studentId} canComplain={false} />
-        </Card>
-      )}
 
       <Card className="p-6 bg-white border-stitch-border">
         {activeWard.studentId ? (
@@ -132,7 +112,7 @@ export default function ParentResultsPage() {
                   required
                   value={inquiryNotes}
                   onChange={(e) => setInquiryNotes(e.target.value)}
-                  placeholder="Enter your marks inquiry for the Registrar & Subject Department..."
+                  placeholder="Your question about these marks..."
                   className="w-full p-2.5 border border-slate-300 rounded-lg"
                 />
                 <div className="flex justify-end gap-2">

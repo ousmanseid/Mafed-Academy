@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import { readable } from '@/lib/display-text';
 import { showThenRefresh } from '@/lib/client-cache';
 import { CheckCircle2, MessageSquareWarning, RefreshCw, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -116,8 +117,7 @@ export function ResultComplaintsPanel({ onMarksChanged }: { onMarksChanged?: () 
         </Button>
       </div>
       <p className="text-[11px] text-slate-600">
-        Students questioned these preliminary marks. Review each one before you submit the marks to the Department Head; corrections
-        are saved to the gradebook and recorded in the audit history.
+        Review these before you submit the marks to the Department Head.
       </p>
       {visible.length === 0 ? (
         <p className="text-xs text-slate-500">No open complaints.</p>
@@ -131,7 +131,7 @@ export function ResultComplaintsPanel({ onMarksChanged }: { onMarksChanged?: () 
                 <span className="text-slate-500">
                   {c.subjectName} · {c.sectionName} · {c.examinationName}
                 </span>
-                <span className="ml-auto rounded-md border border-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-700">{c.status}</span>
+                <span className="ml-auto rounded-md border border-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-700">{readable(c.status)}</span>
               </div>
               <div className="text-slate-700">
                 <strong>{c.assessmentName ?? 'Course total'}</strong>

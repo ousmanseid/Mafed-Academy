@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { getActorDisplayName } from '@mafed/shared';
-import { Shield, Lock, Loader2, Save } from 'lucide-react';
+import { Lock, Loader2, Save } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -52,7 +52,7 @@ export default function RolesAndPbacMatrixPage() {
       const { ok, data } = await cachedJsonFetch<any>('/api/v1/superadmin/roles', { ttlMs: 15_000, force });
       if (ok) show(data);
     } catch {
-      if (!quiet) toast.error('Failed to load live PBAC role matrix from PostgreSQL.');
+      if (!quiet) toast.error('The roles could not be loaded.');
     } finally {
       setLoading(false);
     }
@@ -87,7 +87,7 @@ export default function RolesAndPbacMatrixPage() {
         return;
       }
       invalidateClientCache('/api/v1/superadmin/roles');
-      toast.success(`Updated permissions for ${selectedCode} in PostgreSQL and logged to Audit Trail.`);
+      toast.success(`Permissions updated for ${selectedRole?.name ?? 'the role'}.`);
       await loadMatrix(true);
     } catch {
       toast.error('Network error updating permissions.');
@@ -101,13 +101,7 @@ export default function RolesAndPbacMatrixPage() {
   return (
     <div className="space-y-6">
       <div className="border-b border-stitch-border pb-4">
-        <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-stitch-primary bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200 mb-2">
-          <Shield className="w-3.5 h-3.5" /> Super Admin · PBAC Governance
-        </span>
-        <h1 className="text-2xl font-bold text-slate-900 font-heading">Institutional Roles &amp; Permissions Matrix</h1>
-        <p className="text-xs text-slate-500 mt-0.5">
-          Live database assignment across all 15 institutional roles and 40 granular permissions with BR-030 enforcement.
-        </p>
+        <h1 className="text-2xl font-bold text-slate-900 font-heading">Roles &amp; permissions</h1>
       </div>
 
       {loading ? (
@@ -118,7 +112,7 @@ export default function RolesAndPbacMatrixPage() {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <Card className="p-4 bg-white border-stitch-border space-y-2 lg:col-span-1">
             <h2 className="text-xs font-bold uppercase text-slate-500 px-2 pb-2 border-b border-slate-100">
-              System Roles ({roles.length})
+              Roles ({roles.length})
             </h2>
             <div className="space-y-1 max-h-[560px] overflow-y-auto">
               {roles.map((r) => (
@@ -133,7 +127,7 @@ export default function RolesAndPbacMatrixPage() {
                   <div>
                     <div className="font-bold">{r.name}</div>
                     <div className={`text-[10px] font-mono ${r.code === selectedCode ? 'text-slate-200' : 'text-slate-400'}`}>
-                      {getActorDisplayName(r.code, r.name)} · {r.permissions.length} perms
+                      {getActorDisplayName(r.code, r.name)} · {r.permissions.length} permissions
                     </div>
                   </div>
                   <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-black/10">
@@ -169,7 +163,7 @@ export default function RolesAndPbacMatrixPage() {
                 {selectedRole.code === 'ACT-01' && (
                   <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800 flex items-center gap-2">
                     <Lock className="w-4 h-4 shrink-0" />
-                    <span>BR-030 enforces separation of duties: Academic mark approvals and Fee authorizations cannot be granted to the Super Admin.</span>
+                    <span>Separation of duties: academic mark approvals and fee authorizations cannot be granted to the Super Admin.</span>
                   </div>
                 )}
 
@@ -188,9 +182,8 @@ export default function RolesAndPbacMatrixPage() {
                           onChange={() => togglePerm(perm.code)}
                           className="mt-0.5 accent-[#162A63]"
                         />
-                        <div>
-                          <div className="font-mono font-bold text-slate-900">{perm.code}</div>
-                          <div className="text-[11px] text-slate-500">{perm.description}</div>
+                        <div title={perm.code}>
+                          <div className="font-bold text-slate-900">{perm.description || perm.code}</div>
                         </div>
                       </label>
                     );

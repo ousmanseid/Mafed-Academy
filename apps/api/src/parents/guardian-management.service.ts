@@ -1,4 +1,7 @@
+import { readableBySql } from '../communications/announcement-audience.js';
 import { Injectable, Logger, Optional } from '@nestjs/common';
+import { cardVerifyPath } from '../student-services/digital-student-card.service.js';
+import { receiptVerifyPath } from '../finance/receipt.service.js';
 import * as crypto from 'node:crypto';
 import * as argon2 from 'argon2';
 import { Prisma } from '@prisma/client';
@@ -19,6 +22,7 @@ import { IamMailerService, OFFICIAL_SCHOOL_EMAIL, type EmailDispatchResult } fro
 import { OutboxService } from '../events/outbox.service.js';
 import { RealtimeService } from '../events/realtime.service.js';
 import type { SmisSession } from '../auth/session.service.js';
+import { YearResultsService } from '../examinations/year-results.service.js';
 import { AcademicRecordsService } from '../portals/academic-records.service.js';
 
 export interface GuardianInputDto {
@@ -46,6 +50,20 @@ export interface GuardianInputDto {
   guardianManagesStudentAccount?: boolean;
 }
 
+/** The card a guardian sees, with the address that proves it is genuine instead of the stored code itself. */
+function withVerifyUrl(card: any) {
+  if (!card) return null;
+  const { qrTokenHash, ...rest } = card;
+  return { ...rest, verifyUrl: qrTokenHash ? cardVerifyPath({ cardSerial: card.cardSerial, qrTokenHash }) : null };
+}
+
+/** Repeats the last id up to the next power of two, so lists of many different lengths share a few statements. */
+function padIdList(ids: string[]): string[] {
+  if (ids.length <= 4) return ids;
+  const size = 2 ** Math.ceil(Math.log2(ids.length));
+  return [...ids, ...Array<string>(size - ids.length).fill(ids[ids.length - 1]!)];
+}
+
 @Injectable()
 export class GuardianManagementService {
   private readonly logger = new Logger(GuardianManagementService.name);
@@ -58,7 +76,32 @@ export class GuardianManagementService {
     private readonly outbox: OutboxService,
     @Optional() private readonly realtime?: RealtimeService,
     @Optional() private readonly academicRecords?: AcademicRecordsService,
+    @Optional() private readonly yearResults?: YearResultsService,
   ) { }
+
+  /**
+   * The ward's average and rank for the overview, from the shared results table the student and the staff see. A single
+   * semester is named as such, never shown as the annual average.
+   */
+  private async wardStanding(
+    enrollment: { id: string; academicYearId: string; gradeId: string; status: string } | null | undefined,
+  ): Promise<{ average: number | null; label: string; rankLabel: string }> {
+    const none = { average: null, label: 'Annual average', rankLabel: 'No published average yet' };
+    if (!enrollment || !this.yearResults) return none;
+    const row = await this.yearResults.forEnrollment(enrollment).then((x) => x.row, () => null);
+    if (!row) return none;
+    const place = (rank: number | null, of: number | null | undefined) => (rank ? `Rank in grade ${rank}${of ? ` / ${of}` : ''}` : 'Not ranked yet');
+    if (row.yearly.average !== null) {
+      return { average: row.yearly.average, label: 'Annual average', rankLabel: place(row.yearly.gradeRank, row.yearly.rankedGradeCount) };
+    }
+    for (const [n, s] of [[2, row.semester2], [1, row.semester1]] as const) {
+      if (s.average === null) continue;
+      return s.includesPreviousSchool
+        ? { average: s.previousSchool?.average ?? s.average, label: `Semester ${n} average (previous school)`, rankLabel: s.previousSchool?.rank ? `Rank ${s.previousSchool.rank} at the previous school` : 'No rank reported' }
+        : { average: s.average, label: `Semester ${n} average`, rankLabel: place(s.gradeRank, s.rankedGradeCount) };
+    }
+    return none;
+  }
 
   private formatPersonName(person?: {
     firstName?: string | null;
@@ -1689,13 +1732,16 @@ export class GuardianManagementService {
 
     const pageLinkIds = Array.from(new Set([...pendingPage, ...historyPage, ...allPage].map((r) => r.id)));
     const pageGuardianIds = guardianPage.map((r) => r.id);
+    // Each list length is a statement of its own for the database, and a new statement costs an extra round trip.
+    const listedLinkIds = padIdList(pageLinkIds);
+    const listedGuardianIds = padIdList(pageGuardianIds);
 
     // Full rows for the page links, plus every link of the listed guardians (their `links` and counts).
     // The guardians, documents and activation emails of those rows are read in the same trip.
     const [links, guardians, files, emailAudits] = await Promise.all([
       pageLinkIds.length || pageGuardianIds.length
         ? this.prisma.parentStudentLink.findMany({
-          where: { OR: [{ id: { in: pageLinkIds } }, { guardianId: { in: pageGuardianIds } }] },
+          where: { OR: [{ id: { in: listedLinkIds } }, { guardianId: { in: listedGuardianIds } }] },
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           include: {
             student: {
@@ -1714,7 +1760,7 @@ export class GuardianManagementService {
         : [],
       pageLinkIds.length || pageGuardianIds.length
         ? this.prisma.guardian.findMany({
-          where: { OR: [{ id: { in: pageGuardianIds } }, { parentStudentLinks: { some: { id: { in: pageLinkIds } } } }] },
+          where: { OR: [{ id: { in: listedGuardianIds } }, { parentStudentLinks: { some: { id: { in: listedLinkIds } } } }] },
           select: {
             id: true,
             personId: true,
@@ -1750,7 +1796,7 @@ export class GuardianManagementService {
       // were consulted, so older guardians showed no dispatch at all.
       pageGuardianIds.length
         ? this.prisma.auditLog.findMany({
-          where: { targetEntity: 'Guardian', targetId: { in: pageGuardianIds }, action: 'GUARDIAN_ACTIVATION_EMAIL' },
+          where: { targetEntity: 'Guardian', targetId: { in: listedGuardianIds }, action: 'GUARDIAN_ACTIVATION_EMAIL' },
           orderBy: { createdAt: 'desc' },
           take: pageGuardianIds.length * 10,
           select: { targetId: true, afterRedacted: true, createdAt: true },
@@ -1985,7 +2031,7 @@ export class GuardianManagementService {
         this.prisma.section.findMany({ take: 200 }),
         this.prisma.stream.findMany({ take: 50 }),
         this.prisma.announcement.findMany({
-          where: { status: 'Published' },
+          where: { status: 'Published', audienceScope: { in: ['Public', 'AllAuthenticated'] } },
           orderBy: { publishedAt: 'desc' },
           take: 15,
         }),
@@ -2126,7 +2172,7 @@ export class GuardianManagementService {
               this.prisma.payment.findMany({
                 where: { studentId: st.id },
                 take: 100,
-                include: { receipt: { select: { receiptNumber: true } } },
+                include: { receipt: { select: { receiptNumber: true, paymentId: true, amountEtb: true, issuedAt: true } } },
                 orderBy: { createdAt: 'desc' },
               }),
             ])
@@ -2161,7 +2207,7 @@ export class GuardianManagementService {
             status: a.status,
             ...(attCourse.get(a.id) ?? { subjectName: null, subjectCode: null, instructorName: null, recordedByName: null }),
           }));
-          digitalIdCard = idCards[0] || null;
+          digitalIdCard = withVerifyUrl(idCards[0]);
           enrollmentsList = st.enrollments.map((e) => ({
             id: e.id,
             academicYearId: e.academicYearId,
@@ -2201,6 +2247,7 @@ export class GuardianManagementService {
             providerReference: p.providerReference,
             status: p.status,
             receiptNumber: p.receipt?.receiptNumber || null,
+            receiptVerifyUrl: p.receipt?.issuedAt ? receiptVerifyPath(p.receipt) : null,
             createdAt: p.createdAt,
           }));
         }
@@ -2219,19 +2266,9 @@ export class GuardianManagementService {
             ) * 100,
           ) / 100;
 
-        const latestYear = academicHistory[0] || null;
-        const cumulativeAverage =
-          latestYear?.annual?.average ??
-          latestYear?.semester2?.average ??
-          latestYear?.semester1?.average ??
-          null;
-        const cohortRankLabel = latestYear?.annual?.annualRank
-          ? `Annual Rank #${latestYear.annual.annualRank} / ${latestYear.annual.cohortSize}`
-          : latestYear?.semester2?.rank
-            ? `Sem 2 Rank #${latestYear.semester2.rank} / ${latestYear.semester2.cohortSize}`
-            : latestYear?.semester1?.rank
-              ? `Sem 1 Rank #${latestYear.semester1.rank} / ${latestYear.semester1.cohortSize}`
-              : 'Awaiting Cohort Ranking';
+        const standing = await this.wardStanding(canViewAcademic ? activeEnr : null);
+        const cumulativeAverage = standing.average;
+        const cohortRankLabel = standing.rankLabel;
 
         const presentCount = attendance.filter((a: any) => a.status === 'Present').length;
         const attendancePct =
@@ -2265,6 +2302,7 @@ export class GuardianManagementService {
           academicHistory,
           digitalIdCard,
           cumulativeAverage,
+          averageLabel: standing.label,
           cohortRankLabel,
           attendance,
           attendanceSummary: {
@@ -2527,7 +2565,7 @@ export class GuardianManagementService {
                 (
                   SELECT json_build_object(
                     'id', dic.id, 'studentEnrollmentId', dic.student_enrollment_id,
-                    'cardSerial', dic.card_serial, 'status', dic.status, 'issuedAt', dic.issued_at
+                    'cardSerial', dic.card_serial, 'qrTokenHash', dic.qr_token_hash, 'status', dic.status, 'issuedAt', dic.issued_at
                   )
                     FROM digital_id_card dic
                     JOIN student_enrollment se ON se.id = dic.student_enrollment_id
@@ -2576,7 +2614,8 @@ export class GuardianManagementService {
                   FROM (
                     SELECT pay.id, pay.amount::double precision AS amount, pay.provider,
                            pay.provider_reference AS "providerReference", pay.status,
-                           rc.receipt_number AS "receiptNumber", pay.created_at AS "createdAt"
+                           rc.receipt_number AS "receiptNumber", rc.amount_etb::text AS "receiptAmount",
+                           rc.issued_at AS "receiptIssuedAt", pay.created_at AS "createdAt"
                       FROM payment pay
                       LEFT JOIN receipt rc ON rc.payment_id = pay.id
                      WHERE pay.student_id = s.id
@@ -2612,8 +2651,8 @@ export class GuardianManagementService {
             FROM (
               SELECT id, title, body_sanitized AS "bodySanitized", audience_scope AS "audienceScope",
                      published_at AS "publishedAt", created_at AS "createdAt"
-                FROM announcement
-               WHERE status = 'Published'
+                FROM announcement a
+               WHERE status = 'Published' AND ${readableBySql(session.personId, [ActorCode.ACT_12])}
                ORDER BY published_at DESC
                LIMIT 15
             ) an_row
@@ -2762,7 +2801,7 @@ export class GuardianManagementService {
             recordedByName: a.recordedByName ?? null,
           }))
           : [];
-        const digitalIdCard = canViewAcademic ? link.digital_id_card || null : null;
+        const digitalIdCard = canViewAcademic ? withVerifyUrl(link.digital_id_card) : null;
         const enrollmentsList = canViewAcademic
           ? enrollments.map((e) => ({
             id: e.id,
@@ -2776,7 +2815,14 @@ export class GuardianManagementService {
           : [];
 
         const invoices: any[] = canViewFinance && Array.isArray(link.invoices) ? link.invoices : [];
-        const payments: any[] = canViewFinance && Array.isArray(link.payments) ? link.payments : [];
+        const payments: any[] = canViewFinance && Array.isArray(link.payments)
+          ? link.payments.map(({ receiptAmount, receiptIssuedAt, ...p }: any) => ({
+            ...p,
+            receiptVerifyUrl: p.receiptNumber
+              ? receiptVerifyPath({ receiptNumber: p.receiptNumber, paymentId: p.id, amountEtb: receiptAmount, issuedAt: receiptIssuedAt })
+              : null,
+          }))
+          : [];
         const totalInvoicedEtb = invoices.reduce((sum, i) => sum + Number(i.totalAmountEtb || 0), 0);
         const settledPaymentsEtb = payments
           .filter((p) => ['Verified', 'Allocated', 'Receipted', 'Completed', 'Settled', 'Paid'].includes(p.status))
@@ -2791,19 +2837,9 @@ export class GuardianManagementService {
             ) * 100,
           ) / 100;
 
-        const latestYear = academicHistory[0] || null;
-        const cumulativeAverage =
-          latestYear?.annual?.average ??
-          latestYear?.semester2?.average ??
-          latestYear?.semester1?.average ??
-          null;
-        const cohortRankLabel = latestYear?.annual?.annualRank
-          ? `Annual Rank #${latestYear.annual.annualRank} / ${latestYear.annual.cohortSize}`
-          : latestYear?.semester2?.rank
-            ? `Sem 2 Rank #${latestYear.semester2.rank} / ${latestYear.semester2.cohortSize}`
-            : latestYear?.semester1?.rank
-              ? `Sem 1 Rank #${latestYear.semester1.rank} / ${latestYear.semester1.cohortSize}`
-              : 'Awaiting Cohort Ranking';
+        const standing = await this.wardStanding(canViewAcademic ? activeEnr : null);
+        const cumulativeAverage = standing.average;
+        const cohortRankLabel = standing.rankLabel;
 
         const presentCount = attendance.filter((a: any) => a.status === 'Present').length;
         const attendancePct =
@@ -2841,6 +2877,7 @@ export class GuardianManagementService {
           academicHistory,
           digitalIdCard,
           cumulativeAverage,
+          averageLabel: standing.label,
           cohortRankLabel,
           attendance,
           attendanceSummary: {

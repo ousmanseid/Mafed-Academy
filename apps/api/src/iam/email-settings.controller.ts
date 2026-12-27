@@ -6,12 +6,13 @@ import type { SmisSession } from '../auth/session.service.js';
 import { IamMailerService, OFFICIAL_SCHOOL_EMAIL } from './iam-mailer.service.js';
 import { ImapInboxService } from './imap-inbox.service.js';
 import { ImapSyncService } from './imap-sync.service.js';
+import { AuditLogService } from '../audit/audit-log.service.js';
+import { maskEmail } from './email-privacy.js';
 
 /**
- * Super Admin email settings, live SMTP handshake probe (sends nothing),
- * controlled test dispatch, safe retry of transient failures, strictly
- * read-only IMAP incoming mail inspection, and synced inbound inbox management.
- * Never returns SMTP/IMAP passwords or full authenticated mailbox addresses.
+ * Super Admin email operations: settings, connection checks, delivery status and statistics, technical errors, a
+ * test message and safe retries. There is no endpoint here that returns a message: no inbox, no sent mail, no
+ * subject, text, attachment or link, and recipients are masked (see email-privacy.ts). Every action is audited.
  */
 @Controller('superadmin/email-settings')
 @UseGuards(SmisAuthzGuard)
@@ -21,7 +22,21 @@ export class EmailSettingsController {
     @Optional() private readonly mailer?: IamMailerService,
     @Optional() private readonly imapInbox?: ImapInboxService,
     @Optional() private readonly imapSync?: ImapSyncService,
+    @Optional() private readonly audit?: AuditLogService,
   ) { }
+
+  /** Who did what to the email system, and how it ended. */
+  private async record(session: SmisSession, action: string, entityId: string, details: Record<string, unknown> = {}) {
+    await this.audit?.log({
+      entityType: 'EmailAdministration',
+      entityId,
+      eventCategory: 'Email',
+      action,
+      actorUserId: session.userId,
+      actorCode: ActorCode.ACT_01,
+      details,
+    });
+  }
 
   @Get()
   async getSettings() {
@@ -57,49 +72,36 @@ export class EmailSettingsController {
 
   @Post('verify')
   @HttpCode(HttpStatus.OK)
-  async verifySmtp() {
+  async verifySmtp(@CurrentSession() session: SmisSession) {
     if (!this.mailer) {
       return { ok: false, ms: 0, host: null, error: 'Mailer service unavailable.' };
     }
-    return this.mailer.verifySmtpConnection();
+    const result = await this.mailer.verifySmtpConnection();
+    await this.record(session, 'EMAIL_SMTP_CHECKED', 'smtp', { ok: result.ok });
+    return result;
   }
 
   @Post('verify-imap')
   @HttpCode(HttpStatus.OK)
-  async verifyImap() {
+  async verifyImap(@CurrentSession() session: SmisSession) {
     if (!this.imapInbox) {
       return { ok: false, ms: 0, host: null, port: null, mailbox: 'INBOX', messageCount: null, error: 'IMAP inbox service unavailable.' };
     }
-    return this.imapInbox.verifyImapConnection('INBOX');
+    const result = await this.imapInbox.verifyImapConnection('INBOX');
+    await this.record(session, 'EMAIL_IMAP_CHECKED', 'imap', { ok: result.ok });
+    return result;
   }
 
   @Post('sync-inbox')
   @HttpCode(HttpStatus.OK)
-  async syncInboxNow() {
+  async syncInboxNow(@CurrentSession() session: SmisSession) {
     if (!this.imapSync) {
       return { ok: false, skipped: true, fetched: 0, imported: 0, duplicates: 0, matchedInquiries: 0, bounces: 0, error: 'IMAP sync service unavailable.' };
     }
-    return this.imapSync.syncNow();
-  }
-
-  @Get('synced-inbox')
-  async listSyncedInbox(
-    @Query('search') search?: string,
-    @Query('ref') matchedRef?: string,
-    @Query('kind') kind?: string,
-    @Query('page') page?: string,
-    @Query('pageSize') pageSize?: string,
-  ) {
-    if (!this.imapSync) {
-      return { items: [], total: 0, page: 1, pageSize: 25, totalPages: 1 };
-    }
-    return this.imapSync.listSyncedInboundEmails({
-      search,
-      matchedRef,
-      kind,
-      page: page ? Number(page) : 1,
-      pageSize: pageSize ? Number(pageSize) : 25,
-    });
+    // Counts only: replies go to the inquiry they answer, for the admissions office.
+    const result = await this.imapSync.syncNow();
+    await this.record(session, 'EMAIL_SYNC_REQUESTED', 'imap', { ok: result.ok, imported: result.imported });
+    return result;
   }
 
   @Get('deliveries')
@@ -131,7 +133,7 @@ export class EmailSettingsController {
   }
 
   @Get('deliveries/:id')
-  async getDeliveryDetail(@Param('id') id: string) {
+  async getDeliveryDetail(@Param('id') id: string, @CurrentSession() session: SmisSession) {
     if (!this.mailer) {
       throw Errors.notFound('Email delivery record not found.');
     }
@@ -139,21 +141,8 @@ export class EmailSettingsController {
     if (!detail) {
       throw Errors.notFound('Email delivery record not found.');
     }
+    await this.record(session, 'EMAIL_DELIVERY_VIEWED', id);
     return detail;
-  }
-
-  @Get('inbox')
-  async listInboxHeaders(
-    @Query('limit') limitRaw?: string,
-    @Query('ref') ref?: string,
-  ) {
-    if (!this.imapInbox) {
-      return { ok: false, mailbox: 'INBOX', totalMessages: null, messages: [], error: 'IMAP inbox service unavailable.' };
-    }
-    return this.imapInbox.listRecentInboxHeaders({
-      limit: limitRaw ? Number(limitRaw) : 20,
-      searchRef: ref,
-    });
   }
 
   @Post('test')
@@ -169,16 +158,20 @@ export class EmailSettingsController {
     if (!this.mailer.isValidEmail(to)) {
       throw Errors.validation('Enter a valid destination email address for the test message.');
     }
-    return this.mailer.sendSmtpTestEmail(to, session.userId);
+    const result = await this.mailer.sendSmtpTestEmail(to, session.userId);
+    await this.record(session, 'EMAIL_TEST_SENT', 'smtp', { recipient: maskEmail(to), status: result.status });
+    return result;
   }
 
   @Post('retry-failed')
   @HttpCode(HttpStatus.OK)
-  async retryFailed() {
+  async retryFailed(@CurrentSession() session: SmisSession) {
     if (!this.mailer) {
       return { attempted: 0, sent: 0, failed: 0 };
     }
-    return this.mailer.retryFailedEmails();
+    const result = await this.mailer.retryFailedEmails();
+    await this.record(session, 'EMAIL_RETRY_REQUESTED', 'waiting', result);
+    return result;
   }
 
   @Get('outbox')

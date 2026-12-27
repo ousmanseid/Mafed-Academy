@@ -4,7 +4,11 @@
  *
  *   Course total      = Σ (raw mark / component max × component weight)   (Test 20 + Assignment 20 + Final 60)
  *   Semester average  = mean of the course totals, only when every registered course of the semester has one
- *   Yearly average    = mean of the semester values of the semesters the course is registered in
+ *   Annual average    = per course, the mean of its Semester 1 and Semester 2 values; overall, the mean of the course
+ *                       averages. A student who joined for Semester 2 has the previous school's Semester 1 marks in it
+ *                       (as percentages; the marks themselves are never changed). Semester 2 alone is never shown as
+ *                       the annual average: without the previous school's marks there is none yet.
+ *   Promotion         = Mathematics annual average above 50 AND overall annual average above 50. Nothing else.
  *   Overall rank      = competition ranking of the semester (or yearly) averages in the cohort: equal averages
  *                       share a rank and the next rank is skipped ("1, 2, 2, 4"). No course ranks.
  */
@@ -15,6 +19,50 @@ export function round2(n: number): number {
 
 export function mean(values: number[]): number | null {
   return values.length > 0 ? round2(values.reduce((a, b) => a + b, 0) / values.length) : null;
+}
+
+export type ResultOrigin = 'mafed' | 'previous_school' | null | undefined;
+
+export interface AnnualCourseSemester {
+  registered: boolean;
+  value: number | null | undefined;
+  origin: ResultOrigin;
+}
+
+/** A course's annual average from its semesters. */
+export interface AnnualCourseResult {
+  /** False for a course taken only at the previous school: kept as history, not part of the annual result here. */
+  counts: boolean;
+  average: number | null;
+  missing: Array<'Semester 1' | 'Semester 2'>;
+}
+
+const hasValue = (v: number | null | undefined): v is number => v !== null && v !== undefined && Number.isFinite(v);
+
+/**
+ * The annual averages of all courses of one student's year, used by the results tables and by the promotion decision.
+ *
+ * `joinedInSemester2`: Semester 1 was studied elsewhere. Until the previous school's marks are entered there is no
+ * annual average (`awaitingPreviousSchool`), and Mathematics always needs its own Semester 1 mark. Another course the
+ * previous school did not teach is averaged on the semester it was taken in.
+ */
+export function annualCourseResults(
+  courses: Array<{ semester1: AnnualCourseSemester; semester2: AnnualCourseSemester; isMath: boolean }>,
+  joinedInSemester2: boolean,
+): { courses: AnnualCourseResult[]; awaitingPreviousSchool: boolean } {
+  const awaitingPreviousSchool = joinedInSemester2 && !courses.some((c) => hasValue(c.semester1.value));
+  return {
+    awaitingPreviousSchool,
+    courses: courses.map(({ semester1: s1, semester2: s2, isMath }) => {
+      const counts = [s1, s2].some((x) => x.registered && x.origin !== 'previous_school');
+      const needsS1 = s1.registered || (joinedInSemester2 && (awaitingPreviousSchool || isMath));
+      const missing: AnnualCourseResult['missing'] = [];
+      if (needsS1 && !hasValue(s1.value)) missing.push('Semester 1');
+      if (s2.registered && !hasValue(s2.value)) missing.push('Semester 2');
+      const values = [needsS1 ? s1.value : null, s2.registered ? s2.value : null].filter(hasValue);
+      return { counts, missing, average: counts && missing.length === 0 ? mean(values) : null };
+    }),
+  };
 }
 
 /** Competition ranking ("1, 2, 2, 4"): equal values share a rank. Keys without a value are not ranked. */
@@ -84,6 +132,17 @@ export function rankCohort(averages: Map<string, number | null>): { ranks: Map<s
 }
 
 export const DEFAULT_PASSING_THRESHOLD = 50;
+
+/**
+ * The official promotion rule: Mathematics and the overall annual average must each be ABOVE this value (50 itself is
+ * not enough). Fixed by the school, so the configurable subject pass mark does not change it.
+ */
+export const PROMOTION_THRESHOLD = 50;
+
+export const isAbovePromotionThreshold = (average: number): boolean => round2(average) > PROMOTION_THRESHOLD;
+
+/** Stored with every decision, so that decisions made under an earlier rule are found and evaluated again. */
+export const PROMOTION_RULE_VERSION = 2;
 
 export type SupplementaryScoreRule = 'REPLACE_ANNUAL' | 'AVERAGE_WITH_ORIGINAL';
 
@@ -188,20 +247,6 @@ export function isMathSubject(
   return false;
 }
 
-export function isEnglishSubject(
-  subject: { subjectId?: string; code?: string | null; name?: string | null },
-  explicitIds?: Set<string>,
-): boolean {
-  if (subject.subjectId && explicitIds?.has(subject.subjectId)) return true;
-  const code = String(subject.code ?? '').trim().toUpperCase();
-  if (code && /^ENG(?:[-_ ]?(?:G?\d+|GEN|CORE|NAT|SOC))?$/.test(code)) return true;
-  if (!code) {
-    const name = String(subject.name ?? '').trim().toLowerCase();
-    return name === 'english' || name === 'english language';
-  }
-  return false;
-}
-
 export interface AnnualSubjectEvaluationInput {
   subjectId: string;
   code: string;
@@ -232,9 +277,11 @@ export interface AnnualSubjectEvaluationDetail {
   effectiveAnnualAverage: number | null;
   passed: boolean | null;
   isMath: boolean;
-  isEnglish: boolean;
   supplementaryScore: number | null;
   supplementaryStatus: string | null;
+  /** Taken only at the previous school: shown as history, left out of averages and of the promotion decision. */
+  historicalOnly?: boolean;
+  ruleVersion: number;
 }
 
 export interface AnnualProgressionEvaluation {
@@ -244,9 +291,6 @@ export interface AnnualProgressionEvaluation {
   mathSubjectId: string | null;
   mathAnnualAverage: number | null;
   mathPassed: boolean | null;
-  englishSubjectId: string | null;
-  englishAnnualAverage: number | null;
-  englishPassed: boolean | null;
   overallAnnualAverage: number | null;
   overallPassed: boolean | null;
   failedSubjects: Array<{
@@ -263,85 +307,59 @@ export interface AnnualProgressionEvaluation {
 }
 
 /**
- * Evaluates Mafed Academy's canonical annual pass/fail decision rule from official published
- * semester results (never treating missing marks as zero and never concluding while incomplete):
- *
- * A student PASSES only when ALL conditions hold:
- *  - Mathematics annual average >= passingThreshold (default 50%)
- *  - Overall annual average across applicable registered subjects >= passingThreshold (default 50%)
- *
- * English is treated like any other registered subject (counted in the overall average when present,
- * not a separate required-pass blocker).
+ * The annual promotion decision from official published results. A student is promoted only when BOTH hold:
+ *  - Mathematics annual average above 50
+ *  - overall annual average above 50
+ * No other subject is a condition. Missing marks are never zero: an incomplete year stays Pending.
+ * `subjectPassMark` only names the weak subjects (`passed`, `failedSubjects`); it does not decide promotion.
  */
 export function evaluateAnnualProgressionRule(params: {
   subjects: AnnualSubjectEvaluationInput[];
-  passingThreshold?: number;
+  subjectPassMark?: number;
+  joinedInSemester2?: boolean;
   gradeNumber?: number | null;
   mathSubjectIds?: Set<string>;
-  englishSubjectIds?: Set<string>;
   requireCoreSubjects?: boolean;
 }): AnnualProgressionEvaluation {
-  const passMark = Number.isFinite(params.passingThreshold) && (params.passingThreshold ?? 0) > 0
-    ? round2(params.passingThreshold!)
+  const passMark = Number.isFinite(params.subjectPassMark) && (params.subjectPassMark ?? 0) > 0
+    ? round2(params.subjectPassMark!)
     : DEFAULT_PASSING_THRESHOLD;
-  const requireCore = params.requireCoreSubjects ?? (params.gradeNumber === undefined || params.gradeNumber === null || (params.gradeNumber >= 9 && params.gradeNumber <= 12));
+  const requireMath = params.requireCoreSubjects ?? (params.gradeNumber === undefined || params.gradeNumber === null || (params.gradeNumber >= 9 && params.gradeNumber <= 12));
 
   const blockingReasons: string[] = [];
   if (params.subjects.length === 0) {
     blockingReasons.push('No registered courses or official results exist for this academic year.');
-    return {
-      complete: false,
-      decisionOutcome: 'Pending',
-      passingThreshold: passMark,
-      mathSubjectId: null,
-      mathAnnualAverage: null,
-      mathPassed: null,
-      englishSubjectId: null,
-      englishAnnualAverage: null,
-      englishPassed: null,
-      overallAnnualAverage: null,
-      overallPassed: null,
-      failedSubjects: [],
-      blockingReasons,
-      details: [],
-    };
   }
 
-  const details: AnnualSubjectEvaluationDetail[] = [];
-  for (const s of params.subjects) {
-    const isMath = isMathSubject(s, params.mathSubjectIds);
-    const isEng = isEnglishSubject(s, params.englishSubjectIds);
-    const needed: number[] = [];
-    if (s.semester1Registered) {
-      if (s.semester1 === null || s.semester1 === undefined || !Number.isFinite(s.semester1)) {
-        blockingReasons.push(`${s.name} — Semester 1 official result missing`);
-      } else {
-        needed.push(s.semester1);
-      }
-    }
-    if (s.semester2Registered) {
-      if (s.semester2 === null || s.semester2 === undefined || !Number.isFinite(s.semester2)) {
-        blockingReasons.push(`${s.name} — Semester 2 official result missing`);
-      } else {
-        needed.push(s.semester2);
-      }
-    }
+  const mathFlags = params.subjects.map((s) => isMathSubject(s, params.mathSubjectIds));
+  const annual = annualCourseResults(
+    params.subjects.map((s, i) => ({
+      semester1: { registered: s.semester1Registered, value: s.semester1, origin: s.originS1 },
+      semester2: { registered: s.semester2Registered, value: s.semester2, origin: s.originS2 },
+      isMath: mathFlags[i]!,
+    })),
+    params.joinedInSemester2 ?? false,
+  );
+  if (params.subjects.length > 0 && annual.awaitingPreviousSchool) {
+    blockingReasons.push('Semester 1 marks from the previous school are not entered yet.');
+  }
+
+  const details = params.subjects.map((s, i): AnnualSubjectEvaluationDetail => {
+    const result = annual.courses[i]!;
+    const isMath = mathFlags[i]!;
     if (!s.semester1Registered && !s.semester2Registered) {
       blockingReasons.push(`${s.name} — no active semester registration`);
+    } else if (result.counts) {
+      for (const semester of result.missing) {
+        if (semester === 'Semester 1' && annual.awaitingPreviousSchool) continue; // said once above
+        blockingReasons.push(`${s.name} — ${semester} official result missing`);
+      }
     }
-
-    const completeSubject =
-      (s.semester1Registered || s.semester2Registered) &&
-      (!s.semester1Registered || (s.semester1 !== null && Number.isFinite(s.semester1))) &&
-      (!s.semester2Registered || (s.semester2 !== null && Number.isFinite(s.semester2)));
-
-    const originalAnnual = completeSubject && needed.length > 0 ? round2(mean(needed)!) : null;
-    const effectiveAnnual =
-      completeSubject && s.effectiveAnnualAverage !== undefined && s.effectiveAnnualAverage !== null
+    const effective =
+      result.average !== null && s.effectiveAnnualAverage !== undefined && s.effectiveAnnualAverage !== null
         ? round2(s.effectiveAnnualAverage)
-        : originalAnnual;
-
-    details.push({
+        : result.average;
+    return {
       subjectId: s.subjectId,
       code: s.code,
       name: s.name,
@@ -351,34 +369,37 @@ export function evaluateAnnualProgressionRule(params: {
       semester2Registered: s.semester2Registered,
       originS1: s.originS1 ?? null,
       originS2: s.originS2 ?? null,
-      originalAnnualAverage: originalAnnual,
-      effectiveAnnualAverage: effectiveAnnual,
-      passed: effectiveAnnual !== null ? effectiveAnnual >= passMark : null,
+      originalAnnualAverage: result.average,
+      effectiveAnnualAverage: effective,
+      passed: effective === null ? null : isMath ? isAbovePromotionThreshold(effective) : effective >= passMark,
       isMath,
-      isEnglish: isEng,
       supplementaryScore: s.supplementaryScore ?? null,
       supplementaryStatus: s.supplementaryStatus ?? null,
-    });
-  }
+      historicalOnly: (s.semester1Registered || s.semester2Registered) && !result.counts,
+      ruleVersion: PROMOTION_RULE_VERSION,
+    };
+  });
 
-  const mathRows = details.filter((d) => d.isMath);
-  const engRows = details.filter((d) => d.isEnglish);
-  if (requireCore && mathRows.length === 0) {
+  const counted = details.filter((d) => !d.historicalOnly);
+  const mathRows = counted.filter((d) => d.isMath);
+  if (params.subjects.length > 0 && counted.length === 0) {
+    blockingReasons.push('No Mafed Academy results exist for this academic year yet.');
+  }
+  if (params.subjects.length > 0 && requireMath && mathRows.length === 0) {
     blockingReasons.push('Mathematics curriculum mapping or official results missing for this grade.');
   }
 
-  const complete = blockingReasons.length === 0 && details.every((d) => d.effectiveAnnualAverage !== null);
+  const mathValues = mathRows.map((d) => d.effectiveAnnualAverage);
+  const mathAvg = mathValues.every((v): v is number => v !== null) ? mean(mathValues) : null;
+  const complete = blockingReasons.length === 0 && counted.every((d) => d.effectiveAnnualAverage !== null);
   if (!complete) {
     return {
       complete: false,
       decisionOutcome: 'Pending',
-      passingThreshold: passMark,
+      passingThreshold: PROMOTION_THRESHOLD,
       mathSubjectId: mathRows[0]?.subjectId ?? null,
-      mathAnnualAverage: mathRows[0]?.effectiveAnnualAverage ?? null,
+      mathAnnualAverage: mathAvg,
       mathPassed: null,
-      englishSubjectId: engRows[0]?.subjectId ?? null,
-      englishAnnualAverage: engRows[0]?.effectiveAnnualAverage ?? null,
-      englishPassed: null,
       overallAnnualAverage: null,
       overallPassed: null,
       failedSubjects: [],
@@ -387,40 +408,68 @@ export function evaluateAnnualProgressionRule(params: {
     };
   }
 
-  const mathAvg = mathRows.length > 0 ? round2(mean(mathRows.map((d) => d.effectiveAnnualAverage!))!) : null;
-  const engAvg = engRows.length > 0 ? round2(mean(engRows.map((d) => d.effectiveAnnualAverage!))!) : null;
-  const overallAvg = round2(mean(details.map((d) => d.effectiveAnnualAverage!))!);
-
-  const mathPassed = mathRows.length > 0 ? mathAvg! >= passMark : !requireCore;
-  const englishPassed = engRows.length > 0 ? engAvg! >= passMark : null;
-  const overallPassed = overallAvg >= passMark;
-
-  const failedSubjects = details
-    .filter((d) => d.effectiveAnnualAverage! < passMark)
-    .map((d) => ({
-      subjectId: d.subjectId,
-      code: d.code,
-      name: d.name,
-      semester1: d.semester1,
-      semester2: d.semester2,
-      annualAverage: d.effectiveAnnualAverage!,
-      passMark,
-    }));
+  const overallAvg = mean(counted.map((d) => d.effectiveAnnualAverage!))!;
+  const mathPassed = mathAvg === null ? null : isAbovePromotionThreshold(mathAvg);
+  const overallPassed = isAbovePromotionThreshold(overallAvg);
 
   return {
     complete: true,
-    decisionOutcome: mathPassed && overallPassed ? 'Pass' : 'Fail',
-    passingThreshold: passMark,
+    decisionOutcome: mathPassed !== false && overallPassed ? 'Pass' : 'Fail',
+    passingThreshold: PROMOTION_THRESHOLD,
     mathSubjectId: mathRows[0]?.subjectId ?? null,
     mathAnnualAverage: mathAvg,
-    mathPassed: mathRows.length > 0 ? mathPassed : null,
-    englishSubjectId: engRows[0]?.subjectId ?? null,
-    englishAnnualAverage: engAvg,
-    englishPassed,
+    mathPassed,
     overallAnnualAverage: overallAvg,
     overallPassed,
-    failedSubjects,
+    failedSubjects: counted
+      .filter((d) => d.passed === false)
+      .map((d) => ({
+        subjectId: d.subjectId,
+        code: d.code,
+        name: d.name,
+        semester1: d.semester1,
+        semester2: d.semester2,
+        annualAverage: d.effectiveAnnualAverage!,
+        passMark: d.isMath ? PROMOTION_THRESHOLD : passMark,
+      })),
     blockingReasons: [],
     details,
   };
+}
+
+/**
+ * The promotion outcome of a year recorded as two report cards, by the same rule. Null while the rule cannot decide.
+ * `fromPreviousSchool` names the semesters that were completed elsewhere.
+ */
+export function reportCardPromotion(
+  semester1Subjects: unknown,
+  semester2Subjects: unknown,
+  fromPreviousSchool: { semester1: boolean; semester2: boolean },
+): 'Promoted' | 'Not promoted' | null {
+  const rows = new Map<string, AnnualSubjectEvaluationInput>();
+  const add = (subjects: unknown, field: 'semester1' | 'semester2') => {
+    for (const s of Array.isArray(subjects) ? (subjects as Array<Record<string, any>>) : []) {
+      const id = String(s?.subjectId || s?.subjectCode || s?.subjectName || '').trim();
+      const score = s?.score === null || s?.score === undefined || s?.score === '' ? NaN : Number(s.score);
+      if (!id) continue;
+      const max = Number(s.maxMarks || 100);
+      const row = rows.get(id) ?? {
+        subjectId: id, code: String(s.subjectCode || ''), name: String(s.subjectName || ''),
+        semester1: null, semester2: null, semester1Registered: false, semester2Registered: false,
+      };
+      row[field] = Number.isFinite(score) && max > 0 ? round2((score / max) * 100) : null;
+      if (field === 'semester1') {
+        row.semester1Registered = true;
+        row.originS1 = fromPreviousSchool.semester1 ? 'previous_school' : 'mafed';
+      } else {
+        row.semester2Registered = true;
+        row.originS2 = fromPreviousSchool.semester2 ? 'previous_school' : 'mafed';
+      }
+      rows.set(id, row);
+    }
+  };
+  add(semester1Subjects, 'semester1');
+  add(semester2Subjects, 'semester2');
+  const { decisionOutcome } = evaluateAnnualProgressionRule({ subjects: [...rows.values()], joinedInSemester2: fromPreviousSchool.semester1 });
+  return decisionOutcome === 'Pass' ? 'Promoted' : decisionOutcome === 'Fail' ? 'Not promoted' : null;
 }

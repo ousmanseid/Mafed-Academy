@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useState } from 'react';
+import { readable } from '@/lib/display-text';
+import { toast } from '@/lib/toast';
 import Link from 'next/link';
 import {
   Award,
@@ -64,7 +66,7 @@ export default function ParentPortalPage() {
         setAbsenceReason('');
       }, 1500);
     } catch (err: any) {
-      window.alert(err?.message || 'Unable to submit the absence note.');
+      toast.error(err?.message || 'Unable to submit the absence note.');
     } finally {
       setSubmittingAbsence(false);
     }
@@ -89,7 +91,7 @@ export default function ParentPortalPage() {
         setConferenceNotes('');
       }, 1500);
     } catch (err: any) {
-      window.alert(err?.message || 'Unable to submit the conference request.');
+      toast.error(err?.message || 'Unable to submit the conference request.');
     } finally {
       setSubmittingConference(false);
     }
@@ -112,7 +114,7 @@ export default function ParentPortalPage() {
               className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-stitch-surface border border-stitch-border text-slate-800 text-xs font-bold hover:bg-slate-100 transition-colors shadow-2xs"
             >
               <ShieldCheck className="w-4 h-4 text-stitch-gold-700" />
-              <span>Manage Wards ({wards.length})</span>
+              <span>My children ({wards.length})</span>
             </Link>
             <Button
               onClick={() => setConferenceModalOpen(true)}
@@ -131,7 +133,7 @@ export default function ParentPortalPage() {
         <Card className="p-5 bg-white border-stitch-border" data-testid="guardian-pending-applications">
           <h3 className="text-sm font-bold text-slate-900">Admission applications</h3>
           <p className="text-[11px] text-slate-500 mt-0.5">
-            The student appears below with courses, results, attendance and fees once the Registrar registers them and verifies your link.
+            Details appear below once the Registrar registers the student and verifies your link.
           </p>
           <ul className="mt-3 divide-y divide-slate-100 text-xs">
             {pendingApplications.map((a) => (
@@ -151,17 +153,12 @@ export default function ParentPortalPage() {
       <Card className="p-5 bg-white border-stitch-border">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-100 gap-3">
           <div>
-            <span className="text-[11px] font-bold text-stitch-gold-700 uppercase tracking-wider flex items-center gap-1.5">
-              <ShieldCheck className="w-3.5 h-3.5" />
-              Verified Wards &amp; Dependent Children (IC-04)
-            </span>
             <h3 className="text-sm font-bold text-slate-900 mt-0.5">
-              Select Linked Child Dashboard
+              Your children
             </h3>
           </div>
           <div className="text-[11px] text-slate-500 font-medium flex items-center gap-1">
             <CheckCircle className="w-3.5 h-3.5 text-emerald-600" />
-            <span>Authorized Multi-Student Selector</span>
           </div>
         </div>
 
@@ -169,14 +166,14 @@ export default function ParentPortalPage() {
           <div className="mt-4 p-6 text-center rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 space-y-2">
             <p>
               {isLoading
-                ? 'Loading linked student wards from PostgreSQL...'
+                ? 'Loading your children...'
                 : 'No students are linked to your guardian account yet.'}
             </p>
             <Link
               href="/parent/children"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0B1843] text-white font-bold"
             >
-              <span>Request Guardian-Student Link</span>
+              <span>Link a child</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </Link>
           </div>
@@ -206,7 +203,7 @@ export default function ParentPortalPage() {
                     <div className="min-w-0">
                       <span className="block text-xs font-bold text-slate-900 truncate">{ward.fullName}</span>
                       <span className="block text-[11px] text-slate-500">
-                        {ward.grade} · {ward.relationshipType} {ward.isPrimary ? '· Primary' : ''}
+                        {ward.grade} · {readable(ward.relationshipType)} {ward.isPrimary ? '· Primary' : ''}
                       </span>
                       <span className="font-mono text-[10px] text-[#0B1843] font-bold">{ward.studentCode}</span>
                     </div>
@@ -217,7 +214,7 @@ export default function ParentPortalPage() {
                       : 'bg-amber-50 text-amber-800 border-amber-200'
                       }`}
                   >
-                    {ward.verificationStatus}
+                    {readable(ward.verificationStatus)}
                   </span>
                 </button>
               );
@@ -233,11 +230,11 @@ export default function ParentPortalPage() {
             <Lock className="w-6 h-6" />
           </div>
           <h3 className="text-base font-bold text-amber-950 font-heading">
-            Protected Student Records Restricted (Status: {activeWard.verificationStatus})
+            Records locked · {readable(activeWard.verificationStatus)}
           </h3>
           <p className="text-xs text-amber-900 max-w-xl mx-auto leading-relaxed">
-            In compliance with institutional security rule <strong>IC-04</strong>, academic marks, enrolled courses, attendance logs, and financial ledgers for{' '}
-            <strong>{activeWard.fullName} ({activeWard.studentCode})</strong> remain withheld until your guardianship link is officially verified by the Registrar Office.
+            Visible after the Registrar verifies your link to{' '}
+            <strong>{activeWard.fullName} ({activeWard.studentCode})</strong>.
             {activeWard.rejectionReason && (
               <span className="block mt-2 font-semibold text-rose-800">
                 Registrar Remarks: {activeWard.rejectionReason}
@@ -259,15 +256,12 @@ export default function ParentPortalPage() {
         <>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <Card className="p-5 bg-white border-stitch-border">
-              <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Cumulative Average</span>
+              <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">{activeWard.averageLabel}</span>
               <div className="flex items-baseline justify-between mt-2">
                 <span className="text-3xl font-extrabold text-slate-900 font-heading">
                   {activeWard.cumulativeAverage !== null
-                    ? `${Number(activeWard.cumulativeAverage).toFixed(1)}%`
+                    ? `${Number(activeWard.cumulativeAverage).toFixed(2)}%`
                     : '—'}
-                </span>
-                <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
-                  Numerical Scale
                 </span>
               </div>
               <div className="mt-3 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between">
@@ -290,7 +284,7 @@ export default function ParentPortalPage() {
                 </span>
               </div>
               <div className="mt-3 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between">
-                <span>{activeWard.totalSessions} Sessions Logged</span>
+                <span>{activeWard.totalSessions} sessions</span>
                 <Link href="/parent/attendance" className="text-stitch-primary font-bold hover:underline flex items-center gap-0.5">
                   <span>Logs</span>
                   <ArrowRight className="w-3 h-3" />
@@ -318,7 +312,7 @@ export default function ParentPortalPage() {
             </Card>
 
             <Card className="p-5 bg-white border-stitch-border">
-              <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Enrollment &amp; Digital ID</span>
+              <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Student ID card</span>
               <div className="mt-2">
                 <div className="text-base font-extrabold text-[#0B1843]">
                   {activeWard.grade} ({activeWard.section})
@@ -327,9 +321,9 @@ export default function ParentPortalPage() {
               </div>
               <div className="mt-3 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between">
                 <span className="font-mono">{activeWard.digitalIdCard?.cardSerial || 'ID Pending'}</span>
-                {activeWard.digitalIdCard?.cardSerial && (
+                {activeWard.digitalIdCard?.verifyUrl && (
                   <Link
-                    href={`/verify/id-card/${encodeURIComponent(activeWard.digitalIdCard.cardSerial)}`}
+                    href={activeWard.digitalIdCard.verifyUrl}
                     target="_blank"
                     className="text-stitch-primary font-bold hover:underline inline-flex items-center gap-0.5"
                   >
@@ -348,11 +342,8 @@ export default function ParentPortalPage() {
                   <div>
                     <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                       <BookOpen className="w-4 h-4 text-[#0B1843]" />
-                      Registered Subjects &amp; Curriculum ({activeWard.enrolledSubjects.length})
+                      Courses ({activeWard.enrolledSubjects.length})
                     </h3>
-                    <p className="text-xs text-slate-500">
-                      Assigned courses for {activeWard.grade} ({activeWard.academicYear})
-                    </p>
                   </div>
                 </div>
                 {activeWard.enrolledSubjects.length === 0 ? (
@@ -364,12 +355,12 @@ export default function ParentPortalPage() {
                         <div>
                           <span className="font-bold text-slate-900 block">{sub.name}</span>
                           <span className="text-[10px] font-mono text-slate-500">
-                            {sub.code} · {sub.semester}
+                            {sub.semester}
                             {sub.teacherName ? ` · ${sub.teacherName}` : ''}
                           </span>
                         </div>
                         <span className="font-mono text-[11px] text-[#0B1843] font-bold">
-                          Max {sub.maxMarks || 100}
+                          Out of {sub.maxMarks || 100}
                         </span>
                       </div>
                     ))}
@@ -386,7 +377,7 @@ export default function ParentPortalPage() {
                 <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                   <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                     <Award className="w-4 h-4 text-stitch-gold-700" />
-                    Latest Numerical Term Marks ({latestHistory?.academicYear || activeWard.academicYear})
+                    Latest marks ({latestHistory?.academicYear || activeWard.academicYear})
                   </h3>
                   <Link
                     href="/parent/results"
@@ -398,7 +389,7 @@ export default function ParentPortalPage() {
                 </div>
 
                 {!latestSem || !Array.isArray(latestSem.subjects) || latestSem.subjects.length === 0 ? (
-                  <p className="text-xs text-slate-400 italic">No semester scores recorded yet for this ward.</p>
+                  <p className="text-xs text-slate-400 italic">No marks yet.</p>
                 ) : (
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-xs">
@@ -446,8 +437,8 @@ export default function ParentPortalPage() {
                   <div className="space-y-1.5">
                     {activeAttendance.slice(0, 6).map((a) => (
                       <div key={a.id} className="flex justify-between items-center py-1 border-b border-slate-50">
-                        <span className="font-mono text-slate-700">{a.attendanceDate} (P{a.periodNo})</span>
-                        <span className="font-bold text-[#0B1843]">{a.status}</span>
+                        <span className="font-mono text-slate-700">{a.attendanceDate} · Period {a.periodNo}</span>
+                        <span className="font-bold text-[#0B1843]">{readable(a.status)}</span>
                       </div>
                     ))}
                   </div>
@@ -481,7 +472,7 @@ export default function ParentPortalPage() {
               <button onClick={() => setAbsenceModalOpen(false)} className="font-bold text-slate-400">✕</button>
             </div>
             {absenceSuccess ? (
-              <div className="py-6 text-center text-emerald-700 font-bold">Absence explanation recorded in PostgreSQL!</div>
+              <div className="py-6 text-center text-emerald-700 font-bold">Absence explanation sent.</div>
             ) : (
               <form onSubmit={handleAbsenceSubmit} className="space-y-3">
                 <input type="date" required value={absenceDate} onChange={(e) => setAbsenceDate(e.target.value)} className="w-full p-2 border rounded-lg" />

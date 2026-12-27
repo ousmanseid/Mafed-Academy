@@ -52,7 +52,7 @@ export default function TeacherTimetablePage() {
         <div>
           <div className="flex items-center gap-2 flex-wrap">
             <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-              Academic Master Schedule · MOD-06
+              Academic Master Schedule
             </span>
             <span className="text-[10px] font-bold uppercase tracking-wider text-slate-600 bg-slate-100 px-2 py-1 rounded-md inline-flex items-center gap-1">
               <Lock className="w-3 h-3" /> Read-Only Published Schedule
@@ -61,9 +61,6 @@ export default function TeacherTimetablePage() {
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
             Teaching Timetable
           </h1>
-          <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Daily and weekly period allocations synchronized from centrally published timetables.
-          </p>
         </div>
 
         <div className="flex items-center gap-2">
@@ -136,7 +133,7 @@ export default function TeacherTimetablePage() {
       {loading && timetable.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
           <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
-          <span>Loading published timetable slots from PostgreSQL...</span>
+          <span>Loading your timetable...</span>
         </Card>
       ) : displayedSlots.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500">

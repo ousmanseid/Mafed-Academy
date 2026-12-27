@@ -10,7 +10,7 @@ const SUGGESTED_QUERIES = [
   'Show my classes today, assigned timetable, and pending marks or attendance',
   'Suggest formative assessment rubrics aligned with Ethiopian secondary curriculum',
   'Write a clear unit lesson plan outline with classroom examples',
-  'Explain separation of duties rule IC-05 for mark submission and moderation',
+  'Explain why teachers cannot approve their own submitted marks',
 ];
 
 export default function TeacherKelemePage() {
@@ -19,15 +19,9 @@ export default function TeacherKelemePage() {
   return (
     <div className="space-y-8 max-w-6xl mx-auto pb-12">
       <div className="border-b border-slate-200 pb-5">
-        <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-          Keleme Instructional AI
-        </span>
         <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
-          Keleme Lesson Planner &amp; Policy Assistant
+          Keleme
         </h1>
-        <p className="text-xs sm:text-sm text-slate-600 mt-1">
-          Pedagogical guidance, lesson preparation, curriculum help, and your active timetable, classes, and school policies.
-        </p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

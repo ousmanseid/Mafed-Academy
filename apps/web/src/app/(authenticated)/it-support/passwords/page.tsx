@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { readable } from '@/lib/display-text';
 import { useItSupportStore } from '@/lib/use-itsupport-store';
 import {
   KeyRound,
@@ -11,37 +12,35 @@ import {
   Loader2,
 } from 'lucide-react';
 import { toast } from '@/lib/toast';
+import { FilterBar, useFilters } from '@/components/ui/filter-bar';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+
+const ACCOUNT_STATUS_OPTIONS = ['Active', 'PendingActivation', 'Locked', 'Suspended', 'Restricted', 'Archived'].map((s) => ({
+  value: s,
+  label: readable(s),
+}));
 
 export default function ItSupportPasswordsPage() {
   const { accounts, accountsTotal, accountsLoading: loading, accountsError: error, loadAccounts, issueRecoveryLink } =
     useItSupportStore();
-  const [search, setSearch] = useState('');
-  // Server-side search across all accounts (debounced); the list is bounded to 200 rows.
+  const filters = useFilters({ search: '', status: '' });
+  const { search, status } = filters.applied;
+  // The server searches every account; at most 200 rows come back.
   useEffect(() => {
-    const t = setTimeout(() => void loadAccounts(search), search ? 300 : 0);
-    return () => clearTimeout(t);
-  }, [search, loadAccounts]);
+    void loadAccounts(search, status);
+  }, [search, status, loadAccounts]);
   const [submittingId, setSubmittingId] = useState<string | null>(null);
-
-  const filtered = accounts.filter(
-    (a) =>
-      a.fullName.toLowerCase().includes(search.toLowerCase()) ||
-      a.username.toLowerCase().includes(search.toLowerCase()) ||
-      a.roleName.toLowerCase().includes(search.toLowerCase()),
-  );
 
   const handleDispatch = async (userId: string) => {
     setSubmittingId(userId);
     try {
       const res = await issueRecoveryLink(userId);
-      void loadAccounts(search); // status / must-change flags changed
+      void loadAccounts(search, status); // status / must-change flags changed
       if (res.emailDeliveryStatus === 'SENT') {
-        toast.success(`${res.username}: ${res.deliveryMessage} (Accepted by mail server)`);
+        toast.success(`${res.username}: ${res.deliveryMessage}`);
       } else {
-        toast.warning(`${res.username}: ${res.deliveryMessage} (Email status: ${res.emailDeliveryStatus || 'NOT_SENT'})`);
+        toast.warning(`${res.username}: ${res.deliveryMessage} The e-mail was not confirmed as sent.`);
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to issue recovery link.');
@@ -53,15 +52,9 @@ export default function ItSupportPasswordsPage() {
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="border-b border-slate-200 pb-5">
-        <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-          Supervised Account Recovery
-        </span>
         <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
-          Account Recovery &amp; One-Time Reset Links
+          Account recovery
         </h1>
-        <p className="text-xs sm:text-sm text-slate-600 mt-1">
-          Issue secure hashed one-time recovery tokens. Protected privileged accounts (Super Admin, Director) require Super Admin sign-off.
-        </p>
       </div>
 
       {error && (
@@ -71,19 +64,18 @@ export default function ItSupportPasswordsPage() {
         </div>
       )}
 
-      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-center gap-3">
-        <Search className="w-4 h-4 text-slate-400" />
-        <Input
-          placeholder="Search accounts by username, full name, or role..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="h-9 text-xs border-slate-200"
-        />
-      </div>
+      <FilterBar
+        filters={filters}
+        resultCount={loading ? undefined : (accountsTotal ?? undefined)}
+        fields={[
+          { id: 'search', type: 'search', label: 'Search', placeholder: 'Username, name, e-mail or role' },
+          { id: 'status', type: 'select', label: 'Account status', allLabel: 'All statuses', options: ACCOUNT_STATUS_OPTIONS },
+        ]}
+      />
 
       {accountsTotal !== null && accountsTotal > accounts.length && (
         <p className="text-xs text-slate-500">
-          Showing {accounts.length} of {accountsTotal} accounts. Search to find a specific account.
+          Showing {accounts.length} of {accountsTotal} accounts. Search or choose a status to find a specific account.
         </p>
       )}
 
@@ -91,10 +83,10 @@ export default function ItSupportPasswordsPage() {
         {loading && accounts.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
             <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
-            <span>Loading institutional directory...</span>
+            <span>Loading...</span>
           </div>
-        ) : filtered.length === 0 ? (
-          <div className="p-8 text-center text-sm text-slate-500">No accounts matched your search.</div>
+        ) : accounts.length === 0 ? (
+          <div className="p-8 text-center text-sm text-slate-500">No accounts match.</div>
         ) : (
           <table className="w-full text-left border-collapse min-w-[780px]">
             <thead>
@@ -106,7 +98,7 @@ export default function ItSupportPasswordsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
-              {filtered.map((acc) => (
+              {accounts.map((acc) => (
                 <tr key={acc.id} className="hover:bg-slate-50/70">
                   <td className="py-3 px-5">
                     <p className="font-bold text-slate-900 flex items-center gap-1.5">
@@ -125,13 +117,13 @@ export default function ItSupportPasswordsPage() {
                         : 'bg-[#F2F4FA] text-[#0B1843] border border-[#D4DCF0]'
                         }`}
                     >
-                      {acc.status} {acc.failedLoginAttempts > 0 ? `(${acc.failedLoginAttempts} fails)` : ''}
+                      {readable(acc.status)} {acc.failedLoginAttempts > 0 ? `(${acc.failedLoginAttempts} failed sign-ins)` : ''}
                     </span>
                   </td>
                   <td className="py-3 px-5 text-right">
                     {acc.isPrivilegedProtected ? (
                       <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-800 bg-amber-50 px-2.5 py-1 rounded border border-amber-200">
-                        <ShieldAlert className="w-3.5 h-3.5" /> SC-05 Protected
+                        <ShieldAlert className="w-3.5 h-3.5" /> Handled by Super Admin
                       </span>
                     ) : (
                       <Button

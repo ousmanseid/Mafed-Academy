@@ -1,14 +1,38 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
 import { ActorCode } from '@mafed/shared';
 import { SmisAuthzGuard } from '../auth/guards/smis-authz.guard.js';
 import { CurrentSession, RequireActor } from '../auth/decorators/auth.decorators.js';
 import type { SmisSession } from '../auth/session.service.js';
 import { AcademicProgressionService } from './academic-progression.service.js';
+import { BulkProgressionService, type BulkProgressionInput } from './bulk-progression.service.js';
+import { ResultRegisterService, type RegisterQuery } from './result-register.service.js';
 
 @Controller('progression')
 @UseGuards(SmisAuthzGuard)
 export class AcademicProgressionController {
-  constructor(private readonly progression: AcademicProgressionService) {}
+  constructor(
+    private readonly progression: AcademicProgressionService,
+    private readonly bulk: BulkProgressionService,
+    private readonly registers: ResultRegisterService,
+  ) {}
+
+  /** The academic result register of a grade and year (newest first), filtered and paged on the server. */
+  @Get('registers')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_02, ActorCode.ACT_01)
+  async readRegister(@Query() query: RegisterQuery) {
+    return { success: true, data: await this.registers.read(query) };
+  }
+
+  /** Confirms promotion or repeating for the selected students; each student's result is reported. */
+  @Post('bulk')
+  @HttpCode(HttpStatus.OK)
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
+  async bulkProgression(@Body() body: BulkProgressionInput, @CurrentSession() session: SmisSession) {
+    return {
+      success: true,
+      data: await this.bulk.run(body ?? ({} as BulkProgressionInput), { userId: session.userId, actorCode: session.actorCode }),
+    };
+  }
 
   @Get('workspace')
   @RequireActor(ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_02, ActorCode.ACT_01)

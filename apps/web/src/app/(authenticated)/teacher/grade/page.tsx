@@ -28,14 +28,13 @@ export default function TeacherGradeOverviewPage() {
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <DashboardWelcome
         meta={<>
-          <span className="font-semibold text-slate-700">{apt?.gradeName ? `${apt.gradeName} cohort` : 'Grade cohort'}</span>
-          {apt && <span className="text-xs">Appointment active: {apt.startDate} → {apt.endDate}</span>}
+          <span className="font-semibold text-slate-700" title={apt ? `Appointed ${apt.startDate} to ${apt.endDate}` : undefined}>{apt?.gradeName || 'Grade'}</span>
         </>}
         actions={
           <Link href="/teacher/grade/academics">
             <Button className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl text-xs font-bold cursor-pointer">
               <GraduationCap className="w-4 h-4 mr-1.5 text-[#B07D4F]" />
-              Tier 2 Mark Approvals ({metrics?.pendingGradeMarkApprovals ?? 0})
+              Mark approvals ({metrics?.pendingGradeMarkApprovals ?? 0})
             </Button>
           </Link>
         }
@@ -51,7 +50,7 @@ export default function TeacherGradeOverviewPage() {
       {loading && !overview ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
           <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
-          <span>Loading grade cohort metrics...</span>
+          <span>Loading...</span>
         </Card>
       ) : (
         <>
@@ -87,21 +86,21 @@ export default function TeacherGradeOverviewPage() {
                 {metrics?.pendingGradeMarkApprovals ?? 0}
               </p>
               <span className="text-[11px] text-slate-500 mt-1 inline-block">
-                {metrics?.pendingDeptHeadStageCount ?? 0} in Dept Stage · {metrics?.assignmentCoveragePercent ?? 100}% teaching coverage
+                {metrics?.pendingDeptHeadStageCount ?? 0} with Department Head · {metrics?.assignmentCoveragePercent ?? 100}% teaching coverage
               </span>
             </Card>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {[
-              { title: 'Disciplinary & Pastoral Cases', href: '/teacher/grade/cases', icon: ShieldCheck, desc: 'Log and transition student conduct cases in grade.' },
-              { title: 'Cohort Academic Census', href: '/teacher/grade/academics', icon: GraduationCap, desc: 'Approve or return Tier 2 subject mark batches.' },
-              { title: 'Grade Timetable Builder', href: '/teacher/grade/timetable', icon: ClipboardCheck, desc: 'Manage and publish class schedules for your grade.' },
-              { title: 'Academic Probation & At-Risk', href: '/teacher/grade/probation', icon: Activity, desc: 'Track intervention plans for at-risk learners.' },
-              { title: 'Cross-Section Attendance', href: '/teacher/grade/attendance', icon: ClipboardCheck, desc: 'Audit absence threshold warnings across sections.' },
-              { title: 'Section Balancing Roster', href: '/teacher/grade/sections', icon: Users, desc: 'Monitor section capacity and gender balance.' },
-              { title: 'House Points & Prefects', href: '/teacher/grade/houses', icon: Award, desc: 'Award conduct/house points and student prefect roles.' },
-              { title: 'Parent Conferences Docket', href: '/teacher/grade/conferences', icon: HeartHandshake, desc: 'Schedule and track guardian conference meetings.' },
+              { title: 'Student Cases', href: '/teacher/grade/cases', icon: ShieldCheck },
+              { title: 'Grade Results', href: '/teacher/grade/academics', icon: GraduationCap },
+              { title: 'Grade Timetable Builder', href: '/teacher/grade/timetable', icon: ClipboardCheck },
+              { title: 'Academic Probation & At-Risk', href: '/teacher/grade/probation', icon: Activity },
+              { title: 'Cross-Section Attendance', href: '/teacher/grade/attendance', icon: ClipboardCheck },
+              { title: 'Section Balancing Roster', href: '/teacher/grade/sections', icon: Users },
+              { title: 'House Points & Prefects', href: '/teacher/grade/houses', icon: Award },
+              { title: 'Parent Conferences', href: '/teacher/grade/conferences', icon: HeartHandshake },
             ].map((item) => {
               const Icon = item.icon;
               return (
@@ -110,7 +109,6 @@ export default function TeacherGradeOverviewPage() {
                     <div>
                       <Icon className="w-5 h-5 text-[#0B1843]" />
                       <h3 className="text-sm font-bold text-slate-900 mt-3">{item.title}</h3>
-                      <p className="text-xs text-slate-500 mt-1">{item.desc}</p>
                     </div>
                     <span className="text-xs font-bold text-[#0B1843] mt-4 inline-flex items-center gap-1">
                       Open <ArrowRight className="w-3.5 h-3.5" />

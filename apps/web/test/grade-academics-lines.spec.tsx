@@ -17,8 +17,7 @@ vi.mock('@/lib/use-gradehead-store', () => ({
 }));
 vi.mock('@/hooks/use-realtime-sync', () => ({ useRealtimeSync: () => undefined }));
 vi.mock('@/components/teacher/grade-rank-review', () => ({ GradeRankReview: () => null }));
-vi.mock('@/components/academics/consolidated-results-view', () => ({ ConsolidatedResultsView: () => null }));
-vi.mock('@/components/academics/year-results-table', () => ({ ClassYearResults: () => null }));
+vi.mock('@/components/academics/result-register', () => ({ ResultRegister: () => null }));
 
 let root: Root | null = null;
 let host: HTMLElement | null = null;
@@ -50,7 +49,7 @@ describe('Head of Grade academics: student marks load when a submission is expan
     for (let i = 0; i < 5; i++) await act(async () => { await Promise.resolve(); });
     expect(fetchMock).toHaveBeenCalledWith('/api/v1/gradehead/academics/submissions/sub-1/lines', { cache: 'no-store' });
     expect(host.textContent).toContain('Abel Kebede');
-    expect(host.textContent).toContain('63%');
+    expect(host.textContent).toContain('63');
 
     // Collapsing and opening again does not fetch a second time.
     await act(async () => { toggle!.click(); });

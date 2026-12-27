@@ -128,4 +128,35 @@ describe('AnnouncementService (MOD-13, WF-15, TC-052, SC-19, EV-11)', () => {
       /Announcement is already published/,
     );
   });
+
+  it('shows the public website only open public news and never an outside link', async () => {
+    const past = new Date(Date.now() - 86_400_000);
+    const row = (id: string, audienceFilterJson: unknown = null) => ({
+      id,
+      title: id,
+      bodySanitized: 'Body',
+      audienceScope: 'Public',
+      status: 'Published',
+      publishedAt: past,
+      audienceFilterJson,
+    });
+    const rows = [
+      row('closed-vacancy', { category: 'Vacancy', deadlineDate: '2020-01-01', pinned: true }),
+      row('open-vacancy', { category: 'Vacancy', deadlineDate: '2999-01-01', pinned: true, applyPath: '//evil.example' }),
+      row('plain'),
+      row('pinned', { pinned: true }),
+    ];
+    mockPrisma.announcement.findMany.mockImplementation(async ({ where }: any) =>
+      where.id ? rows.filter((r) => where.id.in.includes(r.id)) : rows,
+    );
+
+    const list = await service.listPublicNews({ page: 1, pageSize: 9 });
+    expect(list.items.map((i) => i.id)).toEqual(['pinned', 'open-vacancy', 'plain']);
+    expect(list.items[1]!.applyPath).toBeNull();
+    expect(mockPrisma.announcement.findMany.mock.calls[0][0].where).toMatchObject({
+      status: 'Published',
+      audienceScope: 'Public',
+    });
+    await expect(service.getPublicNewsItem('closed-vacancy')).rejects.toMatchObject({ httpStatus: 404 });
+  });
 });

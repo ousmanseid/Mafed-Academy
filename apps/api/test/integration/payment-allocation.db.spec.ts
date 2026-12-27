@@ -175,6 +175,31 @@ describe.skipIf(!isIsolatedLocalDb)('concurrent money on one fee (isolated test 
     }
   });
 
+  it('saves one receipt event with a payment recorded by hand, and none when the recording fails', async () => {
+    const inv = await makeInvoice([1000]);
+    const providerReference = `M${randomUUID().slice(0, 12)}`;
+    const record = (after?: () => void) =>
+      prisma.$transaction(async (tx) => {
+        const done = await recordManualInvoicePaymentTx(tx, audit as any, {
+          invoiceId: inv.id, provider: 'bank', providerReference, amountEtb: 400, actorUserId: finance, actorCode: 'ACT-07',
+        });
+        after?.();
+        return done;
+      });
+    const before = await prisma.outboxEvent.count();
+    await expect(record(() => { throw new Error('rolled back'); })).rejects.toThrow('rolled back');
+    expect(await prisma.outboxEvent.count()).toBe(before);
+    const paid = await record();
+    const events = await prisma.outboxEvent.findMany({ where: { aggregateId: paid.paymentId } });
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      eventType: 'payment.allocated_and_receipted', status: 'Pending',
+      payload: { paymentId: paid.paymentId, receiptNumber: paid.receiptNumber, amountEtb: 400, coveredObligationIds: [inv.monthlyObligations[0]!.id] },
+    });
+    await expect(record()).rejects.toThrow(); // same reference again
+    expect(await prisma.outboxEvent.count()).toBe(before + 1);
+  });
+
   it('gives the right status when a discount and a payment meet', async () => {
     for (let r = 0; r < ROUNDS; r += 1) {
       const inv = await makeInvoice([1000]);

@@ -25,13 +25,13 @@ describe('ACT-09: Department Head Specification & Curricular Moderation Governan
 
     const labels = DEPT_HEAD_NAV_ITEMS.map((item) => item.label);
     expect(labels).toContain('Department Overview');
-    expect(labels).toContain('Mark Moderation Docket');
-    expect(labels).toContain('Curriculum & Syllabi');
+    expect(labels).toContain('Mark Approval');
+    expect(labels).toContain('Curriculum');
     expect(labels).toContain('Lesson Plan Reviews');
-    expect(labels).toContain('Department Faculty');
+    expect(labels).toContain('Teachers');
     expect(labels).toContain('Department Timetables');
-    expect(labels).toContain('Assessment Analytics');
-    expect(labels).toContain('Academic Discrepancies');
+    expect(labels).toContain('Results Analysis');
+    expect(labels).toContain('Mark Corrections');
 
     // All integrated routes must live under /teacher/department
     DEPT_HEAD_NAV_ITEMS.forEach((item) => {

@@ -26,15 +26,15 @@ describe('ACT-10: Head of Grade Specification & Cohort Pastoral Leadership', () 
     expect(GRADE_HEAD_NAV_ITEMS).toHaveLength(9);
 
     const labels = GRADE_HEAD_NAV_ITEMS.map((item) => item.label);
-    expect(labels).toContain('Grade Cohort Overview');
-    expect(labels).toContain('Disciplinary & Pastoral Cases');
-    expect(labels).toContain('Cohort Academic Census');
-    expect(labels).toContain('Academic Probation & At-Risk');
-    expect(labels).toContain('Cross-Section Attendance');
-    expect(labels).toContain('Section Balancing Roster');
+    expect(labels).toContain('Grade Overview');
+    expect(labels).toContain('Student Cases');
+    expect(labels).toContain('Grade Results');
+    expect(labels).toContain('Students Needing Support');
+    expect(labels).toContain('Attendance');
+    expect(labels).toContain('Sections');
     expect(labels).toContain('House Points & Prefects');
-    expect(labels).toContain('Parent Conferences Docket');
-    expect(labels).toContain('Grade Timetable Builder');
+    expect(labels).toContain('Parent Meetings');
+    expect(labels).toContain('Grade Timetable');
 
     // All integrated routes must live under /teacher/grade
     GRADE_HEAD_NAV_ITEMS.forEach((item) => {

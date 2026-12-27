@@ -1,11 +1,10 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
+import { readable } from '@/lib/display-text';
 import Link from 'next/link';
 import {
   XCircle,
-  Search,
-  Filter,
   Eye,
   Clock,
   Send,
@@ -15,7 +14,6 @@ import {
   RefreshCw,
   Download,
   ShieldCheck,
-  ListFilter,
   FolderOpen,
   MessageSquarePlus,
 } from 'lucide-react';
@@ -25,10 +23,10 @@ import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
 import { useAdmissionStatus } from '@/lib/admissions';
 import { useAdmissionsStore } from '@/lib/use-admissions-store';
 import { DocumentViewer } from '@/components/documents/document-viewer';
+import { ApplicationFilterBar, useApplicationList } from '@/components/admission/application-filters';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
-import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache, expireClientCache } from '@/lib/client-cache';
+import { invalidateClientCache } from '@/lib/client-cache';
 import {
-  normalizeApplicationRecord,
   NormalizedApplicationRecord,
   NormalizedApplicationDocument,
   getReadableAdmissionStatus,
@@ -39,18 +37,8 @@ export default function AdmissionOfficerConsolePage() {
   const { isOpen: isAdmissionOpen, setAdmissionStatus, refresh: refreshAdmissionStatus } = useAdmissionStatus();
   const [isTogglingCampaign, setIsTogglingCampaign] = useState(false);
   const { profile } = useAdmissionsStore();
-  const [applications, setApplications] = useState<NormalizedApplicationRecord[]>(() => {
-    const cached = getCachedSnapshot<{ success?: boolean; data?: any[] }>(
-      '/api/v1/admissions/applications',
-    );
-    return Array.isArray(cached?.data) ? cached.data.map(normalizeApplicationRecord) : [];
-  });
-  const [isLoading, setIsLoading] = useState(
-    () => !getCachedSnapshot<{ data?: any[] }>('/api/v1/admissions/applications')?.data,
-  );
-  const [filterText, setFilterText] = useState('');
-  const [pathwayFilter, setPathwayFilter] = useState('ALL');
-  const [statusFilter, setStatusFilter] = useState('ALL');
+  const list = useApplicationList();
+  const { all: applications, rows: filteredApplications, isLoading, reload: fetchApplications } = list;
   const [selectedApp, setSelectedApp] = useState<NormalizedApplicationRecord | null>(null);
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
 
@@ -65,36 +53,14 @@ export default function AdmissionOfficerConsolePage() {
   // In-System Document Viewer Modal
   const [viewerDoc, setViewerDoc] = useState<NormalizedApplicationDocument | null>(null);
 
-  const fetchApplications = useCallback(async (silent = false, force = false) => {
-    if (!silent) setIsLoading(true);
-    try {
-      if (force) expireClientCache('/api/v1/admissions/applications');
-      const { ok, data } = await cachedJsonFetch<{ success?: boolean; data?: any[] }>(
-        '/api/v1/admissions/applications',
-        { ttlMs: 15_000, force },
-      );
-      if (ok && data?.success !== false && Array.isArray(data?.data)) {
-        const mapped = data.data.map(normalizeApplicationRecord);
-        setApplications(mapped);
-        setSelectedApp((prev) =>
-          prev ? mapped.find((m: NormalizedApplicationRecord) => m.applicationNumber === prev.applicationNumber) || prev : null,
-        );
-      }
-    } catch (err) {
-      console.error('Failed to load applications:', err);
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
-
+  // The open application follows the list when it reloads (after a decision, or a change made elsewhere).
   useEffect(() => {
-    void fetchApplications();
-  }, [fetchApplications]);
+    setSelectedApp((prev) =>
+      prev ? [...applications, ...filteredApplications].find((a) => a.applicationNumber === prev.applicationNumber) || prev : null,
+    );
+  }, [applications, filteredApplications]);
 
-  useRealtimeSync(['admissions', 'finance', 'registrar'], () => {
-    void fetchApplications(true, true);
-    void refreshAdmissionStatus();
-  });
+  useRealtimeSync(['admissions'], () => void refreshAdmissionStatus());
 
   const handleToggleGlobalCampaign = async () => {
     setIsTogglingCampaign(true);
@@ -243,23 +209,6 @@ export default function AdmissionOfficerConsolePage() {
     return `${age} yrs`;
   };
 
-  const filteredApplications = applications.filter((a) => {
-    const q = filterText.trim().toLowerCase();
-    const matchesSearch =
-      !q ||
-      a.studentFullName.toLowerCase().includes(q) ||
-      a.applicationNumber.toLowerCase().includes(q) ||
-      a.guardianPhone.toLowerCase().includes(q) ||
-      a.guardianEmail.toLowerCase().includes(q) ||
-      a.email.toLowerCase().includes(q);
-
-    const matchesPathway =
-      pathwayFilter === 'ALL' || a.pathway.toUpperCase() === pathwayFilter.toUpperCase();
-    const matchesStatus = statusFilter === 'ALL' || a.status === statusFilter;
-
-    return matchesSearch && matchesPathway && matchesStatus;
-  });
-
   const countPending = applications.filter(
     (a) => a.status === 'Submitted' || a.status === 'UnderReview',
   ).length;
@@ -323,9 +272,6 @@ export default function AdmissionOfficerConsolePage() {
             Pending Review
           </span>
           <span className="text-2xl font-black text-slate-900 mt-1 block">{countPending}</span>
-          <span className="text-[10px] text-amber-600 font-semibold mt-0.5 block">
-            Awaiting Decision
-          </span>
         </Card>
 
         <Card className="p-4 bg-white border-stitch-border rounded-xl shadow-2xs">
@@ -333,9 +279,6 @@ export default function AdmissionOfficerConsolePage() {
             With Finance
           </span>
           <span className="text-2xl font-black text-slate-900 mt-1 block">{countAwaitingFinance}</span>
-          <span className="text-[10px] text-emerald-600 font-semibold mt-0.5 block">
-            Admission Approved
-          </span>
         </Card>
 
         <Card className="p-4 bg-white border-stitch-border rounded-xl shadow-2xs">
@@ -343,9 +286,6 @@ export default function AdmissionOfficerConsolePage() {
             On Waitlist
           </span>
           <span className="text-2xl font-black text-slate-900 mt-1 block">{countWaitlist}</span>
-          <span className="text-[10px] text-sky-600 font-semibold mt-0.5 block">
-            Eligible Reserve
-          </span>
         </Card>
 
         <Card className="p-4 bg-white border-stitch-border rounded-xl shadow-2xs">
@@ -353,9 +293,6 @@ export default function AdmissionOfficerConsolePage() {
             Needs Correction
           </span>
           <span className="text-2xl font-black text-slate-900 mt-1 block">{countCorrections}</span>
-          <span className="text-[10px] text-rose-600 font-semibold mt-0.5 block">
-            Awaiting Re-upload
-          </span>
         </Card>
 
         <Card className="p-4 bg-white border-stitch-border rounded-xl shadow-2xs">
@@ -363,71 +300,18 @@ export default function AdmissionOfficerConsolePage() {
             Verified / Enrolled
           </span>
           <span className="text-2xl font-black text-slate-900 mt-1 block">{countEnrolled}</span>
-          <span className="text-[10px] text-slate-500 font-semibold mt-0.5 block">
-            Cleared Pipeline
-          </span>
         </Card>
       </div>
 
-      {/* Filters & Search Toolbar */}
-      <Card className="p-4 bg-white border-stitch-border rounded-xl shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            placeholder="Search by Application Number, Student Name, Email, or Guardian Phone..."
-            value={filterText}
-            onChange={(e) => setFilterText(e.target.value)}
-            className="w-full pl-9 pr-4 py-2 text-xs rounded-lg border border-slate-200 focus:outline-none focus:ring-1 focus:ring-stitch-primary"
-          />
+      <div className="flex flex-col gap-2 lg:flex-row lg:items-start">
+        <div className="min-w-0 flex-1">
+          <ApplicationFilterBar list={list} />
         </div>
-
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <div className="flex items-center gap-1.5 text-slate-500">
-            <ListFilter className="w-4 h-4" />
-            <span>Pathway:</span>
-          </div>
-          <select
-            value={pathwayFilter}
-            onChange={(e) => setPathwayFilter(e.target.value)}
-            className="p-2 rounded-lg border border-slate-200 bg-white font-medium text-slate-700"
-          >
-            <option value="ALL">All Pathways</option>
-            <option value="New">New Student</option>
-            <option value="Transfer">Transfer Student (Grade 10+)</option>
-          </select>
-
-          <div className="flex items-center gap-1.5 text-slate-500 ml-1">
-            <Filter className="w-4 h-4" />
-            <span>Status:</span>
-          </div>
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="p-2 rounded-lg border border-slate-200 bg-white font-medium text-slate-700"
-          >
-            <option value="ALL">All Statuses</option>
-            <option value="Submitted">Waiting Admission Review</option>
-            <option value="UnderReview">Under Document Verification</option>
-            <option value="NeedsCorrection">Correction Requested</option>
-            <option value="ApprovedByAdmissions">Approved by Admission</option>
-            <option value="PaymentVerified">Payment Verified</option>
-            <option value="Enrolled">Registration Completed</option>
-            <option value="WaitingList">Waitlisted</option>
-            <option value="Rejected">Rejected</option>
-          </select>
-
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => void fetchApplications(false, true)}
-            className="text-xs ml-1"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 mr-1 ${isLoading ? 'animate-spin' : ''}`} />
-            Refresh
-          </Button>
-        </div>
-      </Card>
+        <Button variant="outline" size="sm" onClick={() => void fetchApplications(false, true)} className="self-start text-xs">
+          <RefreshCw className={`w-3.5 h-3.5 mr-1 ${isLoading ? 'animate-spin' : ''}`} />
+          Refresh
+        </Button>
+      </div>
 
       {/* Applications Table */}
       <Card className="p-5 bg-white border-stitch-border rounded-xl shadow-2xs overflow-hidden">
@@ -451,8 +335,8 @@ export default function AdmissionOfficerConsolePage() {
                 <tr>
                   <td colSpan={9} className="py-12 text-center text-slate-400">
                     {isLoading
-                      ? 'Loading live applicant dossiers from PostgreSQL...'
-                      : 'No applicant dossiers matching filter criteria.'}
+                      ? 'Loading applications...'
+                      : 'No applications match.'}
                   </td>
                 </tr>
               ) : (
@@ -491,7 +375,7 @@ export default function AdmissionOfficerConsolePage() {
                       </td>
                       <td className="py-3 px-3 text-slate-600">
                         <span className="font-bold text-slate-800">{app.targetGrade}</span>
-                        <span className="text-slate-400 block text-[10px]">{app.streamPreference}</span>
+                        <span className="text-slate-400 block text-[10px]">{readable(app.streamPreference)}</span>
                       </td>
                       <td className="py-3 px-3 text-slate-500 font-mono text-[11px]">
                         {new Date(app.submittedAt).toLocaleDateString()}
@@ -506,8 +390,8 @@ export default function AdmissionOfficerConsolePage() {
                             }`}
                         >
                           {totalDocCount === 0
-                            ? '0 Docs'
-                            : `${verifiedDocCount}/${totalDocCount} Docs Verified`}
+                            ? 'No documents'
+                            : `${verifiedDocCount}/${totalDocCount} verified`}
                         </span>
                       </td>
                       <td className="py-3 px-3">
@@ -587,7 +471,7 @@ export default function AdmissionOfficerConsolePage() {
                   className="px-3 py-1.5 rounded-lg bg-[#0B1843] text-white text-xs font-bold inline-flex items-center gap-1"
                 >
                   <FolderOpen className="w-3.5 h-3.5 text-[#B07D4F]" />
-                  Open Full Dossier Page
+                  Open application
                 </Link>
                 <button
                   onClick={() => setSelectedApp(null)}
@@ -608,7 +492,7 @@ export default function AdmissionOfficerConsolePage() {
               <div>
                 <span className="text-slate-500 block font-semibold">Target Placement:</span>
                 <span className="font-bold text-slate-900">
-                  {selectedApp.targetGrade} ({selectedApp.streamPreference})
+                  {selectedApp.targetGrade} ({readable(selectedApp.streamPreference)})
                 </span>
               </div>
               <div>
@@ -635,7 +519,7 @@ export default function AdmissionOfficerConsolePage() {
               <div>
                 <span className="text-slate-500 block font-semibold">Required Application Fee:</span>
                 <span className="font-bold text-slate-900">
-                  {selectedApp.paymentRequiredEtb.toLocaleString()} ETB ({selectedApp.financeStatus})
+                  {selectedApp.paymentRequiredEtb.toLocaleString()} ETB ({readable(selectedApp.financeStatus)})
                 </span>
               </div>
             </div>
@@ -644,7 +528,7 @@ export default function AdmissionOfficerConsolePage() {
               <div className="p-4 rounded-xl bg-purple-50 border border-purple-200 space-y-1 text-xs">
                 <div className="flex items-center gap-1.5 text-purple-900 font-bold">
                   <School className="w-4 h-4 text-purple-700" />
-                  <span>Previous School Record</span>
+                  <span>Previous school</span>
                 </div>
                 <p className="text-purple-950 font-semibold">
                   {selectedApp.previousSchoolName}
@@ -657,7 +541,7 @@ export default function AdmissionOfficerConsolePage() {
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 font-heading">
-                  Submitted Supporting Documents ({selectedApp.documents.length})
+                  Documents ({selectedApp.documents.length})
                 </h4>
                 <Button
                   variant="outline"
@@ -685,9 +569,9 @@ export default function AdmissionOfficerConsolePage() {
                         <div className="min-w-0">
                           <span className="font-bold text-slate-900 block truncate">{doc.fileName}</span>
                           <span className="text-[11px] text-slate-500">
-                            {doc.docRequirementCode} ·{' '}
+                            {readable(doc.docRequirementCode)} ·{' '}
                             <strong className={doc.verificationStatus === 'Verified' ? 'text-emerald-700' : 'text-amber-700'}>
-                              {doc.verificationStatus}
+                              {readable(doc.verificationStatus)}
                             </strong>
                           </span>
                         </div>
@@ -824,7 +708,7 @@ export default function AdmissionOfficerConsolePage() {
       {viewerDoc && (
         <DocumentViewer
           document={viewerDoc}
-          title={viewerDoc.docRequirementCode}
+          title={readable(viewerDoc.docRequirementCode)}
           onClose={() => setViewerDoc(null)}
         />
       )}
@@ -834,10 +718,10 @@ export default function AdmissionOfficerConsolePage() {
           <div className="bg-white rounded-xl max-w-md w-full p-5 space-y-4 shadow-xl">
             <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5 font-heading">
               <XCircle className="w-4 h-4 text-rose-600" />
-              <span>Official Rejection Notice</span>
+              <span>Reject application</span>
             </h3>
             <p className="text-xs text-slate-500">
-              Record an official reason for rejecting application {selectedApp.applicationNumber}.
+              Reason for rejecting {selectedApp.applicationNumber}
             </p>
             <textarea
               rows={3}
@@ -869,10 +753,10 @@ export default function AdmissionOfficerConsolePage() {
           <div className="bg-white rounded-xl max-w-md w-full p-5 space-y-4 shadow-xl">
             <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5 font-heading">
               <AlertTriangle className="w-4 h-4 text-amber-600" />
-              <span>Request Prerequisite Corrections</span>
+              <span>Request correction</span>
             </h3>
             <p className="text-xs text-slate-500">
-              Specify what missing documents or corrected files the applicant must provide.
+              What is missing or needs correcting?
             </p>
             <textarea
               rows={3}
@@ -906,9 +790,6 @@ export default function AdmissionOfficerConsolePage() {
               <Clock className="w-4 h-4 text-blue-600" />
               <span>Place on Waiting List</span>
             </h3>
-            <p className="text-xs text-slate-500">
-              Candidate will be placed on the official admissions reserve list.
-            </p>
             <textarea
               rows={3}
               placeholder="e.g., Target section at capacity. Candidate eligible for next open seat."

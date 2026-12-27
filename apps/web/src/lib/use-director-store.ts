@@ -137,7 +137,7 @@ function useDirectorStoreState(enabled = true) {
   const [overview, setOverview] = useState<DirectorOverviewData | null>(null);
   const [analytics, setAnalytics] = useState<{
     overview: any;
-    gradeDistribution: { gradeId: string; gradeName: string; gradeNumber: number; enrolledCount: number }[];
+    gradeDistribution: { gradeId: string; gradeName: string; gradeNumber: number; enrolledCount: number; promotedCount?: number; notPromotedCount?: number; undecidedCount?: number }[];
     departmentMetrics: { departmentId: string; code: string; name: string; subjectsCount: number; assignedFacultyCount: number }[];
   } | null>(null);
   const [appeals, setAppeals] = useState<DirectorAppealsData>({
@@ -213,7 +213,7 @@ function useDirectorStoreState(enabled = true) {
     departments: [],
   });
   const [circulars, setCirculars] = useState<
-    { id: string; title: string; bodySanitized: string; audienceScope: string; status: string; publishedAt: string | null; createdAt: string }[]
+    { id: string; title: string; bodySanitized: string; audienceScope: string; gradeName?: string | null; sms?: 'Chosen' | 'Emergency' | null; status: string; publishedAt: string | null; createdAt: string }[]
   >([]);
   const [requests, setRequests] = useState<any[]>([]);
   const [profile, setProfile] = useState<{
@@ -445,7 +445,9 @@ function useDirectorStoreState(enabled = true) {
       title: string;
       body: string;
       audienceScope: string;
+      gradeId?: string;
       publishImmediately?: boolean;
+      sms?: { mode: 'Chosen' | 'Emergency'; text: string };
     }) => sendJson('/api/v1/director/circulars', payload),
     publishCircular: (id: string) => sendJson(`/api/v1/director/circulars/${id}/publish`, {}),
     withdrawCircular: (id: string) => sendJson(`/api/v1/director/circulars/${id}/withdraw`, {}),

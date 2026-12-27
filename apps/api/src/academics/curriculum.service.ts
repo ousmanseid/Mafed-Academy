@@ -923,7 +923,7 @@ export class CurriculumService {
     semester?: string,
     includeInactive = false,
   ) {
-    return await this.prisma.curriculum.findMany({
+    const rows = await this.prisma.curriculum.findMany({
       where: {
         ...(includeInactive ? {} : { isActive: true }),
         ...(academicYearId ? { academicYearId } : {}),
@@ -944,6 +944,13 @@ export class CurriculumService {
       orderBy: [{ grade: { gradeNumber: 'asc' } }, { displayOrder: 'asc' }, { subject: { name: 'asc' } }],
       take: 1500,
     });
+    // An entry can belong to one section only: its name tells it apart from the whole grade's entry.
+    const sectionIds = [...new Set(rows.flatMap((r) => (r.sectionId ? [r.sectionId] : [])))];
+    const sections = sectionIds.length
+      ? await this.prisma.section.findMany({ where: { id: { in: sectionIds } }, select: { id: true, name: true }, take: sectionIds.length })
+      : [];
+    const sectionNames = new Map(sections.map((s) => [s.id, s.name]));
+    return rows.map((r) => ({ ...r, sectionName: r.sectionId ? (sectionNames.get(r.sectionId) ?? null) : null }));
   }
 
   /**
@@ -1155,6 +1162,28 @@ export class CurriculumService {
       data.maxMarks = n;
     }
     if (Object.keys(data).length === 0) throw Errors.validation('Nothing to change.');
+    // A section's own course never repeats a course the whole grade already takes.
+    if (data.isActive === true && !existing.isActive && existing.sectionId) {
+      const semester = normalizeCurriculumSemester(body.semester ?? existing.semester);
+      const gradeWide = await this.prisma.curriculum.findFirst({
+        where: {
+          academicYearId: existing.academicYearId,
+          gradeId: existing.gradeId,
+          subjectId: existing.subjectId,
+          sectionId: null,
+          isActive: true,
+          ...(existing.streamId ? { OR: [{ streamId: existing.streamId }, { streamId: null }] } : {}),
+          ...(semester === 'Both' ? {} : { semester: { in: [semester, 'Both'] } }),
+        },
+        select: { id: true },
+      });
+      if (gradeWide) {
+        throw Errors.conflict(
+          `${existing.subject.name} is already a course of the whole grade, so it cannot be activated again for one section.`,
+          'COURSE_ALREADY_GRADE_WIDE',
+        );
+      }
+    }
     const affectsPublishedScale =
       data.maxMarks !== undefined ||
       data.passingMark !== undefined ||

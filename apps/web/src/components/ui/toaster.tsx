@@ -4,31 +4,37 @@ import React, { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Info, Loader2, X, XCircle } from 'lucide-react';
 import { dismissToast, subscribeToasts, type ToastItem, type ToastKind } from '@/lib/toast';
 
-const STYLE: Record<ToastKind, { box: string; icon: React.ReactNode; bar: string }> = {
+/** Each state has its own icon, colour and wording, so it never depends on colour alone. */
+const STYLE: Record<ToastKind, { label: string; badge: string; bar: string; icon: React.ReactNode }> = {
   success: {
-    box: 'border-emerald-200 bg-white',
-    icon: <CheckCircle2 className="h-5 w-5 text-emerald-600" aria-hidden />,
-    bar: 'bg-emerald-500',
+    label: 'Success',
+    badge: 'bg-emerald-50 text-emerald-700',
+    bar: 'bg-emerald-600',
+    icon: <CheckCircle2 className="h-5 w-5" aria-hidden />,
   },
   error: {
-    box: 'border-rose-200 bg-white',
-    icon: <XCircle className="h-5 w-5 text-rose-600" aria-hidden />,
-    bar: 'bg-rose-500',
+    label: 'Error',
+    badge: 'bg-red-50 text-red-700',
+    bar: 'bg-red-600',
+    icon: <XCircle className="h-5 w-5" aria-hidden />,
   },
   warning: {
-    box: 'border-amber-200 bg-white',
-    icon: <AlertTriangle className="h-5 w-5 text-amber-600" aria-hidden />,
+    label: 'Warning',
+    badge: 'bg-amber-50 text-amber-700',
     bar: 'bg-amber-500',
+    icon: <AlertTriangle className="h-5 w-5" aria-hidden />,
   },
   info: {
-    box: 'border-sky-200 bg-white',
-    icon: <Info className="h-5 w-5 text-sky-600" aria-hidden />,
-    bar: 'bg-sky-500',
+    label: 'Information',
+    badge: 'bg-stitch-primary-50 text-stitch-primary',
+    bar: 'bg-stitch-primary',
+    icon: <Info className="h-5 w-5" aria-hidden />,
   },
   pending: {
-    box: 'border-slate-200 bg-white',
-    icon: <Loader2 className="h-5 w-5 animate-spin text-slate-500" aria-hidden />,
-    bar: 'bg-slate-400',
+    label: 'In progress',
+    badge: 'bg-stitch-gold-50 text-stitch-gold-700',
+    bar: 'bg-stitch-gold',
+    icon: <Loader2 className="h-5 w-5 animate-spin" aria-hidden />,
   },
 };
 
@@ -74,19 +80,28 @@ function ToastCard({ item }: { item: ToastItem }) {
       data-testid={`toast-${item.kind}`}
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
+      onFocus={() => setPaused(true)}
+      onBlur={() => setPaused(false)}
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape') return;
+        e.stopPropagation();
+        setLeaving(true);
+      }}
       className={[
-        'pointer-events-auto relative w-full overflow-hidden rounded-xl border shadow-lg ring-1 ring-black/5',
+        'pointer-events-auto relative w-full overflow-hidden rounded-xl border border-slate-200 bg-white shadow-stitch-hover',
         'transition-all duration-200 ease-out',
         entered && !leaving ? 'translate-x-0 opacity-100' : 'translate-x-6 opacity-0',
-        s.box,
       ].join(' ')}
     >
-      <span className={`absolute inset-y-0 left-0 w-1 ${s.bar}`} aria-hidden />
-      <div className="flex items-start gap-3 py-3 pl-4 pr-3">
-        <span className="mt-0.5 shrink-0">{s.icon}</span>
+      <span className={`absolute inset-x-0 top-0 h-0.5 ${s.bar}`} aria-hidden />
+      <div className="flex items-start gap-3 px-3.5 pb-3 pt-3.5">
+        <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${s.badge}`}>{s.icon}</span>
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold text-slate-900 break-words">{item.title}</p>
-          {item.description && <p className="mt-0.5 text-xs text-slate-600 break-words">{item.description}</p>}
+          <p className="pt-1 text-sm font-semibold leading-snug text-stitch-primary break-words">
+            <span className="sr-only">{s.label}: </span>
+            {item.title}
+          </p>
+          {item.description && <p className="mt-1 text-xs leading-relaxed text-slate-600 break-words">{item.description}</p>}
           {item.action && (
             <button
               type="button"
@@ -104,9 +119,9 @@ function ToastCard({ item }: { item: ToastItem }) {
           type="button"
           aria-label="Dismiss notification"
           onClick={() => setLeaving(true)}
-          className="shrink-0 rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+          className="shrink-0 rounded-md p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
         >
-          <X className="h-4 w-4" />
+          <X className="h-4 w-4" aria-hidden />
         </button>
       </div>
     </div>

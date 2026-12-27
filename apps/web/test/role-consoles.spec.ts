@@ -56,7 +56,7 @@ describe('C266 - Institutional Role Consoles & Interactive Modals Suite (ACT-01.
       expect(html).toContain('Welcome back');
       // Visible text never shows raw actor codes (attribute values such as <option value> may).
       expect(html.replace(/<[^>]+>/g, ' ')).not.toMatch(/ACT-\d{2}/);
-      expect(html).toContain('Executive Appeals &amp; Governance Docket');
+      expect(html).toContain('Appeals');
     });
 
     it('renders Administrator Console with facility scheduling and announcements', () => {
@@ -74,7 +74,7 @@ describe('C266 - Institutional Role Consoles & Interactive Modals Suite (ACT-01.
       expect(html).toContain('Welcome back');
       // Visible text never shows raw actor codes (attribute values such as <option value> may).
       expect(html.replace(/<[^>]+>/g, ' ')).not.toMatch(/ACT-\d{2}/);
-      expect(html).toContain('Official Student Registration Roster');
+      expect(html).toContain('<span>Students ');
     });
 
     it('renders Admissions Officer Portal with applicant screening docket', () => {
@@ -98,7 +98,7 @@ describe('C266 - Institutional Role Consoles & Interactive Modals Suite (ACT-01.
       expect(html).toContain('Welcome back');
       // Visible text never shows raw actor codes (attribute values such as <option value> may).
       expect(html.replace(/<[^>]+>/g, ' ')).not.toMatch(/ACT-\d{2}/);
-      expect(html).toContain('Reconciled ETB Payment Vouchers');
+      expect(html).toContain('>Payments</h2>');
     });
   });
 
@@ -108,7 +108,7 @@ describe('C266 - Institutional Role Consoles & Interactive Modals Suite (ACT-01.
       expect(html).toContain('Welcome back');
       // Visible text never shows raw actor codes (attribute values such as <option value> may).
       expect(html.replace(/<[^>]+>/g, ' ')).not.toMatch(/ACT-\d{2}/);
-      expect(html).toContain('Active Class Assignments (BR-017)');
+      expect(html).toContain('Active Class Assignments');
     });
 
     it('renders integrated Department Head Workspace with mark batch moderation', () => {
@@ -116,7 +116,7 @@ describe('C266 - Institutional Role Consoles & Interactive Modals Suite (ACT-01.
       expect(html).toContain('Welcome back');
       // Visible text never shows raw actor codes (attribute values such as <option value> may).
       expect(html.replace(/<[^>]+>/g, ' ')).not.toMatch(/ACT-\d{2}/);
-      expect(html).toContain('Moderation Docket');
+      expect(html).toContain('Mark moderation');
     });
 
     it('renders integrated Head of Grade Workspace with pastoral care & cohort metrics', () => {
@@ -124,7 +124,7 @@ describe('C266 - Institutional Role Consoles & Interactive Modals Suite (ACT-01.
       expect(html).toContain('Welcome back');
       // Visible text never shows raw actor codes (attribute values such as <option value> may).
       expect(html.replace(/<[^>]+>/g, ' ')).not.toMatch(/ACT-\d{2}/);
-      expect(html).toContain('Tier 2 Mark Approvals');
+      expect(html).toContain('Mark approvals');
     });
 
     it('renders Student Learning Portal with report card and ID link', () => {
@@ -133,7 +133,7 @@ describe('C266 - Institutional Role Consoles & Interactive Modals Suite (ACT-01.
       expect(html).toContain('Welcome back');
       // Visible text never shows raw actor codes (attribute values such as <option value> may).
       expect(html.replace(/<[^>]+>/g, ' ')).not.toMatch(/ACT-\d{2}/);
-      expect(html).toContain('Student Self-Service Portals');
+      expect(html).toContain('Quick links');
       expect(html).not.toContain('Kaleb');
     });
 
@@ -142,7 +142,7 @@ describe('C266 - Institutional Role Consoles & Interactive Modals Suite (ACT-01.
       expect(html).toContain('Welcome back');
       // Visible text never shows raw actor codes (attribute values such as <option value> may).
       expect(html.replace(/<[^>]+>/g, ' ')).not.toMatch(/ACT-\d{2}/);
-      expect(html).toContain('Select Linked Child Dashboard');
+      expect(html).toContain('Your children');
     });
 
     it('renders IT Support Workspace with device telemetry and helpdesk queue', () => {
@@ -162,7 +162,7 @@ describe('C266 - Institutional Role Consoles & Interactive Modals Suite (ACT-01.
     it('renders Public Applicant Portal with application tracker and uploads', () => {
       const html = renderToStaticMarkup(React.createElement(ApplicantDashboardPage));
       // No demo dossier is baked into the page; SSR shows the real loading state.
-      expect(html).toContain('Loading official applicant dossier');
+      expect(html).toContain('Loading your application');
       expect(html).not.toContain('Robel Ermias Desta');
       expect(html).not.toContain('APP-2026-0842');
     });
@@ -197,7 +197,7 @@ describe('C266 - Institutional Role Consoles & Interactive Modals Suite (ACT-01.
           onApproveAmendment: () => {},
         })
       );
-      expect(html).toContain('Grade Amendment Determination (IC-05, IC-06)');
+      expect(html).toContain('Grade Amendment Determination');
       expect(html).toContain('Dawit Alemu');
       expect(html).toContain('Locked Assessment Safeguard');
     });
@@ -213,7 +213,7 @@ describe('C266 - Institutional Role Consoles & Interactive Modals Suite (ACT-01.
           onRecordFinding: () => {},
         })
       );
-      expect(html).toContain('Disciplinary Hearing &amp; Investigation (WF-17)');
+      expect(html).toContain('Disciplinary Hearing &amp; Investigation');
       expect(html).toContain('Yared Getachew');
       expect(html).toContain('Disciplinary Determination Level');
     });
@@ -230,7 +230,7 @@ describe('C266 - Institutional Role Consoles & Interactive Modals Suite (ACT-01.
           onReconcile: () => {},
         })
       );
-      expect(html).toContain('Bank Deposit Slip Reconciliation (IC-13, MOD-10)');
+      expect(html).toContain('Bank Deposit Slip Reconciliation');
       expect(html).toContain('Commercial Bank of Ethiopia (CBE)');
       expect(html).toContain('4,500.00');
     });

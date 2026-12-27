@@ -1,3 +1,4 @@
+import { emitStudentNewsTx } from '../events/student-news-event.js';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
@@ -179,7 +180,7 @@ export class MarksAuditAdjustmentService {
         resultPublication: {
           include: {
             publishedResults: true,
-            examination: { select: { academicYearId: true } },
+            examination: { select: { academicYearId: true, name: true } },
           },
         },
       },
@@ -269,6 +270,15 @@ export class MarksAuditAdjustmentService {
         },
         tx,
       );
+
+      await emitStudentNewsTx(tx, [
+        {
+          news: 'ResultsCorrected',
+          studentEnrollmentId: request.studentEnrollmentId,
+          correctionRequestId: requestId,
+          examinationName: currentPub.examination?.name ?? 'examination',
+        },
+      ]);
 
       // 6. Audit log
       await this.audit.log(

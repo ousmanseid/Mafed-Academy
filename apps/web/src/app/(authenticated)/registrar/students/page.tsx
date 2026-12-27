@@ -1,491 +1,328 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import {
-  Users,
-  Search,
-  CheckCircle,
-  ArrowRightLeft,
-  UserX,
-  FileText,
-  Mail,
-  RefreshCw,
-  CalendarPlus,
-  Edit3,
-  Eye,
-  ShieldCheck,
-  QrCode,
-} from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { ArrowRightLeft, CalendarPlus, Edit3, Eye, FileText, Mail, Printer, QrCode, RefreshCw, ShieldCheck, UserX } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
-import { ActorCode } from '@mafed/shared';
+import { FilterBar, useFilters } from '@/components/ui/filter-bar';
+import { RowMenu } from '@/components/ui/row-menu';
+import { confirmDialog } from '@/components/ui/confirm-dialog';
+import { DecisionBadge, decisionLabel } from '@/components/academics/outcome-badge';
+import { Pager } from '@/components/academics/result-register';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
-import { getCachedSnapshot, invalidateClientCache, showThenRefresh, expireClientCache } from '@/lib/client-cache';
-import { useProgressiveRows } from '@/lib/use-progressive-rows';
+import { cachedJsonFetch, expireClientCache, getCachedSnapshot, invalidateClientCache, showThenRefresh } from '@/lib/client-cache';
+import { readable, yearLabel } from '@/lib/display-text';
+import { toast } from '@/lib/toast';
+import { LeavingDialog } from '@/components/student-records/leaving-dialog';
 import {
   AcademicYearDto,
+  CurriculumItemDto,
   GradeDto,
+  RosterStudentRow,
   SectionDto,
   StreamDto,
-  CurriculumItemDto,
-  RegistrarStudentRow,
   extractApiError,
 } from '@/components/registrar/types';
 import { StudentRecordsModal } from '@/components/registrar/student-records-modal';
-import {
-  AddAcademicYearModal,
-  EditStudentModal,
-  StudentProfileModal,
-} from '@/components/registrar/student-management-modals';
+import { AddAcademicYearModal, EditStudentModal, StudentProfileModal } from '@/components/registrar/student-management-modals';
+
+const API = '/api/v1/registrar/students';
+const CATALOG_URL = `${API}?view=catalog`;
+
+interface RosterPage {
+  success: boolean;
+  students: RosterStudentRow[];
+  total: number;
+  page: number;
+  pageSize: number;
+  academicYears: AcademicYearDto[];
+  grades: GradeDto[];
+  sections: Array<{ id: string; name: string; academicYearId: string; gradeId: string; grade?: { name: string } }>;
+}
+
+interface Catalog {
+  academicYears: AcademicYearDto[];
+  grades: GradeDto[];
+  sections: SectionDto[];
+  streams: StreamDto[];
+  curricula: CurriculumItemDto[];
+}
+
+type Dialog = { kind: 'profile' | 'edit' | 'year' | 'records'; student: RosterStudentRow };
+
+const STATUS_STYLE: Record<string, string> = {
+  Active: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+  Repeating: 'bg-amber-50 text-amber-900 border-amber-200',
+  Withdrawn: 'bg-rose-50 text-rose-800 border-rose-200',
+  Completed: 'bg-sky-50 text-sky-800 border-sky-200',
+};
+
+const START = { search: '', year: '', grade: '', section: '', outcome: '', status: '', type: '', semester: '', account: '' };
+
+const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('');
 
 export default function RegistrarStudentsPage() {
-  const [students, setStudents] = useState<RegistrarStudentRow[]>([]);
-  const drawnStudents = useProgressiveRows(students);
-  const [years, setYears] = useState<AcademicYearDto[]>([]);
-  const [grades, setGrades] = useState<GradeDto[]>([]);
-  const [sections, setSections] = useState<SectionDto[]>([]);
-  const [streams, setStreams] = useState<StreamDto[]>([]);
-  const [curricula, setCurricula] = useState<CurriculumItemDto[]>([]);
+  const router = useRouter();
+  const [page, setPage] = useState(1);
+  const filters = useFilters(START, () => setPage(1));
+  const f = filters.applied;
+  const [data, setData] = useState<RosterPage | null>(() => getCachedSnapshot<RosterPage>(`${API}?view=roster&page=1&pageSize=25`) ?? null);
+  const [catalog, setCatalog] = useState<Catalog | null>(null);
+  const [loading, setLoading] = useState(!data);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const seq = useRef(0);
 
-  const [searchQuery, setSearchQuery] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
-  useEffect(() => {
-    const t = setTimeout(() => setDebouncedSearch(searchQuery.trim()), 300);
-    return () => clearTimeout(t);
-  }, [searchQuery]);
-  const [yearFilter, setYearFilter] = useState('ALL');
-  const [gradeFilter, setGradeFilter] = useState('ALL');
-  const [sectionFilter, setSectionFilter] = useState('ALL');
-  const [semesterFilter, setSemesterFilter] = useState('ALL');
-  const [statusFilter, setStatusFilter] = useState('ALL');
-  const [pathwayFilter, setPathwayFilter] = useState('ALL');
-  const [modeFilter, setModeFilter] = useState('ALL');
+  const url = useMemo(() => {
+    const q = new URLSearchParams({ view: 'roster', page: String(page), pageSize: '25' });
+    const add = (key: string, value: string) => value && q.set(key, value);
+    add('q', f.search.trim());
+    add('academicYearId', f.year);
+    add('gradeId', f.grade);
+    add('sectionId', f.section);
+    add('outcome', f.outcome);
+    add('registrationStatus', f.status);
+    add('pathway', f.type);
+    add('semester', f.semester);
+    add('accountManagementMode', f.account);
+    return `${API}?${q}`;
+  }, [f, page]);
 
-  const [isLoading, setIsLoading] = useState(true);
-  const [busyStudentKey, setBusyStudentKey] = useState<string | null>(null);
-  const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null);
-
-  const [recordsStudentId, setRecordsStudentId] = useState<string | null>(null);
-  const [addYearStudent, setAddYearStudent] = useState<RegistrarStudentRow | null>(null);
-  const [editStudent, setEditStudent] = useState<RegistrarStudentRow | null>(null);
-  const [profileStudent, setProfileStudent] = useState<RegistrarStudentRow | null>(null);
-
-  const requestSeq = useRef(0);
-  const loadRoster = useCallback(async (silent = false, force = false) => {
-    const mine = ++requestSeq.current;
-    try {
-      const qs = new URLSearchParams();
-      if (debouncedSearch) qs.set('q', debouncedSearch);
-      if (yearFilter !== 'ALL') qs.set('academicYearId', yearFilter);
-      if (gradeFilter !== 'ALL') qs.set('gradeId', gradeFilter);
-      if (sectionFilter !== 'ALL') qs.set('sectionId', sectionFilter);
-      if (semesterFilter !== 'ALL') qs.set('semester', semesterFilter);
-      if (statusFilter !== 'ALL') qs.set('registrationStatus', statusFilter);
-      if (pathwayFilter !== 'ALL') qs.set('pathway', pathwayFilter);
-      if (modeFilter !== 'ALL') qs.set('accountManagementMode', modeFilter);
-
-      const url = `/api/v1/registrar/students?${qs.toString()}`;
-      if (force) expireClientCache('/api/v1/registrar/students');
-      if (!silent) setIsLoading(force || !getCachedSnapshot(url));
-      await showThenRefresh<any>(url, (json) => {
-        if (mine !== requestSeq.current || !json?.success) return; // a later search or filter has priority
-        setStudents(json.students || []);
-        setYears(json.academicYears || []);
-        setGrades(json.grades || []);
-        setSections(json.sections || []);
-        setStreams(json.streams || []);
-        setCurricula(json.curricula || []);
-      }, { ttlMs: 15_000, force });
-    } finally {
-      if (mine === requestSeq.current) setIsLoading(false);
-    }
-  }, [debouncedSearch, yearFilter, gradeFilter, sectionFilter, semesterFilter, statusFilter, pathwayFilter, modeFilter]);
+  const load = useCallback(async (force = false) => {
+    const mine = ++seq.current;
+    if (force) expireClientCache(API);
+    const res = await showThenRefresh<RosterPage>(
+      url,
+      (json) => {
+        if (mine !== seq.current || !json?.success) return; // a later search or filter has priority
+        setData(json);
+        setLoading(false);
+      },
+      { ttlMs: 15_000, force, fallbackError: 'The student list could not be loaded.' },
+    );
+    if (mine !== seq.current) return;
+    setError(res.ok ? null : res.error || 'The student list could not be loaded.');
+    setLoading(false);
+  }, [url]);
 
   useEffect(() => {
-    void loadRoster();
-  }, [loadRoster]);
+    setLoading(true);
+    void load();
+  }, [load]);
+  useRealtimeSync(['registrar', 'students', 'parents', 'results'], () => void load(true));
 
-  useRealtimeSync(['registrar', 'students', 'parents'], () => void loadRoster(true, true));
-
-  const handleWithdraw = async (student: RegistrarStudentRow) => {
-    if (busyStudentKey) return;
-    const reason = window.prompt(`Enter mandatory withdrawal reason for ${student.fullName}:`);
-    if (!reason || reason.trim().length < 3) return;
-    setBusyStudentKey(`withdraw:${student.id}`);
-    try {
-      const res = await fetch(`/api/v1/registrar/students/${encodeURIComponent(student.id)}/withdraw`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ withdrawalDate: new Date().toISOString().slice(0, 10), reason: reason.trim() }),
-      });
-      const json = await res.json().catch(() => null);
-      if (res.ok && json?.success !== false) {
-        invalidateClientCache('/api/v1/registrar/');
-        setFeedbackNotice(`Student ${student.studentCode} marked Withdrawn with full history preserved.`);
-        await loadRoster(true, true);
-      } else {
-        setFeedbackNotice(`Error: ${extractApiError(json, 'Failed to withdraw student')}`);
+  const open = async (kind: Dialog['kind'], student: RosterStudentRow) => {
+    setDialog({ kind, student });
+    // Years, sections and curricula are only needed by these two forms.
+    if ((kind === 'year' || kind === 'records') && !catalog) {
+      const res = await cachedJsonFetch<any>(CATALOG_URL, { ttlMs: 60_000 });
+      if (res.ok && res.data?.success) setCatalog(res.data);
+      else {
+        toast.error('Years and sections could not be loaded.');
+        setDialog(null);
       }
-    } finally {
-      setBusyStudentKey(null);
     }
   };
 
-  const handleResendEmail = async (student: RegistrarStudentRow) => {
-    if (busyStudentKey) return;
-    setBusyStudentKey(`email:${student.id}`);
+  const send = async (student: RosterStudentRow, path: string, payload: object, fallback: string) => {
+    setBusy(student.id);
     try {
-      const res = await fetch('/api/v1/registrar/resend-credentials', {
+      const res = await fetch(path, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ identifier: student.studentCode }),
+        body: JSON.stringify(payload),
       });
       const json = await res.json().catch(() => null);
-      if (res.ok && json?.success !== false) {
-        const sent = Boolean(json.emailSent ?? json.data?.emailSent);
-        setFeedbackNotice(
-          sent
-            ? `Portal credentials email dispatched for ${student.studentCode}.`
-            : `Email dispatch status for ${student.studentCode}: ${json.emailStatus || json.emailError || 'CHECK_SMTP'}.`,
-        );
-        invalidateClientCache('/api/v1/registrar/');
-        await loadRoster(true, true);
-      } else {
-        setFeedbackNotice(`Error: ${extractApiError(json, 'Failed to resend email')}`);
+      if (!res.ok || json?.success === false) {
+        toast.error(extractApiError(json, fallback));
+        return null;
       }
+      invalidateClientCache('/api/v1/registrar/');
+      void load(true);
+      return json ?? {};
+    } catch {
+      toast.error('The server could not be reached. Nothing was confirmed.');
+      return null;
     } finally {
-      setBusyStudentKey(null);
+      setBusy(null);
     }
   };
+
+  const [leaving, setLeaving] = useState<RosterStudentRow | null>(null);
+
+  const resend = async (student: RosterStudentRow) => {
+    const sure = await confirmDialog({
+      title: 'Send the sign-in email again?',
+      message: `New sign-in details will be sent to ${student.email || 'the address on file'}.`,
+      confirmLabel: 'Send email',
+    });
+    if (!sure) return;
+    const json = await send(student, '/api/v1/registrar/resend-credentials', { identifier: student.studentCode }, 'The email could not be sent.');
+    if (!json) return;
+    if (json.emailSent ?? json.data?.emailSent) toast.success(`Email sent to ${student.fullName}.`);
+    else toast.warning(`The email to ${student.fullName} was not sent. ${json.emailError || 'Check the email settings.'}`);
+  };
+
+  const sections = (data?.sections ?? []).filter((s) => (!filters.values.year || s.academicYearId === filters.values.year) && (!filters.values.grade || s.gradeId === filters.values.grade));
+  const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
+  const closeAnd = (message?: string) => {
+    setDialog(null);
+    if (message) toast.success(message);
+    invalidateClientCache('/api/v1/registrar/');
+    void load(true);
+  };
+  const student = dialog?.student;
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-12">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+    <div className="space-y-5 max-w-7xl mx-auto pb-12">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
-            <Users className="w-4 h-4" />
-            <span>Master Student Information Registry · MOD-04</span>
-          </div>
-          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Student Roster &amp; Enrollment Governance
-          </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Combined multi-year student filtering, permanent Student ID enrollment across academic years, guardian management, and academic history
-          </p>
+          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Student roster</h1>
         </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="sm" onClick={() => void loadRoster(false, true)} className="text-xs">
-            <RefreshCw className={`w-3.5 h-3.5 mr-1 ${isLoading ? 'animate-spin' : ''}`} /> Refresh
+        <div className="flex flex-wrap items-center gap-2" data-print-hide>
+          <Link href="/registrar/sections"><Button variant="outline" size="sm" className="text-xs"><ArrowRightLeft className="w-3.5 h-3.5 mr-1.5" /> Sections</Button></Link>
+          <Link href="/registrar/guardians"><Button variant="outline" size="sm" className="text-xs"><ShieldCheck className="w-3.5 h-3.5 mr-1.5" /> Guardians</Button></Link>
+          <Link href="/registrar/id-cards"><Button variant="outline" size="sm" className="text-xs"><QrCode className="w-3.5 h-3.5 mr-1.5" /> ID cards</Button></Link>
+          <Button variant="outline" size="sm" onClick={() => { setLoading(true); void load(true); }} className="text-xs">
+            <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${loading ? 'animate-spin' : ''}`} /> Refresh
           </Button>
-          <Link href="/registrar/sections">
-            <Button variant="outline" className="text-xs border-stitch-border">
-              <ArrowRightLeft className="w-4 h-4 mr-1 text-slate-600" />
-              Sections
-            </Button>
-          </Link>
-          <Link href="/registrar/guardians">
-            <Button variant="outline" className="text-xs border-stitch-border">
-              <ShieldCheck className="w-4 h-4 mr-1 text-[#0B1843]" />
-              Guardians
-            </Button>
-          </Link>
-          <Link href="/registrar/id-cards">
-            <Button variant="outline" className="text-xs border-stitch-border">
-              <QrCode className="w-4 h-4 mr-1 text-[#0B1843]" />
-              Digital IDs
-            </Button>
-          </Link>
         </div>
       </div>
 
-      <PrivilegeBanner
-        actorCode={ActorCode.ACT_04}
-        customNotice="Registrar Authority: Student lifecycle transitions, multi-year enrollments preserving permanent Student IDs (IC-01), and guardian bindings."
+      <FilterBar
+        filters={filters}
+        resultCount={data?.total}
+        fields={[
+          { id: 'search', type: 'search', label: 'Search', placeholder: 'Name, student ID, email or phone' },
+          { id: 'year', type: 'select', label: 'Academic year', options: (data?.academicYears ?? []).map((y) => ({ value: y.id, label: y.name })) },
+          { id: 'grade', type: 'select', label: 'Grade', options: (data?.grades ?? []).map((g) => ({ value: g.id, label: g.name })) },
+          { id: 'section', type: 'select', label: 'Section', options: sections.map((s) => ({ value: s.id, label: filters.values.grade ? s.name : `${s.name} (${s.grade?.name ?? ''})` })) },
+          { id: 'outcome', type: 'select', label: 'Academic decision', options: ['Pass', 'Fail', 'Pending'].map((v) => ({ value: v, label: decisionLabel(v) })) },
+          { id: 'status', type: 'select', label: 'Status', options: [['Active', 'Active'], ['Repeating', 'Repeating'], ['Completed', 'Completed'], ['Withdrawn', 'Withdrawn'], ['TransferredOut', 'Transferred out']].map(([value, label]) => ({ value: value!, label: label! })) },
+          { id: 'type', type: 'select', label: 'Student type', options: [['New', 'New'], ['Transfer', 'Transfer'], ['Returning', 'Returning'], ['Direct', 'Registered directly']].map(([value, label]) => ({ value: value!, label: label! })) },
+          { id: 'semester', type: 'select', label: 'Semester', options: [{ value: 'Semester 1', label: 'First Semester' }, { value: 'Semester 2', label: 'Second Semester' }] },
+          { id: 'account', type: 'select', label: 'Account used by', options: [{ value: 'Self', label: 'Student' }, { value: 'Guardian', label: 'Guardian' }] },
+        ]}
       />
 
-      {feedbackNotice && (
-        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center justify-between">
-          <span className="flex items-center gap-2">
-            <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" /> {feedbackNotice}
-          </span>
-          <button onClick={() => setFeedbackNotice(null)} className="font-bold">Dismiss</button>
-        </div>
-      )}
+      {error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{error}</p>}
 
-      <Card className="p-5 bg-white border-stitch-border space-y-4 text-xs">
-        {/* Combined Backend Filters */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2">
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search Name, Student ID, Email, Phone..."
-              className="w-full pl-8 pr-3 py-2 rounded-lg border border-slate-300"
-            />
-          </div>
-
-          <select
-            value={yearFilter}
-            onChange={(e) => setYearFilter(e.target.value)}
-            className="p-2 rounded-lg border border-slate-300 bg-white"
-          >
-            <option value="ALL">All Academic Years</option>
-            {years.map((y) => (
-              <option key={y.id} value={y.id}>{y.name}</option>
-            ))}
-          </select>
-
-          <select
-            value={gradeFilter}
-            onChange={(e) => {
-              setGradeFilter(e.target.value);
-              setSectionFilter('ALL');
-            }}
-            className="p-2 rounded-lg border border-slate-300 bg-white"
-          >
-            <option value="ALL">All Grades</option>
-            {grades.map((g) => (
-              <option key={g.id} value={g.id}>{g.name}</option>
-            ))}
-          </select>
-
-          <select
-            value={sectionFilter}
-            onChange={(e) => setSectionFilter(e.target.value)}
-            className="p-2 rounded-lg border border-slate-300 bg-white"
-          >
-            <option value="ALL">All Sections</option>
-            {sections
-              .filter((s) => gradeFilter === 'ALL' || s.gradeId === gradeFilter)
-              .map((s) => (
-                <option key={s.id} value={s.id}>{s.name} ({s.grade?.name || ''})</option>
-              ))}
-          </select>
-
-          <select
-            value={semesterFilter}
-            onChange={(e) => setSemesterFilter(e.target.value)}
-            className="p-2 rounded-lg border border-slate-300 bg-white"
-          >
-            <option value="ALL">All Semesters</option>
-            <option value="Semester 1">Semester 1</option>
-            <option value="Semester 2">Semester 2</option>
-          </select>
-
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="p-2 rounded-lg border border-slate-300 bg-white"
-          >
-            <option value="ALL">All Registration Statuses</option>
-            <option value="Active">Active</option>
-            <option value="Withdrawn">Withdrawn</option>
-            <option value="Repeating">Repeating</option>
-            <option value="Completed">Completed</option>
-            <option value="TransferredOut">Transferred Out</option>
-          </select>
-
-          <select
-            value={pathwayFilter}
-            onChange={(e) => setPathwayFilter(e.target.value)}
-            className="p-2 rounded-lg border border-slate-300 bg-white"
-          >
-            <option value="ALL">All Student Types</option>
-            <option value="New">New Student</option>
-            <option value="Transfer">Transfer</option>
-            <option value="Returning">Returning / Promoted</option>
-            <option value="Direct">Direct Registration</option>
-          </select>
-
-          <select
-            value={modeFilter}
-            onChange={(e) => setModeFilter(e.target.value)}
-            className="p-2 rounded-lg border border-slate-300 bg-white"
-          >
-            <option value="ALL">Self &amp; Guardian Modes</option>
-            <option value="Self">Self Account</option>
-            <option value="Guardian">Guardian Account</option>
-          </select>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left">
-            <thead className="bg-slate-50 border-b text-[10px] uppercase text-slate-500">
+      <Card className="bg-white border-slate-200 overflow-hidden">
+        <div className={`overflow-x-auto transition-opacity ${loading && data ? 'opacity-60' : ''}`} aria-busy={loading}>
+          <table className="register-table" data-testid="student-roster">
+            <thead>
               <tr>
-                <th className="py-2.5 px-3">Permanent ID</th>
-                <th className="py-2.5 px-3">Student &amp; Mode</th>
-                <th className="py-2.5 px-3">Latest Year / Grade / Section</th>
-                <th className="py-2.5 px-3">Guardians &amp; ID</th>
-                <th className="py-2.5 px-3">Status</th>
-                <th className="py-2.5 px-3 text-right">Actions</th>
+                {['Student', 'Student ID', 'Grade', 'Section', 'Academic year', 'Enrollment', 'Result'].map((h) => (
+                  <th key={h} scope="col" className="whitespace-nowrap">{h}</th>
+                ))}
+                <th scope="col" className="num" data-print-hide>Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
-              {students.length === 0 ? (
+            <tbody>
+              {(!data || data.students.length === 0) && (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-slate-400">
-                    {isLoading ? 'Querying PostgreSQL student registry...' : 'No students match the selected filter criteria.'}
+                  <td colSpan={8} className="mid text-slate-500">
+                    {loading ? 'Loading students…' : filters.active ? 'No student matches these filters.' : 'No students are registered yet.'}
                   </td>
                 </tr>
-              ) : (
-                drawnStudents.map((st) => (
+              )}
+              {data?.students.map((st) => {
+                const e = st.rosterEnrollment ?? st.latestEnrollment;
+                const status = ['Withdrawn', 'Transferred_Out', 'Graduated'].includes(st.lifecycleStatus) ? st.lifecycleStatus : e?.status ?? st.lifecycleStatus;
+                return (
                   <tr key={st.id} className="hover:bg-slate-50/70">
-                    <td className="py-3 px-3 font-mono font-bold text-[#0B1843]">
-                      <div>{st.studentCode}</div>
-                      <div className="text-[10px] text-slate-500 font-normal">
-                        {(st.enrollments?.length || 0)} Year(s)
+                    <td>
+                      <div className="flex items-center gap-3">
+                        <span aria-hidden className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#0B1843]/10 text-xs font-bold text-[#0B1843]">{initials(st.fullName)}</span>
+                        <span className="min-w-0 max-w-[210px]">
+                          <button type="button" onClick={() => void open('profile', st)} className="block text-left font-semibold text-slate-900 hover:underline">{st.fullName}</button>
+                          <span className="block truncate text-xs text-slate-500">{st.email}</span>
+                        </span>
                       </div>
                     </td>
-                    <td className="py-3 px-3">
-                      <span className="font-bold text-slate-900 block">{st.fullName}</span>
-                      <span className="text-[11px] font-mono text-slate-500 block">
-                        @{st.username} · {st.email}
-                      </span>
-                      <span className="inline-block mt-0.5 px-1.5 py-0.2 rounded bg-slate-100 text-[10px] font-semibold text-slate-700">
-                        Mode: {st.accountManagementMode || 'Self'}
-                      </span>
+                    <td className="whitespace-nowrap text-slate-700">{st.studentCode}</td>
+                    <td className="whitespace-nowrap text-slate-700">{e?.gradeName ?? '—'}</td>
+                    <td className="whitespace-nowrap text-slate-700">{e?.sectionName ?? '—'}</td>
+                    <td className="whitespace-nowrap text-slate-700">{yearLabel(e?.academicYearName || e?.academicYear) || '—'}</td>
+                    <td>
+                      <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${STATUS_STYLE[status] ?? 'bg-slate-50 text-slate-700 border-slate-200'}`}>{readable(status)}</span>
                     </td>
-                    <td className="py-3 px-3">
-                      <span className="font-semibold text-slate-800 block">
-                        {st.latestEnrollment?.gradeName || 'N/A'} ({st.latestEnrollment?.academicYearName || st.latestEnrollment?.academicYear || ''})
-                      </span>
-                      <span className="text-slate-500 block">
-                        {st.latestEnrollment?.sectionName || 'No section'} · {st.latestEnrollment?.pathway || ''}
-                      </span>
+                    <td className="whitespace-nowrap">
+                      <DecisionBadge outcome={st.resultOutcome} progression={st.progressionStatus} />
+                      {st.resultOutcome !== 'Pending' && st.annualAverage !== null && <span className="ml-2 text-xs tabular-nums text-slate-500">{st.annualAverage}%</span>}
                     </td>
-                    <td className="py-3 px-3">
-                      <div className="text-[11px]">
-                        Guardians: <strong>{st.guardians?.length || 0}</strong>
-                      </div>
-                      <div className="text-[10px] font-mono text-slate-500">
-                        ID: {st.activeIdCard?.cardSerial || 'Pending'}
-                      </div>
-                    </td>
-                    <td className="py-3 px-3">
-                      <span
-                        className={`px-2 py-0.5 rounded text-[10px] font-bold ${st.lifecycleStatus === 'Withdrawn'
-                          ? 'bg-amber-100 text-amber-800'
-                          : 'bg-emerald-100 text-emerald-800'
-                          }`}
-                      >
-                        {st.lifecycleStatus}
-                      </span>
-                    </td>
-                    <td className="py-3 px-3 text-right">
-                      <div className="flex flex-wrap items-center justify-end gap-1">
-                        <Button size="sm" variant="outline" onClick={() => setProfileStudent(st)}>
-                          <Eye className="w-3 h-3 mr-1" /> Profile
-                        </Button>
-                        <Button size="sm" variant="outline" onClick={() => setEditStudent(st)}>
-                          <Edit3 className="w-3 h-3 mr-1" /> Edit
-                        </Button>
-                        <Button size="sm" variant="outline" onClick={() => setAddYearStudent(st)}>
-                          <CalendarPlus className="w-3 h-3 mr-1" /> + Year
-                        </Button>
-                        <Button size="sm" variant="outline" onClick={() => setRecordsStudentId(st.id)}>
-                          <FileText className="w-3 h-3 mr-1" /> Records
-                        </Button>
-                        <Link href={`/registrar/guardians?q=${encodeURIComponent(st.studentCode)}`}>
-                          <Button size="sm" variant="outline">
-                            <ShieldCheck className="w-3 h-3 mr-1" /> Guardians
-                          </Button>
-                        </Link>
-                        <Link href={`/registrar/id-cards?q=${encodeURIComponent(st.studentCode)}`}>
-                          <Button size="sm" variant="outline">
-                            <QrCode className="w-3 h-3 mr-1" /> ID
-                          </Button>
-                        </Link>
-                        <Button size="sm" variant="outline" disabled={busyStudentKey !== null} onClick={() => void handleResendEmail(st)}>
-                          <Mail className="w-3 h-3 mr-1" /> Email
-                        </Button>
-                        {st.lifecycleStatus !== 'Withdrawn' && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            disabled={busyStudentKey !== null}
-                            onClick={() => void handleWithdraw(st)}
-                            className="text-rose-700 border-rose-200 hover:bg-rose-50"
-                          >
-                            <UserX className="w-3 h-3 mr-1" /> Withdraw
-                          </Button>
-                        )}
-                      </div>
+                    <td className="num" data-print-hide>
+                      <RowMenu
+                        label={`Actions for ${st.fullName}`}
+                        items={[
+                          { label: 'View profile', icon: Eye, onSelect: () => void open('profile', st) },
+                          { label: 'Edit student', icon: Edit3, onSelect: () => void open('edit', st) },
+                          { label: 'Add to next year', icon: CalendarPlus, onSelect: () => void open('year', st) },
+                          { label: 'View records', icon: FileText, onSelect: () => void open('records', st) },
+                          { label: 'Transcript', icon: Printer, onSelect: () => router.push(`/registrar/transcripts/${st.id}`) },
+                          { label: 'Guardians', icon: ShieldCheck, onSelect: () => router.push(`/registrar/guardians?q=${encodeURIComponent(st.studentCode)}`) },
+                          { label: 'ID card', icon: QrCode, onSelect: () => router.push(`/registrar/id-cards?q=${encodeURIComponent(st.studentCode)}`) },
+                          { label: busy === st.id ? 'Working…' : 'Resend email', icon: Mail, disabled: busy !== null, onSelect: () => void resend(st) },
+                          ...(!['Withdrawn', 'Transferred_Out', 'Graduated'].includes(st.lifecycleStatus)
+                            ? [{ label: 'Transfer or withdraw', icon: UserX, danger: true, disabled: busy !== null, onSelect: () => setLeaving(st) }]
+                            : []),
+                        ]}
+                      />
                     </td>
                   </tr>
-                ))
-              )}
+                );
+              })}
             </tbody>
           </table>
         </div>
+        {data && data.total > 0 && (
+          <div className="border-t border-slate-200 px-4 py-3">
+            <Pager page={data.page} pages={pages} total={data.total} pageSize={data.pageSize} onPage={setPage} />
+          </div>
+        )}
       </Card>
 
-      {profileStudent && (
+      {student && dialog.kind === 'profile' && (
         <StudentProfileModal
-          student={profileStudent}
-          onClose={() => setProfileStudent(null)}
-          onOpenEdit={() => {
-            const target = profileStudent;
-            setProfileStudent(null);
-            setEditStudent(target);
-          }}
-          onOpenRecords={() => {
-            const targetId = profileStudent.id;
-            setProfileStudent(null);
-            setRecordsStudentId(targetId);
-          }}
-          onOpenAddYear={() => {
-            const target = profileStudent;
-            setProfileStudent(null);
-            setAddYearStudent(target);
-          }}
+          student={student}
+          onClose={() => setDialog(null)}
+          onOpenEdit={() => void open('edit', student)}
+          onOpenRecords={() => void open('records', student)}
+          onOpenAddYear={() => void open('year', student)}
         />
       )}
-
-      {editStudent && (
-        <EditStudentModal
-          student={editStudent}
-          onClose={() => setEditStudent(null)}
-          onSuccess={(msg) => {
-            setEditStudent(null);
-            setFeedbackNotice(msg);
-            void loadRoster(true);
-          }}
-        />
-      )}
-
-      {addYearStudent && (
+      {student && dialog.kind === 'edit' && <EditStudentModal student={student} onClose={() => setDialog(null)} onSuccess={closeAnd} />}
+      {student && dialog.kind === 'year' && catalog && (
         <AddAcademicYearModal
-          student={addYearStudent}
-          years={years}
-          grades={grades}
-          sections={sections}
-          streams={streams}
-          curricula={curricula}
-          onClose={() => setAddYearStudent(null)}
-          onSuccess={(msg) => {
-            setAddYearStudent(null);
-            setFeedbackNotice(msg);
-            void loadRoster(true);
-          }}
+          student={student}
+          years={catalog.academicYears}
+          grades={catalog.grades}
+          sections={catalog.sections}
+          streams={catalog.streams}
+          curricula={catalog.curricula}
+          onClose={() => setDialog(null)}
+          onSuccess={closeAnd}
         />
       )}
-
-      {recordsStudentId && (
+      {student && dialog.kind === 'records' && catalog && (
         <StudentRecordsModal
-          studentIdOrCode={recordsStudentId}
-          years={years}
-          grades={grades}
-          onClose={() => setRecordsStudentId(null)}
-          onSaved={() => loadRoster(true)}
+          studentIdOrCode={student.id}
+          years={catalog.academicYears}
+          grades={catalog.grades}
+          onClose={() => setDialog(null)}
+          onSaved={() => load(true)}
         />
       )}
+      {dialog && (dialog.kind === 'year' || dialog.kind === 'records') && !catalog && (
+        <div role="status" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40">
+          <span className="rounded-xl bg-white px-5 py-3 text-sm font-semibold text-slate-700 shadow-lg">Opening…</span>
+        </div>
+      )}
+      {leaving && <LeavingDialog student={leaving} onClose={() => setLeaving(null)} onSent={() => { setLeaving(null); void load(true); }} />}
     </div>
   );
 }

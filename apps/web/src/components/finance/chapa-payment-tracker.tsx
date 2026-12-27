@@ -111,7 +111,7 @@ export function useChapaPaymentTracker(opts: {
       if (tabOpened) {
         toast.info('Chapa checkout opened in a new tab', {
           id: `pay-${txRef}`,
-          description: 'Complete the payment there. This page updates automatically once Chapa confirms it.',
+          description: 'Complete the payment there.',
         });
       } else {
         toast.warning('Your browser blocked the checkout tab', {
@@ -208,7 +208,7 @@ export function ChapaPaymentStatus({
           <span className="font-mono text-[10px] opacity-80">Ref {tracked.txRef}</span>
           {open && (
             <span className="block opacity-80">
-              You can keep using this page. The status changes to Paid as soon as Chapa confirms it — no refresh needed.
+              This updates automatically once Chapa confirms.
             </span>
           )}
         </span>

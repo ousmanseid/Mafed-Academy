@@ -98,7 +98,8 @@ describe('Chapa Payment & Registration Workflow Recovery', () => {
       $transaction: vi.fn(async (cb: any) =>
         cb({
           application: { updateMany },
-          applicationStatusHistory: { create: historyCreate },
+          applicationStatusHistory: { create: historyCreate, findFirst: vi.fn().mockResolvedValue({ id: 'hist-1' }) },
+          outboxEvent: { create: vi.fn() },
         }),
       ),
     } as any;

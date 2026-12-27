@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
+import { prefetchPageReads } from '@/lib/shared-role-store';
 import { useRouter } from 'next/navigation';
 import { clearAuthMeCache, fetchAuthMe, primeAuthMeCache } from '@/lib/auth-me';
 import { performClientLogoutCleanup } from '@/lib/logout-cleanup';
@@ -127,6 +128,8 @@ export default function PortalLoginPage() {
           roleTitle: data.user.roleTitle,
           avatarInitials: initials,
           dashboardUrl: data.user.dashboardUrl,
+          roles: Array.isArray(data.user.roles) ? data.user.roles : [data.user.actorCode],
+          appointments: Array.isArray(data.user.appointments) ? data.user.appointments : [],
         }),
       );
 
@@ -135,6 +138,8 @@ export default function PortalLoginPage() {
         return;
       }
 
+      // The dashboard's data is requested while its page is being opened, not after.
+      if (data.user.dashboardUrl) prefetchPageReads(data.user.dashboardUrl);
       router.push(data.user.dashboardUrl || '/dashboard');
     } catch {
       setErrorMessage('We could not reach the sign-in service. Please check your connection and try again.');
