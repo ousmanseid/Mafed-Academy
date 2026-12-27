@@ -82,11 +82,14 @@ export class SmsSenderWorker {
     const sms = prisma.smsMessage!;
     const now = new Date();
 
-    await sms.updateMany({
-      where: { status: 'Sending', claimedAt: { lte: new Date(now.getTime() - STALE_CLAIM_MS) } },
-      data: { status: 'Unknown', lastError: 'WORKER_STOPPED_WHILE_SENDING' },
-    });
-    await sms.updateMany({ where: { status: 'Pending', expiresAt: { lte: now } }, data: { status: 'Expired' } });
+    // Different rows, so they need not wait for each other. Both must be done before the due messages are read.
+    await Promise.all([
+      sms.updateMany({
+        where: { status: 'Sending', claimedAt: { lte: new Date(now.getTime() - STALE_CLAIM_MS) } },
+        data: { status: 'Unknown', lastError: 'WORKER_STOPPED_WHILE_SENDING' },
+      }),
+      sms.updateMany({ where: { status: 'Pending', expiresAt: { lte: now } }, data: { status: 'Expired' } }),
+    ]);
 
     const due = await sms.findMany({
       where: { status: 'Pending', nextAttemptAt: { lte: now } },

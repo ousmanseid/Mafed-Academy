@@ -106,8 +106,14 @@ function buildPrismaForYearResults(state: FixtureState) {
         ].filter((e) => !values[0] || e.id === ((values[0] as any)?.values?.[0] === STU_TX ? ENR_TX : ENR_1));
       }
       if (sql.includes('FROM student_enrollment se JOIN student st')) return cohort;
-      if (sql.includes('FROM course_registration r')) return state.regs;
-      if (sql.includes('FROM published_result pr')) return state.published;
+      // The database groups these; one group per sample row gives the same content.
+      if (sql.includes('FROM course_registration r')) {
+        return state.regs.map((r: any) => ({ enrollments: [r.enrollment_id], section_id: r.section_id, subjects: [r.subject_id], semesters: [r.semester] }));
+      }
+      if (sql.includes('FROM subject s')) return state.regs.map((r: any) => ({ id: r.subject_id, code: r.code, name: r.name }));
+      if (sql.includes('FROM published_result pr')) {
+        return state.published.map((p: any) => ({ ...p, enrollments: [p.enrollment_id], scores: [p.score], snapshots: [p.component_snapshot_json] }));
+      }
       if (sql.includes('FROM latest x JOIN mark_submission_line l')) return state.pendingLines;
       if (sql.includes('FROM mark_submission ms JOIN examination e')) return state.allSubmissions;
       if (sql.includes('FROM student_mark sm')) return state.draftMarks;

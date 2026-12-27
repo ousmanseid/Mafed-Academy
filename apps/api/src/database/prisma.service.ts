@@ -2,7 +2,8 @@ import { Injectable, type OnModuleDestroy, type OnModuleInit, Logger } from '@ne
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { ConfigService } from '@nestjs/config';
 import { PrismaClient } from '@prisma/client';
-import { createPgAdapter, isDriverConnectionLoss, isDriverPoolTimeout } from './pg-driver.js';
+import type { ReadPool } from './read-pool.js';
+import { createPgAdapter, createReadPool, isDriverConnectionLoss, isDriverPoolTimeout } from './pg-driver.js';
 
 /**
  * Genuine connectivity loss: the database could not be reached or a socket was dropped. Retrying is
@@ -56,6 +57,8 @@ export async function runWithConcurrency<
 const POOL_CHECK_INTERVAL_MS = 15_100;
 /** Requests rarely use more connections at once; the pool hands out the most recently used ones first. */
 const WARM_CONNECTIONS = 12;
+/** A free connection that does not answer within this time is replaced. */
+const SILENT_CONNECTION_MS = 4_000;
 /** Without a request for this long the checks stop, so an idle hosted database can go to sleep. */
 const KEEP_WARM_AFTER_REQUEST_MS = 10 * 60_000;
 
@@ -131,6 +134,7 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
   private lastRequestAt = 0;
   private warmTimer: ReturnType<typeof setTimeout> | null = null;
   private warming = false;
+  private readonly readPool: ReadPool | null;
 
   constructor(config: ConfigService) {
     const isProduction = config.get<string>('NODE_ENV') === 'production';
@@ -138,13 +142,19 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     const resolvedUrl = buildPooledDatabaseUrl(rawUrl);
     const logQueries = config.get<string>('PRISMA_LOG_QUERIES') === 'true';
 
+    const on = (name: string) => config.get<string>(name) !== 'off';
+    const source =
+      resolvedUrl && config.get<string>('DATABASE_DRIVER') !== 'engine'
+        ? createReadPool(resolvedUrl, { reuse: on('DATABASE_READ_CACHE'), repeat: on('DATABASE_READ_REPEAT') })
+        : null;
+
     super({
       // DATABASE_DRIVER=engine goes back to Prisma's own engine without a code change.
       ...(!resolvedUrl
         ? {}
-        : config.get<string>('DATABASE_DRIVER') === 'engine'
-          ? { datasources: { db: { url: resolvedUrl } } }
-          : { adapter: createPgAdapter(resolvedUrl, (err) => driverLog.warn(`Database connection closed: ${err.message}`)) }),
+        : source
+          ? { adapter: createPgAdapter(resolvedUrl, (err) => driverLog.warn(`Database connection closed: ${err.message}`), source) }
+          : { datasources: { db: { url: resolvedUrl } } }),
       transactionOptions: {
         maxWait: 15000,
         timeout: 30000,
@@ -155,6 +165,7 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
           : [{ emit: 'event', level: 'error' }, { emit: 'event', level: 'warn' }],
     });
 
+    this.readPool = source?.pool ?? null;
     this.installReadRetryWrappers();
   }
 
@@ -280,6 +291,8 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
       try {
         await this.$connect();
         this.logger.log('Prisma connected successfully to PostgreSQL.');
+        // Open the other connections now: on a distant database each takes seconds, which the first users would wait for.
+        this.keepWarm();
         return;
       } catch (error) {
         this.logger.error(
@@ -311,6 +324,7 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
   /** Called for every API request: keeps the pool's connections checked while the system is in use. */
   keepWarm(): void {
     this.lastRequestAt = Date.now();
+    this.readPool?.noteRequest();
     if (!this.warmTimer && !this.warming) void this.warmPool();
   }
 
@@ -318,7 +332,8 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     this.warming = true;
     try {
       // All at once, so each statement takes a connection of its own.
-      await Promise.all(Array.from({ length: WARM_CONNECTIONS }, () => this.$queryRaw`SELECT 1`));
+      if (this.readPool) await this.readPool.replaceDeadConnections(WARM_CONNECTIONS, SILENT_CONNECTION_MS);
+      else await Promise.all(Array.from({ length: WARM_CONNECTIONS }, () => this.$queryRaw`SELECT 1`));
     } catch {
       // The next request reports a real connection problem; this is only preparation.
     } finally {

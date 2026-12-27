@@ -269,11 +269,17 @@ describe('MarksLockService (MOD-08, BR-019, PR-05, IC-06, WF-07, EV-06, TC-036, 
           markApprovals: [],
         },
       ]);
-      mockPrisma.studentCourseRegistration.findMany.mockResolvedValue([
-        { gradeId, sectionId: 'sec-9a', subjectId: 'math-1', semester: 'Semester 1', studentEnrollmentId: 'enr-1', studentId: 'stu-1', enrollment: { admissionSemester: 1 } },
-        { gradeId, sectionId: 'sec-9a', subjectId: 'math-1', semester: 'Semester 1', studentEnrollmentId: 'enr-tx', studentId: 'stu-tx', enrollment: { admissionSemester: 2 } },
-        { gradeId, sectionId: 'sec-9a', subjectId: 'math-1', semester: 'Semester 1', studentEnrollmentId: 'enr-hist', studentId: 'stu-s1-hist', enrollment: { admissionSemester: 1 } },
-      ]);
+      // The database sends the ordinary students as one total and the ones needing a closer look one by one.
+      const row = { gradeId, sectionId: 'sec-9a', subjectId: 'math-1', semester: 'Semester 1', count: 1 };
+      mockPrisma.$queryRaw = vi.fn(async (sql: TemplateStringsArray) =>
+        sql.join('').includes('course_registration')
+          ? [
+              { ...row, studentEnrollmentId: null, studentId: null },
+              { ...row, studentEnrollmentId: 'enr-tx', studentId: 'stu-tx' },
+              { ...row, studentEnrollmentId: 'enr-hist', studentId: 'stu-s1-hist' },
+            ]
+          : [],
+      );
 
       const pkgs = await service.listPublicationPackages({ academicYearId: 'ay-1', examinationId: examId });
       const line = pkgs.examinations[0]!.sections[0]!.subjects[0]!;

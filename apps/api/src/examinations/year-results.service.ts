@@ -422,35 +422,45 @@ export class YearResultsService {
         AND (se.status = ANY(${COUNTED_ENROLLMENT}::text[]) OR se.id = ${alsoEnrollmentId}::uuid)
       ORDER BY p.first_name, p.last_name`;
 
-    const [[meta], cohort, regs, published, pendingLines, allSubmissions, draftMarks, previous, exams, assignments, returnComments] = await Promise.all([
+    const [[meta], cohort, courseSets, subjectNames, publishedSheets, pendingLines, allSubmissions, draftMarks, previous, exams, assignments, returnComments] = await Promise.all([
       metaRead,
       cohortRead,
-      this.prisma.$queryRaw<Array<{ enrollment_id: string; subject_id: string; section_id: string | null; semester: string; code: string; name: string }>>`
-        SELECT r.student_enrollment_id::text AS enrollment_id, r.subject_id::text, COALESCE(r.section_id, se.section_id)::text AS section_id,
-               r.semester, s.code, s.name
-        FROM course_registration r
-        JOIN student_enrollment se ON se.id = r.student_enrollment_id
-        JOIN subject s ON s.id = r.subject_id
-        WHERE r.student_enrollment_id IN ${cohortEnrollments} AND r.status <> 'Dropped'`,
+      // One row per set of courses with the students who take exactly that set, usually one row per class: a row per
+      // student and course was 10 MB for a full grade, most of it the same names over and over.
+      this.prisma.$queryRaw<Array<{ enrollments: string[]; section_id: string | null; subjects: string[]; semesters: string[] }>>`
+        SELECT array_agg(x.enrollment_id) AS enrollments, x.section_id, x.subjects, x.semesters
+        FROM (
+          SELECT r.student_enrollment_id::text AS enrollment_id, COALESCE(r.section_id, se.section_id)::text AS section_id,
+                 array_agg(r.subject_id::text ORDER BY r.subject_id, r.semester) AS subjects,
+                 array_agg(r.semester::text ORDER BY r.subject_id, r.semester) AS semesters
+          FROM course_registration r
+          JOIN student_enrollment se ON se.id = r.student_enrollment_id
+          WHERE r.student_enrollment_id IN ${cohortEnrollments} AND r.status <> 'Dropped'
+          GROUP BY 1, 2
+        ) x
+        GROUP BY x.section_id, x.subjects, x.semesters`,
+      this.prisma.$queryRaw<Array<{ id: string; code: string; name: string }>>`SELECT s.id::text, s.code, s.name FROM subject s`,
       this.prisma.$queryRaw<
         Array<{
-          enrollment_id: string;
+          enrollments: string[];
+          scores: string[];
+          snapshots: unknown[];
           subject_id: string;
           examination_id: string;
           term_name: string | null;
           sequence_no: number | null;
-          score: string;
-          component_snapshot_json: unknown;
           published_at: Date;
         }>
       >`
-        SELECT pr.student_enrollment_id::text AS enrollment_id, pr.subject_id::text, rp.examination_id::text,
-               t.name AS term_name, t.sequence_no, pr.final_score::text AS score, pr.component_snapshot_json, pr.published_at
+        SELECT array_agg(pr.student_enrollment_id::text ORDER BY pr.id) AS enrollments, array_agg(pr.final_score::text ORDER BY pr.id) AS scores,
+               json_agg(pr.component_snapshot_json ORDER BY pr.id) AS snapshots, pr.subject_id::text, rp.examination_id::text,
+               t.name AS term_name, t.sequence_no, pr.published_at
         FROM published_result pr
         JOIN result_publication rp ON rp.id = pr.result_publication_id AND rp.is_current
         JOIN examination e ON e.id = rp.examination_id
         JOIN term t ON t.id = e.term_id
-        WHERE pr.student_enrollment_id IN ${cohortEnrollments}`,
+        WHERE pr.student_enrollment_id IN ${cohortEnrollments}
+        GROUP BY pr.subject_id, rp.examination_id, t.name, t.sequence_no, pr.published_at`,
       includePending
         ? this.prisma.$queryRaw<
             Array<{
@@ -567,6 +577,32 @@ export class YearResultsService {
       generatedAt: new Date().toISOString(),
     };
     if (cohort.length === 0) return empty;
+
+    const subjectById = new Map(subjectNames.map((s) => [s.id, s]));
+    const regs = courseSets.flatMap((set) =>
+      set.enrollments.flatMap((enrollment_id) =>
+        set.subjects.map((subject_id, i) => ({
+          enrollment_id,
+          subject_id,
+          section_id: set.section_id,
+          semester: set.semesters[i]!,
+          code: subjectById.get(subject_id)!.code,
+          name: subjectById.get(subject_id)!.name,
+        })),
+      ),
+    );
+    const published = publishedSheets.flatMap((sheet) =>
+      sheet.enrollments.map((enrollment_id, i) => ({
+        enrollment_id,
+        subject_id: sheet.subject_id,
+        examination_id: sheet.examination_id,
+        term_name: sheet.term_name,
+        sequence_no: sheet.sequence_no,
+        score: sheet.scores[i]!,
+        component_snapshot_json: sheet.snapshots[i],
+        published_at: sheet.published_at,
+      })),
+    );
 
     const sem = (name: string | null, seq: number | null) =>
       semesterForTerm({ name: name ?? '', sequenceNo: seq ?? 0 } as any) as Semester | null;

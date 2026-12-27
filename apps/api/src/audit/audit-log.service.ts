@@ -125,8 +125,17 @@ export class AuditLogService {
     /** Cursor: only rows older than this time (the createdAt of the last row already shown). */
     before?: Date;
     limit?: number;
+    /** False for lists that show one line per row: the stored before/after states are then not read. */
+    withStates?: boolean;
   }) {
     const limit = Math.min(Math.max(filters?.limit ?? 100, 1), 500);
+    // The whole e-mail kept for a retry is never shown, so only the fact that there is one is read.
+    const states =
+      filters?.withStates === false
+        ? Prisma.sql`NULL::jsonb AS "beforeRedacted", NULL::jsonb AS "afterRedacted"`
+        : Prisma.sql`a.before_redacted AS "beforeRedacted",
+             CASE WHEN a.target_entity = 'EmailDelivery' AND jsonb_typeof(a.after_redacted -> 'retryPayload') = 'object'
+                  THEN jsonb_set(a.after_redacted, '{retryPayload}', 'true'::jsonb) ELSE a.after_redacted END AS "afterRedacted"`;
     const where: Prisma.Sql[] = [Prisma.sql`TRUE`];
 
     if (filters?.targetEntity) where.push(Prisma.sql`a.target_entity = ${filters.targetEntity}`);
@@ -163,7 +172,7 @@ export class AuditLogService {
     >`
       SELECT a.id, a.actor_user_id AS "actorUserId", a.actor_role AS "actorRole", a.event_category AS "eventCategory",
              a.action, a.target_entity AS "targetEntity", a.target_id AS "targetId", a.reason,
-             a.before_redacted AS "beforeRedacted", a.after_redacted AS "afterRedacted", a.ip_address AS "ipAddress",
+             ${states}, a.ip_address AS "ipAddress",
              a.created_at AS "createdAt",
              au.username AS "actorUsername", ap.first_name AS "actorFirst", ap.last_name AS "actorLast",
              tu.username AS "targetUsername", tp.first_name AS "targetFirst", tp.last_name AS "targetLast"
