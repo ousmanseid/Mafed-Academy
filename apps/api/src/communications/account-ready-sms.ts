@@ -1,14 +1,6 @@
-import { ActorCode, normalizeEthiopianPhone } from '@mafed/shared';
+import { normalizeEthiopianPhone } from '@mafed/shared';
 import type { PrismaService } from '../database/prisma.service.js';
 import { readSmsStatus } from './sms-state.js';
-
-/**
- * Teachers, Heads of Grade, Department Heads, students and guardians. Office accounts open every family's data, payments or
- * settings, and phone numbers are not confirmed: they use the email link, also when the person is a teacher as well.
- */
-const SMS_ROLES: readonly string[] = [ActorCode.ACT_08, ActorCode.ACT_09, ActorCode.ACT_10, ActorCode.ACT_11, ActorCode.ACT_12];
-
-export const mayUseAccountSms = (roles: string[]) => roles.length > 0 && roles.every((r) => SMS_ROLES.includes(r));
 
 /** Tells the owner of a new account that the account waits for them. Holds no code and no link; at most one a day. */
 export async function queueAccountReadySms(prisma: PrismaService, username: string): Promise<boolean> {
@@ -19,12 +11,10 @@ export async function queueAccountReadySms(prisma: PrismaService, username: stri
       id: true,
       status: true,
       person: { select: { primaryPhone: true } },
-      userRoles: { where: { revokedAt: null }, select: { role: { select: { code: true } } } },
     },
   });
   const phone = normalizeEthiopianPhone(user?.person?.primaryPhone);
   if (!user || !phone || !['PendingActivation', 'Invited'].includes(user.status)) return false;
-  if (!mayUseAccountSms(user.userRoles.map((r) => r.role.code))) return false;
   const { count } = await prisma.smsMessage.createMany({
     data: [
       {

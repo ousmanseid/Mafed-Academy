@@ -114,10 +114,10 @@ describe.skipIf(!TEST_URL)('Account codes by SMS', () => {
     expect(await messages(user.id)).toHaveLength(5);
   });
 
-  it('sends nothing, and says nothing, for staff, blocked, unknown or unclear accounts', async () => {
+  it('sends nothing, and says nothing, for blocked, phoneless, unknown or unclear accounts', async () => {
     const shared = `${randomUUID()}@example.test`;
     const none = [
-      await account({ role: 'ACT-01' }),
+      await account({ status: 'Archived', role: 'ACT-01' }),
       await account({ status: 'Suspended' }),
       await account({ phone: '' }),
       await account({ email: shared }),
@@ -140,21 +140,14 @@ describe.skipIf(!TEST_URL)('Account codes by SMS', () => {
     expect(await queueAccountReadySms(prisma, parent.username)).toBe(false);
     expect((await messages(parent.id))[0]!.body).toContain(parent.username);
     expect(await queueAccountReadySms(prisma, (await account()).username)).toBe(false);
-    expect(await queueAccountReadySms(prisma, (await account({ status: 'PendingActivation', role: 'ACT-02' })).username)).toBe(false);
+    expect(await queueAccountReadySms(prisma, (await account({ status: 'PendingActivation', role: 'ACT-01' })).username)).toBe(true);
   });
 
-  it('also serves teaching staff, but nobody who holds an office role too', async () => {
-    for (const role of ['ACT-08', 'ACT-09', 'ACT-10']) {
-      const user = await account({ role });
+  it('serves every role', async () => {
+    for (let n = 1; n <= 15; n++) {
+      const user = await account({ role: `ACT-${String(n).padStart(2, '0')}` });
       await codes.requestCode(user.username);
       expect((await codes.verifyCode(user.username, await codeOf(user.id))).purpose).toBe('Recovery');
-    }
-    for (const office of ['ACT-01', 'ACT-02', 'ACT-03', 'ACT-04', 'ACT-05', 'ACT-06', 'ACT-07']) {
-      const user = await account({ role: 'ACT-08' });
-      const role = await prisma.role.upsert({ where: { code: office }, create: { code: office, name: office } as any, update: {} });
-      await prisma.userRole.create({ data: { userId: user.id, roleId: role.id } as any });
-      await codes.requestCode(user.username);
-      expect(await messages(user.id)).toHaveLength(0);
     }
   });
 });

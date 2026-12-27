@@ -349,7 +349,7 @@ export default function PortalLoginPage() {
                 </button>
               </div>
               <Link href="/activate?sms=1" className="inline-block font-semibold text-[#162A63] underline">
-                Student, parent or teacher? Reset it with an SMS code
+                Reset it with an SMS code instead
               </Link>
             </div>
           )}

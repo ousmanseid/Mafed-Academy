@@ -5,7 +5,6 @@ import { Errors, normalizeEthiopianPhone } from '@mafed/shared';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { readSmsStatus } from '../communications/sms-state.js';
-import { mayUseAccountSms } from '../communications/account-ready-sms.js';
 import { AccountService } from './account.service.js';
 
 const CODE_MINUTES = 10;
@@ -19,10 +18,7 @@ const CODE_PURPOSE = 'SmsCode';
 const WRONG_CODE = 'SMS_CODE_WRONG';
 
 const BLOCKED = ['Suspended', 'Archived', 'Deactivated'];
-const accountInclude = {
-  person: { select: { primaryPhone: true } },
-  userRoles: { where: { revokedAt: null }, include: { role: { select: { code: true } } } },
-} as const;
+const accountInclude = { person: { select: { primaryPhone: true } } } as const;
 
 /**
  * A code by SMS for a forgotten password or a new account. The right code is exchanged for the same one-time token
@@ -146,7 +142,7 @@ export class AccountSmsService {
     // A family can share one contact email. Then only the username says which account is meant.
     const found = own.length > 0 ? own : await this.prisma.userAccount.findMany({ where: { person: { primaryEmail: match } }, include: accountInclude, take: 2 });
     const user = found.length === 1 ? found[0]! : null;
-    return user && !BLOCKED.includes(user.status) && mayUseAccountSms(user.userRoles.map((r) => r.role.code)) ? user : null;
+    return user && !BLOCKED.includes(user.status) ? user : null;
   }
 
   /** Six digits are easy to guess from a plain hash, so the hash needs the server's secret. */
