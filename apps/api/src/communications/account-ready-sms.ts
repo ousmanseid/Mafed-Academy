@@ -2,12 +2,15 @@ import { ActorCode, normalizeEthiopianPhone } from '@mafed/shared';
 import type { PrismaService } from '../database/prisma.service.js';
 import { readSmsStatus } from './sms-state.js';
 
-/** Staff accounts open more than one family's data, and phone numbers are not confirmed: staff use the email link. */
-const SMS_ROLES: readonly string[] = [ActorCode.ACT_11, ActorCode.ACT_12];
+/**
+ * Teachers, Heads of Grade, Department Heads, students and guardians. Office accounts open every family's data, payments or
+ * settings, and phone numbers are not confirmed: they use the email link, also when the person is a teacher as well.
+ */
+const SMS_ROLES: readonly string[] = [ActorCode.ACT_08, ActorCode.ACT_09, ActorCode.ACT_10, ActorCode.ACT_11, ActorCode.ACT_12];
 
 export const mayUseAccountSms = (roles: string[]) => roles.length > 0 && roles.every((r) => SMS_ROLES.includes(r));
 
-/** Tells a new student or guardian that the account waits for them. Holds no code and no link; at most one a day. */
+/** Tells the owner of a new account that the account waits for them. Holds no code and no link; at most one a day. */
 export async function queueAccountReadySms(prisma: PrismaService, username: string): Promise<boolean> {
   if ((await readSmsStatus(prisma)).state !== 'ON') return false;
   const user = await prisma.userAccount.findUnique({

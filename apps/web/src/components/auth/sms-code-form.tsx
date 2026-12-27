@@ -69,7 +69,7 @@ export function SmsCodeForm() {
             <Lock className="w-7 h-7 text-[#C5A572]" />
           </div>
           <h1 className="text-2xl font-serif font-black text-[#162A63]">Get a code by SMS</h1>
-          <p className="text-sm text-slate-600">For students and parents: activate a new account or reset a forgotten password.</p>
+          <p className="text-sm text-slate-600">For students, parents and teachers: activate a new account or reset a forgotten password. Office staff use the email link.</p>
         </div>
         <form onSubmit={submit} className="p-6 bg-white border border-slate-200 shadow-xl rounded-3xl space-y-4">
           <div>
