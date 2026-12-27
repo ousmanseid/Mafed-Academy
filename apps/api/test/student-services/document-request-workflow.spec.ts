@@ -153,6 +153,7 @@ describe('StudentServicesService document request authorization', () => {
           { id: studentId, status: 'Submitted', studentId, docType: 'Transcript', requestedByUserId: 'u', studentName: 'H', studentPersonId: 'p' },
         ])
         .mockResolvedValueOnce([]),
+      invoice: { findFirst: vi.fn().mockResolvedValue(null) }, // no document fee
     };
     prisma.$transaction.mockImplementation((fn: any) => fn(tx));
     const err = await service
@@ -170,6 +171,7 @@ describe('StudentServicesService document request authorization', () => {
         .mockResolvedValueOnce([
           { id: studentId, status: 'Processing', studentId, docType: 'Transcript', requestedByUserId: 'u', studentName: 'H', studentPersonId: 'p' },
         ])
+        .mockResolvedValueOnce([]) // no document fee to close
         .mockResolvedValueOnce([{ updatedAt: new Date(), decisionNote: 'Unpaid fees' }]),
     };
     prisma.$transaction.mockImplementation((fn: any) => fn(tx));

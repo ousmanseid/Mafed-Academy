@@ -1645,6 +1645,8 @@ model Invoice {
   returningCaseId     String?  @map("returning_case_id") @db.Uuid
   /// Document-processing fee of a transfer transcript (billed to the enrollment, kept apart from tuition).
   transferRequestId   String?  @map("transfer_request_id") @db.Uuid
+  /// Document-processing fee of an official transcript a family asked for (kept apart from tuition).
+  documentRequestId   String?  @map("document_request_id") @db.Uuid
   totalAmountEtb      Decimal  @map("total_amount_etb") @db.Decimal(12, 2)
   currency            String   @default("ETB") @db.Char(3)
   status              String   @default("Issued") @db.VarChar(30) // Issued, PartiallyPaid, Paid, Cancelled
@@ -1658,8 +1660,10 @@ model Invoice {
   payments           Payment[]
 
   transferRequest StudentTransferRequest? @relation(fields: [transferRequestId], references: [id], onDelete: Restrict)
+  documentRequest DocumentRequest?        @relation(fields: [documentRequestId], references: [id], onDelete: Restrict)
 
   @@index([transferRequestId])
+  @@index([documentRequestId])
   @@index([studentEnrollmentId])
   @@index([applicationId])
   @@index([returningCaseId])
@@ -2405,8 +2409,12 @@ model DocumentRequest {
   /// The transfer this transcript belongs to (docType TransferTranscript).
   transferRequestId String? @map("transfer_request_id") @db.Uuid
 
+  /// When the document fee of the request was paid in full and verified.
+  feePaidAt         DateTime? @map("fee_paid_at") @db.Timestamptz
+
   transferRequest  StudentTransferRequest? @relation(fields: [transferRequestId], references: [id], onDelete: Restrict)
   officialDocument OfficialDocument?
+  invoices         Invoice[]
 
   @@index([status, createdAt])
   @@index([studentId, createdAt])

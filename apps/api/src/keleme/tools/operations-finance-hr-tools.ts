@@ -1,4 +1,4 @@
-import { NOT_DOCUMENT_FEES } from '../../finance/document-fee.js';
+import { DOCUMENT_FEE_INVOICE, NOT_DOCUMENT_FEES } from '../../finance/document-fee.js';
 import { ActorCode } from '@mafed/shared';
 import { z } from 'zod';
 import type { PrismaService } from '../../database/prisma.service.js';
@@ -598,11 +598,11 @@ export function buildOperationsFinanceHrTools(deps: OperationsToolDeps): KelemeR
         }
 
         const [invoiceAgg, paidAgg, refundsPending, applicantInvoiceCount, studentInvoiceCount] = await Promise.all([
-          prisma.invoice.aggregate({ where: { status: { not: 'Cancelled' }, transferRequestId: null }, _sum: { totalAmountEtb: true }, _count: { _all: true } }),
-          prisma.payment.aggregate({ where: { status: { in: ['Verified', 'Allocated', 'Receipted'] }, NOT: { invoice: { transferRequestId: { not: null } } } }, _sum: { amount: true }, _count: { _all: true } }),
+          prisma.invoice.aggregate({ where: { status: { not: 'Cancelled' }, transferRequestId: null, documentRequestId: null }, _sum: { totalAmountEtb: true }, _count: { _all: true } }),
+          prisma.payment.aggregate({ where: { status: { in: ['Verified', 'Allocated', 'Receipted'] }, NOT: { invoice: DOCUMENT_FEE_INVOICE } }, _sum: { amount: true }, _count: { _all: true } }),
           prisma.refund.count({ where: { status: 'Pending' } }),
           prisma.invoice.count({ where: { applicationId: { not: null }, status: { not: 'Cancelled' } } }),
-          prisma.invoice.count({ where: { studentEnrollmentId: { not: null }, transferRequestId: null, status: { not: 'Cancelled' } } }),
+          prisma.invoice.count({ where: { studentEnrollmentId: { not: null }, transferRequestId: null, documentRequestId: null, status: { not: 'Cancelled' } } }),
         ]);
 
         const totalInvoicedEtb = round2(toNumber(invoiceAgg._sum.totalAmountEtb));

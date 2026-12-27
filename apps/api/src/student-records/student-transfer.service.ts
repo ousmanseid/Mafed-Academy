@@ -6,7 +6,7 @@ import { AuditLogService } from '../audit/audit-log.service.js';
 import { RealtimeService } from '../events/realtime.service.js';
 import { emitStudentNewsTx, type StudentNews } from '../events/student-news-event.js';
 import type { SmisSession } from '../auth/session.service.js';
-import { closeUnpaidTransferFeeTx, ensureTransferFeeInvoiceTx, isTransferFeePaid, TRANSFER_TRANSCRIPT_FEE_ETB } from '../finance/document-fee.js';
+import { closeUnpaidDocumentFeeTx, ensureDocumentFeeInvoiceTx, isTransferFeePaid, TRANSCRIPT_FEE_ETB } from '../finance/document-fee.js';
 import { StudentCaseService } from '../examinations/student-case.service.js';
 import { StudentAcademicResultsService } from '../portals/student-academic-results.service.js';
 import { hasLeftSchool, notify, readStudentRecordPolicy } from './student-record-policy.js';
@@ -117,7 +117,7 @@ export class StudentTransferService {
     if (!(await tx.publishedResult.findFirst({ where: { studentEnrollment: { studentId: request.studentId } }, select: { id: true } }))) {
       throw Errors.conflict('No results of this student are published yet, so there is nothing to print. Send the request without the transcript; you can ask for it later.', 'NO_RESULTS_TO_PRINT');
     }
-    const invoice = await ensureTransferFeeInvoiceTx(tx, { transferRequestId: request.id, studentEnrollmentId: request.enrollmentId, userId: session.userId });
+    const invoice = await ensureDocumentFeeInvoiceTx(tx, { transferRequestId: request.id }, { studentEnrollmentId: request.enrollmentId, userId: session.userId });
     const open = await tx.documentRequest.findFirst({ where: { studentId: request.studentId, docType: 'TransferTranscript', status: { in: ['Submitted', 'Processing', 'Verified'] } }, select: { id: true } });
     if (!open) {
       const doc = await tx.documentRequest.create({
@@ -167,7 +167,7 @@ export class StudentTransferService {
       'TRANSFER_APPROVED',
       async (tx, now) => {
         if (now.transcriptRequested && !(await isTransferFeePaid(tx, id))) {
-          throw Errors.conflict(`The document fee of ETB ${TRANSFER_TRANSCRIPT_FEE_ETB} is not paid yet.`, 'DOCUMENT_FEE_UNPAID');
+          throw Errors.conflict(`The document fee of ETB ${TRANSCRIPT_FEE_ETB} is not paid yet.`, 'DOCUMENT_FEE_UNPAID');
         }
         return { status: 'APPROVED', approvedByUserId: session.userId, approvedAt: new Date(), effectiveDate, decisionNote: body.note?.trim().slice(0, 1000) || null };
       },
@@ -200,7 +200,7 @@ export class StudentTransferService {
       `TRANSFER_${status}`,
       async (tx, now) => {
         if (now.statusCaseId) throw Errors.conflict('The transfer is waiting for the Director. Take that back first.', 'CASE_ALREADY_OPEN');
-        await closeUnpaidTransferFeeTx(tx, id);
+        await closeUnpaidDocumentFeeTx(tx, { transferRequestId: id });
         await tx.documentRequest.updateMany({
           where: { transferRequestId: id, status: { in: ['Submitted', 'Processing', 'Verified'] } },
           data: { status: 'Rejected', decidedAt: new Date(), handledByUserId: session.userId, decisionNote: 'The transfer request was closed.' },
@@ -264,7 +264,7 @@ export class StudentTransferService {
   /** The requests of one student: their own, a guardian's child, or any student for the school's offices. */
   async ofStudent(session: SmisSession, studentId?: string) {
     const id = await this.results.resolveStudentForSession(session, studentId);
-    return { feeEtb: TRANSFER_TRANSCRIPT_FEE_ETB, items: await this.rows({ studentId: id }) };
+    return { feeEtb: TRANSCRIPT_FEE_ETB, items: await this.rows({ studentId: id }) };
   }
 
   private async one(id: string) {
@@ -330,7 +330,7 @@ export class StudentTransferService {
         waitingForDirector: r.status === 'APPROVED' && r.statusCase?.status === 'PendingApproval',
         transcript: r.transcriptRequested
           ? {
-              feeEtb: TRANSFER_TRANSCRIPT_FEE_ETB,
+              feeEtb: TRANSCRIPT_FEE_ETB,
               paidAt: r.paidAt,
               invoiceId: invoice?.id ?? null,
               invoiceNumber: invoice?.invoiceNumber ?? null,

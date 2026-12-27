@@ -1,3 +1,4 @@
+import { DOCUMENT_FEE_INVOICE } from '../finance/document-fee.js';
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service.js';
@@ -216,7 +217,7 @@ export class InstitutionalMetricsService {
             SELECT COALESCE(SUM(inv.total_amount_etb), 0)::double precision
               FROM invoice inv
               LEFT JOIN fee_version fv ON fv.id = inv.fee_version_id
-             WHERE inv.transfer_request_id IS NULL
+             WHERE inv.transfer_request_id IS NULL AND inv.document_request_id IS NULL
                AND ((SELECT id FROM resolved_ay) IS NULL OR fv.academic_year_id = (SELECT id FROM resolved_ay))
           ) AS "totalInvoicedEtb",
           (
@@ -225,7 +226,7 @@ export class InstitutionalMetricsService {
               LEFT JOIN invoice inv ON inv.id = p.invoice_id
               LEFT JOIN fee_version fv ON fv.id = inv.fee_version_id
              WHERE p.status IN ('Verified', 'Allocated', 'Receipted')
-               AND inv.transfer_request_id IS NULL
+               AND inv.transfer_request_id IS NULL AND inv.document_request_id IS NULL
                AND ((SELECT id FROM resolved_ay) IS NULL OR fv.academic_year_id = (SELECT id FROM resolved_ay))
           ) AS "totalCollectedEtb",
           COALESCE(
@@ -479,13 +480,13 @@ export class InstitutionalMetricsService {
       }),
       // 5. Finance & Revenue Velocity
       this.prisma.invoice.aggregate({
-        where: { transferRequestId: null, ...(yearId ? { feeVersion: { academicYearId: yearId } } : {}) },
+        where: { transferRequestId: null, documentRequestId: null, ...(yearId ? { feeVersion: { academicYearId: yearId } } : {}) },
         _sum: { totalAmountEtb: true },
       }),
       this.prisma.payment.aggregate({
         where: {
           status: { in: ['Verified', 'Allocated', 'Receipted'] },
-          NOT: { invoice: { is: { transferRequestId: { not: null } } } },
+          NOT: { invoice: { is: DOCUMENT_FEE_INVOICE } },
           ...(yearId ? { invoice: { feeVersion: { academicYearId: yearId } } } : {}),
         },
         _sum: { amount: true },

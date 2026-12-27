@@ -56,7 +56,7 @@ export async function outstandingFees(prisma: PrismaService, studentId: string):
   const enrollments = await prisma.studentEnrollment.findMany({ where: { studentId }, select: { id: true }, take: 30 });
   if (enrollments.length === 0) return 0;
   const invoices = await prisma.invoice.findMany({
-    where: { studentEnrollmentId: { in: enrollments.map((e) => e.id) }, transferRequestId: null, status: { not: 'Cancelled' } },
+    where: { studentEnrollmentId: { in: enrollments.map((e) => e.id) }, transferRequestId: null, documentRequestId: null, status: { not: 'Cancelled' } },
     select: {
       status: true,
       totalAmountEtb: true,

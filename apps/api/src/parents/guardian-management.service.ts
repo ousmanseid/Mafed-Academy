@@ -1,3 +1,4 @@
+import { isAcademicDocumentType } from '../student-services/document-request-workflow.js';
 import { readableBySql } from '../communications/announcement-audience.js';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { cardVerifyPath } from '../student-services/digital-student-card.service.js';
@@ -3027,7 +3028,9 @@ export class GuardianManagementService {
     if (body.actionType === 'INQUIRY') {
       // Same table as academic document requests (Registrar "Academic Requests" docket); the message is kept
       // as the request's purpose so the Registrar can read and answer it there.
-      const subject = (body.subject || '').trim().slice(0, 60) || 'GuardianInquiry';
+      // A subject that names a document type stays a question: documents are asked for, and paid, in Academic Requests.
+      const asked = (body.subject || '').trim().slice(0, 60);
+      const subject = !asked || isAcademicDocumentType(asked) ? 'GuardianInquiry' : asked;
       const message = (body.message || '').trim().slice(0, 2000) || null;
       await this.prisma.$executeRaw`
         INSERT INTO document_request (id, student_id, requested_by_user_id, doc_type, status, purpose, created_at, updated_at)

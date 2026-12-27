@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { readable, sectionLabel } from '@/lib/display-text';
 import Link from 'next/link';
 import {
@@ -27,6 +27,16 @@ export default function ParentFinancePage() {
     createParentRequest,
     selectChild,
   } = useParentStore();
+
+  // Sent here to pay for one child (?student=<id>): that child is chosen first, once.
+  const childChosen = useRef(false);
+  useEffect(() => {
+    if (childChosen.current || wards.length === 0) return;
+    childChosen.current = true;
+    const asked = new URLSearchParams(window.location.search).get('student');
+    const ward = asked ? wards.find((w) => w.studentId === asked) : undefined;
+    if (ward && ward.studentId !== activeWard.studentId) selectChild(ward.studentCode);
+  }, [wards, activeWard.studentId, selectChild]);
 
   // A guardian may pay for several children: let them choose whose fees they are looking at.
   const wardPicker =

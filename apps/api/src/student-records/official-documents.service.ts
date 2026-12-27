@@ -10,7 +10,7 @@ import type { SmisSession } from '../auth/session.service.js';
 import { StudentAcademicResultsService } from '../portals/student-academic-results.service.js';
 import { documentTypeLabel, isOfficialDocumentType, type OfficialDocumentType } from '../student-services/document-request-workflow.js';
 import { emitStudentNewsTx } from '../events/student-news-event.js';
-import { isTransferFeePaid } from '../finance/document-fee.js';
+import { documentFeeState, isTransferFeePaid, TRANSCRIPT_FEE_ETB } from '../finance/document-fee.js';
 import { signatureLines } from '../signatures/signature-lines.js';
 import { assertMayFinalize, familyAccounts, notify, readClearance, readStudentRecordPolicy, type Clearance } from './student-record-policy.js';
 
@@ -67,8 +67,8 @@ export class OfficialDocumentsService {
   ) {}
 
   /** The document as it would be issued now, and everything that stands in the way. Published results only. */
-  private async prepare({ studentId, docType, transferRequestId }: { studentId: string; docType: OfficialDocumentType; transferRequestId: string | null }) {
-    const [transcript, graduation, openCorrections, clearance, transfer] = await Promise.all([
+  private async prepare({ id, studentId, docType, transferRequestId }: { id: string; studentId: string; docType: OfficialDocumentType; transferRequestId: string | null }) {
+    const [transcript, graduation, openCorrections, clearance, transfer, fee] = await Promise.all([
       this.results.getTranscript(studentId),
       this.prisma.annualAcademicDecision.findFirst({
         where: { studentId, status: 'Graduated', grade: { gradeNumber: 12 } },
@@ -79,6 +79,7 @@ export class OfficialDocumentsService {
       }),
       readClearance(this.prisma, studentId),
       docType === 'TransferTranscript' && transferRequestId ? this.transferOf(transferRequestId) : null,
+      documentFeeState(this.prisma, { documentRequestId: id }),
     ]);
     const certificate = docType === 'GraduationCertificate';
     const all = transcript.years.map(({ startsAt: _startsAt, ...y }) => y);
@@ -101,6 +102,7 @@ export class OfficialDocumentsService {
     };
 
     const issues: string[] = [];
+    if (fee === 'Unpaid') issues.push(`The document fee of ETB ${TRANSCRIPT_FEE_ETB} is not paid yet.`);
     if (docType === 'TransferTranscript') issues.push(...(transfer?.issues ?? ['This transcript does not belong to a transfer request.']));
     if (certificate) {
       if (transcript.student.status !== 'Graduated' || !graduation) issues.push('Graduation has not been approved for this student.');
@@ -160,6 +162,9 @@ export class OfficialDocumentsService {
         request = await find(); // someone opened it at the same moment
       }
     } else if (request.status === 'Submitted') {
+      if ((await documentFeeState(this.prisma, { documentRequestId: request.id })) === 'Unpaid') {
+        throw Errors.conflict(`The family asked for this document and has not paid the fee of ETB ${TRANSCRIPT_FEE_ETB} yet.`, 'DOCUMENT_FEE_UNPAID');
+      }
       await this.move(request.id, 'Submitted', { status: 'Processing', processingStartedAt: new Date(), handledByUserId: session.userId }, 'DOCUMENT_REQUEST_PROCESSING', session, {});
     }
     this.changed(studentId);

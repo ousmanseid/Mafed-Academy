@@ -82,7 +82,8 @@ const GRADUATION_ROWS = Prisma.sql`
 /** Document fee invoices with their state, from the ledger. */
 const FEE_ROWS = Prisma.sql`
   SELECT i.id AS "invoiceId", i.invoice_number AS "invoiceNumber", i.issued_at AS "issuedAt", i.total_amount_etb::float8 AS "amountEtb",
-         t.request_number AS "requestNumber", t.destination_school AS "destinationSchool", t.status AS "requestStatus",
+         COALESCE(t.request_number, 'DOC-' || upper(left(dq.id::text, 8))) AS "requestNumber", t.destination_school AS "destinationSchool",
+         COALESCE(t.status, dq.status) AS "requestStatus", CASE WHEN t.id IS NULL THEN 'Official transcript' ELSE 'Transfer transcript' END AS "documentLabel",
          s.id AS "studentId", s.student_code AS "studentCode", ${NAME} AS "studentName",
          pay.collected::float8 AS "collectedEtb", pay.refunded::float8 AS "refundedEtb",
          CASE
@@ -93,8 +94,9 @@ const FEE_ROWS = Prisma.sql`
            ELSE 'Unpaid'
          END AS state
     FROM invoice i
-    JOIN student_transfer_request t ON t.id = i.transfer_request_id
-    JOIN student s ON s.id = t.student_id
+    LEFT JOIN student_transfer_request t ON t.id = i.transfer_request_id
+    LEFT JOIN document_request dq ON dq.id = i.document_request_id
+    JOIN student s ON s.id = COALESCE(t.student_id, dq.student_id)
     JOIN person p ON p.id = s.person_id
     CROSS JOIN LATERAL (
       SELECT count(*) AS attempts,

@@ -110,7 +110,7 @@ export interface BillableFeeItem {
 }
 
 export function feeItemLabel(item: { category: string; description?: string | null; isRecurringPeriodized: boolean }): string {
-  if (item.category === 'DocumentProcessing') return `Document fee: ${item.description?.trim() || 'official document'}`;
+  if (item.category === 'DocumentProcessing' || item.category === 'TranscriptProcessing') return `Document fee: ${item.description?.trim() || 'official document'}`;
   const name = item.description?.trim() ? `${item.category}: ${item.description.trim()}` : item.category;
   return `${name} (${item.isRecurringPeriodized ? 'Monthly' : 'One-time'})`;
 }
@@ -167,6 +167,8 @@ export interface CreateInvoiceInput {
   returningCaseId?: string | null;
   /** The transfer request whose document fee this is (billed to the enrollment). */
   transferRequestId?: string | null;
+  /** The transcript request whose document fee this is (billed to the enrollment). */
+  documentRequestId?: string | null;
   items: BillableFeeItem[];
   issuedAt?: Date;
   /** Label of a one-time invoice's single obligation (default: "Application fee" / "One-time fees"). */
@@ -386,6 +388,7 @@ export async function createInvoiceWithObligations(tx: Tx, input: CreateInvoiceI
       applicationId: input.applicationId ?? null,
       returningCaseId: input.returningCaseId ?? null,
       transferRequestId: input.transferRequestId ?? null,
+      documentRequestId: input.documentRequestId ?? null,
       totalAmountEtb: new Prisma.Decimal(total.toFixed(2)),
       currency: 'ETB',
       status: 'Issued',

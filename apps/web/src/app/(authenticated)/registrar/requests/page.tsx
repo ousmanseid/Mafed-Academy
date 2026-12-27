@@ -48,6 +48,10 @@ interface DocumentRequestRow {
   officialDocumentId: string | null;
   documentNumber: string | null;
   documentStatus: 'Valid' | 'Revoked' | null;
+  /** Document fee of a transcript a family asked for. Null: nothing to pay. */
+  feeInvoiceId: string | null;
+  feeEtb: number | null;
+  feePaidAt: string | null;
   createdAt: string;
   processingStartedAt: string | null;
   issuedAt: string | null;
@@ -462,6 +466,7 @@ export default function RegistrarRequestsPage() {
                       <td className="py-3 px-3 text-slate-500">{fmt(req.createdAt)}</td>
                       <td className="py-3 px-3">
                         <StatusBadge status={req.status} />
+                        {req.status === 'Submitted' && req.feeInvoiceId && <div className="mt-1 text-[10px] text-slate-600">{req.feePaidAt ? 'Fee paid' : 'Fee not paid'}</div>}
                       </td>
                     </tr>
                   ))
@@ -517,6 +522,12 @@ export default function RegistrarRequestsPage() {
                   <dd className="col-span-2">{detail.requesterName ?? '—'} <span className="text-slate-500">({detail.requesterRole})</span></dd>
                   <dt className="text-slate-500">{detail.isAcademicDocument ? 'Purpose' : 'Message'}</dt>
                   <dd className="col-span-2 whitespace-pre-wrap">{detail.purpose || '—'}</dd>
+                  {detail.feeInvoiceId && (
+                    <>
+                      <dt className="text-slate-500">Document fee</dt>
+                      <dd className="col-span-2">ETB {detail.feeEtb}, {detail.feePaidAt ? `paid ${fmt(detail.feePaidAt)}` : 'not paid yet. You can start when it is paid.'}</dd>
+                    </>
+                  )}
                   <dt className="text-slate-500">Submitted</dt>
                   <dd className="col-span-2">{fmt(detail.createdAt)}</dd>
                   {detail.processingStartedAt && (

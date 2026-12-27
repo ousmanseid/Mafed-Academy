@@ -25,18 +25,18 @@ import {
 } from './invoice-builder.js';
 import { admissionStageOf } from './admission-fee.js';
 import { recordManualInvoicePaymentTx } from './manual-payment.js';
-import { announceTransferFeePaid, assertNotDocumentFee, NOT_DOCUMENT_FEES } from './document-fee.js';
+import { announceDocumentFeePaid, assertNotDocumentFee, DOCUMENT_FEE_INVOICE, NOT_DOCUMENT_FEES } from './document-fee.js';
 
 /** Every billed party: enrolled students, applicants (admission stages) and returning students before confirmation. */
 const BILLED_TARGETS: Prisma.InvoiceWhereInput[] = [
   // Document fees have their own page and totals (student-exit).
-  { studentEnrollmentId: { not: null }, transferRequestId: null },
+  { studentEnrollmentId: { not: null }, transferRequestId: null, documentRequestId: null },
   { applicationId: { not: null } },
   { returningCaseId: { not: null } },
 ];
 
 /** Payments of school fees: everything except the document fees. */
-const NOT_FOR_DOCUMENTS = { NOT: { invoice: { is: { transferRequestId: { not: null } } } } } satisfies Prisma.PaymentWhereInput;
+const NOT_FOR_DOCUMENTS = { NOT: { invoice: { is: DOCUMENT_FEE_INVOICE } } } satisfies Prisma.PaymentWhereInput;
 
 /** One reporting channel per payment method: the same method was stored as e.g. "bank" and "bank_transfer". */
 function channelOf(provider: string | null | undefined): string {
@@ -537,7 +537,7 @@ export class FeeBillingService {
       this.prisma.grade.findMany({ select: { id: true, name: true }, take: 100 }),
       ids.length
         ? this.prisma.invoice.findMany({
-          where: { studentEnrollmentId: { in: ids }, transferRequestId: null, status: { not: 'Cancelled' } },
+          where: { studentEnrollmentId: { in: ids }, transferRequestId: null, documentRequestId: null, status: { not: 'Cancelled' } },
           select: {
             studentEnrollmentId: true,
             totalAmountEtb: true,
@@ -705,7 +705,7 @@ export class FeeBillingService {
           : {}),
       };
       where.OR = [
-        { studentEnrollmentId: { in: enrollments.map((e) => e.id) }, transferRequestId: null },
+        { studentEnrollmentId: { in: enrollments.map((e) => e.id) }, transferRequestId: null, documentRequestId: null },
         appWhere,
         ...(query.gradeId ? [] : [returningWhere]),
       ];
@@ -886,6 +886,7 @@ export class FeeBillingService {
       select: {
         ...this.invoiceSelect(),
         transferRequestId: true,
+        documentRequestId: true,
         invoiceItems: { select: { id: true, description: true, amountEtb: true, feeItemId: true } },
         monthlyObligations: {
           select: { id: true, periodNo: true, periodLabel: true, dueDate: true, amountDue: true, amountAllocated: true, status: true },
@@ -918,7 +919,7 @@ export class FeeBillingService {
     for (const a of allocated) if (!payments.has(a.payment.id)) payments.set(a.payment.id, a.payment);
     return {
       ...summary,
-      documentFee: inv.transferRequestId !== null,
+      documentFee: inv.transferRequestId !== null || inv.documentRequestId !== null,
       lines: inv.invoiceItems.map((i) => ({ description: i.description, amountEtb: round2(Number(i.amountEtb)) })),
       obligations: inv.monthlyObligations.map((o) => ({
         id: o.id,
@@ -1023,7 +1024,7 @@ export class FeeBillingService {
         FROM adjustment ad WHERE ad.invoice_id = i.id) a ON TRUE
       LEFT JOIN LATERAL (SELECT COUNT(*) AS cnt FROM invoice_item ii WHERE ii.invoice_id = i.id) it ON TRUE
       WHERE (i.student_enrollment_id IS NOT NULL OR i.application_id IS NOT NULL OR i.returning_case_id IS NOT NULL)
-        AND i.transfer_request_id IS NULL
+        AND i.transfer_request_id IS NULL AND i.document_request_id IS NULL
         AND ${filter}
       LIMIT 20000`;
     return rows.map((r) => ({
@@ -1161,7 +1162,7 @@ export class FeeBillingService {
         }),
       { timeout: 20000 },
     );
-    void announceTransferFeePaid(this.prisma, this.realtime, result.outcomes);
+    void announceDocumentFeePaid(this.prisma, this.realtime, result.outcomes);
     return result;
   }
 
@@ -1258,7 +1259,7 @@ export class FeeBillingService {
               WHERE p.invoice_id = inv.id AND p.status = ANY(${settledStatuses}::text[])
             ) pay ON mo.cnt = 0
             WHERE (${yearId}::uuid IS NULL OR fv.academic_year_id = ${yearId}::uuid)
-              AND (inv.student_enrollment_id IS NOT NULL OR inv.application_id IS NOT NULL OR inv.returning_case_id IS NOT NULL) AND inv.transfer_request_id IS NULL
+              AND (inv.student_enrollment_id IS NOT NULL OR inv.application_id IS NOT NULL OR inv.returning_case_id IS NOT NULL) AND inv.transfer_request_id IS NULL AND inv.document_request_id IS NULL
           ),
           computed AS (
             SELECT
@@ -1308,7 +1309,7 @@ export class FeeBillingService {
           ) mo ON fi.is_recurring_periodized
           WHERE inv.status <> 'Cancelled'
             AND (${yearId}::uuid IS NULL OR fv.academic_year_id = ${yearId}::uuid)
-            AND (inv.student_enrollment_id IS NOT NULL OR inv.application_id IS NOT NULL OR inv.returning_case_id IS NOT NULL) AND inv.transfer_request_id IS NULL
+            AND (inv.student_enrollment_id IS NOT NULL OR inv.application_id IS NOT NULL OR inv.returning_case_id IS NOT NULL) AND inv.transfer_request_id IS NULL AND inv.document_request_id IS NULL
           GROUP BY COALESCE(NULLIF(fi.category, ''), 'Other')
           ORDER BY category ASC
         `,
@@ -1327,7 +1328,7 @@ export class FeeBillingService {
           JOIN fee_version fv ON fv.id = inv.fee_version_id
           WHERE p.status = ANY(${settledWithRefunded}::text[])
             AND (${yearId}::uuid IS NULL OR fv.academic_year_id = ${yearId}::uuid)
-            AND (inv.student_enrollment_id IS NOT NULL OR inv.application_id IS NOT NULL OR inv.returning_case_id IS NOT NULL) AND inv.transfer_request_id IS NULL
+            AND (inv.student_enrollment_id IS NOT NULL OR inv.application_id IS NOT NULL OR inv.returning_case_id IS NOT NULL) AND inv.transfer_request_id IS NULL AND inv.document_request_id IS NULL
           GROUP BY 1
         `,
         this.prisma.$queryRaw<Array<{ month: string; amount_etb: number }>>`
@@ -1339,7 +1340,7 @@ export class FeeBillingService {
           JOIN fee_version fv ON fv.id = inv.fee_version_id
           WHERE p.status = ANY(${settledWithRefunded}::text[])
             AND (${yearId}::uuid IS NULL OR fv.academic_year_id = ${yearId}::uuid)
-            AND (inv.student_enrollment_id IS NOT NULL OR inv.application_id IS NOT NULL OR inv.returning_case_id IS NOT NULL) AND inv.transfer_request_id IS NULL
+            AND (inv.student_enrollment_id IS NOT NULL OR inv.application_id IS NOT NULL OR inv.returning_case_id IS NOT NULL) AND inv.transfer_request_id IS NULL AND inv.document_request_id IS NULL
           GROUP BY 1
           ORDER BY 1 ASC
         `,

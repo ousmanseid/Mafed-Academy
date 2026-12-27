@@ -241,6 +241,74 @@ describe.skipIf(!isIsolatedLocalDb)('student graduation, transfer and former stu
     await expect(requests.requestDocument({ studentId: s.id, docType: 'TransferTranscript' } as any, mother)).rejects.toThrow(/transfer request/);
   }, 60_000);
 
+  it('sends an official transcript to the Registrar only after its fee is paid', async () => {
+    const s = await newStudent(11);
+    const ask = (session: any, studentId?: string) => requests.requestDocument({ docType: 'Transcript', studentId } as any, session);
+    const invoicesOf = (documentRequestId: string) => prisma.invoice.findMany({ where: { documentRequestId } });
+    // Nothing to print yet: no request and no bill.
+    await expect(ask(s.session)).rejects.toMatchObject({ subCode: 'NO_RESULTS_TO_PRINT' });
+    expect(await prisma.invoice.count({ where: { studentEnrollmentId: s.enrollmentId } })).toBe(0);
+    await publish(s.enrollmentId, 11, 1, [60, 70]);
+
+    // Sent many times at once: one request, one invoice of 100.
+    const sent = await Promise.allSettled(Array.from({ length: 5 }, () => ask(s.session)));
+    const made = sent.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
+    expect(made).toHaveLength(1);
+    const { id, feeInvoiceId, feeEtb } = made[0]!;
+    expect(feeEtb).toBe(100);
+    expect((await invoicesOf(id)).map((i) => [i.id, Number(i.totalAmountEtb)])).toEqual([[feeInvoiceId, 100]]);
+    // Not a school fee: the balance and the fee lists do not count it, Finance sees it as a document fee.
+    expect((await exit.record(s.session)).outstandingEtb).toBe(0);
+    expect((await exit.fees({ q: s.code })).items).toMatchObject([{ documentLabel: 'Official transcript', state: 'Unpaid', amountEtb: 100 }]);
+    await expect(billing.cancelInvoice(feeInvoiceId!, 'Not needed any more', director.userId)).rejects.toMatchObject({ subCode: 'DOCUMENT_FEE_FIXED' });
+
+    // Every way for the Registrar to go on is closed until it is paid.
+    expect(await requests.getDocumentRequest(id, registrar)).toMatchObject({ feeInvoiceId, feePaidAt: null, allowedNextStatuses: ['Rejected'] });
+    await expect(requests.transitionDocumentRequest(id, { status: 'Processing' }, registrar)).rejects.toMatchObject({ subCode: 'DOCUMENT_FEE_UNPAID' });
+    await expect(docs.start({ studentId: s.id, docType: 'Transcript' }, registrar)).rejects.toMatchObject({ subCode: 'DOCUMENT_FEE_UNPAID' });
+    await pay(feeInvoiceId!, 40);
+    await expect(requests.transitionDocumentRequest(id, { status: 'Processing' }, registrar)).rejects.toMatchObject({ subCode: 'DOCUMENT_FEE_UNPAID' });
+    await pay(feeInvoiceId!, 60);
+    expect(await requests.getDocumentRequest(id, s.session)).toMatchObject({ status: 'Submitted', feePaidAt: expect.anything(), allowedNextStatuses: ['Processing', 'Rejected'] });
+    await docs.start({ studentId: s.id, docType: 'Transcript' }, registrar);
+    const issued: any = await docs.verify(id, { reviewed: true, issue: true }, registrar);
+    expect(issued.documentNumber).toMatch(/^MA-TR-/);
+
+    // A correction is free.
+    const again = await docs.reissue(issued.documentId, 'A name was misspelled', registrar);
+    expect(await invoicesOf(again.requestId!)).toEqual([]);
+    expect(await docs.verify(again.requestId!, { reviewed: true, issue: true }, registrar)).toMatchObject({ status: 'Issued' });
+  }, 60_000);
+
+  it('records a transcript fee paid with Chapa, closes an unpaid one on rejection, and leaves other requests free', async () => {
+    const audit = new AuditLogService(prisma);
+    const chapa: any = new ChapaPaymentService(prisma, audit, { status: () => ({ configured: true }) } as any, new PaymentAllocationService(prisma, audit), new ReceiptService(prisma, audit, { emit: async () => undefined, emitTx: async () => undefined, publish: async () => undefined, enqueue: async () => undefined } as any));
+    const s = await newStudent(11);
+    await publish(s.enrollmentId, 11, 1, [60, 70]);
+    const parent = await guardianOf(s.id);
+    const ask = (docType: string, session: any) => requests.requestDocument({ docType, studentId: s.id } as any, session);
+
+    // Rejected before payment: the invoice is cancelled, and a new request gets its own.
+    const first = await ask('Transcript', parent);
+    await requests.transitionDocumentRequest(first.id, { status: 'Rejected', note: 'Asked for by mistake' }, registrar);
+    expect((await prisma.invoice.findUniqueOrThrow({ where: { id: first.feeInvoiceId! } })).status).toBe('Cancelled');
+    const second = await ask('Transcript', parent);
+    const p = await prisma.payment.create({ data: { payerUserId: parent.userId, studentId: s.id, invoiceId: second.feeInvoiceId!, provider: 'chapa', providerReference: `MF${randomUUID().slice(0, 12)}`, amount: 100, currency: 'ETB', status: 'Verified' } });
+    // Interrupted after the receipt: the catch-up job finishes it.
+    const complete = chapa.completeOutcomes;
+    chapa.completeOutcomes = async () => [];
+    await chapa.settle(p.id);
+    chapa.completeOutcomes = complete;
+    expect((await prisma.documentRequest.findUniqueOrThrow({ where: { id: second.id } })).feePaidAt).toBeNull();
+    await chapa.reconcile(p.providerReference, 'sweep');
+    expect((await prisma.documentRequest.findUniqueOrThrow({ where: { id: second.id } })).feePaidAt).toBeInstanceOf(Date);
+    expect(await prisma.receipt.count({ where: { paymentId: p.id } })).toBe(1);
+
+    expect(await ask('Recommendation', parent)).toMatchObject({ feeInvoiceId: null, feeEtb: null });
+    const other = await newStudent(11);
+    expect(await requests.requestDocument({ docType: 'Transcript', studentId: other.id } as any, registrar)).toMatchObject({ feeInvoiceId: null });
+  }, 60_000);
+
   it('graduates by the Registrar with the given date, and by the Director when school policy asks for it', async () => {
     const make = async () => {
       const s = await newStudent(12);

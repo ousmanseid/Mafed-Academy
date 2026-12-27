@@ -175,6 +175,18 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
     setPeriods(n);
   };
 
+  // Sent here to pay one invoice (?pay=<invoice id>): its payment opens once, when the invoices are known.
+  const askedFor = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (askedFor.current === undefined) askedFor.current = new URLSearchParams(window.location.search).get('pay');
+    const inv = askedFor.current && data?.onlinePayment.available ? data.invoices.find((i) => i.invoiceId === askedFor.current) : undefined;
+    if (!inv) return;
+    askedFor.current = null;
+    window.history.replaceState(window.history.state, '', window.location.pathname);
+    if (inv.remainingEtb > 0) openPay(inv);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data]);
+
   const pay = async () => {
     if (!selected) return;
     const { invoiceId } = selected;
@@ -320,7 +332,7 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
                           <li key={i}>
                             <span className="font-semibold text-slate-800">{l.description}</span>
                             <span className="text-slate-500">
-                              {l.category && l.category !== l.description && l.category !== 'DocumentProcessing' ? ` · ${l.category}` : ''} · {etb(l.amountEtb)}
+                              {l.category && l.category !== l.description && !['DocumentProcessing', 'TranscriptProcessing'].includes(l.category) ? ` · ${l.category}` : ''} · {etb(l.amountEtb)}
                               {l.dueDate ? ` · due ${l.dueDate}` : ''}
                             </span>
                           </li>
