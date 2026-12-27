@@ -5,7 +5,7 @@ import { CurrentSession, RequireActor } from '../auth/decorators/auth.decorators
 import type { SmisSession } from '../auth/session.service.js';
 import { StudentCaseService, type OpenLeavingCaseInput } from './student-case.service.js';
 
-/** Transfers, withdrawals and graduations: verified by the Registrar, decided by the Director. */
+/** Transfers, withdrawals and graduations: verified by the Registrar; approved by them or the Director, by school policy. */
 @Controller('student-cases')
 @UseGuards(SmisAuthzGuard)
 export class StudentCaseController {
@@ -26,13 +26,13 @@ export class StudentCaseController {
   @Post('graduation')
   @HttpCode(HttpStatus.OK)
   @RequireActor(ActorCode.ACT_04)
-  async openGraduations(@Body() body: { decisionIds: string[]; notes?: string }, @CurrentSession() session: SmisSession) {
+  async openGraduations(@Body() body: { decisionIds: string[]; notes?: string; graduationDate?: string; finalize?: boolean }, @CurrentSession() session: SmisSession) {
     return { success: true, data: await this.cases.openGraduations(body, session) };
   }
 
   @Post(':id/decision')
   @HttpCode(HttpStatus.OK)
-  @RequireActor(ActorCode.ACT_03)
+  @RequireActor(ActorCode.ACT_03, ActorCode.ACT_04)
   async decide(@Param('id', ParseUUIDPipe) id: string, @Body() body: { outcome?: string; note?: string }, @CurrentSession() session: SmisSession) {
     if (body?.outcome !== 'Approved' && body?.outcome !== 'Rejected') throw Errors.validation("outcome must be 'Approved' or 'Rejected'.");
     return { success: true, data: await this.cases.decide(id, body.outcome, body.note, session) };

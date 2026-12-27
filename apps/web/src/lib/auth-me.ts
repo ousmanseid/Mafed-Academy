@@ -40,7 +40,10 @@ export function clearAuthMeCache(): void {
 export function primeAuthMeCache(user: unknown): void {
   generation += 1;
   inFlight = null;
-  lastSuccess = user
+  const u = user as { actorCode?: string; studentStatus?: string } | null | undefined;
+  // The sign-in answer does not say whether a student has left the school, which decides their portal: ask once.
+  const complete = u && (u.actorCode !== 'ACT-11' || u.studentStatus);
+  lastSuccess = complete
     ? {
         at: Date.now(),
         result: {

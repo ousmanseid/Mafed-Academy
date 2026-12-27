@@ -296,7 +296,7 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
                           <li key={i}>
                             <span className="font-semibold text-slate-800">{l.description}</span>
                             <span className="text-slate-500">
-                              {l.category && l.category !== l.description ? ` · ${l.category}` : ''} · {etb(l.amountEtb)}
+                              {l.category && l.category !== l.description && l.category !== 'DocumentProcessing' ? ` · ${l.category}` : ''} · {etb(l.amountEtb)}
                               {l.dueDate ? ` · due ${l.dueDate}` : ''}
                             </span>
                           </li>

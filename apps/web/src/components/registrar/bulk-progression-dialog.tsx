@@ -41,7 +41,7 @@ export function BulkProgressionDialog({
   action: 'promote' | 'repeat';
   students: BulkStudent[];
   sourceGradeName: string;
-  /** Null for Grade 12: the students are sent to the Director for graduation approval. */
+  /** Null for Grade 12: the students are sent for graduation approval. */
   targetGrade: { id: string; name: string; requiresStream: boolean } | null;
   years: Array<{ id: string; name: string }>;
   sections: Array<{ id: string; name: string; academicYearId: string; gradeId: string; capacity: number; occupied: number }>;
@@ -134,7 +134,7 @@ export function BulkProgressionDialog({
             <>
               <p>
                 <strong className="text-slate-900">{students.length} {students.length === 1 ? 'student' : 'students'}</strong> of {sourceGradeName}{' '}
-                {graduating ? 'will be sent to the Director, who approves the graduation. Each Grade 12 record is checked first.' : action === 'promote' ? `will be enrolled in ${targetGrade!.name}.` : 'will be enrolled in the same grade again.'}{' '}
+                {graduating ? 'will wait for graduation approval (Graduation, Pending approval). Each Grade 12 record is checked first.' : action === 'promote' ? `will be enrolled in ${targetGrade!.name}.` : 'will be enrolled in the same grade again.'}{' '}
                 Their results of this year stay as they are.
               </p>
               <details className="rounded-lg border border-slate-200 px-3 py-2">
@@ -194,7 +194,7 @@ export function BulkProgressionDialog({
           {results && (
             <>
               <p role="status" className="flex items-center gap-2 font-semibold text-slate-900">
-                <CheckCircle2 className="h-5 w-5 text-emerald-700" /> {succeeded.length} of {results.length} {graduating ? 'sent to the Director' : 'confirmed'}
+                <CheckCircle2 className="h-5 w-5 text-emerald-700" /> {succeeded.length} of {results.length} {graduating ? 'sent for approval' : 'confirmed'}
               </p>
               {error && <p role="alert" className="text-xs text-rose-700">{error}</p>}
               {failed.length > 0 && (

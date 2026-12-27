@@ -49,7 +49,7 @@ export interface IssuedDocument {
   verificationUrl: string;
   issuedAt: string;
   content: {
-    docType: 'Transcript' | 'GraduationCertificate';
+    docType: 'Transcript' | 'GraduationCertificate' | 'TransferTranscript';
     student: { fullName: string; studentCode: string; gender: string | null; dateOfBirth: string | null };
     years: Year[];
     previousSchools: PreviousRecord[];
@@ -59,6 +59,10 @@ export interface IssuedDocument {
     graduatedAt: string | null;
     verifiedByName: string;
     issuedByName: string;
+    /** Absent on documents issued before the Registrar could issue them: those were approved by the Director. */
+    issuedByRole?: 'Registrar' | 'Director';
+    /** Transfer transcripts only. */
+    transfer?: { requestNumber: string; destinationSchool: string; transferDate: string | null; lastGrade: string | null } | null;
   };
 }
 
@@ -153,7 +157,7 @@ function transcript(pdf: PdfDocument, doc: IssuedDocument) {
   page.image(L, y - 6, 46, 56.7);
   page.text(SCHOOL_NAME, 98, y + 14, { size: 18, font: 'bold', color: NAVY });
   page.text(`${SCHOOL_ADDRESS}  ·  ${SCHOOL_EMAIL}`, 98, y + 30, { size: 8, color: GREY });
-  page.text('OFFICIAL ACADEMIC TRANSCRIPT', R, y + 14, { size: 11, font: 'bold', color: NAVY, align: 'right' });
+  page.text(c.transfer ? 'OFFICIAL TRANSFER TRANSCRIPT' : 'OFFICIAL ACADEMIC TRANSCRIPT', R, y + 14, { size: 11, font: 'bold', color: NAVY, align: 'right' });
   page.text(`No. ${doc.documentNumber}`, R, y + 30, { size: 9, align: 'right' });
   page.text(`Issued ${day(doc.issuedAt)}`, R, y + 43, { size: 9, align: 'right' });
   y += 60;
@@ -164,7 +168,9 @@ function transcript(pdf: PdfDocument, doc: IssuedDocument) {
     ['Student ID', c.student.studentCode],
     ['Date of birth', day(c.student.dateOfBirth)],
     ['Gender', c.student.gender || '—'],
-    ['Status', STATUS[c.studentStatus] ?? c.studentStatus],
+    ...(c.transfer
+      ? ([['Transfer to', c.transfer.destinationSchool], ['Transfer date', day(c.transfer.transferDate)], ['Last grade', c.transfer.lastGrade || '—'], ['Request No.', c.transfer.requestNumber]] as Array<[string, string]>)
+      : ([['Status', STATUS[c.studentStatus] ?? c.studentStatus]] as Array<[string, string]>)),
   ];
   facts.forEach(([label, value], i) => {
     const x = i % 2 ? 320 : L;
@@ -247,7 +253,7 @@ function transcript(pdf: PdfDocument, doc: IssuedDocument) {
 }
 
 function signatures(page: ReturnType<PdfDocument['addPage']>, doc: IssuedDocument, [a, b]: [[number, number], [number, number]], y: number) {
-  for (const [[x1, x2], role, name] of [[a, 'Registrar', doc.content.verifiedByName], [b, 'School Director', doc.content.issuedByName]] as const) {
+  for (const [[x1, x2], role, name] of [[a, 'Registrar', doc.content.verifiedByName], [b, 'School Director', doc.content.issuedByRole === 'Registrar' ? '' : doc.content.issuedByName]] as const) {
     page.line(x1, y, x2, y, 0.8, RULE);
     page.text(fit(name || ' ', x2 - x1, 9, 'bold'), (x1 + x2) / 2, y + 12, { font: 'bold', align: 'center' });
     page.text(`${role}, signature and stamp`, (x1 + x2) / 2, y + 23, { size: 8, color: GREY, align: 'center' });
@@ -282,8 +288,8 @@ function certificate(pdf: PdfDocument, doc: IssuedDocument) {
 
 /** The printable copy of an issued document, always drawn from the content stored when it was approved. */
 export async function renderOfficialDocument(doc: IssuedDocument): Promise<Buffer> {
-  const isTranscript = doc.content.docType === 'Transcript';
-  const pdf = new PdfDocument(`${isTranscript ? 'Transcript' : 'Graduation certificate'} ${doc.documentNumber}`, await loadCrest());
+  const isTranscript = doc.content.docType !== 'GraduationCertificate';
+  const pdf = new PdfDocument(`${doc.content.transfer ? 'Transfer transcript' : isTranscript ? 'Transcript' : 'Graduation certificate'} ${doc.documentNumber}`, await loadCrest());
   if (isTranscript) transcript(pdf, doc);
   else certificate(pdf, doc);
   return pdf.build();

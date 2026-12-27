@@ -30,6 +30,7 @@ import {
   MonthlyObligationService,
   type GenerateObligationsDto,
 } from './monthly-obligation.service.js';
+import { NOT_DOCUMENT_FEES } from './document-fee.js';
 import { FeeDistributionService } from './fee-distribution.service.js';
 import {
   PaymentInitiationService,
@@ -164,6 +165,7 @@ export class FinanceController {
     if (!this.prisma) return [];
     const [versions, grades] = await Promise.all([
       this.prisma.feeVersion.findMany({
+        where: NOT_DOCUMENT_FEES,
         include: { feeItems: true },
         orderBy: [{ versionNo: 'desc' }],
         take: 200,

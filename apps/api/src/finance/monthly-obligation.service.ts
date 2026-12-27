@@ -199,7 +199,7 @@ export class MonthlyObligationService {
           throw Errors.conflict('Every applicable fee is already invoiced for this student this year.', 'NOTHING_TO_INVOICE');
         }
         const latest = await tx.invoice.findFirst({
-          where: { studentEnrollmentId: enrollment.id, status: { not: 'Cancelled' } },
+          where: { studentEnrollmentId: enrollment.id, transferRequestId: null, status: { not: 'Cancelled' } },
           include: { monthlyObligations: { orderBy: { periodNo: 'asc' } }, invoiceItems: true },
           orderBy: { issuedAt: 'desc' },
         });

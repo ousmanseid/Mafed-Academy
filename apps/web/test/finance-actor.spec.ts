@@ -24,7 +24,7 @@ describe('ACT-07: Accountant / Finance Officer Specification & Fiduciary Ledger'
   it('defines the official 10 dedicated Finance navigation items', () => {
     // Profile entries are merged into the shared /profile account item and Keleme is a branded
     // pinned entry (KELEME_NAV_BY_ACTOR), so neither is part of the workspace list anymore.
-    expect(FINANCE_NAV_ITEMS).toHaveLength(8);
+    expect(FINANCE_NAV_ITEMS).toHaveLength(9);
 
     const labels = FINANCE_NAV_ITEMS.map((item) => item.label);
     expect(labels).toContain('Dashboard');

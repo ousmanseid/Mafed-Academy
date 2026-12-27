@@ -75,6 +75,9 @@ export interface WorkerDbClient {
   meetingRequest?: {
     findUnique(args: any): Promise<any | null>;
   };
+  studentStatusCase?: { findUnique(args: any): Promise<any | null> };
+  officialDocument?: { findUnique(args: any): Promise<any | null> };
+  studentTransferRequest?: { findUnique(args: any): Promise<any | null> };
   announcement?: {
     findUnique(args: any): Promise<any | null>;
   };

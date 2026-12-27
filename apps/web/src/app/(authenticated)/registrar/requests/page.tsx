@@ -81,7 +81,7 @@ const STATUS_TABS: Array<{ key: string; label: string }> = [
   { key: 'Open', label: 'Open' },
   { key: 'Submitted', label: 'Submitted' },
   { key: 'Processing', label: 'Processing' },
-  { key: 'Verified', label: 'With the Director' },
+  { key: 'Verified', label: 'Waiting for approval' },
   { key: 'Issued', label: 'Issued' },
   { key: 'Rejected', label: 'Rejected' },
   { key: 'All', label: 'All' },
@@ -556,9 +556,9 @@ export default function RegistrarRequestsPage() {
                   </p>
                 )}
                 {detail.status === 'Verified' && <p className="text-xs text-slate-600">Waiting for the Director&apos;s approval.</p>}
-                {detail.status === 'Processing' && (detail.docType === 'Transcript' || detail.docType === 'GraduationCertificate') && (
+                {detail.status === 'Processing' && ['Transcript', 'GraduationCertificate', 'TransferTranscript'].includes(detail.docType) && (
                   <div className="border-t border-slate-100 pt-3">
-                    <VerifyDocument key={detail.id} requestId={detail.id} onDone={() => { toast.success(`${detail.reference} was sent to the Director.`); refreshAll(); }} />
+                    <VerifyDocument key={detail.id} requestId={detail.id} onDone={(issued) => { toast.success(`${detail.reference} was ${issued ? 'issued' : 'sent to the Director'}.`); refreshAll(); }} />
                   </div>
                 )}
 

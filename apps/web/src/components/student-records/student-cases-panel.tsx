@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Card } from '@/components/ui/card';
+import { EXIT_API, useExitRead } from '@/components/student-exit/shared';
 import { Button } from '@/components/ui/button';
 import { Pager } from '@/components/ui/pager';
 import { confirmDialog, promptDialog } from '@/components/ui/confirm-dialog';
@@ -30,13 +31,13 @@ interface StudentCase {
   decisionNote: string | null;
 }
 const STATUS = {
-  PendingApproval: ['Waiting for the Director', 'bg-amber-50 text-amber-900 border-amber-200'],
+  PendingApproval: ['Waiting for approval', 'bg-amber-50 text-amber-900 border-amber-200'],
   Approved: ['Approved', 'bg-emerald-50 text-emerald-800 border-emerald-200'],
   Rejected: ['Rejected', 'bg-rose-50 text-rose-800 border-rose-200'],
   Cancelled: ['Cancelled', 'bg-slate-100 text-slate-700 border-slate-200'],
 } as const;
 
-/** Transfers, withdrawals and graduations. The Director decides; the Registrar can take a waiting one back. */
+/** Transfers, withdrawals and graduations. The Director decides, or the Registrar where school policy allows it; the Registrar can take a waiting one back. */
 export function StudentCasesPanel({ role }: { role: 'director' | 'registrar' }) {
   const [status, setStatus] = useState('PendingApproval');
   const [kind, setKind] = useState('');
@@ -90,6 +91,9 @@ export function StudentCasesPanel({ role }: { role: 'director' | 'registrar' }) 
     }
   };
 
+  const rule = useExitRead<{ directorApproval: string }>(role === 'registrar' ? `${EXIT_API}/settings` : null);
+  const registrarDecides = rule.data?.directorApproval === 'Optional';
+
   const select = 'h-9 rounded-lg border border-slate-300 bg-white px-2 text-xs';
   return (
     <Card className="space-y-3 border-stitch-border bg-white p-4">
@@ -136,6 +140,7 @@ export function StudentCasesPanel({ role }: { role: 'director' | 'registrar' }) 
                   <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => void act(c, 'Rejected')}>Reject</Button>
                 </>
               )}
+              {c.status === 'PendingApproval' && role === 'registrar' && registrarDecides && <Button size="sm" disabled={busy !== null} onClick={() => void act(c, 'Approved')}>{busy === c.id ? 'Saving…' : 'Approve'}</Button>}
               {c.status === 'PendingApproval' && role === 'registrar' && (
                 <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => void act(c, 'Cancelled')}>{busy === c.id ? 'Saving…' : 'Take back'}</Button>
               )}

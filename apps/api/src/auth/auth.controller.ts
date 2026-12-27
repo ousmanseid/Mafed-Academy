@@ -1362,6 +1362,16 @@ export class AuthController {
    */
   @Get('me')
   async me(@CurrentSession() session: SmisSession) {
+    if (session.actorCode !== 'ACT-11') return this.readMe(session);
+    // A former student gets their own portal instead of the class pages.
+    const [me, student] = await Promise.all([
+      this.readMe(session),
+      Promise.resolve(this.prisma.student?.findUnique?.({ where: { personId: session.personId }, select: { currentLifecycleStatus: true } })).catch(() => null),
+    ]);
+    return student && me?.user ? { ...me, user: { ...me.user, studentStatus: student.currentLifecycleStatus } } : me;
+  }
+
+  private async readMe(session: SmisSession): Promise<any> {
     const userId = session.userId;
     const hasResolvedSessionAccess =
       Array.isArray((session as any).roles) &&

@@ -32,6 +32,7 @@ const ROUTE_ACCESS_RULES: RouteAccessRule[] = [
   // Admins use the Super Admin console too (no account creation, roles, keys or backups; enforced by the API).
   { pathPrefix: '/admin/super/security', allowedActors: [ActorCode.ACT_01], title: 'Security' },
   { pathPrefix: '/admin/super/sms', allowedActors: [ActorCode.ACT_01], title: 'SMS' },
+  { pathPrefix: '/admin/super/student-exit', allowedActors: [ActorCode.ACT_01], title: 'Graduation and Transfer Approval' },
   { pathPrefix: '/admin/super/backups', allowedActors: [ActorCode.ACT_01], title: 'Database Backups' },
   { pathPrefix: '/admin/super/keleme', allowedActors: [ActorCode.ACT_01], title: 'Keleme' },
   { pathPrefix: '/admin/super/profile', allowedActors: [ActorCode.ACT_01], title: 'Profile' },
@@ -171,6 +172,7 @@ export default function AuthenticatedGroupLayout({
           dashboardUrl: serverUser.dashboardUrl || '/dashboard',
           roles: Array.isArray(serverUser.roles) ? serverUser.roles : [serverUser.actorCode],
           appointments: Array.isArray(serverUser.appointments) ? serverUser.appointments : [],
+          studentStatus: typeof serverUser.studentStatus === 'string' ? serverUser.studentStatus : undefined,
         };
 
         localStorage.setItem('mafed_user_session', JSON.stringify(hydratedUser));

@@ -3560,6 +3560,14 @@ export class EnrollmentWorkflowService {
       if (chosen(filters?.academicYearId)) enrollmentClauses.push(Prisma.sql`AND re.academic_year_id = ${filters!.academicYearId}::uuid`);
       if (chosen(filters?.gradeId)) enrollmentClauses.push(Prisma.sql`AND re.grade_id = ${filters!.gradeId}::uuid`);
       if (chosen(filters?.sectionId)) enrollmentClauses.push(Prisma.sql`AND re.section_id = ${filters!.sectionId}::uuid`);
+      // Graduated, transferred and withdrawn students are not in the current lists (see Former Students). A search,
+      // a status or result filter, or a past year still finds them.
+      if (view === 'roster' && !cleanQ && !chosen(filters?.registrationStatus) && !chosen(filters?.outcome)) {
+        const past = chosen(filters?.academicYearId)
+          ? Prisma.sql` OR EXISTS (SELECT 1 FROM academic_year fy WHERE fy.id = ${filters!.academicYearId}::uuid AND NOT fy.is_current)`
+          : Prisma.empty;
+        studentClauses.push(Prisma.sql`(s.current_lifecycle_status NOT IN ('Graduated', 'Transferred_Out', 'Withdrawn')${past})`);
+      }
       if (!view) {
         if (filters?.academicYearId && filters.academicYearId !== 'ALL') {
           studentClauses.push(

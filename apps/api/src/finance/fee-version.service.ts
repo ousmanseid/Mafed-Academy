@@ -4,6 +4,7 @@ import { AuditLogService } from '../audit/audit-log.service.js';
 import { OutboxService } from '../events/outbox.service.js';
 import { Errors, OutboxEventType } from '@mafed/shared';
 import { dedupeFeeItems, loadEffectiveFeeVersion } from './invoice-builder.js';
+import { NOT_DOCUMENT_FEES } from './document-fee.js';
 
 export interface ProposeFeeVersionDto {
   academicYearId: string;
@@ -508,7 +509,7 @@ export class FeeVersionService {
    */
   async listFeeVersions(academicYearId: string) {
     return await this.prisma.feeVersion.findMany({
-      where: { academicYearId },
+      where: { academicYearId, ...NOT_DOCUMENT_FEES },
       include: {
         feeItems: true,
       },

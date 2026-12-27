@@ -204,6 +204,8 @@ export interface InvoiceRow {
 }
 
 export interface InvoiceDetail extends InvoiceRow {
+  /** The fixed fee of a transfer request: no discount and no cancelling here. */
+  documentFee?: boolean;
   lines: Array<{ description: string; amountEtb: number }>;
   obligations: Array<{ id: string; periodNo: number; label: string; dueDate: string; amountDueEtb: number; amountPaidEtb: number; remainingEtb: number; status: string }>;
   adjustments: Array<{ id: string; adjustmentType: string; amountEtb: number; reason: string; createdAt: string }>;

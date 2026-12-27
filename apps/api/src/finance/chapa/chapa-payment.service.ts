@@ -24,6 +24,7 @@ import {
   findRegistrationInvoice,
   registrationFeeItemsFor,
 } from '../admission-fee.js';
+import { announceTransferFeePaid } from '../document-fee.js';
 import { applyPaymentOutcomesTx, type PaymentOutcome } from '../payment-outcomes.js';
 import { loadInvoiceSnapshots } from './invoice-snapshot.js';
 
@@ -50,6 +51,8 @@ interface AttemptRow {
   application_id: string | null;
   invoice_application_id?: string | null;
   invoice_returning_case_id?: string | null;
+  /** The document fee of a transfer request whose payment is not recorded on the request yet. */
+  transfer_fee_open?: boolean | null;
   created_at: Date;
   invoice_number: string | null;
   application_number: string | null;
@@ -996,6 +999,7 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
     if (row.invoice_returning_case_id && row.rc_finance_cleared !== true) {
       return false;
     }
+    if (row.transfer_fee_open) return false;
     return true;
   }
 
@@ -1027,12 +1031,13 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
              p.application_id, p.created_at, i.invoice_number,
              i.application_id AS invoice_application_id, i.returning_case_id AS invoice_returning_case_id,
              a.application_number, a.status AS application_status, a.finance_status AS application_finance_status,
-             rc.finance_cleared AS rc_finance_cleared,
+             rc.finance_cleared AS rc_finance_cleared, (tr.id IS NOT NULL AND tr.paid_at IS NULL) AS transfer_fee_open,
              r.id AS receipt_id, r.receipt_number, r.issued_at AS receipt_issued_at, r.issued_to_name
       FROM payment p
       LEFT JOIN invoice i ON i.id = p.invoice_id
       LEFT JOIN application a ON a.id = COALESCE(i.application_id, p.application_id)
       LEFT JOIN returning_reenrollment_case rc ON rc.id = i.returning_case_id
+      LEFT JOIN student_transfer_request tr ON tr.id = i.transfer_request_id
       LEFT JOIN receipt r ON r.payment_id = p.id
       WHERE p.provider = ${CHAPA_PROVIDER} AND p.provider_reference = ${txRef}
       LIMIT 1`;
@@ -1108,9 +1113,11 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
           INNER JOIN invoice i ON i.id = p.invoice_id
           LEFT JOIN application a ON a.id = i.application_id
           LEFT JOIN returning_reenrollment_case rc ON rc.id = i.returning_case_id
+          LEFT JOIN student_transfer_request tr ON tr.id = i.transfer_request_id
           WHERE p.id = ${payment.id}::uuid
             AND (
               (a.id IS NOT NULL AND a.finance_status IS DISTINCT FROM 'Verified' AND a.finance_status IS DISTINCT FROM 'NotRequired')
+              OR (tr.id IS NOT NULL AND tr.paid_at IS NULL)
               OR (rc.id IS NOT NULL AND rc.finance_cleared IS DISTINCT FROM true)
             )
           LIMIT 1`;
@@ -1306,13 +1313,13 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
     const rows = await this.prisma.$queryRaw<Array<{
       id: string; status: string; amount: string; invoice_id: string | null; student_id: string | null; application_id: string | null;
       receipt_id: string | null; allocations: number; invoice_application_id: string | null; invoice_returning_case_id: string | null;
-      applicant_name: string | null;
+      invoice_transfer_request_id: string | null; applicant_name: string | null;
     }>>`
       SELECT p.id, p.status, p.amount::text AS amount, p.invoice_id, p.student_id, p.application_id,
              r.id AS receipt_id,
              (SELECT count(*)::int FROM payment_allocation pa WHERE pa.payment_id = p.id) AS allocations,
              i.application_id AS invoice_application_id, i.returning_case_id AS invoice_returning_case_id,
-             a.student_name AS applicant_name
+             i.transfer_request_id AS invoice_transfer_request_id, a.student_name AS applicant_name
       FROM payment p
       LEFT JOIN receipt r ON r.payment_id = p.id
       LEFT JOIN invoice i ON i.id = p.invoice_id
@@ -1329,8 +1336,8 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
       applicationId: row.application_id,
       receipt: row.receipt_id ? { id: row.receipt_id } : null,
     };
-    // Admission and re-enrollment invoices move a workflow on; ordinary school fees have nothing to update.
-    const hasWorkflow = Boolean(row.invoice_application_id || row.invoice_returning_case_id);
+    // Admission, re-enrollment and transfer document invoices move a workflow on; ordinary school fees have nothing to update.
+    const hasWorkflow = Boolean(row.invoice_application_id || row.invoice_returning_case_id || row.invoice_transfer_request_id);
 
     if (p.invoiceId && row.allocations === 0 && p.status !== 'Receipted') {
       try {
@@ -1418,6 +1425,7 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
         this.realtime?.publish({ domain: 'registrar', action: 'RETURNING_CASE_READY', targetStudentId: o.studentId } as any);
       }
     }
+    void announceTransferFeePaid(this.prisma, this.realtime, outcomes);
     return outcomes;
   }
 
@@ -1481,11 +1489,13 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
         INNER JOIN invoice i ON i.id = p.invoice_id
         LEFT JOIN application a ON a.id = i.application_id
         LEFT JOIN returning_reenrollment_case rc ON rc.id = i.returning_case_id
+        LEFT JOIN student_transfer_request tr ON tr.id = i.transfer_request_id
         WHERE p.provider = ${CHAPA_PROVIDER}
           AND p.status IN ('Verified', 'Allocated', 'Receipted')
           AND (
             (a.id IS NOT NULL AND a.finance_status IS DISTINCT FROM 'Verified' AND a.finance_status IS DISTINCT FROM 'NotRequired')
             OR (rc.id IS NOT NULL AND rc.finance_cleared IS DISTINCT FROM true)
+            OR (tr.id IS NOT NULL AND tr.paid_at IS NULL)
             OR ((i.application_id IS NOT NULL OR i.returning_case_id IS NOT NULL) AND i.issued_at >= ${recentCutoff})
           )
         ORDER BY p.created_at DESC

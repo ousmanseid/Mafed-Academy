@@ -474,7 +474,7 @@ function InvoicePanel({ invoiceId, onClose, onChanged }: { invoiceId: string; on
               </section>
             )}
 
-            {d.status !== 'Cancelled' && (
+            {d.status !== 'Cancelled' && !d.documentFee && (
               <section className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
                 <form
                   className="space-y-2 text-xs"
@@ -536,6 +536,11 @@ export default function StudentInvoicesPage() {
   const [loading, setLoading] = useState(true);
   const [msg, setMsg] = useState<Msg>(null);
   const [open, setOpen] = useState<string | null>(null);
+  // Document Fees opens one of its invoices here with ?invoice=<id>.
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get('invoice');
+    if (id && /^[0-9a-f-]{36}$/i.test(id)) setOpen(id);
+  }, []);
   const [bulkBusy, setBulkBusy] = useState(false);
 
   // Reference first (once), then one invoices + summary request per filter change. load() used to set

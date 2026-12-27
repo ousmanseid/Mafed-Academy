@@ -192,6 +192,11 @@ export default function RegistrarConsolePage() {
     return () => clearTimeout(timer);
   }, [activeTab, loadRoster, searchQuery]);
 
+  // Former Students links here to register someone who comes back.
+  React.useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('tab') === 'returning') setActiveTab('RETURNING');
+  }, []);
+
   /** After a change: the queue and counts, and the roster page when it is open. */
   const refreshAll = useCallback(async () => {
     await Promise.all([loadRegistrarData(true), activeTab === 'ROSTER' ? loadRoster(true) : expireClientCache('/api/v1/registrar/students')]);

@@ -1,5 +1,6 @@
 import { EpochCache } from '../common/epoch-cache.js';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { RealtimeService } from '../events/realtime.service.js';
 import { Prisma } from '@prisma/client';
 import { Errors } from '@mafed/shared';
 import { PrismaService } from '../database/prisma.service.js';
@@ -24,13 +25,18 @@ import {
 } from './invoice-builder.js';
 import { admissionStageOf } from './admission-fee.js';
 import { recordManualInvoicePaymentTx } from './manual-payment.js';
+import { announceTransferFeePaid, assertNotDocumentFee, NOT_DOCUMENT_FEES } from './document-fee.js';
 
 /** Every billed party: enrolled students, applicants (admission stages) and returning students before confirmation. */
 const BILLED_TARGETS: Prisma.InvoiceWhereInput[] = [
-  { studentEnrollmentId: { not: null } },
+  // Document fees have their own page and totals (student-exit).
+  { studentEnrollmentId: { not: null }, transferRequestId: null },
   { applicationId: { not: null } },
   { returningCaseId: { not: null } },
 ];
+
+/** Payments of school fees: everything except the document fees. */
+const NOT_FOR_DOCUMENTS = { NOT: { invoice: { is: { transferRequestId: { not: null } } } } } satisfies Prisma.PaymentWhereInput;
 
 /** One reporting channel per payment method: the same method was stored as e.g. "bank" and "bank_transfer". */
 function channelOf(provider: string | null | undefined): string {
@@ -73,6 +79,7 @@ export class FeeBillingService {
     private readonly feeVersions: FeeVersionService,
     private readonly feeItems: FeeItemService,
     private readonly obligations: MonthlyObligationService,
+    @Optional() private readonly realtime?: RealtimeService,
   ) { }
 
   /**
@@ -291,7 +298,7 @@ export class FeeBillingService {
 
   /** Tariffs (fee versions) with their items, academic year and how many invoices use each. */
   async listTariffs(academicYearId?: string) {
-    const where: Prisma.FeeVersionWhereInput = academicYearId ? { academicYearId } : {};
+    const where: Prisma.FeeVersionWhereInput = { ...NOT_DOCUMENT_FEES, ...(academicYearId ? { academicYearId } : {}) };
     const [versions, grades, years] = await Promise.all([
       this.prisma.feeVersion.findMany({
         where,
@@ -530,7 +537,7 @@ export class FeeBillingService {
       this.prisma.grade.findMany({ select: { id: true, name: true }, take: 100 }),
       ids.length
         ? this.prisma.invoice.findMany({
-          where: { studentEnrollmentId: { in: ids }, status: { not: 'Cancelled' } },
+          where: { studentEnrollmentId: { in: ids }, transferRequestId: null, status: { not: 'Cancelled' } },
           select: {
             studentEnrollmentId: true,
             totalAmountEtb: true,
@@ -698,7 +705,7 @@ export class FeeBillingService {
           : {}),
       };
       where.OR = [
-        { studentEnrollmentId: { in: enrollments.map((e) => e.id) } },
+        { studentEnrollmentId: { in: enrollments.map((e) => e.id) }, transferRequestId: null },
         appWhere,
         ...(query.gradeId ? [] : [returningWhere]),
       ];
@@ -878,6 +885,7 @@ export class FeeBillingService {
       where: { id: invoiceId },
       select: {
         ...this.invoiceSelect(),
+        transferRequestId: true,
         invoiceItems: { select: { id: true, description: true, amountEtb: true, feeItemId: true } },
         monthlyObligations: {
           select: { id: true, periodNo: true, periodLabel: true, dueDate: true, amountDue: true, amountAllocated: true, status: true },
@@ -910,6 +918,7 @@ export class FeeBillingService {
     for (const a of allocated) if (!payments.has(a.payment.id)) payments.set(a.payment.id, a.payment);
     return {
       ...summary,
+      documentFee: inv.transferRequestId !== null,
       lines: inv.invoiceItems.map((i) => ({ description: i.description, amountEtb: round2(Number(i.amountEtb)) })),
       obligations: inv.monthlyObligations.map((o) => ({
         id: o.id,
@@ -950,6 +959,7 @@ export class FeeBillingService {
     if (why.length < 10) throw Errors.validation('Give a reason of at least 10 characters for cancelling the invoice.');
     if (!UUID_RE.test(invoiceId ?? '')) throw Errors.notFound('Invoice not found.');
     return this.prisma.$transaction(async (tx) => {
+      await assertNotDocumentFee(tx, invoiceId);
       await tx.$queryRaw`SELECT id FROM invoice WHERE id = ${invoiceId}::uuid FOR UPDATE`;
       const inv = await tx.invoice.findUnique({
         where: { id: invoiceId },
@@ -1014,6 +1024,7 @@ export class FeeBillingService {
         FROM adjustment ad WHERE ad.invoice_id = i.id) a ON TRUE
       LEFT JOIN LATERAL (SELECT COUNT(*) AS cnt FROM invoice_item ii WHERE ii.invoice_id = i.id) it ON TRUE
       WHERE (i.student_enrollment_id IS NOT NULL OR i.application_id IS NOT NULL OR i.returning_case_id IS NOT NULL)
+        AND i.transfer_request_id IS NULL
         AND ${filter}
       LIMIT 20000`;
     return rows.map((r) => ({
@@ -1037,13 +1048,13 @@ export class FeeBillingService {
       academicYearId ?? (await this.prisma.academicYear.findFirst({ where: { isCurrent: true }, select: { id: true } }))?.id ?? null;
     // Invoices without period obligations (older ones) also need their payments.
     const [versions, feeItemCount, invoiceRows, payments, receiptCount, chapaGroups, refunded, directPayments] = await Promise.all([
-      this.prisma.feeVersion.groupBy({ by: ['status'], where: yearId ? { academicYearId: yearId } : {}, _count: { _all: true } }),
+      this.prisma.feeVersion.groupBy({ by: ['status'], where: { ...NOT_DOCUMENT_FEES, ...(yearId ? { academicYearId: yearId } : {}) }, _count: { _all: true } }),
       this.prisma.feeItem.count({ where: { feeVersion: { ...(yearId ? { academicYearId: yearId } : {}), status: { in: BILLABLE_FEE_VERSION_STATUSES } } } }),
       this.invoiceSums(Prisma.sql`(${yearId}::uuid IS NULL OR fv.academic_year_id = ${yearId}::uuid)`),
-      this.prisma.payment.groupBy({ by: ['status'], _sum: { amount: true }, _count: { _all: true } }),
+      this.prisma.payment.groupBy({ by: ['status'], where: NOT_FOR_DOCUMENTS, _sum: { amount: true }, _count: { _all: true } }),
       this.prisma.receipt.count(),
-      this.prisma.payment.groupBy({ by: ['status'], where: { provider: 'chapa' }, _sum: { amount: true }, _count: { _all: true } }),
-      this.prisma.refund.aggregate({ where: { status: { in: ['Approved', 'Processed'] } }, _sum: { amountEtb: true } }),
+      this.prisma.payment.groupBy({ by: ['status'], where: { provider: 'chapa', ...NOT_FOR_DOCUMENTS }, _sum: { amount: true }, _count: { _all: true } }),
+      this.prisma.refund.aggregate({ where: { status: { in: ['Approved', 'Processed'] }, payment: NOT_FOR_DOCUMENTS }, _sum: { amountEtb: true } }),
       // Settled payments of the invoices without period obligations (older ones): what was paid on them.
       this.prisma.payment.findMany({
         where: {
@@ -1137,7 +1148,7 @@ export class FeeBillingService {
   ) {
     if (!UUID_RE.test(invoiceId ?? '')) throw Errors.notFound('Invoice not found.');
     const notes = typeof body?.notes === 'string' ? body.notes.trim().slice(0, 500) || null : null;
-    return this.prisma.$transaction(
+    const result = await this.prisma.$transaction(
       (tx) =>
         recordManualInvoicePaymentTx(tx, this.audit, {
           invoiceId,
@@ -1151,6 +1162,8 @@ export class FeeBillingService {
         }),
       { timeout: 20000 },
     );
+    void announceTransferFeePaid(this.prisma, this.realtime, result.outcomes);
+    return result;
   }
 
   private readonly reportCache = new EpochCache<Awaited<ReturnType<FeeBillingService['computeReport']>>>(
@@ -1246,7 +1259,7 @@ export class FeeBillingService {
               WHERE p.invoice_id = inv.id AND p.status = ANY(${settledStatuses}::text[])
             ) pay ON mo.cnt = 0
             WHERE (${yearId}::uuid IS NULL OR fv.academic_year_id = ${yearId}::uuid)
-              AND (inv.student_enrollment_id IS NOT NULL OR inv.application_id IS NOT NULL OR inv.returning_case_id IS NOT NULL)
+              AND (inv.student_enrollment_id IS NOT NULL OR inv.application_id IS NOT NULL OR inv.returning_case_id IS NOT NULL) AND inv.transfer_request_id IS NULL
           ),
           computed AS (
             SELECT
@@ -1296,7 +1309,7 @@ export class FeeBillingService {
           ) mo ON fi.is_recurring_periodized
           WHERE inv.status <> 'Cancelled'
             AND (${yearId}::uuid IS NULL OR fv.academic_year_id = ${yearId}::uuid)
-            AND (inv.student_enrollment_id IS NOT NULL OR inv.application_id IS NOT NULL OR inv.returning_case_id IS NOT NULL)
+            AND (inv.student_enrollment_id IS NOT NULL OR inv.application_id IS NOT NULL OR inv.returning_case_id IS NOT NULL) AND inv.transfer_request_id IS NULL
           GROUP BY COALESCE(NULLIF(fi.category, ''), 'Other')
           ORDER BY category ASC
         `,
@@ -1315,7 +1328,7 @@ export class FeeBillingService {
           JOIN fee_version fv ON fv.id = inv.fee_version_id
           WHERE p.status = ANY(${settledWithRefunded}::text[])
             AND (${yearId}::uuid IS NULL OR fv.academic_year_id = ${yearId}::uuid)
-            AND (inv.student_enrollment_id IS NOT NULL OR inv.application_id IS NOT NULL OR inv.returning_case_id IS NOT NULL)
+            AND (inv.student_enrollment_id IS NOT NULL OR inv.application_id IS NOT NULL OR inv.returning_case_id IS NOT NULL) AND inv.transfer_request_id IS NULL
           GROUP BY 1
         `,
         this.prisma.$queryRaw<Array<{ month: string; amount_etb: number }>>`
@@ -1327,7 +1340,7 @@ export class FeeBillingService {
           JOIN fee_version fv ON fv.id = inv.fee_version_id
           WHERE p.status = ANY(${settledWithRefunded}::text[])
             AND (${yearId}::uuid IS NULL OR fv.academic_year_id = ${yearId}::uuid)
-            AND (inv.student_enrollment_id IS NOT NULL OR inv.application_id IS NOT NULL OR inv.returning_case_id IS NOT NULL)
+            AND (inv.student_enrollment_id IS NOT NULL OR inv.application_id IS NOT NULL OR inv.returning_case_id IS NOT NULL) AND inv.transfer_request_id IS NULL
           GROUP BY 1
           ORDER BY 1 ASC
         `,

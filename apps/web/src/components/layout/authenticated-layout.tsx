@@ -106,6 +106,8 @@ export interface AuthenticatedUser {
   dashboardUrl?: string;
   roles?: string[];
   appointments?: ActiveAppointmentClient[];
+  /** Students only: Graduated, Transferred_Out and Withdrawn open the former student portal. */
+  studentStatus?: string;
 }
 
 export interface NavItem {
@@ -218,6 +220,7 @@ export const DIRECTOR_NAV_ITEMS: NavItem[] = [
   { label: 'Dashboard', href: '/director', icon: Award, section: 'Overview', allowedActors: [ActorCode.ACT_03] },
   { label: 'Appeals', href: '/director/appeals', icon: Gavel, section: 'Leadership', allowedActors: [ActorCode.ACT_03] },
   { label: 'Student Approvals', href: '/director/approvals', icon: GraduationCap, section: 'Leadership', allowedActors: [ActorCode.ACT_03] },
+  { label: 'Graduation & Transfers', href: '/director/student-exit', icon: ArrowUpRight, section: 'Leadership', allowedActors: [ActorCode.ACT_03] },
   { label: 'Leadership Appointments', href: '/director/appointments', icon: UserCheck, section: 'Leadership', allowedActors: [ActorCode.ACT_03] },
   { label: 'School Statistics', href: '/director/analytics', icon: ChartColumn, section: 'Academic & Staff Oversight', allowedActors: [ActorCode.ACT_03] },
   { label: 'Curriculum', href: '/director/curriculum', icon: BookMarked, section: 'Academic & Staff Oversight', allowedActors: [ActorCode.ACT_03] },
@@ -232,6 +235,7 @@ export const FINANCE_NAV_ITEMS: NavItem[] = [
   { label: 'Dashboard', href: '/finance', icon: Wallet, section: 'Overview', allowedActors: [ActorCode.ACT_07] },
   { label: 'Fee Tariffs', href: '/finance/tariffs', icon: Coins, section: 'Billing', allowedActors: [ActorCode.ACT_07] },
   { label: 'Student Invoices', href: '/finance/invoices', icon: FileText, section: 'Billing', allowedActors: [ActorCode.ACT_07] },
+  { label: 'Document Fees', href: '/finance/document-fees', icon: Receipt, section: 'Billing', allowedActors: [ActorCode.ACT_07] },
   { label: 'Payment Verification', href: '/finance/payments', icon: CreditCard, section: 'Payments', allowedActors: [ActorCode.ACT_07] },
   { label: 'Official Receipts', href: '/finance/receipts', icon: Receipt, section: 'Payments', allowedActors: [ActorCode.ACT_07] },
   { label: 'Refunds & Adjustments', href: '/finance/refunds', icon: RotateCcw, section: 'Payments', allowedActors: [ActorCode.ACT_07] },
@@ -279,6 +283,7 @@ export const PARENT_NAV_ITEMS: NavItem[] = [
   { label: 'Attendance', href: '/parent/attendance', icon: ClipboardList, section: 'My Children', allowedActors: [ActorCode.ACT_12] },
   { label: 'Class Timetable', href: '/parent/timetable', icon: CalendarClock, section: 'My Children', allowedActors: [ActorCode.ACT_12] },
   { label: 'Academic Reports', href: '/parent/results', icon: Award, section: 'My Children', allowedActors: [ActorCode.ACT_12] },
+  { label: 'Documents & Transfer', href: '/parent/documents', icon: FileText, section: 'My Children', allowedActors: [ActorCode.ACT_12] },
   { label: 'Tuition & Fees', href: '/parent/finance', icon: Wallet, section: 'Fees & Payments', allowedActors: [ActorCode.ACT_12] },
   { label: 'Announcements', href: '/parent/announcements', icon: Megaphone, section: 'Communication', allowedActors: [ActorCode.ACT_12] },
   { label: 'Alerts & Messages', href: '/parent/notifications', icon: Bell, section: 'Communication', allowedActors: [ActorCode.ACT_12] },
@@ -290,7 +295,10 @@ export const REGISTRAR_NAV_ITEMS: NavItem[] = [
   { label: 'Student Roster', href: '/registrar/students', icon: GraduationCap, section: 'Students', allowedActors: [ActorCode.ACT_04] },
   { label: 'Section Placement', href: '/registrar/sections', icon: Users, section: 'Students', allowedActors: [ActorCode.ACT_04] },
   { label: 'Promotion and Re-registration', href: '/registrar/progression', icon: ArrowUpRight, section: 'Students', allowedActors: [ActorCode.ACT_04] },
-  { label: 'Leaving & Graduating', href: '/registrar/leavers', icon: GraduationCap, section: 'Students', allowedActors: [ActorCode.ACT_04] },
+  { label: 'Graduation', href: '/registrar/graduation', icon: GraduationCap, section: 'Student Exit & Graduation', allowedActors: [ActorCode.ACT_04] },
+  { label: 'Transfers', href: '/registrar/transfers', icon: ArrowUpRight, section: 'Student Exit & Graduation', allowedActors: [ActorCode.ACT_04] },
+  { label: 'Former Students', href: '/registrar/former-students', icon: History, section: 'Student Exit & Graduation', allowedActors: [ActorCode.ACT_04] },
+  { label: 'Withdrawals & Approvals', href: '/registrar/leavers', icon: ListChecks, section: 'Student Exit & Graduation', allowedActors: [ActorCode.ACT_04] },
   { label: 'Transcripts & Results', href: '/registrar/transcripts', icon: Award, section: 'Academic Records', allowedActors: [ActorCode.ACT_04] },
   { label: 'Mark Submission', href: '/registrar/results', icon: ListChecks, section: 'Academic Records', allowedActors: [ActorCode.ACT_04] },
   { label: 'Digital ID Cards', href: '/registrar/id-cards', icon: IdCard, section: 'Academic Records', allowedActors: [ActorCode.ACT_04] },
@@ -306,10 +314,20 @@ export const STUDENT_NAV_ITEMS: NavItem[] = [
   { label: 'Attendance', href: '/student/attendance', icon: ClipboardList, section: 'Learning', allowedActors: [ActorCode.ACT_11] },
   { label: 'Assignments', href: '/student/assignments', icon: NotebookPen, section: 'Learning', allowedActors: [ActorCode.ACT_11] },
   { label: 'Results', href: '/student/results', icon: Award, section: 'Learning', allowedActors: [ActorCode.ACT_11] },
+  { label: 'Documents & Transfer', href: '/student/documents', icon: FileText, section: 'Learning', allowedActors: [ActorCode.ACT_11] },
   { label: 'Fees & Payments', href: '/student/finance', icon: Wallet, section: 'Fees & Payments', allowedActors: [ActorCode.ACT_11] },
   { label: 'Announcements', href: '/student/announcements', icon: Megaphone, section: 'Communication', allowedActors: [ActorCode.ACT_11] },
   { label: 'Notifications', href: '/student/notifications', icon: Bell, section: 'Communication', allowedActors: [ActorCode.ACT_11] },
   { label: 'Requests & Complaints', href: '/student/requests', icon: MessagesSquare, section: 'Communication', allowedActors: [ActorCode.ACT_11] },
+];
+
+/** Graduates and former students: their records, no class pages. */
+export const FORMER_STUDENT_NAV_ITEMS: NavItem[] = [
+  { label: 'Dashboard', href: '/student', icon: GraduationCap, section: 'Overview', allowedActors: [ActorCode.ACT_11] },
+  { label: 'Academic History', href: '/student/results', icon: Award, section: 'My Records', allowedActors: [ActorCode.ACT_11] },
+  { label: 'Documents', href: '/student/documents', icon: FileText, section: 'My Records', allowedActors: [ActorCode.ACT_11] },
+  { label: 'Payment History', href: '/student/finance', icon: Wallet, section: 'My Records', allowedActors: [ActorCode.ACT_11] },
+  { label: 'Notifications', href: '/student/notifications', icon: Bell, section: 'Communication', allowedActors: [ActorCode.ACT_11] },
 ];
 
 export const SUPER_ADMIN_NAV_ITEMS: NavItem[] = [
@@ -323,6 +341,7 @@ export const SUPER_ADMIN_NAV_ITEMS: NavItem[] = [
   { label: 'Connected Services', href: '/admin/super/integrations', icon: Plug, section: 'Platform Operations', allowedActors: [ActorCode.ACT_01] },
   { label: 'Sent Emails', href: '/admin/super/emails', icon: Megaphone, section: 'Platform Operations', allowedActors: [ActorCode.ACT_01] },
   { label: 'SMS', href: '/admin/super/sms', icon: MessageSquare, section: 'Platform Operations', allowedActors: [ActorCode.ACT_01] },
+  { label: 'Graduation Approval', href: '/admin/super/student-exit', icon: GraduationCap, section: 'Platform Operations', allowedActors: [ActorCode.ACT_01] },
 ];
 
 export const TEACHER_NAV_ITEMS: NavItem[] = [
@@ -561,11 +580,12 @@ export function AuthenticatedLayout({
       return items;
     }
 
+    if (['Graduated', 'Transferred_Out', 'Withdrawn'].includes(user.studentStatus ?? '')) return FORMER_STUDENT_NAV_ITEMS;
     return (
       DEDICATED_NAV_BY_ACTOR[user.actorCode] ||
       CONSOLE_NAV_ITEMS.filter((item) => item.allowedActors.includes(user.actorCode))
     );
-  }, [user.actorCode, effectiveActors]);
+  }, [user.actorCode, user.studentStatus, effectiveActors]);
 
   const navSections = useMemo(() => groupNavItems(allowedNavItems), [allowedNavItems]);
   // Exactly one item is active: the one whose href is the longest match for the current path

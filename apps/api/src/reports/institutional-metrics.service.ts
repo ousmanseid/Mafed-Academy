@@ -216,7 +216,8 @@ export class InstitutionalMetricsService {
             SELECT COALESCE(SUM(inv.total_amount_etb), 0)::double precision
               FROM invoice inv
               LEFT JOIN fee_version fv ON fv.id = inv.fee_version_id
-             WHERE ((SELECT id FROM resolved_ay) IS NULL OR fv.academic_year_id = (SELECT id FROM resolved_ay))
+             WHERE inv.transfer_request_id IS NULL
+               AND ((SELECT id FROM resolved_ay) IS NULL OR fv.academic_year_id = (SELECT id FROM resolved_ay))
           ) AS "totalInvoicedEtb",
           (
             SELECT COALESCE(SUM(p.amount), 0)::double precision
@@ -224,6 +225,7 @@ export class InstitutionalMetricsService {
               LEFT JOIN invoice inv ON inv.id = p.invoice_id
               LEFT JOIN fee_version fv ON fv.id = inv.fee_version_id
              WHERE p.status IN ('Verified', 'Allocated', 'Receipted')
+               AND inv.transfer_request_id IS NULL
                AND ((SELECT id FROM resolved_ay) IS NULL OR fv.academic_year_id = (SELECT id FROM resolved_ay))
           ) AS "totalCollectedEtb",
           COALESCE(
@@ -477,12 +479,13 @@ export class InstitutionalMetricsService {
       }),
       // 5. Finance & Revenue Velocity
       this.prisma.invoice.aggregate({
-        where: yearId ? { feeVersion: { academicYearId: yearId } } : undefined,
+        where: { transferRequestId: null, ...(yearId ? { feeVersion: { academicYearId: yearId } } : {}) },
         _sum: { totalAmountEtb: true },
       }),
       this.prisma.payment.aggregate({
         where: {
           status: { in: ['Verified', 'Allocated', 'Receipted'] },
+          NOT: { invoice: { is: { transferRequestId: { not: null } } } },
           ...(yearId ? { invoice: { feeVersion: { academicYearId: yearId } } } : {}),
         },
         _sum: { amount: true },

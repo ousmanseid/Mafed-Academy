@@ -139,7 +139,7 @@ export class StudentServicesService {
     en.grade_name AS "gradeName",
     en.section_name AS "sectionName",
     dr.doc_type AS "docType",
-    (dr.doc_type IN ('Transcript', 'GraduationCertificate', 'EnrollmentCertificate', 'Recommendation')) AS "isAcademicDocument",
+    (dr.doc_type IN ('Transcript', 'GraduationCertificate', 'EnrollmentCertificate', 'Recommendation', 'TransferTranscript')) AS "isAcademicDocument",
     dr.purpose,
     dr.status,
     dr.decision_note AS "decisionNote",
@@ -203,8 +203,8 @@ export class StudentServicesService {
       }
       conds.push(Prisma.sql`dr.doc_type = ${filters.docType}`);
     }
-    if (filters.category === 'academic') conds.push(Prisma.sql`dr.doc_type IN ('Transcript', 'GraduationCertificate', 'EnrollmentCertificate', 'Recommendation')`);
-    else if (filters.category === 'inquiry') conds.push(Prisma.sql`dr.doc_type NOT IN ('Transcript', 'GraduationCertificate', 'EnrollmentCertificate', 'Recommendation')`);
+    if (filters.category === 'academic') conds.push(Prisma.sql`dr.doc_type IN ('Transcript', 'GraduationCertificate', 'EnrollmentCertificate', 'Recommendation', 'TransferTranscript')`);
+    else if (filters.category === 'inquiry') conds.push(Prisma.sql`dr.doc_type NOT IN ('Transcript', 'GraduationCertificate', 'EnrollmentCertificate', 'Recommendation', 'TransferTranscript')`);
     const q = (filters.q ?? '').trim().slice(0, 100);
     if (q) {
       const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
@@ -306,6 +306,9 @@ export class StudentServicesService {
       throw Errors.validation(
         `Invalid document type '${String(dto?.docType)}'. Use Transcript, GraduationCertificate, EnrollmentCertificate or Recommendation.`,
       );
+    }
+    if (dto.docType === 'TransferTranscript') {
+      throw Errors.validation('An official transfer transcript is requested with a transfer request.', undefined, 'USE_TRANSFER_REQUEST');
     }
     const docType = dto.docType;
     const purpose = normalizeNote(dto.purpose, 'Purpose', MAX_PURPOSE_LENGTH);

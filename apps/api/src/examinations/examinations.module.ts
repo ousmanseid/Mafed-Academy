@@ -68,6 +68,7 @@ import { AcademicProgressionController } from './academic-progression.controller
     AcademicProgressionService,
     BulkProgressionService,
     ResultRegisterService,
+    StudentCaseService,
   ],
 })
 export class ExaminationsModule {}

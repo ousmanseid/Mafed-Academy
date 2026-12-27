@@ -5,7 +5,7 @@ import { CurrentSession, PublicRoute, RequireActor } from '../auth/decorators/au
 import type { SmisSession } from '../auth/session.service.js';
 import { OfficialDocumentsService } from './official-documents.service.js';
 
-/** Official transcripts and graduation certificates: Registrar verifies, Director approves, anyone can check one. */
+/** Official documents: the Registrar verifies; they or the Director issue, by school policy; anyone can check one. */
 @Controller('official-documents')
 @UseGuards(SmisAuthzGuard)
 export class OfficialDocumentsController {
@@ -26,27 +26,41 @@ export class OfficialDocumentsController {
   @Post('requests/:id/verify')
   @HttpCode(HttpStatus.OK)
   @RequireActor(ActorCode.ACT_04)
-  async verify(@Param('id', ParseUUIDPipe) id: string, @Body() body: { reviewed?: boolean; note?: string }, @CurrentSession() session: SmisSession) {
+  async verify(@Param('id', ParseUUIDPipe) id: string, @Body() body: { reviewed?: boolean; note?: string; issue?: boolean }, @CurrentSession() session: SmisSession) {
     return { success: true, data: await this.documents.verify(id, body, session) };
   }
 
   @Post('requests/:id/return')
   @HttpCode(HttpStatus.OK)
-  @RequireActor(ActorCode.ACT_03)
+  @RequireActor(ActorCode.ACT_03, ActorCode.ACT_04)
   async sendBack(@Param('id', ParseUUIDPipe) id: string, @Body() body: { note?: string }, @CurrentSession() session: SmisSession) {
     return { success: true, data: await this.documents.sendBack(id, body?.note, session) };
   }
 
   @Post('requests/:id/approve')
   @HttpCode(HttpStatus.OK)
-  @RequireActor(ActorCode.ACT_03)
+  @RequireActor(ActorCode.ACT_03, ActorCode.ACT_04)
   async approve(@Param('id', ParseUUIDPipe) id: string, @CurrentSession() session: SmisSession) {
     return { success: true, data: await this.documents.approve(id, session) };
   }
 
+  @Post('requests')
+  @HttpCode(HttpStatus.OK)
+  @RequireActor(ActorCode.ACT_04)
+  async start(@Body() body: { studentId?: string; docType?: string; transferRequestId?: string }, @CurrentSession() session: SmisSession) {
+    return { success: true, data: await this.documents.start(body, session) };
+  }
+
+  @Post(':id/reissue')
+  @HttpCode(HttpStatus.OK)
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_03)
+  async reissue(@Param('id', ParseUUIDPipe) id: string, @Body() body: { reason?: string }, @CurrentSession() session: SmisSession) {
+    return { success: true, data: await this.documents.reissue(id, body?.reason, session) };
+  }
+
   @Post(':id/revoke')
   @HttpCode(HttpStatus.OK)
-  @RequireActor(ActorCode.ACT_03)
+  @RequireActor(ActorCode.ACT_03, ActorCode.ACT_04)
   async revoke(@Param('id', ParseUUIDPipe) id: string, @Body() body: { reason?: string }, @CurrentSession() session: SmisSession) {
     return { success: true, data: await this.documents.revoke(id, body?.reason, session) };
   }

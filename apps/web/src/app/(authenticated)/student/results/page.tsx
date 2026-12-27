@@ -19,7 +19,7 @@ export default function StudentResultsPage() {
           </h1>
           <p className="text-xs text-slate-500 mt-1">
             <strong className="text-slate-900">{profile.fullName || 'Student'}</strong> · {profile.studentIdNumber || ''} ·{' '}
-            {profile.grade} ({profile.section})
+            {profile.section ? `${profile.grade} (${profile.section})` : profile.grade}
           </p>
         </div>
 

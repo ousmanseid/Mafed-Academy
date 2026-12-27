@@ -22,8 +22,8 @@ describe('ACT-04: Registrar Actor Specification & Backend Proxy Integrity', () =
   it('defines the official 11 dedicated registrar navigation items', () => {
     // Profile entries are merged into the shared /profile account item and Keleme is a branded
     // pinned entry (KELEME_NAV_BY_ACTOR), so neither is part of the workspace list anymore.
-    expect(REGISTRAR_NAV_ITEMS).toHaveLength(12);
-    expect(REGISTRAR_NAV_ITEMS.map((i) => i.label)).toContain('Leaving & Graduating');
+    expect(REGISTRAR_NAV_ITEMS).toHaveLength(15);
+    expect(REGISTRAR_NAV_ITEMS.filter((i) => i.section === 'Student Exit & Graduation').map((i) => i.label)).toEqual(['Graduation', 'Transfers', 'Former Students', 'Withdrawals & Approvals']);
 
     const labels = REGISTRAR_NAV_ITEMS.map((item) => item.label);
     expect(labels).toContain('Dashboard');

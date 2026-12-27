@@ -83,7 +83,7 @@ export class FeeReminderService implements OnModuleInit, OnModuleDestroy {
         SELECT e.id AS enrollment_id, e.student_id, e.grade_id, o.id, o.due_date, o.amount_due - o.amount_allocated AS amount,
                (SELECT count(*) FROM sent s WHERE s.aggregate_id = e.id AND s.ids @> to_jsonb(o.id::text)) AS reminders
         FROM monthly_obligation o
-        JOIN invoice i ON i.id = o.invoice_id AND i.status IN ('Issued', 'PartiallyPaid')
+        JOIN invoice i ON i.id = o.invoice_id AND i.status IN ('Issued', 'PartiallyPaid') AND i.transfer_request_id IS NULL
         JOIN student_enrollment e ON e.id = i.student_enrollment_id AND e.status IN (${Prisma.join(BILLABLE_ENROLLMENT_STATUSES)})
         WHERE o.status IN ('Unpaid', 'PartiallyPaid') AND o.due_date <= ${horizon}::date AND o.amount_due > o.amount_allocated
       ), family AS (

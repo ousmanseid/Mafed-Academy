@@ -7,6 +7,7 @@ import {
   markApplicationPaymentVerifiedTx,
 } from './admission-fee.js';
 import { returningClearance } from './enrollment-billing.js';
+import { isTransferFeePaid } from './document-fee.js';
 import { round2 } from './invoice-builder.js';
 
 /**
@@ -19,6 +20,7 @@ import { round2 } from './invoice-builder.js';
  *                               and the registration-fees invoice is issued from the tariff.
  *   - Registration fees paid  → recorded on the application; the Registrar may register (finance gate 2).
  *   - Returning first period  → returning case finance-cleared; the Registrar may confirm re-enrollment.
+ *   - Transfer transcript fee → the transfer request is PAYMENT_VERIFIED; the Registrar approves and issues.
  *   - Tuition and other fees  → the invoice balance only.
  * Every step is conditional and idempotent: calling it again for the same payment changes nothing.
  */
@@ -38,6 +40,7 @@ export interface OutcomeContext {
 export type PaymentOutcome =
   | { kind: 'APPLICATION_FEE_VERIFIED'; applicationId: string; applicationNumber: string; registrationInvoiceNumber: string | null }
   | { kind: 'REGISTRATION_FEES_PAID'; applicationId: string; applicationNumber: string }
+  | { kind: 'TRANSFER_FEE_PAID'; transferRequestId: string; requestNumber: string; studentId: string }
   | { kind: 'RETURNING_CASE_CLEARED'; returningCaseId: string; caseCode: string; studentId: string };
 
 export async function applyPaymentOutcomesTx(
@@ -61,6 +64,7 @@ export async function applyPaymentOutcomesTx(
           invoiceNumber: true,
           applicationId: true,
           returningCaseId: true,
+          transferRequestId: true,
           invoiceItems: { select: { feeItem: { select: { category: true } } } },
         },
       },
@@ -110,6 +114,11 @@ export async function applyPaymentOutcomesTx(
       });
       if (done) outcomes.push({ kind: 'REGISTRATION_FEES_PAID', applicationId: invoice.applicationId, applicationNumber: done });
     }
+  }
+
+  if (invoice.transferRequestId && (await isTransferFeePaid(tx, invoice.transferRequestId))) {
+    const paid = await markTransferFeePaidTx(tx, audit, invoice.transferRequestId, { invoiceNumber: invoice.invoiceNumber, receiptNumber: pay.receipt.receiptNumber, ctx });
+    if (paid) outcomes.push(paid);
   }
 
   if (invoice.returningCaseId) {
@@ -194,6 +203,35 @@ async function markRegistrationFeesPaidTx(
     tx,
   );
   return app.applicationNumber;
+}
+
+/** The document fee is paid: the Registrar may go on. The payment itself never approves or completes a transfer. */
+async function markTransferFeePaidTx(
+  tx: Tx,
+  audit: AuditLogService,
+  transferRequestId: string,
+  v: { invoiceNumber: string; receiptNumber: string; ctx: OutcomeContext },
+): Promise<PaymentOutcome | null> {
+  const now = new Date();
+  // A transcript asked for after the approval or the leaving: only the payment is recorded.
+  const recorded = await tx.studentTransferRequest.updateMany({ where: { id: transferRequestId, paidAt: null }, data: { paidAt: now } });
+  if (recorded.count !== 1) return null;
+  const moved = await tx.studentTransferRequest.updateMany({ where: { id: transferRequestId, status: 'PAYMENT_PENDING' }, data: { status: 'PAYMENT_VERIFIED' } });
+  const request = await tx.studentTransferRequest.findUniqueOrThrow({ where: { id: transferRequestId }, select: { requestNumber: true, studentId: true, status: true } });
+  await audit.log(
+    {
+      entityType: 'StudentTransferRequest',
+      entityId: transferRequestId,
+      action: 'TRANSFER_FEE_PAID',
+      actorUserId: v.ctx.actorUserId ?? undefined,
+      actorCode: v.ctx.actorCode,
+      ipAddress: v.ctx.ipAddress,
+      beforeState: moved.count ? { status: 'PAYMENT_PENDING' } : undefined,
+      afterState: { status: request.status, requestNumber: request.requestNumber, invoiceNumber: v.invoiceNumber, receiptNumber: v.receiptNumber, verifiedBy: v.ctx.verifiedBy },
+    },
+    tx,
+  );
+  return { kind: 'TRANSFER_FEE_PAID', transferRequestId, requestNumber: request.requestNumber, studentId: request.studentId };
 }
 
 async function clearReturningCaseTx(

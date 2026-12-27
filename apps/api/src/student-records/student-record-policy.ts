@@ -9,35 +9,54 @@ import { filterRecipientsByPreference } from '../notification-preferences/notifi
  * School policy for students who leave or ask for official documents, read from system_config:
  *  - students.clearance_policy: 'Warn' (default: the Registrar sees the balance and confirms the review),
  *    'Block' (nothing is verified while fees are open) or 'Off';
- *  - students.former_portal_access: 'Keep' (default: former students can still read their own records) or 'Close'.
+ *  - students.former_portal_access: 'Keep' (default: former students can still read their own records) or 'Close';
+ *  - students.director_approval: 'Optional' (default: the Registrar finalizes graduations, transfers, withdrawals and
+ *    official documents) or 'Required' (the Registrar verifies and the Director approves).
  */
 export interface StudentRecordPolicy {
   clearance: 'Warn' | 'Block' | 'Off';
   formerPortalAccess: 'Keep' | 'Close';
+  directorApproval: 'Optional' | 'Required';
 }
+
+export const POLICY_KEYS = {
+  clearance: 'students.clearance_policy',
+  formerPortalAccess: 'students.former_portal_access',
+  directorApproval: 'students.director_approval',
+} as const;
 
 export async function readStudentRecordPolicy(prisma: PrismaService | Prisma.TransactionClient): Promise<StudentRecordPolicy> {
   const rows = await prisma.systemConfig.findMany({
-    where: { key: { in: ['students.clearance_policy', 'students.former_portal_access'] } },
-    take: 2,
+    where: { key: { in: Object.values(POLICY_KEYS) } },
+    take: 3,
   });
   const value = (key: string) => {
     const v = rows.find((r) => r.key === key)?.valueJson as any;
     return String((v && typeof v === 'object' && 'value' in v ? v.value : v) ?? '').toLowerCase();
   };
-  const clearance = value('students.clearance_policy');
+  const clearance = value(POLICY_KEYS.clearance);
   return {
     clearance: clearance === 'block' ? 'Block' : clearance === 'off' ? 'Off' : 'Warn',
-    formerPortalAccess: value('students.former_portal_access') === 'close' ? 'Close' : 'Keep',
+    formerPortalAccess: value(POLICY_KEYS.formerPortalAccess) === 'close' ? 'Close' : 'Keep',
+    directorApproval: value(POLICY_KEYS.directorApproval) === 'required' ? 'Required' : 'Optional',
   };
 }
 
-/** Open fees over every enrollment of the student, with the same figures Finance shows. */
+/** The Director always decides; the Registrar only where school policy does not ask for the Director. */
+export async function assertMayFinalize(prisma: PrismaService, actorCode: string): Promise<void> {
+  if (actorCode === ActorCode.ACT_03) return;
+  if (actorCode !== ActorCode.ACT_04) throw Errors.forbidden('Only the Registrar or the Director can decide this.');
+  if ((await readStudentRecordPolicy(prisma)).directorApproval === 'Required') {
+    throw Errors.forbidden('School policy asks for the Director to approve this.', 'DIRECTOR_APPROVAL_REQUIRED');
+  }
+}
+
+/** Open school fees over every enrollment of the student, with the same figures Finance shows. Document fees are apart. */
 export async function outstandingFees(prisma: PrismaService, studentId: string): Promise<number> {
   const enrollments = await prisma.studentEnrollment.findMany({ where: { studentId }, select: { id: true }, take: 30 });
   if (enrollments.length === 0) return 0;
   const invoices = await prisma.invoice.findMany({
-    where: { studentEnrollmentId: { in: enrollments.map((e) => e.id) }, status: { not: 'Cancelled' } },
+    where: { studentEnrollmentId: { in: enrollments.map((e) => e.id) }, transferRequestId: null, status: { not: 'Cancelled' } },
     select: {
       status: true,
       totalAmountEtb: true,

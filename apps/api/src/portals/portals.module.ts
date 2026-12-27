@@ -53,6 +53,6 @@ import { OfficialDocumentsController } from '../student-records/official-documen
     AcademicProgressionService,
     OfficialDocumentsService,
   ],
-  exports: [EnrollmentWorkflowService, OperationsPortalService, AcademicRecordsService, StudentAcademicResultsService],
+  exports: [EnrollmentWorkflowService, OperationsPortalService, AcademicRecordsService, StudentAcademicResultsService, OfficialDocumentsService],
 })
 export class PortalsModule {}
