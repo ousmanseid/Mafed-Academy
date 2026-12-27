@@ -54,6 +54,7 @@ import { PaymentWebhookController } from './payment-webhook.controller.js';
     FeeDistributionService,
   ],
   exports: [
+    FeeBillingService,
     FeeDistributionService,
     FeeVersionService,
     FeeItemService,

@@ -2,7 +2,7 @@ import { deflateSync, inflateSync } from 'node:zlib';
 
 /**
  * A small PDF writer for the school's official documents: text in the standard Helvetica typefaces, lines,
- * filled boxes and one RGBA image. Coordinates are in points from the top left corner.
+ * filled boxes and RGBA images. Coordinates are in points from the top left corner.
  */
 type Font = 'regular' | 'bold';
 type Rgb = [number, number, number];
@@ -64,9 +64,9 @@ class PdfPage {
     if (fill) this.ops.push(`${colour(fill)} rg ${rect} f`);
     if (stroke) this.ops.push(`${colour(stroke)} RG ${n(width)} w ${rect} S`);
   }
-  /** The document's image, `w` points wide. */
-  image(x: number, y: number, w: number, h: number) {
-    this.ops.push(`q ${n(w)} 0 0 ${n(h)} ${n(x)} ${n(this.height - y - h)} cm /Im1 Do Q`);
+  /** One of the document's pictures (1 is the first), `w` points wide. */
+  image(x: number, y: number, w: number, h: number, picture = 1) {
+    this.ops.push(`q ${n(w)} 0 0 ${n(h)} ${n(x)} ${n(this.height - y - h)} cm /Im${picture} Do Q`);
   }
 }
 
@@ -113,7 +113,13 @@ export function readRgbaPng(file: Buffer): { width: number; height: number; rgb:
 
 export class PdfDocument {
   readonly pages: PdfPage[] = [];
+  private readonly more: Array<ReturnType<typeof readRgbaPng>> = [];
   constructor(private readonly title: string, private readonly picture?: ReturnType<typeof readRgbaPng>) {}
+
+  /** Adds a picture and returns its number for `page.image`. */
+  addPicture(picture: ReturnType<typeof readRgbaPng>): number {
+    return this.more.push(picture) + 1;
+  }
 
   addPage(width = 595, height = 842): PdfPage {
     const page = new PdfPage(width, height);
@@ -128,20 +134,27 @@ export class PdfDocument {
       const packed = deflateSync(data);
       return Buffer.concat([Buffer.from(`<< ${dict} /Filter /FlateDecode /Length ${packed.length} >>\nstream\n`, 'latin1'), packed, Buffer.from('\nendstream', 'latin1')]);
     };
-    // 1 catalog, 2 page tree, 3-4 typefaces, 5-6 image, 7 information; then a page and its content in turn.
+    // 1 catalog, 2 page tree, 3-4 typefaces, 5-6 first picture, 7 information; then a page and its content in turn;
+    // then the other pictures, each followed by its transparency.
     const FIRST = 8;
+    const moreAt = (i: number) => FIRST + (this.pages.length + i) * 2;
     add('<< /Type /Catalog /Pages 2 0 R >>');
     add(`<< /Type /Pages /Count ${this.pages.length} /Kids [${this.pages.map((_, i) => `${FIRST + i * 2} 0 R`).join(' ')}] >>`);
     add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
     add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
     const pic = this.picture;
-    add(pic ? stream(`/Type /XObject /Subtype /Image /Width ${pic.width} /Height ${pic.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /SMask 6 0 R`, pic.rgb) : 'null');
-    add(pic ? stream(`/Type /XObject /Subtype /Image /Width ${pic.width} /Height ${pic.height} /ColorSpace /DeviceGray /BitsPerComponent 8`, pic.alpha) : 'null');
+    const addImage = (p: ReturnType<typeof readRgbaPng>, maskAt: number) => {
+      add(stream(`/Type /XObject /Subtype /Image /Width ${p.width} /Height ${p.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /SMask ${maskAt} 0 R`, p.rgb));
+      add(stream(`/Type /XObject /Subtype /Image /Width ${p.width} /Height ${p.height} /ColorSpace /DeviceGray /BitsPerComponent 8`, p.alpha));
+    };
+    if (pic) addImage(pic, 6);
+    else for (let i = 0; i < 2; i++) add('null');
     add(`<< /Title ${encode(this.title)} /Producer (Mafed Academy) >>`);
     this.pages.forEach((p, i) => {
-      add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${p.width} ${p.height}] /Contents ${FIRST + i * 2 + 1} 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >>${pic ? ' /XObject << /Im1 5 0 R >>' : ''} >> >>`);
+      add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${p.width} ${p.height}] /Contents ${FIRST + i * 2 + 1} 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >>${pic || this.more.length ? ` /XObject << ${pic ? '/Im1 5 0 R ' : ''}${this.more.map((_, m) => `/Im${m + 2} ${moreAt(m)} 0 R `).join('')}>>` : ''} >> >>`);
       add(stream('', Buffer.from(p.ops.join('\n'), 'latin1')));
     });
+    this.more.forEach((p, i) => addImage(p, moreAt(i) + 1));
 
     const out: Buffer[] = [Buffer.from('%PDF-1.5\n%\xe2\xe3\xcf\xd3\n', 'latin1')];
     let at = out[0]!.length;

@@ -12,8 +12,9 @@ export default function StudentResultsPage() {
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-stitch-border shadow-xs" data-print-hide>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-stitch-border shadow-xs">
         <div>
+          <p className="hidden text-sm font-bold text-slate-900 print:block">Mafed Academy</p>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
             My results
           </h1>

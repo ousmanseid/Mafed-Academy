@@ -243,6 +243,7 @@ function ReturnInner() {
               {view.applicationNumber && <div className="flex justify-between"><dt className="text-slate-500">Application</dt><dd className="font-mono">{view.applicationNumber}</dd></div>}
               {view.issuedToName && <div className="flex justify-between"><dt className="text-slate-500">Issued to</dt><dd>{view.issuedToName}</dd></div>}
             </dl>
+            {isApplicant && view.verified && view.receiptNumber && <p className="text-xs text-slate-500">Issued automatically by the Finance Office after the online payment was verified.</p>}
             {!view.verified && view.status !== 'Failed' && polls >= MAX_POLLS && (
               <p className="text-xs text-slate-500">Still waiting for Chapa. You can leave this page; the invoice updates automatically once Chapa confirms.</p>
             )}

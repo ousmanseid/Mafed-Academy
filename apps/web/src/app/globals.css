@@ -472,7 +472,7 @@ input:is([type='checkbox'], [type='radio']):active:not(:disabled, .ui-motion-non
     max-width: none !important;
   }
   /* Action controls are not part of the document. */
-  [data-print-main] button,
+  [data-print-main] button:not([data-print-keep]),
   [data-print-main] [role='button'],
   [data-print-main] input[type='button'],
   [data-print-main] input[type='submit'],

@@ -48,6 +48,8 @@ export interface IssuedDocument {
   verificationCode: string;
   verificationUrl: string;
   issuedAt: string;
+  /** Who approved it, read when it is printed. */
+  signatures?: Array<{ role: string; signed: boolean; name: string | null; image: string | null }>;
   content: {
     docType: 'Transcript' | 'GraduationCertificate' | 'TransferTranscript';
     student: { fullName: string; studentCode: string; gender: string | null; dateOfBirth: string | null };
@@ -242,7 +244,7 @@ function transcript(pdf: PdfDocument, doc: IssuedDocument) {
   }
   page.text(`Marks are out of 100 unless shown otherwise. The pass mark is ${mark(c.passMark)}.`, L, y + 8, { size: 8, color: GREY });
   y += 60;
-  signatures(page, doc, [[L, 195], [215, 370]], y);
+  signatures(pdf, page, doc, [[L, 195], [215, 370]], y);
   drawQr(page, doc.verificationUrl, 470, y - 48, 80);
   page.text('Scan to verify', 510, y + 44, { size: 7.5, color: GREY, align: 'center' });
   pdf.pages.forEach((p, i) => {
@@ -252,10 +254,22 @@ function transcript(pdf: PdfDocument, doc: IssuedDocument) {
   });
 }
 
-function signatures(page: ReturnType<PdfDocument['addPage']>, doc: IssuedDocument, [a, b]: [[number, number], [number, number]], y: number) {
-  for (const [[x1, x2], role, name] of [[a, 'Registrar', doc.content.verifiedByName], [b, 'School Director', doc.content.issuedByRole === 'Registrar' ? '' : doc.content.issuedByName]] as const) {
+/** Names print in the standard typefaces: one in another script is left for the hand-written signature. */
+const latin = (name: string | null | undefined) => (name && /^[\u0020-\u007e\u00a0-\u00ff\u2013\u2014\u2018\u2019]*$/.test(name) ? name : '');
+
+/** A signature only where that person approved the document; otherwise the line stays free for signing by hand. */
+function signatures(pdf: PdfDocument, page: ReturnType<PdfDocument['addPage']>, doc: IssuedDocument, [a, b]: [[number, number], [number, number]], y: number) {
+  const { verifiedByName, issuedByName, issuedByRole } = doc.content;
+  for (const [[x1, x2], role, frozenName] of [[a, 'Registrar', verifiedByName], [b, 'School Director', issuedByRole === 'Registrar' ? '' : issuedByName]] as const) {
+    const signed = doc.signatures?.find((s) => s.role === role && s.signed);
+    if (signed?.image) {
+      const picture = readRgbaPng(Buffer.from(signed.image.slice(signed.image.indexOf(',') + 1), 'base64'));
+      const scale = Math.min((x2 - x1) / picture.width, 42 / picture.height);
+      const [w, h] = [picture.width * scale, picture.height * scale];
+      page.image((x1 + x2 - w) / 2, y - h - 1, w, h, pdf.addPicture(picture));
+    }
     page.line(x1, y, x2, y, 0.8, RULE);
-    page.text(fit(name || ' ', x2 - x1, 9, 'bold'), (x1 + x2) / 2, y + 12, { font: 'bold', align: 'center' });
+    page.text(fit(frozenName || latin(signed?.name) || ' ', x2 - x1, 9, 'bold'), (x1 + x2) / 2, y + 12, { font: 'bold', align: 'center' });
     page.text(`${role}, signature and stamp`, (x1 + x2) / 2, y + 23, { size: 8, color: GREY, align: 'center' });
   }
 }
@@ -280,7 +294,7 @@ function certificate(pdf: PdfDocument, doc: IssuedDocument) {
   page.text(`has successfully completed ${year?.grade ?? 'Grade 12'} in the academic year ${year?.academicYear ?? ''}`.trimEnd(), mid, 350, { size: 13, align: 'center' });
   page.text(`and has fulfilled the graduation requirements of ${SCHOOL_NAME}.`, mid, 370, { size: 13, align: 'center' });
   page.text(`Graduation approved on ${day(c.graduatedAt)}`, mid, 394, { size: 10.5, color: GREY, align: 'center' });
-  signatures(page, doc, [[90, 290], [330, 530]], 478);
+  signatures(pdf, page, doc, [[90, 290], [330, 530]], 478);
   drawQr(page, doc.verificationUrl, 640, 418, 88);
   page.text('Scan to verify', 684, 518, { size: 8, color: GREY, align: 'center' });
   page.text(`Certificate No. ${doc.documentNumber}  ·  Issued ${day(doc.issuedAt)}  ·  Verification code ${doc.verificationCode}`, mid, 548, { size: 8.5, color: GREY, align: 'center' });

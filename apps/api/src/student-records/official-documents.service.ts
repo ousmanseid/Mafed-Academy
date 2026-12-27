@@ -11,6 +11,7 @@ import { StudentAcademicResultsService } from '../portals/student-academic-resul
 import { documentTypeLabel, isOfficialDocumentType, type OfficialDocumentType } from '../student-services/document-request-workflow.js';
 import { emitStudentNewsTx } from '../events/student-news-event.js';
 import { isTransferFeePaid } from '../finance/document-fee.js';
+import { signatureLines } from '../signatures/signature-lines.js';
 import { assertMayFinalize, familyAccounts, notify, readClearance, readStudentRecordPolicy, type Clearance } from './student-record-policy.js';
 
 type Transcript = Awaited<ReturnType<StudentAcademicResultsService['getTranscript']>>;
@@ -355,12 +356,20 @@ export class OfficialDocumentsService {
     await this.results.resolveStudentForSession(session, doc.studentId);
     if (doc.status !== 'Valid') throw Errors.conflict('This document was revoked and can no longer be printed.', 'DOCUMENT_REVOKED');
     if (contentHash(doc.contentJson) !== doc.contentHash) throw Errors.conflict('The stored document does not match its fingerprint.', 'DOCUMENT_ALTERED');
+    const content = doc.contentJson as unknown as IssuedContent;
+    // A document the Registrar issued carries the Director's signature once the Director signs it.
+    const signedOff = content.issuedByRole === 'Registrar' ? await this.prisma.recordSignature.findFirst({ where: { kind: 'OfficialDocument', subjectId: doc.id }, orderBy: { signedAt: 'desc' }, select: { signedByUserId: true, signedAt: true } }) : { signedByUserId: doc.issuedByUserId, signedAt: doc.issuedAt };
+    const [signatures] = await signatureLines(this.prisma, [[
+      ['Registrar', { userId: doc.verifiedByUserId, at: doc.issuedAt }],
+      ['School Director', signedOff && { userId: signedOff.signedByUserId, at: signedOff.signedAt }],
+    ]]);
     return {
       documentNumber: doc.documentNumber,
       verificationCode: doc.verificationCode,
       verificationUrl: `${resolvePublicWebBaseUrl().url}/verify/document/${doc.verificationCode}`,
       issuedAt: doc.issuedAt,
-      content: doc.contentJson as unknown as IssuedContent,
+      content,
+      signatures: signatures!,
     };
   }
 

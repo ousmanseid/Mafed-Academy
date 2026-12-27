@@ -1,6 +1,7 @@
 'use client';
 
 import { paidWithChapa } from '@/components/finance/payment-provider-logos';
+import { ReceiptSignature } from '@/components/signatures/signature-block';
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { AlertCircle, Loader2, Printer, Receipt } from 'lucide-react';
@@ -91,6 +92,7 @@ export default function ReceiptPage({ params }: { params: { id: string } }) {
               )}
             </dl>
           )}
+          {receipt && <ReceiptSignature receiptId={receipt.id} />}
         </div>
         <div className="flex justify-center gap-2 print:hidden">
           {receipt && (

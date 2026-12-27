@@ -7,6 +7,7 @@ import { clearAuthMeCache } from '../src/lib/auth-me';
 import { subscribeToasts, __resetToasts, type ToastItem } from '../src/lib/toast';
 import {
   PROFILE_TABS,
+  profileTabsFor,
   preferencesEqual,
   preferencesPayload,
   profileAudienceFor,
@@ -51,7 +52,9 @@ const PREFS: NotificationPreferenceItem[] = [
 
 describe('profile model', () => {
   it('resolves ?tab= values and falls back to personal', () => {
-    expect(PROFILE_TABS).toEqual(['personal', 'password', 'security', 'notifications']);
+    expect(PROFILE_TABS).toEqual(['personal', 'password', 'security', 'notifications', 'signature']);
+    expect(profileTabsFor(['ACT-08', 'ACT-10'])).toContain('signature');
+    expect(profileTabsFor(['ACT-08'])).not.toContain('signature');
     expect(resolveProfileTab('notifications')).toBe('notifications');
     expect(resolveProfileTab('PASSWORD')).toBe('password');
     expect(resolveProfileTab('security')).toBe('security');

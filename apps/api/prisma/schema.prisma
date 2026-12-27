@@ -72,6 +72,8 @@ model UserAccount {
   kelemeConversations     KelemeConversation[]
   notificationPreferences NotificationPreference[]
   smsMessages             SmsMessage[]
+  signatures              UserSignature[]
+  recordSignatures        RecordSignature[]
 
   @@index([email])
   @@index([status, createdAt])
@@ -3046,4 +3048,37 @@ model SoftwareLicense {
 
   @@index([status, expiresAt])
   @@map("software_license")
+}
+
+/// One version of a staff member's signature. Older versions stay for the records approved while they were in use.
+model UserSignature {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  imagePng   Bytes     @map("image_png")
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  replacedAt DateTime? @map("replaced_at") @db.Timestamptz
+  removedAt  DateTime? @map("removed_at") @db.Timestamptz
+
+  user UserAccount @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([userId, createdAt])
+  @@map("user_signature")
+}
+
+/// A sign-off of a record without an approval step of its own. Append-only (database trigger).
+/// Results: subject = academic_result_register, part = semester; it lapses when marks are published again.
+/// FinanceReport: subject = academic_year; it lapses when the figures no longer match content_hash.
+model RecordSignature {
+  id             String   @id @default(uuid()) @db.Uuid
+  kind           String   @db.VarChar(30) // Results, IdCard, OfficialDocument, FinanceReport
+  subjectId      String   @map("subject_id") @db.Uuid
+  part           Int      @default(0) @db.SmallInt
+  contentHash    String?  @map("content_hash") @db.Char(64)
+  signedByUserId String   @map("signed_by_user_id") @db.Uuid
+  signedAt       DateTime @default(now()) @map("signed_at") @db.Timestamptz
+
+  signedBy UserAccount @relation(fields: [signedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([kind, subjectId, part, signedAt(sort: Desc)])
+  @@map("record_signature")
 }

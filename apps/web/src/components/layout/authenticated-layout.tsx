@@ -69,6 +69,7 @@ import {
   FileCheck,
   PanelLeftClose,
   PanelLeftOpen,
+  PenLine,
 } from 'lucide-react';
 import { ConsoleHeader } from './console-header';
 import { AuthenticatedUserProvider, describeUserRole } from './authenticated-user-context';
@@ -220,6 +221,7 @@ export const DIRECTOR_NAV_ITEMS: NavItem[] = [
   { label: 'Dashboard', href: '/director', icon: Award, section: 'Overview', allowedActors: [ActorCode.ACT_03] },
   { label: 'Appeals', href: '/director/appeals', icon: Gavel, section: 'Leadership', allowedActors: [ActorCode.ACT_03] },
   { label: 'Student Approvals', href: '/director/approvals', icon: GraduationCap, section: 'Leadership', allowedActors: [ActorCode.ACT_03] },
+  { label: 'Signatures', href: '/director/signatures', icon: PenLine, section: 'Leadership', allowedActors: [ActorCode.ACT_03] },
   { label: 'Graduation & Transfers', href: '/director/student-exit', icon: ArrowUpRight, section: 'Leadership', allowedActors: [ActorCode.ACT_03] },
   { label: 'Leadership Appointments', href: '/director/appointments', icon: UserCheck, section: 'Leadership', allowedActors: [ActorCode.ACT_03] },
   { label: 'School Statistics', href: '/director/analytics', icon: ChartColumn, section: 'Academic & Staff Oversight', allowedActors: [ActorCode.ACT_03] },

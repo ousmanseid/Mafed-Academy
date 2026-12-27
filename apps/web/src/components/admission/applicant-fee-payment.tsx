@@ -363,6 +363,7 @@ export function ApplicantFeePayment({
             <span className="font-mono">{printing.txRef}</span>
             {(printing.provider ?? 'chapa') === 'chapa' && ` · ${paidWithChapa(printing.paymentMethod)}`}
           </p>
+          {(printing.provider ?? 'chapa') === 'chapa' && <p>Issued automatically by the Finance Office after the online payment was verified.</p>}
           <div className="flex gap-2 pt-1 print:hidden">
             <button type="button" onClick={() => window.print()} className="px-2 py-1 rounded border border-slate-300">
               Print / save as PDF

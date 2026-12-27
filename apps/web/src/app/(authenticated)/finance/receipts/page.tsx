@@ -1,6 +1,7 @@
 'use client';
 
 import { PROVIDER_LABEL } from '@/components/finance/billing-client';
+import { ReceiptSignature } from '@/components/signatures/signature-block';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { Printer, ArrowLeft, RefreshCw, Shield } from 'lucide-react';
@@ -206,6 +207,7 @@ export default function OfficialReceiptsRegisterPage() {
                 <span className="text-slate-500">Issued At:</span>
                 <span>{new Date(selectedReceipt.issuedAt).toLocaleString()}</span>
               </div>
+              <ReceiptSignature receiptId={selectedReceipt.id} />
               <div className="pt-3 mt-2 border-t border-slate-100 flex flex-col items-center gap-2 text-center">
                 <QrCodeSvg
                   value={

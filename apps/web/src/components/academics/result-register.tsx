@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { FilterBar, useFilters } from '@/components/ui/filter-bar';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { ResultSignatureBlock, useSignatures, type ResultSignatures } from '@/components/signatures/signature-block';
 import { showThenRefresh } from '@/lib/client-cache';
 import { downloadCsv } from '@/lib/export-csv';
 import { toast } from '@/lib/toast';
@@ -23,7 +24,7 @@ interface RegisterInfo {
   students: number;
 }
 
-type RegisterMode = 'registrar' | 'gradehead' | 'teacher';
+type RegisterMode = 'registrar' | 'gradehead' | 'teacher' | 'director';
 
 interface RegisterRow extends YearStudentRow {
   previousSchool: { names: string[] } | null;
@@ -96,6 +97,7 @@ export function ResultRegister({ mode }: { mode: RegisterMode }) {
   const [data, setData] = useState<RegisterData | null>(null);
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
+  const [printRows, setPrintRows] = useState<RegisterRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const seq = useRef(0);
   const f = filters.applied;
@@ -115,7 +117,7 @@ export function ResultRegister({ mode }: { mode: RegisterMode }) {
       if (f.search.trim()) q.set('q', f.search.trim());
       if (pageNo > 1) q.set('page', String(pageNo));
       q.set('pageSize', String(pageSize));
-      return `/api/v1/${mode}/registers?${q}`;
+      return `/api/v1/${mode === 'director' ? 'registrar' : mode}/registers?${q}`;
     },
     [f, mode],
   );
@@ -157,20 +159,50 @@ export function ResultRegister({ mode }: { mode: RegisterMode }) {
     ? [['Students', data.summary.students], ['Promoted', data.summary.passed], ['Not promoted', data.summary.failed], ['Not decided', data.summary.pending], ['Published', data.summary.published]]
     : [];
 
+  const signatures = useSignatures<ResultSignatures>(
+    data?.register ? `register?academicYearId=${data.register.academicYearId}&gradeId=${data.register.gradeId}${sectionId ? `&sectionId=${sectionId}` : ''}` : null,
+  );
+
+  // The whole list is drawn for printing only; the page on screen comes back afterwards.
+  useEffect(() => {
+    if (!printRows) return;
+    const done = () => setPrintRows(null);
+    window.addEventListener('afterprint', done);
+    const t = setTimeout(() => window.print(), 100);
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener('afterprint', done);
+    };
+  }, [printRows]);
+  const printAll = async () => {
+    setExporting(true);
+    try {
+      setPrintRows(await allRows());
+    } catch (err) {
+      toast.error((err as Error).message);
+    } finally {
+      setExporting(false);
+    }
+  };
+
   /** Every student that matches the filters, not only the page on screen. */
+  const allRows = async () => {
+    const rows: RegisterRow[] = [];
+    for (let p = 1, last = 1; p <= last; p++) {
+      const res = await fetch(urlFor(p, 200), { credentials: 'include' });
+      const body = await res.json().catch(() => null);
+      const part: RegisterData | null = body?.data ?? body;
+      if (!res.ok || !Array.isArray(part?.rows)) throw new Error(body?.error?.message || 'The register could not be read.');
+      rows.push(...part!.rows);
+      last = Math.ceil(part!.total / Math.max(1, part!.pageSize));
+    }
+    return rows;
+  };
   const exportCsv = async () => {
     if (!data?.register) return;
     setExporting(true);
     try {
-      const rows: RegisterRow[] = [];
-      for (let p = 1, last = 1; p <= last; p++) {
-        const res = await fetch(urlFor(p, 200), { credentials: 'include' });
-        const body = await res.json().catch(() => null);
-        const part: RegisterData | null = body?.data ?? body;
-        if (!res.ok || !Array.isArray(part?.rows)) throw new Error(body?.error?.message || 'The register could not be exported.');
-        rows.push(...part!.rows);
-        last = Math.ceil(part!.total / Math.max(1, part!.pageSize));
-      }
+      const rows = await allRows();
       const names = new Map((data.allSubjects ?? data.subjects).map((s) => [s.subjectId, s.name]));
       downloadCsv(`results-${data.register.gradeName}-${data.register.academicYearName}.csv`, ['Student', 'Student ID', 'Section', 'Subject', ...(showS1 ? ['Semester 1'] : []), ...(showS2 ? ['Semester 2'] : []), ...(showYear ? ['Annual Average', 'Status'] : []), 'Academic decision', 'Approval'],
         rows.flatMap((r) => {
@@ -248,8 +280,8 @@ export function ResultRegister({ mode }: { mode: RegisterMode }) {
           <Button variant="outline" size="sm" className="h-9 text-xs" disabled={exporting || !data?.total} onClick={() => void exportCsv()}>
             <Download className="w-3.5 h-3.5 mr-1" /> {exporting ? 'Exporting…' : 'Export'}
           </Button>
-          <Button variant="outline" size="sm" className="h-9 text-xs" onClick={() => window.print()}>
-            <Printer className="w-3.5 h-3.5 mr-1" /> Print
+          <Button variant="outline" size="sm" className="h-9 text-xs" disabled={exporting || !data?.total} title="Every student that matches, with the signatures. Choose “Save as PDF” to keep a file." onClick={() => void printAll()}>
+            <Printer className="w-3.5 h-3.5 mr-1" /> Print or save PDF
           </Button>
         </div>
       </div>
@@ -285,7 +317,7 @@ export function ResultRegister({ mode }: { mode: RegisterMode }) {
         )}
       </div>
 
-      {workflow && mode !== 'teacher' && data?.register && (
+      {workflow && (mode === 'registrar' || mode === 'gradehead') && data?.register && (
         <SemesterWorkflowPanel key={workflow.semester} mode={mode} block={workflow} gradeId={data.register.gradeId} sectionId={sectionId} onChanged={load} />
       )}
 
@@ -320,7 +352,7 @@ export function ResultRegister({ mode }: { mode: RegisterMode }) {
             </thead>
             <tbody>
               {(!data || data.rows.length === 0) && empty}
-              {data?.rows.map((r, i) => (
+              {data && (printRows ?? data.rows).map((r, i) => (
                 <StudentLines
                   key={r.enrollmentId}
                   row={r}
@@ -360,12 +392,13 @@ export function ResultRegister({ mode }: { mode: RegisterMode }) {
             </thead>
             <tbody>
               {(!data || data.rows.length === 0) && empty}
-              {data?.rows.map((r) => (
+              {data && (printRows ?? data.rows).map((r) => (
                 <React.Fragment key={r.enrollmentId}>
                 <tr>
                   <th scope="row">
                     <button
                       type="button"
+                      data-print-keep
                       aria-expanded={openId === r.enrollmentId}
                       onClick={() => setOpenId((id) => (id === r.enrollmentId ? null : r.enrollmentId))}
                       className="text-left font-semibold text-[#0B1843] hover:underline"
@@ -401,6 +434,7 @@ export function ResultRegister({ mode }: { mode: RegisterMode }) {
       {data && data.total > data.pageSize && (
         <Pager page={data.page} pages={pages} total={data.total} pageSize={data.pageSize} onPage={setPage} />
       )}
+      {data?.register && <ResultSignatureBlock value={signatures.data} failed={signatures.failed} />}
     </Card>
   );
 }
