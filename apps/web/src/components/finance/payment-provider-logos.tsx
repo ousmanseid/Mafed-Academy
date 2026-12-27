@@ -9,7 +9,7 @@ import { Loader2, ShieldCheck } from 'lucide-react';
  */
 
 /** Chapa's logo as published on chapa.co. */
-export const CHAPA_LOGO_URL = 'https://chapa.co/chapa-logo-new.svg';
+export const CHAPA_LOGO_URL = '/images/payments/chapa-logo.svg';
 
 const FRIENDLY: Record<string, string> = {
   telebirr: 'telebirr',
@@ -29,21 +29,12 @@ export function paidWithChapa(method?: string | null): string {
   return method && method.toLowerCase() !== 'test' ? `Chapa · ${paymentMethodLabel(method)}` : 'Chapa';
 }
 
-function SafeImg({ src, alt, className, fallback }: { src: string | null | undefined; alt: string; className: string; fallback: React.ReactNode }) {
-  const [failed, setFailed] = useState(false);
-  if (!src || failed || !/^https:\/\//i.test(src)) return <>{fallback}</>;
-  // eslint-disable-next-line @next/next/no-img-element
-  return <img src={src} alt={alt} className={className} referrerPolicy="no-referrer" onError={() => setFailed(true)} />;
-}
-
 export function ChapaLogo({ className = 'h-5' }: { className?: string }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) return <span className="font-heading text-sm font-extrabold tracking-tight text-[#7DC400]">Chapa</span>;
   return (
-    <SafeImg
-      src={CHAPA_LOGO_URL}
-      alt="Chapa"
-      className={`${className} w-auto object-contain`}
-      fallback={<span className="font-heading text-sm font-extrabold tracking-tight text-[#7DC400]">Chapa</span>}
-    />
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={CHAPA_LOGO_URL} alt="Chapa" width={161} height={37} className={`${className} w-auto object-contain`} onError={() => setFailed(true)} />
   );
 }
 
