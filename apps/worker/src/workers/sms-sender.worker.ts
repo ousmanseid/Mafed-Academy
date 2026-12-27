@@ -59,6 +59,9 @@ export async function sendViaGateway(message: { phone: string; body: string }, t
   return { kind: 'failed', error };
 }
 
+/** A sent code has no reason to stay readable in the database. */
+const wipedText = (row: { category: string }) => (row.category === 'Account' ? { body: '(hidden)' } : {});
+
 export interface SmsRunResult {
   accepted: number;
   retrying: number;
@@ -114,6 +117,7 @@ export class SmsSenderWorker {
             acceptedAt: new Date(),
             providerMessageId: outcome.providerMessageId,
             lastError: null,
+            ...wipedText(row),
             nextAttemptAt: new Date(Date.now() + FIRST_DELIVERY_CHECK_MS), // from now on: the next delivery check
           },
         });
@@ -126,7 +130,7 @@ export class SmsSenderWorker {
         data: {
           status,
           lastError: outcome.error,
-          ...(retry ? { nextAttemptAt: new Date(Date.now() + RETRY_DELAYS_MS[attempt - 1]!) } : {}),
+          ...(retry ? { nextAttemptAt: new Date(Date.now() + RETRY_DELAYS_MS[attempt - 1]!) } : wipedText(row)),
         },
       });
       if (retry) result.retrying += 1;

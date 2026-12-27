@@ -42,6 +42,7 @@ export interface WorkerDbClient {
   seatCapacity: {
     updateMany(args: any): Promise<any>;
   };
+  activationToken?: { findUnique(args: any): Promise<any | null> };
   userAccount: {
     findMany(args: any): Promise<any[]>;
     findUnique?(args: any): Promise<any | null>;

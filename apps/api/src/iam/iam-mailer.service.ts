@@ -7,6 +7,7 @@ import nodemailer from 'nodemailer';
 import { Prisma } from '@prisma/client';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { isLoopbackUrl, isProductionSafeHttpsUrl, resolvePublicWebBaseUrl } from '../common/public-web-url.js';
+import { queueAccountReadySms } from '../communications/account-ready-sms.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { shouldSuppressEmailByPreference } from '../notification-preferences/notification-preference.policy.js';
 
@@ -1119,6 +1120,14 @@ export class IamMailerService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /** Beside the email, never instead of it and never in its way. */
+  private announceAccountBySms(username: string): void {
+    if (!this.prisma) return;
+    void queueAccountReadySms(this.prisma, username).catch((err) =>
+      this.logger.warn(`Account SMS was not queued: ${(err as any)?.code || (err as Error)?.name || 'error'}`),
+    );
+  }
+
   async sendActivationInvite(params: {
     toEmail: string;
     fullName: string;
@@ -1128,7 +1137,10 @@ export class IamMailerService implements OnModuleInit, OnModuleDestroy {
     expiresAt: Date;
     purpose: 'Activation' | 'Recovery';
     temporaryPassword?: string;
+    /** The person asked for this email themselves, so no SMS about it. */
+    selfRequested?: boolean;
   }): Promise<EmailDispatchResult> {
+    if (params.purpose === 'Activation' && !params.selfRequested) this.announceAccountBySms(params.username);
     const { webBaseUrl } = this.getSmtpConfig();
     const normalizedBaseUrl = webBaseUrl.replace(/\/$/, '');
     const loginUrl = `${normalizedBaseUrl}/login`;
@@ -1370,6 +1382,7 @@ export class IamMailerService implements OnModuleInit, OnModuleDestroy {
     activationToken: string;
     expiresAt: Date;
   }): Promise<EmailDispatchResult> {
+    this.announceAccountBySms(params.username);
     const { webBaseUrl } = this.getSmtpConfig();
     const activateUrl = `${webBaseUrl.replace(/\/$/, '')}/activate?token=${encodeURIComponent(
       params.activationToken,

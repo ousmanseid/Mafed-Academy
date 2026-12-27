@@ -290,6 +290,7 @@ export class AccountController {
         activationToken: rawToken,
         expiresAt,
         purpose: 'Activation',
+        selfRequested: true,
       })
       : { sent: false, status: 'SMTP_NOT_CONFIGURED' as const };
     // Only invalidate prior live activation tokens AFTER the replacement email was accepted by SMTP.
@@ -424,6 +425,7 @@ export class AccountController {
           activationToken: rawToken,
           expiresAt,
           purpose,
+          selfRequested: true,
         })
         .catch(() => undefined);
     }

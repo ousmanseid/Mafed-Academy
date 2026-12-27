@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { SmsCodeForm } from '@/components/auth/sms-code-form';
 
 interface TokenValidationData {
   valid: boolean;
@@ -419,10 +420,15 @@ function AccountActivationContent() {
   );
 }
 
+function ActivationOrSmsCode() {
+  const params = useSearchParams();
+  return !params.get('token') && params.get('sms') ? <SmsCodeForm /> : <AccountActivationContent />;
+}
+
 export default function AccountActivationPage() {
   return (
     <Suspense fallback={<div className="min-h-screen bg-[#F3F5F9]" />}>
-      <AccountActivationContent />
+      <ActivationOrSmsCode />
     </Suspense>
   );
 }

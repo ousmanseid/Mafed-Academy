@@ -79,6 +79,21 @@ export interface SmsDraft {
   everyone?: boolean;
 }
 
+/** Written by the API: a code somebody asked for, or news of a new account. Only while it is of use, and to the number on file now. */
+async function accountSmsApplies(prisma: WorkerDbClient, kind: string, id: string, phone: string): Promise<boolean> {
+  const select = { status: true, person: { select: { primaryPhone: true } } };
+  let user: any;
+  if (kind === 'account-code') {
+    const code = await prisma.activationToken?.findUnique({ where: { id }, select: { consumedAt: true, expiresAt: true, user: { select } } });
+    if (!code || code.consumedAt || code.expiresAt.getTime() <= Date.now()) return false;
+    user = code.user;
+  } else {
+    user = await prisma.userAccount.findUnique?.({ where: { id }, select });
+    if (!['PendingActivation', 'Invited'].includes(user?.status)) return false;
+  }
+  return normalizeEthiopianPhone(user?.person?.primaryPhone) === phone && !isPlaceholderPhone(phone);
+}
+
 /** The reason on an Expired row that was stopped because its message was no longer true or no longer wanted. */
 export const NO_LONGER_APPLIES = 'NO_LONGER_APPLIES';
 
@@ -420,6 +435,7 @@ export async function enqueueAdmissionSms(
  */
 export async function stillApplies(prisma: WorkerDbClient, row: { dedupeKey: string; category: string; phone: string; recipientUserId?: string | null }): Promise<boolean> {
   const [kind, first = '', second = '', third = ''] = row.dedupeKey.split(':');
+  if (kind === 'account-code' || kind === 'account-ready') return accountSmsApplies(prisma, kind, first, row.phone);
   let recipients: SmsRecipient[];
   let everyone = false;
   if (kind === 'receipt') recipients = (await receiptAudience(prisma, first))?.recipients ?? [];
