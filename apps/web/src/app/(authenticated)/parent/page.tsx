@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { StreamChoiceCard } from '@/components/academics/stream-choice-card';
 import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
 import { StudentProgressionSummaryWidget } from '@/components/academics/year-results-table';
 import { useParentStore } from '@/lib/use-parent-store';
@@ -369,6 +370,7 @@ export default function ParentPortalPage() {
               </Card>
 
               {/* Numerical Academic Progress */}
+              {activeWard.studentId && <StreamChoiceCard key={`stream-${activeWard.studentId}`} studentId={activeWard.studentId} />}
               {activeWard.studentId && (
                 <StudentProgressionSummaryWidget key={activeWard.studentId} studentId={activeWard.studentId} />
               )}

@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { StreamChoiceCard } from '@/components/academics/stream-choice-card';
 import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
 import { useStudentStore, STUDENT_UPLOAD_ACCEPT, STUDENT_UPLOAD_HINT } from '@/lib/use-student-store';
 
@@ -166,6 +167,8 @@ export default function StudentDashboardPage() {
           </div>
         }
       />
+
+      <StreamChoiceCard />
 
       {/* Password Change Advisory Banner */}
       {mustChangePassword && (

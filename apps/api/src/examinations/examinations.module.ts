@@ -21,6 +21,7 @@ import { YearResultsService } from './year-results.service.js';
 import { AcademicProgressionService } from './academic-progression.service.js';
 import { DecisionRefreshService } from './decision-refresh.service.js';
 import { BulkProgressionService } from './bulk-progression.service.js';
+import { StreamChoiceService } from './stream-choice.service.js';
 import { ResultRegisterService } from './result-register.service.js';
 import { StudentCaseService } from './student-case.service.js';
 import { StudentCaseController } from './student-case.controller.js';
@@ -51,6 +52,7 @@ import { AcademicProgressionController } from './academic-progression.controller
     AcademicProgressionService,
     DecisionRefreshService,
     BulkProgressionService,
+    StreamChoiceService,
     ResultRegisterService,
     StudentCaseService,
   ],

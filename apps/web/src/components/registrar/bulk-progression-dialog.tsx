@@ -10,6 +10,8 @@ export interface BulkStudent {
   studentName: string;
   studentCode: string;
   streamId: string | null;
+  /** The student's own choice for the next grade. */
+  streamChoice?: { streamId: string; academicYearId: string } | null;
 }
 
 interface BulkResult {
@@ -64,9 +66,15 @@ export function BulkProgressionDialog({
     [sections, yearId, targetGrade?.id],
   );
   const seats = fitting.reduce((n, s) => n + Math.max(0, s.capacity - s.occupied), 0);
-  const withoutStream = targetGrade?.requiresStream ? students.filter((s) => !s.streamId).length : 0;
   const graduating = action === 'promote' && !targetGrade;
-  const ready = graduating || (Boolean(yearId) && fitting.length > 0 && (withoutStream === 0 || Boolean(streamId)));
+  // Promoted students go where they chose themselves; only a repeating student's missing stream is asked for here.
+  const streamOf = (s: BulkStudent) => s.streamId ?? (s.streamChoice?.academicYearId === yearId ? s.streamChoice.streamId : null);
+  const withoutStream = targetGrade?.requiresStream ? students.filter((s) => !(action === 'promote' ? streamOf(s) : s.streamId)).length : 0;
+  const asksStream = action === 'repeat' && withoutStream > 0;
+  const split = action === 'promote' && targetGrade?.requiresStream
+    ? streams.map((st) => ({ ...st, count: students.filter((s) => streamOf(s) === st.id).length }))
+    : [];
+  const ready = graduating || (Boolean(yearId) && fitting.length > 0 && (asksStream ? Boolean(streamId) : withoutStream < students.length || withoutStream === 0));
 
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
@@ -159,7 +167,7 @@ export function BulkProgressionDialog({
                       {fitting.map((s) => <option key={s.id} value={s.id}>{s.name} ({Math.max(0, s.capacity - s.occupied)} free)</option>)}
                     </select>
                   </label>
-                  {withoutStream > 0 && (
+                  {asksStream && (
                     <label className="text-xs font-semibold sm:col-span-2">
                       Stream for the {withoutStream} {withoutStream === 1 ? 'student' : 'students'} without one
                       <select className={control} value={streamId} disabled={running} onChange={(e) => setStreamId(e.target.value)}>
@@ -170,11 +178,17 @@ export function BulkProgressionDialog({
                   )}
                 </div>
               )}
+              {split.length > 0 && (
+                <p className="text-xs">
+                  Streams chosen by the students: {split.map((s) => `${s.name} ${s.count}`).join(', ')}.
+                  {withoutStream > 0 && <strong className="text-amber-800"> {withoutStream} not chosen yet: {withoutStream === 1 ? 'this student stays' : 'these students stay'} unchanged.</strong>}
+                </p>
+              )}
               <label className="block text-xs font-semibold">
                 Note (optional)
                 <input className={control} value={notes} disabled={running} maxLength={500} onChange={(e) => setNotes(e.target.value)} />
               </label>
-              {!graduating && years.length === 0 && <p role="alert" className="text-xs text-rose-700">Create the next academic year first.</p>}
+              {!graduating && years.length === 0 && <p role="alert" className="text-xs text-rose-700">No academic year starts after the year of these results. Create the next one on the Registrar dashboard. If it is there already, check its start date.</p>}
               {!graduating && years.length > 0 && fitting.length === 0 && (
                 <p role="alert" className="text-xs text-rose-700">{targetGrade?.name} has no section in this year yet. Create one first.</p>
               )}

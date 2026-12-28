@@ -6,6 +6,7 @@ import { EpochCache } from '../common/epoch-cache.js';
 import { semesterForTerm } from '../academics/course-enrollment.js';
 import { annualCourseResults, competitionRanks, isMathSubject, mean, round2 } from './academic-calculation.js';
 import { FINAL_EXAM_MAX, componentCategory } from './assessment-structure.js';
+import { annualDecisionView } from './annual-decision-view.js';
 
 /**
  * One academic-year results table for a grade: subjects as rows of each student, First Semester, Second Semester
@@ -1283,64 +1284,7 @@ export class YearResultsService {
     const sectionSize = row ? table.students.filter((r) => r.sectionId === row.sectionId).length : 0;
     const subjectIds = new Set(row?.subjects.map((s) => s.subjectId) ?? []);
 
-    let annualDecision: Record<string, any> | null = null;
-    if (dec) {
-      const [targetAcademicYear, targetGrade, targetSection] = await Promise.all([
-        dec.targetAcademicYearId && typeof (this.prisma as any).academicYear?.findUnique === 'function'
-          ? this.prisma.academicYear.findUnique({
-              where: { id: dec.targetAcademicYearId },
-              select: { id: true, name: true, code: true },
-            })
-          : null,
-        dec.targetGradeId && typeof (this.prisma as any).grade?.findUnique === 'function'
-          ? this.prisma.grade.findUnique({
-              where: { id: dec.targetGradeId },
-              select: { id: true, name: true, gradeNumber: true },
-            })
-          : null,
-        dec.targetSectionId && typeof (this.prisma as any).section?.findUnique === 'function'
-          ? this.prisma.section.findUnique({
-              where: { id: dec.targetSectionId },
-              select: { id: true, name: true },
-            })
-          : null,
-      ]);
-      annualDecision = {
-        id: dec.id,
-        status: dec.status,
-        decisionOutcome: dec.decisionOutcome,
-        progressionStatus: dec.progressionStatus,
-        mathAnnualAverage: dec.mathAnnualAverage !== null && dec.mathAnnualAverage !== undefined ? Number(dec.mathAnnualAverage) : null,
-        mathPassed: dec.mathPassed ?? null,
-        overallAnnualAverage: dec.overallAnnualAverage !== null && dec.overallAnnualAverage !== undefined ? Number(dec.overallAnnualAverage) : null,
-        overallPassed: dec.overallPassed ?? null,
-        passingThresholdUsed: Number(dec.passingThresholdUsed ?? 50),
-        supplementaryApplied: Boolean(dec.supplementaryApplied),
-        failedSubjects: Array.isArray(dec.failedSubjectIdsJson) ? dec.failedSubjectIdsJson : [],
-        blockingReasons: Array.isArray(dec.blockingReasonsJson) ? dec.blockingReasonsJson : [],
-        evaluatedAt: dec.evaluatedAt ?? null,
-        progressedAt: dec.progressedAt ?? null,
-        progressionEnrollmentId: dec.progressionEnrollmentId ?? null,
-        targetAcademicYear: targetAcademicYear ?? null,
-        targetGrade: targetGrade ?? null,
-        targetSection: targetSection ?? null,
-        supplementaryExams: (dec.supplementaryExams || []).map((s: any) => ({
-          id: s.id,
-          subjectId: s.subjectId,
-          subjectCode: s.subject?.code ?? '',
-          subjectName: s.subject?.name ?? '',
-          attemptNo: s.attemptNo,
-          originalAnnualAverage: s.originalAnnualAverage !== null && s.originalAnnualAverage !== undefined ? Number(s.originalAnnualAverage) : null,
-          supplementaryScore: s.supplementaryScore !== null && s.supplementaryScore !== undefined ? Number(s.supplementaryScore) : null,
-          maxMarks: Number(s.maxMarks ?? 100),
-          effectiveAnnualAverage: s.effectiveAnnualAverage !== null && s.effectiveAnnualAverage !== undefined ? Number(s.effectiveAnnualAverage) : null,
-          passed: s.passed ?? null,
-          status: s.status,
-          examDate: s.examDate ?? null,
-          remarks: s.remarks ?? null,
-        })),
-      };
-    }
+    const annualDecision = dec ? await annualDecisionView(this.prisma, dec) : null;
 
     return {
       table: {

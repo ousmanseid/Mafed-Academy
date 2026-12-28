@@ -5,6 +5,7 @@ import { CurrentSession, RequireActor } from '../auth/decorators/auth.decorators
 import type { SmisSession } from '../auth/session.service.js';
 import { AcademicProgressionService } from './academic-progression.service.js';
 import { BulkProgressionService, type BulkProgressionInput } from './bulk-progression.service.js';
+import { StreamChoiceService } from './stream-choice.service.js';
 import { ResultRegisterService, type RegisterQuery } from './result-register.service.js';
 
 @Controller('progression')
@@ -14,6 +15,7 @@ export class AcademicProgressionController {
     private readonly progression: AcademicProgressionService,
     private readonly bulk: BulkProgressionService,
     private readonly registers: ResultRegisterService,
+    private readonly streamChoices: StreamChoiceService,
   ) {}
 
   /** The academic result register of a grade and year (newest first), filtered and paged on the server. */
@@ -142,6 +144,45 @@ export class AcademicProgressionController {
         userId: session.userId,
         actorCode: session.actorCode,
       }),
+    };
+  }
+
+  /** The stream for the next grade: the student chooses, a verified guardian reads. */
+  @Get('student/me/stream')
+  @RequireActor(ActorCode.ACT_11, ActorCode.ACT_12)
+  async getStreamChoice(@CurrentSession() session: SmisSession, @Query('studentId') studentId?: string) {
+    return { success: true, data: await this.streamChoices.read(session, studentId) };
+  }
+
+  @Post('student/me/stream')
+  @HttpCode(HttpStatus.OK)
+  @RequireActor(ActorCode.ACT_11)
+  async chooseStream(@Body() body: { streamId?: string }, @CurrentSession() session: SmisSession) {
+    return { success: true, data: await this.streamChoices.choose(session, body?.streamId) };
+  }
+
+  /** For a student without a working account: the Registrar writes down what the student or the family chose. */
+  @Post('decisions/:decisionId/stream')
+  @HttpCode(HttpStatus.OK)
+  @RequireActor(ActorCode.ACT_04)
+  async recordStreamChoice(
+    @Param('decisionId', ParseUUIDPipe) decisionId: string,
+    @Body() body: { streamId?: string },
+    @CurrentSession() session: SmisSession,
+  ) {
+    return {
+      success: true,
+      data: await this.streamChoices.recordFor(decisionId, body?.streamId, { userId: session.userId, actorCode: session.actorCode }),
+    };
+  }
+
+  @Post('stream-reminders')
+  @HttpCode(HttpStatus.OK)
+  @RequireActor(ActorCode.ACT_04)
+  async remindStreamChoice(@Body() body: { decisionIds?: string[] }, @CurrentSession() session: SmisSession) {
+    return {
+      success: true,
+      data: await this.streamChoices.remind(body?.decisionIds, { userId: session.userId, actorCode: session.actorCode }),
     };
   }
 
