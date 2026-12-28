@@ -10,6 +10,7 @@ import { PrismaService } from '../../src/database/prisma.service.js';
 import { YearResultsService } from '../../src/examinations/year-results.service.js';
 import { FeeBillingService } from '../../src/finance/fee-billing.service.js';
 import { StudentAcademicResultsService } from '../../src/portals/student-academic-results.service.js';
+import { AUTO_SIGN_KEY } from '../../src/signatures/director-auto-sign.js';
 import { SignaturesService } from '../../src/signatures/signatures.service.js';
 import { OfficialDocumentsService } from '../../src/student-records/official-documents.service.js';
 
@@ -153,6 +154,25 @@ describe.skipIf(!isIsolatedLocalDb)('signatures on printed documents (isolated t
     await expect(signatures.sign({ kind: 'OfficialDocument', ids: [issued.documentId] }, director)).rejects.toThrow(/changed/);
     if (process.env.MAFED_DOC_DUMP) (await import('node:fs')).writeFileSync(`${process.env.MAFED_DOC_DUMP}/signed.json`, JSON.stringify(await docs.getIssued(issued.documentId, session)));
 
+    // With the Director's own permission the next one is signed at once; nobody can give it for them.
+    const next = async () => {
+      const r = await docs.start({ studentId: student.id, docType: 'Transcript' }, registrar);
+      const d: any = await docs.verify(r.requestId, { reviewed: true, issue: true }, registrar);
+      return (await docs.getIssued(d.documentId, session)).signatures.map((l) => Boolean(l.image));
+    };
+    const role = await prisma.role.findUniqueOrThrow({ where: { code: 'ACT-03' } });
+    await prisma.userRole.create({ data: { userId: director.userId, roleId: role.id } });
+    await expect(signatures.setAutoSign(true, registrar)).rejects.toThrow(/Only the School Director/);
+    await prisma.systemConfig.deleteMany({ where: { key: AUTO_SIGN_KEY } });
+    await prisma.systemConfig.create({ data: { key: AUTO_SIGN_KEY, category: 'Signatures', valueJson: { userId: director.userId }, updatedByUserId: registrar.userId } });
+    expect(await next()).toEqual([true, false]);
+    await signatures.setAutoSign(true, director);
+    expect((await signatures.waiting(director)).autoSign).toBe(true);
+    expect(await next()).toEqual([true, true]);
+    await signatures.setAutoSign(false, director);
+    expect(await next()).toEqual([true, false]);
+    await signatures.setAutoSign(true, director);
+
     // ID cards
     const card = await prisma.digitalIdCard.create({ data: { studentEnrollmentId: enrollment.id, cardSerial: `C${randomUUID().slice(0, 12)}`, qrTokenHash: 'a'.repeat(64) } });
     expect((await signatures.forIdCard(card.id))[0]!.signed).toBe(false);
@@ -162,6 +182,7 @@ describe.skipIf(!isIsolatedLocalDb)('signatures on printed documents (isolated t
     // Removed: off every document; what was approved stays approved.
     await signatures.removeMine(director);
     expect(await on()).toEqual([true, false]);
+    expect(await prisma.systemConfig.count({ where: { key: AUTO_SIGN_KEY } })).toBe(0);
     expect((await signatures.forIdCard(card.id))[0]).toMatchObject({ signed: true, image: null });
     await expect(prisma.recordSignature.deleteMany({ where: { subjectId: card.id } })).rejects.toThrow(/append-only/);
   }, 60_000);

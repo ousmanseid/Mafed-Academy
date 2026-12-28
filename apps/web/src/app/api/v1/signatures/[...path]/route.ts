@@ -7,7 +7,7 @@ export const dynamic = 'force-dynamic';
 const ID = '[0-9a-fA-F-]{36}';
 const PATHS = {
   GET: new RegExp(`^(mine|waiting|results|register|timetable|finance-report|receipt/${ID}|id-card/${ID})$`),
-  POST: /^(mine|sign|finance-report)$/,
+  POST: /^(mine|sign|auto|finance-report)$/,
   DELETE: /^mine$/,
 };
 type Context = { params: { path: string[] } };

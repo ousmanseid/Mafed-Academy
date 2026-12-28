@@ -11,6 +11,7 @@ import { StudentAcademicResultsService } from '../portals/student-academic-resul
 import { documentTypeLabel, isOfficialDocumentType, type OfficialDocumentType } from '../student-services/document-request-workflow.js';
 import { emitStudentNewsTx } from '../events/student-news-event.js';
 import { documentFeeState, isTransferFeePaid, TRANSCRIPT_FEE_ETB } from '../finance/document-fee.js';
+import { autoSigningDirector } from '../signatures/director-auto-sign.js';
 import { signatureLines } from '../signatures/signature-lines.js';
 import { assertMayFinalize, familyAccounts, notify, readClearance, readStudentRecordPolicy, type Clearance } from './student-record-policy.js';
 
@@ -302,6 +303,11 @@ export class OfficialDocumentsService {
         },
         tx,
       );
+      const director = issued.issuedByRole === 'Registrar' ? await autoSigningDirector(tx) : null;
+      if (director) {
+        await tx.recordSignature.create({ data: { kind: 'OfficialDocument', subjectId: row.id, signedByUserId: director } });
+        await this.audit.log({ actorUserId: session.userId, actorCode: session.actorCode, action: 'DIRECTOR_SIGNATURE_APPLIED', entityType: 'OfficialDocument', entityId: row.id, afterState: { documentNumber: row.documentNumber, permissionOf: director } }, tx);
+      }
       const enrollment = await tx.studentEnrollment.findFirst({ where: { studentId: request.studentId }, orderBy: { enrolledAt: 'desc' }, select: { id: true } });
       if (enrollment) await emitStudentNewsTx(tx, [{ studentEnrollmentId: enrollment.id, news: 'DocumentIssued', documentId: row.id, documentLabel: documentTypeLabel(request.docType), documentNumber: row.documentNumber }]);
       return row;
@@ -362,7 +368,7 @@ export class OfficialDocumentsService {
     if (doc.status !== 'Valid') throw Errors.conflict('This document was revoked and can no longer be printed.', 'DOCUMENT_REVOKED');
     if (contentHash(doc.contentJson) !== doc.contentHash) throw Errors.conflict('The stored document does not match its fingerprint.', 'DOCUMENT_ALTERED');
     const content = doc.contentJson as unknown as IssuedContent;
-    // A document the Registrar issued carries the Director's signature once the Director signs it.
+    // A document the Registrar issued carries the Director's signature once the Director signs it, or at once with their permission.
     const signedOff = content.issuedByRole === 'Registrar' ? await this.prisma.recordSignature.findFirst({ where: { kind: 'OfficialDocument', subjectId: doc.id }, orderBy: { signedAt: 'desc' }, select: { signedByUserId: true, signedAt: true } }) : { signedByUserId: doc.issuedByUserId, signedAt: doc.issuedAt };
     const [signatures] = await signatureLines(this.prisma, [[
       ['Registrar', { userId: doc.verifiedByUserId, at: doc.issuedAt }],

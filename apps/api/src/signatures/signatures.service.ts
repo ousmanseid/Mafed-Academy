@@ -10,6 +10,7 @@ import { assertPaymentOwnership, isSelfServicePayer } from '../finance/payment-o
 import { StudentAcademicResultsService } from '../portals/student-academic-results.service.js';
 import { contentHash } from '../student-records/official-documents.service.js';
 import { documentTypeLabel } from '../student-services/document-request-workflow.js';
+import { AUTO_SIGN_KEY, autoSigningDirector } from './director-auto-sign.js';
 import { readSignatureImage } from './signature-image.js';
 import { resultSignatures, signatureLines, type ResultSignatures, type SignatureLine } from './signature-lines.js';
 
@@ -59,6 +60,7 @@ export class SignaturesService {
     this.assertSigner(session);
     await this.prisma.$transaction(async (tx) => {
       const done = await tx.userSignature.updateMany({ where: { userId: session.userId, removedAt: null }, data: { removedAt: new Date() } });
+      await tx.systemConfig.deleteMany({ where: { key: AUTO_SIGN_KEY, updatedByUserId: session.userId } });
       if (done.count) await this.audit.log({ actorUserId: session.userId, actorCode: session.actorCode, action: 'SIGNATURE_REMOVED', entityType: 'UserSignature', entityId: session.userId }, tx);
     });
     return this.mine(session);
@@ -76,7 +78,7 @@ export class SignaturesService {
 
   /** What the Director can sign: published results, active ID cards and documents the Registrar issued. */
   async waiting(session: SmisSession) {
-    const [mine, registers, cards, documents] = await Promise.all([this.mine(session), this.publishedResults(), this.unsigned('IdCard'), this.unsigned('OfficialDocument')]);
+    const [mine, registers, cards, documents, autoSigner] = await Promise.all([this.mine(session), this.publishedResults(), this.unsigned('IdCard'), this.unsigned('OfficialDocument'), autoSigningDirector(this.prisma)]);
     const [cardRows, documentRows] = await Promise.all([
       this.prisma.digitalIdCard.findMany({ where: { id: { in: cards.ids } }, orderBy: { issuedAt: 'asc' }, take: SIGN_LIMIT, select: { id: true, cardSerial: true, issuedAt: true, studentEnrollmentId: true } }),
       this.prisma.officialDocument.findMany({
@@ -95,6 +97,7 @@ export class SignaturesService {
     const byId = new Map(enrollments.map((e) => [e.id, e]));
     return {
       hasSignature: Boolean(mine.signature),
+      autoSign: autoSigner === session.userId,
       results: registers,
       idCards: {
         total: cards.total,
@@ -108,6 +111,21 @@ export class SignaturesService {
         rows: documentRows.map((d) => ({ id: d.id, documentNumber: d.documentNumber, documentType: documentTypeLabel(d.docType), issuedAt: d.issuedAt, studentName: nameOf(d.student.person), studentCode: d.student.studentCode })),
       },
     };
+  }
+
+  /** The Director's own permission to put their signature on every transcript and certificate the Registrar issues. */
+  async setAutoSign(on: unknown, session: SmisSession) {
+    if (session.actorCode !== ActorCode.ACT_03) throw Errors.forbidden('Only the School Director decides this.');
+    if (typeof on !== 'boolean') throw Errors.validation('Choose on or off.');
+    if (on) await this.assertHasSignature(session);
+    await this.prisma.$transaction(async (tx) => {
+      if (on) {
+        const data = { valueJson: { userId: session.userId }, updatedByUserId: session.userId };
+        await tx.systemConfig.upsert({ where: { key: AUTO_SIGN_KEY }, update: data, create: { key: AUTO_SIGN_KEY, category: 'Signatures', ...data } });
+      } else await tx.systemConfig.deleteMany({ where: { key: AUTO_SIGN_KEY } });
+      await this.audit.log({ actorUserId: session.userId, actorCode: session.actorCode, action: on ? 'DIRECTOR_AUTO_SIGN_ON' : 'DIRECTOR_AUTO_SIGN_OFF', entityType: 'UserSignature', entityId: session.userId }, tx);
+    });
+    return { autoSign: on };
   }
 
   private async unsigned(kind: 'IdCard' | 'OfficialDocument'): Promise<{ total: number; ids: string[] }> {

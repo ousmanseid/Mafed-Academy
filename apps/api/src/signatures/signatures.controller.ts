@@ -47,6 +47,13 @@ export class SignaturesController {
     return { success: true, data: await this.signatures.sign(body, session) };
   }
 
+  @Post('auto')
+  @HttpCode(HttpStatus.OK)
+  @RequireActor(ACT_03)
+  async setAutoSign(@Body('on') on: unknown, @CurrentSession() session: SmisSession) {
+    return { success: true, data: await this.signatures.setAutoSign(on, session) };
+  }
+
   @Get('results')
   @RequireActor(ACT_11, ACT_12, ACT_04, ACT_03, ACT_02, ACT_01)
   async studentResults(@CurrentSession() session: SmisSession, @Query('studentId') studentId?: string) {

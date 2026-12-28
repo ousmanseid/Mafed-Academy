@@ -14,6 +14,7 @@ interface CardRow { id: string; cardSerial: string; studentName: string; student
 interface DocumentRow { id: string; documentNumber: string; documentType: string; issuedAt: string; studentName: string; studentCode: string }
 interface Waiting {
   hasSignature: boolean;
+  autoSign: boolean;
   results: ResultRow[];
   idCards: { total: number; rows: CardRow[] };
   documents: { total: number; rows: DocumentRow[] };
@@ -43,6 +44,20 @@ export default function DirectorSignaturesPage() {
     try {
       const { signed } = await recordsApi<{ signed: number }>('/api/v1/signatures/sign', body);
       toast.success(signed === 1 ? 'Signed.' : `${signed} signed.`);
+    } catch (e) {
+      toast.error(errorText(e));
+    } finally {
+      await load();
+      setBusy(false);
+    }
+  };
+  /** Turning it on also signs the documents on screen, so that no issued document stays without a signature. */
+  const setAutoSign = async (on: boolean, waiting: string[]) => {
+    setBusy(true);
+    try {
+      await recordsApi('/api/v1/signatures/auto', { on });
+      if (on && waiting.length) await recordsApi('/api/v1/signatures/sign', { kind: 'OfficialDocument', ids: waiting });
+      toast.success(on ? 'Transcripts and certificates are now signed automatically.' : 'Automatic signing is off.');
     } catch (e) {
       toast.error(errorText(e));
     } finally {
@@ -92,6 +107,19 @@ export default function DirectorSignaturesPage() {
                 </li>
               ))}
             </ul>
+          </Card>
+          <Card className="flex flex-wrap items-center justify-between gap-4 border-stitch-border bg-white p-5">
+            <div className="min-w-0 flex-1 text-xs text-slate-600">
+              <h2 className="text-sm font-bold text-slate-900">Sign transcripts and certificates automatically: {data.autoSign ? 'on' : 'off'}</h2>
+              <p className="mt-1">
+                {data.autoSign
+                  ? 'Your signature is printed on every transcript and certificate as soon as the Registrar issues it. You can still open each one.'
+                  : `I allow my signature on every transcript and certificate that the Registrar issues, without signing each one.${data.documents.rows.length ? ` This also signs the ${data.documents.rows.length} waiting below.` : ''}`}
+              </p>
+            </div>
+            <Button size="sm" variant={data.autoSign ? 'outline' : 'primary'} disabled={data.autoSign ? busy : blocked} onClick={() => void setAutoSign(!data.autoSign, data.documents.rows.map((d) => d.id))}>
+              {data.autoSign ? 'Turn off' : 'Allow and turn on'}
+            </Button>
           </Card>
           <Picker title="Transcripts and certificates issued by the Registrar" empty="No document is waiting for your signature." total={data.documents.total} blocked={blocked} onSign={(ids) => sign({ kind: 'OfficialDocument', ids })}
             rows={data.documents.rows.map((d) => ({ id: d.id, title: `${d.documentType} ${d.documentNumber}`, text: `${d.studentName} · ${d.studentCode} · issued ${dayText(d.issuedAt)}`, href: pdfUrl(d.id) }))} />
