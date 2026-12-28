@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import QRCode from 'qrcode';
-import { SCHOOL_ADDRESS, SCHOOL_EMAIL, SCHOOL_NAME } from '@/lib/school-contact';
+import { SCHOOL_ADDRESS, SCHOOL_EMAIL, SCHOOL_NAME, SCHOOL_PHONE } from '@/lib/school-contact';
 import { PdfDocument, readRgbaPng, textWidth } from './pdf-writer';
 
 interface Mark { score: number; maxMarks: number }
@@ -68,6 +68,7 @@ export interface IssuedDocument {
   };
 }
 
+const STAMP = 310; // points
 const NAVY: [number, number, number] = [11, 24, 67];
 const GREY: [number, number, number] = [71, 85, 105];
 const RULE: [number, number, number] = [100, 116, 139];
@@ -132,11 +133,15 @@ function fit(text: string, width: number, size: number, font: 'regular' | 'bold'
   return `${cut.trimEnd()}...`;
 }
 
-let crest: Promise<ReturnType<typeof readRgbaPng>> | null = null;
-const loadCrest = () => {
-  crest ??= readFile(path.join(process.cwd(), 'public', 'images', 'mafed-crest.png')).then(readRgbaPng);
-  crest.catch(() => (crest = null));
-  return crest;
+const pictures = new Map<string, Promise<ReturnType<typeof readRgbaPng>>>();
+const loadPicture = (name: string) => {
+  let picture = pictures.get(name);
+  if (!picture) {
+    picture = readFile(path.join(process.cwd(), 'public', 'images', name)).then(readRgbaPng);
+    picture.catch(() => pictures.delete(name));
+    pictures.set(name, picture);
+  }
+  return picture;
 };
 
 function drawQr(page: ReturnType<PdfDocument['addPage']>, value: string, x: number, y: number, size: number) {
@@ -158,7 +163,7 @@ function transcript(pdf: PdfDocument, doc: IssuedDocument) {
 
   page.image(L, y - 6, 46, 56.7);
   page.text(SCHOOL_NAME, 98, y + 14, { size: 18, font: 'bold', color: NAVY });
-  page.text(`${SCHOOL_ADDRESS}  ·  ${SCHOOL_EMAIL}`, 98, y + 30, { size: 8, color: GREY });
+  page.text(`${SCHOOL_ADDRESS}  ·  ${SCHOOL_PHONE}  ·  ${SCHOOL_EMAIL}`, 98, y + 30, { size: 8, color: GREY });
   page.text(c.transfer ? 'OFFICIAL TRANSFER TRANSCRIPT' : 'OFFICIAL ACADEMIC TRANSCRIPT', R, y + 14, { size: 11, font: 'bold', color: NAVY, align: 'right' });
   page.text(`No. ${doc.documentNumber}`, R, y + 30, { size: 9, align: 'right' });
   page.text(`Issued ${day(doc.issuedAt)}`, R, y + 43, { size: 9, align: 'right' });
@@ -282,7 +287,7 @@ function certificate(pdf: PdfDocument, doc: IssuedDocument) {
   page.box(32, 32, 778, 531, { stroke: [180, 138, 40], width: 1 });
   page.image(mid - 34, 50, 68, 83.8);
   page.text(SCHOOL_NAME.toUpperCase(), mid, 162, { size: 24, font: 'bold', color: NAVY, align: 'center' });
-  page.text(SCHOOL_ADDRESS, mid, 178, { size: 9, color: GREY, align: 'center' });
+  page.text(`${SCHOOL_ADDRESS}  ·  ${SCHOOL_PHONE}`, mid, 178, { size: 9, color: GREY, align: 'center' });
   page.text('GRADUATION CERTIFICATE', mid, 220, { size: 22, font: 'bold', color: [140, 100, 20], align: 'center' });
   page.text('This is to certify that', mid, 252, { size: 12, color: GREY, align: 'center' });
   let size = 28;
@@ -303,8 +308,12 @@ function certificate(pdf: PdfDocument, doc: IssuedDocument) {
 /** The printable copy of an issued document, always drawn from the content stored when it was approved. */
 export async function renderOfficialDocument(doc: IssuedDocument): Promise<Buffer> {
   const isTranscript = doc.content.docType !== 'GraduationCertificate';
-  const pdf = new PdfDocument(`${doc.content.transfer ? 'Transfer transcript' : isTranscript ? 'Transcript' : 'Graduation certificate'} ${doc.documentNumber}`, await loadCrest());
+  const [crest, stamp] = await Promise.all([loadPicture('mafed-crest.png'), loadPicture('mafed-stamp.png')]);
+  const pdf = new PdfDocument(`${doc.content.transfer ? 'Transfer transcript' : isTranscript ? 'Transcript' : 'Graduation certificate'} ${doc.documentNumber}`, crest);
   if (isTranscript) transcript(pdf, doc);
   else certificate(pdf, doc);
+  // The school stamp in the centre of every page, like ink on paper.
+  const number = pdf.addPicture(stamp);
+  for (const p of pdf.pages) p.image((p.width - STAMP) / 2, (p.height - STAMP) / 2, STAMP, STAMP, number, true);
   return pdf.build();
 }

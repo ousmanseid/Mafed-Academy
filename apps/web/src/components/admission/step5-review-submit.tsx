@@ -32,6 +32,7 @@ import { Step2GuardianData } from './step2-guardian-info';
 import { Step3AcademicData } from './step3-academic-info';
 import { Step4Data, UploadedDoc } from './step4-document-upload';
 import { AdmissionFeeScheduleTable, type AdmissionFeeScheduleView } from './admission-fee-schedule-table';
+import { SchoolStamp } from '@/components/signatures/school-stamp';
 
 export interface CompleteApplicationData {
   step1: Step1Data;
@@ -319,6 +320,8 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
               </div>
             </div>
           </div>
+
+          <SchoolStamp />
 
           {/* Action Buttons */}
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-4 border-t border-slate-100">

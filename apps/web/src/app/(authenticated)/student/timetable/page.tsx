@@ -15,6 +15,7 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { SignatureBlock, useSignatures, type SignatureLine } from '@/components/signatures/signature-block';
 import { useStudentStore } from '@/lib/use-student-store';
+import { SchoolStamp } from '@/components/signatures/school-stamp';
 
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'] as const;
 
@@ -243,6 +244,7 @@ export default function StudentTimetablePage() {
         </Card>
       )}
       {timetable.length > 0 && <SignatureBlock lines={signatures.data} failed={signatures.failed} />}
+      {timetable.length > 0 && <SchoolStamp />}
     </div>
   );
 }

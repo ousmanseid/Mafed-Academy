@@ -11,6 +11,7 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { useParentStore } from '@/lib/use-parent-store';
 import { StudentAcademicRecordsPanel } from '@/components/academics/academic-record-views';
+import { SchoolStamp } from '@/components/signatures/school-stamp';
 
 export default function ParentResultsPage() {
   const {
@@ -95,6 +96,7 @@ export default function ParentResultsPage() {
         ) : (
           <p className="text-xs text-slate-500">Select a linked child to view academic records.</p>
         )}
+        <SchoolStamp />
       </Card>
 
       {inquiryModalOpen && (

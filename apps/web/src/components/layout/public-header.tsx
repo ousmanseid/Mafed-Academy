@@ -19,7 +19,7 @@ import {
 import { useAdmissionStatus } from '@/lib/admissions';
 import { fetchAuthMe } from '@/lib/auth-me';
 import { performServerLogoutAndCleanup } from '@/lib/logout-cleanup';
-import { SCHOOL_EMAIL } from '@/lib/school-contact';
+import { SCHOOL_EMAIL, SCHOOL_PHONE, SCHOOL_PHONE_TEL } from '@/lib/school-contact';
 
 export interface PublicHeaderProps {
   currentLang?: 'en' | 'am';
@@ -41,8 +41,6 @@ interface NavItem {
 }
 
 const CONTACT_LOCATION = 'Addis Ababa, Bole Bulbula';
-const CONTACT_PHONE_DISPLAY = '+251 912 344 908';
-const CONTACT_PHONE_TEL = '+251912344908';
 const CONTACT_EMAIL = SCHOOL_EMAIL;
 
 const NAV_ITEMS: NavItem[] = [
@@ -391,11 +389,11 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
             </span>
             <span className="hidden xl:block h-3.5 w-px bg-white/20" aria-hidden="true" />
             <a
-              href={`tel:${CONTACT_PHONE_TEL}`}
+              href={SCHOOL_PHONE_TEL}
               className="flex items-center gap-1.5 hover:text-[#DFB478] transition-colors"
             >
               <Phone className="w-3.5 h-3.5 text-[#DFB478] stroke-[2] shrink-0" aria-hidden="true" />
-              <span>{CONTACT_PHONE_DISPLAY}</span>
+              <span>{SCHOOL_PHONE}</span>
             </a>
             <span className="h-3.5 w-px bg-white/20" aria-hidden="true" />
             <a
@@ -828,11 +826,11 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
               <span>{CONTACT_LOCATION}</span>
             </div>
             <a
-              href={`tel:${CONTACT_PHONE_TEL}`}
+              href={SCHOOL_PHONE_TEL}
               className="flex items-center gap-2.5 hover:text-[#0B1843] transition-colors"
             >
               <Phone className="w-4 h-4 text-[#540518] shrink-0" aria-hidden="true" />
-              <span>{CONTACT_PHONE_DISPLAY}</span>
+              <span>{SCHOOL_PHONE}</span>
             </a>
             <a
               href={`mailto:${CONTACT_EMAIL}`}

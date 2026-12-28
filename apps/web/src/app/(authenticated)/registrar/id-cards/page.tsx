@@ -23,6 +23,8 @@ import { Button } from '@/components/ui/button';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { getCachedSnapshot, invalidateClientCache, showThenRefresh, expireClientCache } from '@/lib/client-cache';
 import { usePagedRows } from '@/lib/use-paged-rows';
+import { SchoolStamp } from '@/components/signatures/school-stamp';
+import { SCHOOL_STAMP_ALT, SCHOOL_STAMP_OPACITY, schoolStampDataUrl } from '@/lib/school-stamp';
 import { IdCardSignature, type SignatureLine } from '@/components/signatures/signature-block';
 import { recordsApi } from '@/components/student-records/api';
 import { QrCodeSvg } from '@/components/registrar/qr-code-svg';
@@ -252,10 +254,11 @@ export default function RegistrarIdCardsPage() {
   const handleDownloadCardJson = async (item: IdCardRegistryItem) => {
     if (!item.card) return;
     let line: SignatureLine | undefined;
+    let stamp: string;
     try {
-      [line] = await recordsApi<SignatureLine[]>(`/api/v1/signatures/id-card/${item.card.id}`);
+      [[line], stamp] = await Promise.all([recordsApi<SignatureLine[]>(`/api/v1/signatures/id-card/${item.card.id}`), schoolStampDataUrl()]);
     } catch {
-      setFeedbackNotice('Error: The card was not downloaded because its signature could not be read. Try again.');
+      setFeedbackNotice('Error: The card was not downloaded because its signature or stamp could not be read. Try again.');
       return;
     }
     const signature = line?.image
@@ -263,7 +266,7 @@ export default function RegistrarIdCardsPage() {
       : `<div style="margin-top:14px;font-size:12px;">School Director: ${line?.signed ? `approved by ${escapeHtml(line.name)}` : 'not signed yet'}</div>`;
     const html = `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(item.card.cardSerial)}</title></head>
     <body style="font-family:Arial,sans-serif;padding:32px;background:#f8fafc;">
-    <div style="max-width:420px;margin:0 auto;border-radius:16px;padding:24px;background:#0B1843;color:#fff;">
+    <div style="position:relative;max-width:420px;margin:0 auto;border-radius:16px;padding:24px;background:#0B1843;color:#fff;">
     <div style="font-size:12px;color:#B07D4F;letter-spacing:2px;font-weight:bold;">MAFED ACADEMY · OFFICIAL STUDENT ID</div>
     <h2 style="margin:8px 0 4px;">${escapeHtml(item.fullName)}</h2>
     <div style="font-family:monospace;font-size:14px;color:#B07D4F;">${escapeHtml(item.studentCode)}</div>
@@ -273,7 +276,7 @@ export default function RegistrarIdCardsPage() {
       <div>Academic Year: <strong>${escapeHtml(item.academicYear)}</strong></div>
       <div>Card Serial: <strong>${escapeHtml(item.card.cardSerial)}</strong></div>
       <div>Verify URL: <strong>${escapeHtml(`${origin}${item.card.verifyUrl}`)}</strong></div>
-    </div>${signature}</div></body></html>`;
+    </div>${signature}<img alt="${escapeHtml(SCHOOL_STAMP_ALT)}" src="${stamp}" style="position:absolute;top:50%;left:50%;width:240px;height:240px;margin:-120px 0 0 -120px;opacity:${SCHOOL_STAMP_OPACITY};filter:brightness(0) invert(1);"/></div></body></html>`;
     const blob = new Blob([html], { type: 'text/html' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -431,7 +434,7 @@ export default function RegistrarIdCardsPage() {
                       </div>
                     </div>
                     {selectedItem.card && verifyTargetUrl ? (
-                      <QrCodeSvg value={verifyTargetUrl} size={76} className="shrink-0" />
+                      <QrCodeSvg value={verifyTargetUrl} size={76} className="relative z-10 shrink-0" />
                     ) : (
                       <div className="w-[76px] h-[76px] bg-white/10 rounded flex items-center justify-center text-[10px] text-slate-300">
                         Unissued
@@ -439,6 +442,7 @@ export default function RegistrarIdCardsPage() {
                     )}
                   </div>
                   {selectedItem.card && <IdCardSignature key={selectedItem.card.id} cardId={selectedItem.card.id} />}
+                  {selectedItem.card && <SchoolStamp on="card" light />}
                 </div>
 
                 {/* Card Controls */}

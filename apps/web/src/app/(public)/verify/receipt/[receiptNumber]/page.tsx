@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card } from '@/components/ui/card';
+import { SchoolStamp } from '@/components/signatures/school-stamp';
 
 interface VerifiedReceipt {
   valid: boolean;
@@ -138,7 +139,7 @@ export default function ReceiptVerificationPage({
 
       {state === 'valid' && receipt?.valid && (
         <div className="space-y-6 animate-fadeIn">
-          <div className="bg-white rounded-2xl border-2 border-stitch-border shadow-xl overflow-hidden p-6 sm:p-10 space-y-8">
+          <div className="relative bg-white rounded-2xl border-2 border-stitch-border shadow-xl overflow-hidden p-6 sm:p-10 space-y-8">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-stitch-border pb-6 gap-4">
               <div>
                 <span className="text-xl font-extrabold text-stitch-primary font-heading block">
@@ -190,6 +191,7 @@ export default function ReceiptVerificationPage({
               </div>
             </div>
 
+            <SchoolStamp on="card" />
             <div className="pt-4 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between text-[11px] text-stitch-slate-muted gap-4">
               <span className="flex items-center gap-1.5 font-semibold text-emerald-700">
                 <ShieldCheck className="w-4 h-4 shrink-0" />

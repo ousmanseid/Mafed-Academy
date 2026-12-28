@@ -1,4 +1,5 @@
 import { deflateSync, inflateSync } from 'node:zlib';
+import { SCHOOL_STAMP_OPACITY } from '@/lib/school-stamp';
 
 /**
  * A small PDF writer for the school's official documents: text in the standard Helvetica typefaces, lines,
@@ -64,9 +65,9 @@ class PdfPage {
     if (fill) this.ops.push(`${colour(fill)} rg ${rect} f`);
     if (stroke) this.ops.push(`${colour(stroke)} RG ${n(width)} w ${rect} S`);
   }
-  /** One of the document's pictures (1 is the first), `w` points wide. */
-  image(x: number, y: number, w: number, h: number, picture = 1) {
-    this.ops.push(`q ${n(w)} 0 0 ${n(h)} ${n(x)} ${n(this.height - y - h)} cm /Im${picture} Do Q`);
+  /** One of the document's pictures (1 is the first), `w` points wide. `ink` lets the writing under it show. */
+  image(x: number, y: number, w: number, h: number, picture = 1, ink = false) {
+    this.ops.push(`q ${ink ? '/Ink gs ' : ''}${n(w)} 0 0 ${n(h)} ${n(x)} ${n(this.height - y - h)} cm /Im${picture} Do Q`);
   }
 }
 
@@ -151,7 +152,7 @@ export class PdfDocument {
     else for (let i = 0; i < 2; i++) add('null');
     add(`<< /Title ${encode(this.title)} /Producer (Mafed Academy) >>`);
     this.pages.forEach((p, i) => {
-      add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${p.width} ${p.height}] /Contents ${FIRST + i * 2 + 1} 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >>${pic || this.more.length ? ` /XObject << ${pic ? '/Im1 5 0 R ' : ''}${this.more.map((_, m) => `/Im${m + 2} ${moreAt(m)} 0 R `).join('')}>>` : ''} >> >>`);
+      add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${p.width} ${p.height}] /Contents ${FIRST + i * 2 + 1} 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >> /ExtGState << /Ink << /ca ${SCHOOL_STAMP_OPACITY} /BM /Multiply >> >>${pic || this.more.length ? ` /XObject << ${pic ? '/Im1 5 0 R ' : ''}${this.more.map((_, m) => `/Im${m + 2} ${moreAt(m)} 0 R `).join('')}>>` : ''} >> >>`);
       add(stream('', Buffer.from(p.ops.join('\n'), 'latin1')));
     });
     this.more.forEach((p, i) => addImage(p, moreAt(i) + 1));

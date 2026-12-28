@@ -1,0 +1,19 @@
+<!-- Source of public/images/mafed-stamp.png. After a change (a new phone number), open it in a browser and save a 720 x 720 picture with a transparent background. -->
+<body style="margin:0;background:transparent"><svg style="display:block" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 720" width="720" height="720">
+<defs>
+<path id="t" d="M115 360a245 245 0 0 1 490 0"/><path id="b" d="M72 360a288 288 0 0 0 576 0"/>
+<filter id="mono" color-interpolation-filters="sRGB"><feColorMatrix values="0 0 0 0 .106  0 0 0 0 .208  0 0 0 0 .565  -.9 -.9 -.6 0 2.0"/><feComposite in2="SourceGraphic" operator="in"/></filter><clipPath id="c"><rect x="256" y="172" width="208" height="256"/></clipPath>
+<filter id="ink" x="0" y="0" width="720" height="720" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+<feTurbulence type="fractalNoise" baseFrequency=".035" numOctaves="2" seed="4" result="w"/><feDisplacementMap in="SourceGraphic" in2="w" scale="5" result="edge"/>
+<feTurbulence type="fractalNoise" baseFrequency=".55" numOctaves="2" seed="9" result="g"/><feColorMatrix in="g" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -7 5.3" result="grain"/>
+<feTurbulence type="fractalNoise" baseFrequency=".008" numOctaves="2" seed="21" result="p"/><feColorMatrix in="p" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -2.2 2" result="press"/>
+<feComposite in="edge" in2="grain" operator="in" result="a"/><feComposite in="a" in2="press" operator="in"/></filter></defs>
+<g filter="url(#ink)"><g transform="rotate(-10 360 360)">
+<g fill="none" stroke="#1b3590"><circle cx="360" cy="360" r="336" stroke-width="13"/><circle cx="360" cy="360" r="316" stroke-width="4"/><circle cx="360" cy="360" r="222" stroke-width="6"/></g>
+<g fill="#1b3590" font-family="Arial" font-weight="bold" text-anchor="middle">
+<text font-size="66" letter-spacing="7"><textPath href="#t" startOffset="50%">MAFED ACADEMY</textPath></text>
+<text font-size="46" letter-spacing="3"><textPath href="#b" startOffset="50%">TEL. +251 912 344 908</textPath></text>
+<text x="92" y="376" font-size="42">★</text><text x="628" y="376" font-size="42">★</text>
+<text x="360" y="482" font-size="33" letter-spacing="2">ADDIS ABABA</text><text x="360" y="520" font-size="29" letter-spacing="3">ETHIOPIA</text></g>
+<g clip-path="url(#c)"><image filter="url(#mono)" x="252" y="167" width="216" height="266" href="../public/images/mafed-crest.png"/></g>
+</g></g></svg></body>

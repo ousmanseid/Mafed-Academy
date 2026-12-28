@@ -16,6 +16,7 @@ import { BarChart, DonutChart, monthLabel } from '@/components/finance/report-ch
 import { FinanceReportSignature } from '@/components/signatures/finance-report-signature';
 import { downloadCsv } from '@/lib/export-csv';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { SchoolStamp } from '@/components/signatures/school-stamp';
 
 const PROVIDER_LABEL: Record<string, string> = {
   chapa: 'Chapa',
@@ -345,6 +346,7 @@ export default function FinancialReportsPage() {
             </Card>
           </div>
           <FinanceReportSignature key={yearId} academicYearId={yearId} />
+          <SchoolStamp />
           <p className="text-[11px] text-slate-400">Generated {new Date(report.generatedAt).toLocaleString()} · {yearName}</p>
         </>
       )}

@@ -13,6 +13,7 @@ import { toast } from '@/lib/toast';
 import { ResultSummaryRows, StudentYearTable, SUMMARY_ROWS, averageNote, fmt, MarkValue, type YearCell, type YearStudentRow } from './year-results-table';
 import { SemesterWorkflowPanel, type SemesterWorkflowBlock } from './semester-workflow-panel';
 import { DecisionBadge, OutcomeBadge, approvalLabel, decisionLabel, type ResultOutcome } from './outcome-badge';
+import { SchoolStamp } from '@/components/signatures/school-stamp';
 
 interface RegisterInfo {
   id: string;
@@ -435,6 +436,7 @@ export function ResultRegister({ mode }: { mode: RegisterMode }) {
         <Pager page={data.page} pages={pages} total={data.total} pageSize={data.pageSize} onPage={setPage} />
       )}
       {data?.register && <ResultSignatureBlock value={signatures.data} failed={signatures.failed} />}
+      {data?.register && <SchoolStamp />}
     </Card>
   );
 }

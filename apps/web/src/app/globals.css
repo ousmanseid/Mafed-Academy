@@ -471,6 +471,11 @@ input:is([type='checkbox'], [type='radio']):active:not(:disabled, .ui-motion-non
     margin: 0 !important;
     max-width: none !important;
   }
+  /* Screen spacing at the end of a page must not print as an empty sheet. */
+  [data-print-main] > * {
+    padding-bottom: 0 !important;
+    margin-bottom: 0 !important;
+  }
   /* Action controls are not part of the document. */
   [data-print-main] button:not([data-print-keep]),
   [data-print-main] [role='button'],

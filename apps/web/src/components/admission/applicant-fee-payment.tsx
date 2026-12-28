@@ -5,6 +5,7 @@ import { CheckCircle, CreditCard, Loader2, Printer, RefreshCw } from 'lucide-rea
 import { checkChapaPayment } from '@/lib/chapa-checkout';
 import { ChapaPaymentStatus, useChapaCheckout } from '@/components/finance/chapa-payment-tracker';
 import { paidWithChapa, PayWithChapaButton, SecuredByChapa } from '@/components/finance/payment-provider-logos';
+import { SchoolStamp } from '@/components/signatures/school-stamp';
 
 interface ApplicantPaymentRow {
   txRef: string;
@@ -348,7 +349,7 @@ export function ApplicantFeePayment({
       )}
 
       {summary && printing?.receipt && (
-        <div className="rounded-lg border border-slate-300 p-3 text-xs space-y-1 print:border-0" data-testid="applicant-receipt">
+        <div className="relative rounded-lg border border-slate-300 p-3 text-xs space-y-1 print:border-0" data-testid="applicant-receipt">
           <p className="font-bold text-slate-900">MAFED Academy · Payment receipt</p>
           <p>
             Receipt <span className="font-mono">{printing.receipt.receiptNumber}</span> · {String(printing.receipt.issuedAt).slice(0, 10)}
@@ -364,6 +365,7 @@ export function ApplicantFeePayment({
             {(printing.provider ?? 'chapa') === 'chapa' && ` · ${paidWithChapa(printing.paymentMethod)}`}
           </p>
           {(printing.provider ?? 'chapa') === 'chapa' && <p>Issued automatically by the Finance Office after the online payment was verified.</p>}
+          <SchoolStamp on="card" />
           <div className="flex gap-2 pt-1 print:hidden">
             <button type="button" onClick={() => window.print()} className="px-2 py-1 rounded border border-slate-300">
               Print / save as PDF

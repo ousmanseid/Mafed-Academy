@@ -5,6 +5,7 @@ import { ReceiptSignature } from '@/components/signatures/signature-block';
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { AlertCircle, Loader2, Printer, Receipt } from 'lucide-react';
+import { SchoolStamp } from '@/components/signatures/school-stamp';
 
 interface ReceiptView {
   id: string;
@@ -56,7 +57,7 @@ export default function ReceiptPage({ params }: { params: { id: string } }) {
   return (
     <main className="min-h-screen bg-slate-50 p-4 flex justify-center">
       <div className="w-full max-w-lg space-y-3">
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-4 print:shadow-none print:border-0">
+        <div className="relative bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-4 print:shadow-none print:border-0">
           <div className="flex items-center gap-2">
             <Receipt className="w-5 h-5 text-stitch-primary" />
             <h1 className="text-lg font-bold text-slate-900">MAFED Academy · Payment receipt</h1>
@@ -93,6 +94,7 @@ export default function ReceiptPage({ params }: { params: { id: string } }) {
             </dl>
           )}
           {receipt && <ReceiptSignature receiptId={receipt.id} />}
+          {receipt && <SchoolStamp on="card" />}
         </div>
         <div className="flex justify-center gap-2 print:hidden">
           {receipt && (

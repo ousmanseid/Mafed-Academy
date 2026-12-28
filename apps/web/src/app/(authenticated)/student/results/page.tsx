@@ -6,6 +6,7 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { useStudentStore } from '@/lib/use-student-store';
 import { StudentAcademicRecordsPanel } from '@/components/academics/academic-record-views';
+import { SchoolStamp } from '@/components/signatures/school-stamp';
 
 export default function StudentResultsPage() {
   const { profile } = useStudentStore();
@@ -35,6 +36,7 @@ export default function StudentResultsPage() {
 
       <Card className="p-6 bg-white border-stitch-border">
         <StudentAcademicRecordsPanel />
+        <SchoolStamp />
       </Card>
     </div>
   );
