@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ensureDatabase } from './ensure-database.mjs';
 import {
   acquireSingleInstanceLock,
   assertPortAvailable,
@@ -128,6 +129,7 @@ async function main() {
   try {
     await assertPortAvailable(apiPort, 'MAFED API');
     await assertPortAvailable(webPort, 'MAFED Web');
+    await ensureDatabase();
 
     let workerDbConnected = false;
     let workerQueueOnly = false;

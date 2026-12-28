@@ -35,6 +35,12 @@ export default function RootLayout({
   return (
     <html lang="en" className={fontVariables}>
       <body className="min-h-screen bg-stitch-surface text-stitch-slate antialiased">
+        {/* Only in the test copy (scripts/test-copy.mjs), so nobody mistakes it for the real school. */}
+        {process.env.NEXT_PUBLIC_MAFED_TEST_COPY === 'true' && (
+          <div data-print-hide className="bg-amber-400 px-3 py-1 text-center text-xs font-bold text-slate-900">
+            TEST COPY: made-up people. Nothing here reaches the real school.
+          </div>
+        )}
         <ClientSecurityBootstrap />
         <WebVitalsReporter />
         <ConnectionRecoveryBoundary>{children}</ConnectionRecoveryBoundary>
