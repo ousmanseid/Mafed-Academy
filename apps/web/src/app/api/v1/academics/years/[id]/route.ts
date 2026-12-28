@@ -14,6 +14,20 @@ export async function PATCH(request: Request, context: { params: { id: string } 
   );
 }
 
+/** What deleting this year would do, or why it is refused. */
+export async function GET(request: Request, context: { params: { id: string } }) {
+  return proxyApiResponse(`/academics/years/${encodeURIComponent(context.params.id)}/deletion`, { method: 'GET' }, request);
+}
+
+export async function DELETE(request: Request, context: { params: { id: string } }) {
+  const students = new URL(request.url).searchParams.get('students') ?? '';
+  return proxyApiResponse(
+    `/academics/years/${encodeURIComponent(context.params.id)}?students=${encodeURIComponent(students)}`,
+    { method: 'DELETE' },
+    request,
+  );
+}
+
 const ALLOWED_YEAR_ACTIONS = new Set(['set-current', 'activate', 'close', 'semesters']);
 
 export async function POST(request: Request, context: { params: { id: string } }) {
