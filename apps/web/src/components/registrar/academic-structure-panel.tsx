@@ -1,7 +1,7 @@
 'use client';
 
 import { sectionLabel, readable } from '@/lib/display-text';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Calendar,
   Layers,
@@ -12,6 +12,7 @@ import {
   Star,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
+import { nextAcademicYear } from '@/lib/next-academic-year';
 import { isEnrollmentGradeNumber } from '@mafed/shared';
 import { Button } from '@/components/ui/button';
 import { GradeCourseCatalog } from './grade-course-catalog';
@@ -53,11 +54,19 @@ export function AcademicStructurePanel({
   const [busy, setBusy] = useState(false);
 
   // Academic Year Form
-  const [yearCode, setYearCode] = useState('2027-2028');
-  const [yearName, setYearName] = useState('2027/2028 Academic Year');
-  const [yearStart, setYearStart] = useState('2027-09-01');
-  const [yearEnd, setYearEnd] = useState('2028-06-30');
+  const suggested = nextAcademicYear(years);
+  const [yearCode, setYearCode] = useState(suggested.code);
+  const [yearName, setYearName] = useState(suggested.name);
+  const [yearStart, setYearStart] = useState(suggested.start);
+  const [yearEnd, setYearEnd] = useState(suggested.end);
   const [makeCurrentYear, setMakeCurrentYear] = useState(false);
+  // When the years arrive, or one was just created, the form moves on to the next one.
+  useEffect(() => {
+    setYearCode(suggested.code);
+    setYearName(suggested.name);
+    setYearStart(suggested.start);
+    setYearEnd(suggested.end);
+  }, [suggested.code, suggested.name, suggested.start, suggested.end]);
 
   // Grade Form
   // High school only: Grades 9–12 are the only enrollment grades (older grade rows are kept inactive for history).
