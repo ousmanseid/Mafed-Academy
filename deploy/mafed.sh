@@ -263,7 +263,7 @@ cmd_update() {
     on) rm -f "$STATE/update-off"; say "Automatic updates are on"; return ;;
     status)
       [ -e "$STATE/update-off" ] && say "Automatic updates are paused" || say "Automatic updates are on"
-      say "Running: $(current)"; tail -5 "$STATE/deployments.log" 2>/dev/null; cat "$STATE/update-told" 2>/dev/null; echo; return ;;
+      say "Running: $(current)"; tail -5 "$STATE/deployments.log" 2>/dev/null || true; cat "$STATE/update-told" 2>/dev/null || true; echo; return ;;
     ''|approve|retry) ;;
     *) die "unknown: mafed update $1" ;;
   esac
