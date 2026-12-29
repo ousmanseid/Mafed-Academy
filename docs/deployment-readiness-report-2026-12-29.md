@@ -80,9 +80,9 @@ Removed because the new files replace them: `apps/api/Dockerfile`, `apps/web/Doc
 
 ## Open risks
 
-1. **Next.js 14.2.15 has known critical security holes.** The proxy closes the ways in that Mafed does not need, but that
-   is not a full repair. An update needs your approval and a new test round. I recommend it before the school's families
-   use the public address.
+1. **Next.js.** Updated to 14.2.35, the last release of version 14. Holes found in 2026 are fixed only in versions 15 and
+   16. The proxy closes the ways in that Mafed does not need (picture converter, connection upgrades), but a move to a
+   supported version is still needed. It is a larger change with its own test round.
 2. **Payments.** Mafed accepts only Chapa test keys. Leave them empty on the server: a test payment marks a fee as paid
    without money.
 3. **Neon's free plan is too small, and this counts from today.** While Mafed runs, the worker keeps the database awake:
@@ -98,12 +98,12 @@ Removed because the new files replace them: `apps/api/Dockerfile`, `apps/web/Doc
 |---|---|---|
 | 1 | Allow the commit of these files | done 2026-12-29 |
 | 2 | Allow the push to GitHub (the server gets the code there) | approval |
-| 3 | Choose the regions: server in US East (Ashburn) near the present database, or both in Europe. Choose the Neon plan | decision, cost |
-| 4 | Make the Oracle account and server | account |
+| 3 | Chosen: Oracle Always Free in Frankfurt, with the database on the server | done 2026-12-29 |
+| 4 | Make the Oracle account (card, password, phone code) | account |
 | 5 | Add the server's read-only key in GitHub | account |
-| 6 | Enter the Neon addresses, Gmail app password, SMS key and Gemini key on the server | secrets |
+| 6 | Enter the Gmail app password, SMS key and Gemini key on the server | secrets |
 | 7 | Keep `BACKUP_ENCRYPTION_KEY` in a safe place away from the server | secret |
 | 8 | Connect a place for backups away from the server | account |
 | 9 | Choose the evening for the real move; stop and block Mafed at school (guide, section 8) | decision |
-| 10 | Allow the Next.js update | approval |
+| 10 | Allow the larger update to Next.js 15 or 16 | approval |
 | 11 | Later: domain, and live payments with Chapa's keys | decision, approval |

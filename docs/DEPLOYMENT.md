@@ -1,6 +1,6 @@
 # Mafed Academy on a server
 
-How to put Mafed on an Oracle Cloud server, update it, go back, back it up and repair it.
+How to put Mafed on a server at Oracle (free) or AletCloud (paid), update it, go back, back it up and repair it.
 What has been tested and what has not is in [deployment-readiness-report-2026-12-29.md](deployment-readiness-report-2026-12-29.md).
 
 Commands in boxes marked **server** are typed on the server. Those marked **school computer** are typed in PowerShell.
@@ -40,20 +40,65 @@ On the server:
 
 ## 2. Decide first
 
-1. **Database.** Since 2026-12-29, 13:30 the real data is in the Neon database **`mafed_academy`** (region us-east-2,
-   Ohio). The server uses this same database, so nothing has to be copied. Two others exist and must not be used:
-   `neondb` on Neon (older data) and the local copy on the school computer (frozen safety copy).
-2. **Region.** The server should be close to the database, because one page asks it many questions. For the present
-   database that is Oracle's **US East (Ashburn)**. From the school one question takes about 185 ms; from a near server
-   it takes only a few. If you prefer a server in Europe, the database should move there too (section 14).
-   Oracle's home region cannot be changed later, so decide this first.
-3. **Neon plan.** The worker looks for new messages every 10 seconds, so the database never sleeps while Mafed runs.
-   That uses about 180 computing hours a month, and the free plan includes 100. This counts from now on, also while
-   Mafed still runs at school.
+1. **Database.** Since 2026-12-29, 13:30 the real data is in the Neon database **`mafed_academy`** (us-east-2, Ohio).
+   **Plan: on moving day it goes onto the server itself** (`DATABASE_ON_SERVER=yes`, section 14). Neon's free plan stops
+   after 100 computing hours a month and Mafed needs about 180, and one question to Ohio takes about 185 ms.
+   Neon then stays untouched as a safety copy. Two older ones must not be used: `neondb` on Neon, and the local copy on
+   the school computer.
+2. **Place. Plan: Oracle "Always Free", home region Germany Central (Frankfurt).** Measured from the school's computer on
+   2026-12-29: Marseille 81 ms, Frankfurt 95 ms, Ashburn 162 ms. Frankfurt has three data centres, so there are more
+   chances for a free machine. The home region cannot be changed later.
+   A paid virtual server at AletCloud in Addis Ababa is possible too; their "App hosting" is not (files are deleted at
+   every restart). The Azure student server is only for the demo ([AZURE_DEMO.md](AZURE_DEMO.md)).
+3. **Copies away from the server** (section 11) are a must with the database on the server: without them everything is
+   lost together with it.
 4. **Payments.** Leave the Chapa keys empty. Mafed accepts only test keys, and a test payment marks a fee as paid
    without real money.
 
-## 3. Make the server at Oracle
+## 3. Make the server
+
+### At AletCloud
+
+Prices were read on aletcloud.com on 2026-12-29; check them before you pay.
+
+| Part | ETB a month |
+|---|---|
+| Pro: 2 processors, 4 GB memory, 30 GB disk | 4,500 |
+| Public IPv4 address | 300 |
+| 10 GB more disk | 1,000 |
+| **Together** | **5,800** |
+
+They charge by the minute, and the wallet must hold the cost of one day before a server can be made (about 195 ETB for
+this one). Deleting the server ends the cost, so a short rehearsal is cheap. Ultra (8 GB memory, 40 GB disk) costs 8,000.
+Mafed used about 1.3 GB when it was quiet. Building it with 4 GB has not been tried; the setup adds 4 GB of slower
+memory on the disk for that. If it is too small, change the plan to Ultra. That needs one restart.
+
+1. **Make a key on your computer** (PowerShell) and choose a passphrase:
+
+   ```powershell
+   ssh-keygen -t ed25519 -f $HOME\.ssh\mafed_server
+   ```
+
+   Then show the public part, which is the one to copy. Never share the file without `.pub`:
+
+   ```powershell
+   Get-Content $HOME\.ssh\mafed_server.pub
+   ```
+
+2. Add money to the wallet.
+3. **VPS > Create**
+   - Plan: **Pro**
+   - Image: **Ubuntu 24.04**, the server image and not the desktop one
+   - Login user: `mafed`
+   - Sign-in: **SSH public key**, and paste the line from step 1
+   - Extra disk: 10 GB
+   - Public IPv4 address: **yes**
+4. Note the address and sign in: `ssh -i $HOME\.ssh\mafed_server mafed@SERVER_ADDRESS`
+5. If AletCloud shows a firewall for the server, allow TCP 22, 80 and 443 and UDP 443, and nothing else.
+6. Turn on their automatic backups as a second safety. They do not replace the backups of section 11, because they stay
+   at the same company.
+
+### At Oracle (the free alternative)
 
 1. Create the account and choose the home region.
 2. **Compute > Instances > Create instance**
@@ -82,7 +127,7 @@ On the server:
 
 ## 4. Prepare the server
 
-**Server** (sign in with `ssh -i YOUR_KEY ubuntu@SERVER_ADDRESS`):
+**Server** (sign in with `ssh -i YOUR_KEY USER@SERVER_ADDRESS`; the user is `mafed` at AletCloud and `ubuntu` at Oracle):
 
 The code is in a private GitHub repository. Make a key that can only read it:
 
@@ -102,7 +147,8 @@ sudo mafed init
 
 `setup-server.sh` installs Docker, opens ports 80 and 443, allows SSH only with keys, installs security updates
 automatically, and starts the daily backup (01:30) and the checks (every 5 minutes). It can be run again.
-Before you close the window, open a second one and check that you can still sign in.
+Before you close the window, open a second one and check that you can still sign in. If you cannot, use the web terminal
+in the AletCloud console.
 
 **Copy `BACKUP_ENCRYPTION_KEY` to a safe place away from the server.** Without it no backup can ever be opened.
 
@@ -170,7 +216,7 @@ tar -czf "$env:TEMP\uploads.tgz" -C apps/api/storage/private_uploads .
 ```
 
 ```powershell
-scp -i YOUR_KEY "$env:TEMP\uploads.tgz" ubuntu@SERVER_ADDRESS:uploads.tgz
+scp -i YOUR_KEY "$env:TEMP\uploads.tgz" USER@SERVER_ADDRESS:uploads.tgz
 ```
 
 **Server:**
@@ -364,7 +410,7 @@ These checks run on the server itself. If the whole server is off, no e-mail com
 
 | Problem | What to do |
 |---|---|
-| The site does not open at all | `sudo mafed status`. All healthy? Then check the ports in Oracle's security list. |
+| The site does not open at all | `sudo mafed status`. All healthy? Then check the public address and the firewall (at Oracle: the security list). |
 | Certificate warning | `sudo mafed logs caddy`. Port 80 must be open and `SITE_ADDRESS` correct. |
 | Pages open, but no data | `sudo mafed logs api`. Usually the database: check in Neon that it is running. |
 | No e-mails or SMS | `sudo mafed logs worker`. Check `SMTP_PASS` and `SMS_API_KEY`. |
@@ -372,25 +418,43 @@ These checks run on the server itself. If the whole server is off, no e-mail com
 | Disk is full | `sudo docker system df`, then `sudo docker builder prune`. **Never** `docker system prune --volumes`. |
 | Everything is strange | `sudo mafed restart`, then `sudo reboot`. All parts start again by themselves. |
 
-## 14. Move the database to another region
+## 14. The database on the server
 
-Only needed if the server is not near Ohio, for example in Frankfurt. Do it on moving day, between steps 3 and 7.
+With `DATABASE_ON_SERVER=yes` PostgreSQL 18 runs next to Mafed. No port is open to the internet. `mafed` makes its password
+and addresses itself. Sections 5 to 8 stay the same, with these differences.
 
-1. In Neon, make a **new project** in the region of the server, with PostgreSQL 18 and an empty database.
-2. Mafed is stopped everywhere, and the backup of step 3 is fresh. Send it to the server:
+**Settings (section 6).** Leave `DATABASE_URL` and `DIRECT_URL` empty and write `DATABASE_ON_SERVER=yes`.
+`sudo mafed check` must then show `Database: mafed_academy at database:5432`.
 
-   ```powershell
-   scp -i YOUR_KEY (Get-ChildItem "D:\Mafed Backups\*.mafedbak" | Sort-Object LastWriteTime | Select-Object -Last 1).FullName ubuntu@SERVER_ADDRESS:mafed.mafedbak
-   ```
+**Rehearsal (section 7), instead of a Neon branch.** Keep e-mail and SMS off as described there. Send the newest backup:
 
-3. Put the new addresses in `production.env`, then:
+```powershell
+scp -i YOUR_KEY (Get-ChildItem "D:\Mafed Backups\*.mafedbak" | Sort-Object LastWriteTime | Select-Object -Last 1).FullName USER@SERVER_ADDRESS:mafed.mafedbak
+```
 
-   ```bash
-   sudo mafed check
-   sudo mafed restore-database ~/mafed.mafedbak
-   ```
+```bash
+sudo mafed restore-database ~/mafed.mafedbak
+sudo mafed deploy develop
+```
 
-   It refuses a database that already has tables, and it compares every row and the structure afterwards.
-4. Keep `mafed_academy` in Ohio untouched until everything has worked for some weeks.
+It refuses a database that already has tables, and compares every row and the structure afterwards.
 
-This uses Mafed's own backup program, not `pg_dump`, so the different PostgreSQL versions (16 and 18) are no problem.
+**Moving day (section 8).** Do steps 1 to 6. The backup of step 3 is the one that moves. Send it as above. Step 7: only the
+real `SMTP_PASS` and `SMS_API_KEY`. Before step 8, replace the data of the rehearsal:
+
+> This deletes the database on the server. Do it **only on moving day**, when it holds nothing but the rehearsal.
+
+```bash
+sudo mafed stop
+sudo docker rm mafed-database-1
+sudo docker volume rm mafed_database
+sudo mafed restore-database ~/mafed.mafedbak
+```
+
+Then go on with step 8. Compare the number of rows with the last line of `D:\Mafed Backups\backup-log.txt`.
+
+**Afterwards.** Leave `mafed_academy` on Neon untouched until everything has worked for some weeks. It gets no new data. Going
+back to the school computer then means: `sudo mafed backup`, take the newest file from
+`/opt/mafed/data/backups/daily`, and restore it there; otherwise everything entered since the move is missing.
+
+This uses Mafed's own backup program, not `pg_dump`, so different PostgreSQL versions (16 and 18) are no problem.

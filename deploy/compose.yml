@@ -1,5 +1,5 @@
 # Mafed Academy in production. Started by deploy/mafed.sh, which sets the MAFED_... and SITE_... values.
-# The database is not here: it is the hosted PostgreSQL named in production.env.
+# The database is the hosted PostgreSQL named in production.env, or with DATABASE_ON_SERVER=yes the service below.
 name: mafed
 
 x-common: &common
@@ -111,6 +111,29 @@ services:
     mem_limit: 3g
     networks: [private]
 
+  # Only with DATABASE_ON_SERVER=yes. No port is open: only the other services reach it.
+  database:
+    <<: *common
+    image: postgres:18-alpine
+    profiles: [database]
+    environment:
+      POSTGRES_USER: mafed
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:-}
+      POSTGRES_DB: mafed_academy
+      TZ: Africa/Addis_Ababa
+    volumes: ["database:/var/lib/postgresql"]
+    shm_size: 256m
+    mem_limit: 2g
+    # Time to write everything down before it is stopped.
+    stop_grace_period: 120s
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "mafed", "-d", "mafed_academy"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 60s
+    networks: [private]
+
   # Database changes. Runs only when deploy/mafed.sh asks for it.
   migrate:
     <<: *settings
@@ -122,6 +145,7 @@ volumes:
   caddy_data:
   caddy_config:
   clamav_db:
+  database:
 
 networks:
   public:

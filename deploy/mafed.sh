@@ -26,6 +26,7 @@ KEEP_BACKUPS=30
 say() { printf '%s %s\n' "$(date '+%F %T')" "$*"; }
 die() { say "STOPPED: $*" >&2; exit 1; }
 setting() { sed -n "s/^$1=//p" "$SETTINGS" | tail -1 | tr -d '\r'; }
+own_database() { [ "$(setting DATABASE_ON_SERVER)" = yes ]; }
 current() { cat "$STATE/current" 2>/dev/null || true; }
 
 load() {
@@ -36,6 +37,10 @@ load() {
   if [[ "$SITE_ADDRESS" =~ ^[0-9.]+$ ]]; then ACME_PROFILE=shortlived; else ACME_PROFILE=classic; fi
   SITE_URL="https://$SITE_ADDRESS"
   export SITE_ADDRESS SITE_URL ACME_PROFILE MAFED_VERSION="${MAFED_VERSION:-$(current)}"
+  if own_database; then
+    export DATABASE_PASSWORD COMPOSE_PROFILES=database
+    DATABASE_PASSWORD="$(setting DATABASE_PASSWORD)"
+  fi
 }
 compose() { MAFED_VERSION="${MAFED_VERSION:-none}" docker compose -f "$APP/deploy/compose.yml" ${MAFED_COMPOSE_EXTRA:+-f "$MAFED_COMPOSE_EXTRA"} "$@"; }
 
@@ -58,8 +63,21 @@ cmd_init() {
   say "Copy BACKUP_ENCRYPTION_KEY to a safe place away from this server now."
 }
 
+# Writes the two addresses of the database on this server into the settings. Addresses of another database are not touched.
+own_addresses() {
+  own_database || return 0
+  local url="postgresql://mafed:$(setting DATABASE_PASSWORD)@database:5432/mafed_academy" name
+  [[ "$(setting DATABASE_PASSWORD)" =~ ^[A-Za-z0-9]{32,}$ ]] || die "DATABASE_PASSWORD must be 32 or more letters and digits"
+  for name in DATABASE_URL DIRECT_URL; do
+    [ -n "$(setting "$name")" ] || sed -i "s|^$name=.*|$name=$url$([ "$name" = DIRECT_URL ] || echo '?connection_limit=10')|" "$SETTINGS"
+    [[ "$(setting "$name")" == *@database:5432/* ]] || die "DATABASE_ON_SERVER=yes, but $name opens another database. Empty it, or write DATABASE_ON_SERVER=no"
+  done
+}
+start_database() { own_database || return 0; compose up -d --wait --wait-timeout 180 database >/dev/null 2>&1 || die "the database does not start: mafed logs database"; }
+
 cmd_check() {
   local bad=0 v name
+  own_addresses
   problem() { say "PROBLEM: $*"; bad=1; }
   for name in DATABASE_URL DIRECT_URL SESSION_SECRET BACKUP_ENCRYPTION_KEY ID_CARD_SIGNING_SECRET SMTP_USER SMTP_PASS; do
     [ -n "$(setting "$name")" ] || problem "$name is empty"
@@ -92,7 +110,9 @@ tool() { compose run --rm --no-deps -T "$@"; }
 
 cmd_restore_database() {
   local file; file="$(readlink -f "${1:?name the backup file}")"
+  own_addresses
   [ -n "$(current)" ] || [ "${MAFED_VERSION:-}" ] || cmd_build HEAD
+  start_database
   say "Checking the file and restoring it into the empty database. A database that already holds tables is refused."
   compose run --rm --no-deps -T --user root --cap-add DAC_READ_SEARCH -v "$file:/restore.mafedbak:ro" -e BACKUP_RESTORE_TARGET_URL="$(setting DIRECT_URL)" \
     api node dist/iam/backup/restore-cli.js /restore.mafedbak --restore
@@ -157,6 +177,7 @@ site_answers() { curl -fsS -o /dev/null --max-time 20 --connect-to "$SITE_ADDRES
 start_version() {
   export MAFED_VERSION="$1"
   rm -f "$STATE/stopped"
+  start_database
   # Not waited for: the first time it downloads its virus lists for some minutes. Until then only uploads are refused.
   compose up -d clamav || return 1
   compose up -d --remove-orphans --wait --wait-timeout "${START_TIMEOUT:-300}" caddy web api worker && ready
@@ -177,6 +198,7 @@ cmd_deploy() {
   # A branch means its newest state on GitHub.
   git -C "$APP" rev-parse --verify -q "origin/$ref" >/dev/null && ref="origin/$ref"
   cmd_build "$ref"; new="$MAFED_VERSION"
+  start_database
   cmd_migrate
   # The start files (Compose, proxy) belong to the version too.
   git -C "$APP" checkout --quiet --detach "$new" || die "changed files in $APP are in the way; nothing was started"
@@ -261,8 +283,8 @@ warn_by_mail() {
   local to user; to="$(setting SUPER_ADMIN_ALERT_EMAIL)"; user="$(setting SMTP_USER)"
   [ -n "$to" ] && [ -n "$user" ] || return 0
   printf 'From: %s\r\nTo: %s\r\nSubject: %s\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n%s\r\n' "$user" "$to" "$1" "$2" \
-    | curl -sS --max-time 30 --ssl-reqd "smtp://$(setting SMTP_HOST):$(setting SMTP_PORT)" --mail-from "$user" --mail-rcpt "$to" -T - \
-        -K <(printf 'user = "%s:%s"\n' "$user" "$(setting SMTP_PASS)") || { say "The warning e-mail could not be sent"; return 0; }
+    | curl -sS --max-time 30 --ssl-reqd "$([ "$(setting SMTP_PORT)" = 465 ] && echo smtps || echo smtp)://$(setting SMTP_HOST):$(setting SMTP_PORT)" --mail-from "$user" --mail-rcpt "$to" -T - \
+        -K <(printf 'user = "%s:%s"\n' "$user" "$(setting SMTP_PASS)") || { say "The warning e-mail could not be sent"; return "${MAIL_MUST_WORK:-0}"; }
 }
 
 cmd_monitor() {
@@ -271,7 +293,7 @@ cmd_monitor() {
   [ -n "$(current)" ] || exit 0
   [ ! -e "$STATE/stopped" ] || { say "Mafed was stopped on purpose"; exit 0; }
   problem() { found="$found- $*"$'\n'; }
-  for s in caddy web api worker clamav; do
+  for s in $(own_database && echo database) caddy web api worker clamav; do
     id="$(compose ps -aq "$s" | head -1)"
     [ -n "$id" ] || { problem "$s is missing"; continue; }
     health="$(docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' "$id")"
@@ -321,7 +343,7 @@ case "$command" in
   backup) lock; cmd_backup ;;
   verify-backup) cmd_verify_backup "$@" ;;
   monitor) cmd_monitor ;;
-  test-warning) warn_by_mail "Mafed server: test" "This is a test. Warnings from the Mafed server arrive here."; say "Sent to $(setting SUPER_ADMIN_ALERT_EMAIL). Look in the inbox." ;;
+  test-warning) MAIL_MUST_WORK=1; warn_by_mail "Mafed server: test" "This is a test. Warnings from the Mafed server arrive here."; say "Sent to $(setting SUPER_ADMIN_ALERT_EMAIL). Look in the inbox." ;;
   status) cmd_status ;;
   logs) compose logs --tail 200 -f "$@" ;;
   restart) compose restart "$@" ;;
