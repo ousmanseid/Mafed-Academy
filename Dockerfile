@@ -36,6 +36,9 @@ FROM packages AS web-build
 COPY apps/web apps/web
 # Written into the build: where the web server passes API requests on to (inside the container network).
 ENV API_BASE_URL=http://api:4000/api/v1 MAFED_CONTAINER_BUILD=1 NEXT_TELEMETRY_DISABLED=1
+# "true" only for the demo (deploy/demo): a yellow bar on every page.
+ARG TEST_COPY=
+ENV NEXT_PUBLIC_MAFED_TEST_COPY=$TEST_COPY
 RUN pnpm --filter @mafed/web build
 
 # Database changes only. Never part of a normal start.

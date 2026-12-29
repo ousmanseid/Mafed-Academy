@@ -7,15 +7,8 @@
 	default_sni {$SITE_ADDRESS}
 }
 
-# http:// is redirected to https:// by Caddy itself.
-https://{$SITE_ADDRESS} {
-	tls {
-		issuer acme {
-			# "shortlived" is required for an IP address (6 days, renewed automatically); "classic" for a domain.
-			profile {$ACME_PROFILE}
-		}
-	}
-
+# How every Mafed site is served. The argument is its web server.
+(mafed) {
 	log {
 		output stdout
 		format filter {
@@ -63,9 +56,24 @@ https://{$SITE_ADDRESS} {
 
 	# Pages and API both go through the web server, exactly as they do at school. The API itself has no public port.
 	handle {
-		reverse_proxy web:3000
+		reverse_proxy {args[0]}
 	}
 }
+
+# http:// is redirected to https:// by Caddy itself.
+https://{$SITE_ADDRESS} {
+	tls {
+		issuer acme {
+			# "shortlived" is required for an IP address (6 days, renewed automatically); "classic" for a domain.
+			profile {$ACME_PROFILE}
+		}
+	}
+
+	import mafed web:3000
+}
+
+# Other sites on this server, for example the demo (deploy/demo). Normally there are none.
+import /etc/caddy/sites/*.caddy
 
 # For the container's own health check; not reachable from outside.
 http://127.0.0.1:8081 {

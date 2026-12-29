@@ -35,6 +35,7 @@ services:
       ACME_CA: ${ACME_CA:-https://acme-v02.api.letsencrypt.org/directory}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${MAFED_SITES:-/opt/mafed/sites}:/etc/caddy/sites:ro
       - caddy_data:/data
       - caddy_config:/config
     cap_drop: [ALL]

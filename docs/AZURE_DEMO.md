@@ -49,6 +49,31 @@ Use the parts below only to make another one by hand. Part 10 (saving credit) is
 
 The table above and part 10 below describe the time before the move.
 
+## The public demo with Chapa's test mode
+
+A second Mafed on the same server, with made-up people only: **https://mafed-academy-demo.centralindia.cloudapp.azure.com**.
+Every page has a yellow bar. It has its own database (`mafed_database_demo`), files, secrets and sign-ins
+(`D:\Mafed Demo\sign-ins.txt`). It shares only the front door (Caddy) and the program images with the real Mafed.
+
+- **Never enter real students or real payments here, and never put a Chapa key into the real Mafed's settings.**
+- E-mail, SMS, the assistant and uploads are off. Only Chapa TEST keys are accepted.
+- Settings: `/opt/mafed-demo/demo.env`. The name is a DNS label of the server's public address in Azure (free).
+- It may use at most 1 processor per part and is stopped first when memory runs out.
+
+On the server, in `/opt/mafed/app`:
+
+```
+sudo bash deploy/demo/demo.sh status
+sudo bash deploy/demo/demo.sh start    # after an update of the real Mafed: the same version for the demo
+sudo bash deploy/demo/demo.sh close    # off the internet; "open" shows it again
+sudo bash deploy/demo/demo.sh stop     # saves memory; do "close" first
+```
+
+`open` and `close` restart the front door, so the real website is away for a few seconds.
+A new Chapa test key: save it with `D:\c`, then send it to the demo with `D:\s` on the school computer.
+
+To test a payment: sign in as a parent, **Tuition & Fees**, **Pay now**, **Pay with Chapa**, number `0900123456`.
+
 ## Part 1. Credit
 
 1. Sign in at portal.azure.com with the university account.
