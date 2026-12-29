@@ -36,7 +36,7 @@ Use the parts below only to make another one by hand. Part 10 (saving credit) is
 
 - Moved: backup `mafed-2026-12-29_204609.mafedbak` (8758 rows, all compared) and 123 uploaded files.
 - School computer: six lines in `.env` and in `apps/api/.env` are switched off with `#`; the daily backup task is disabled.
-- E-mail works (Gmail, port 587). SMS is on, but the SMS Ethiopia test account reaches only verified numbers. Chapa is off.
+- E-mail works (Gmail, port 587). SMS is on, but the SMS Ethiopia test account reaches only verified numbers. Chapa: see below.
 - Website open to everyone; SSH only from this computer's address (rule `ssh-this-computer`).
 - **Do not delete the group `mafed-test` and do not stop the server.** The credit ends about March 2027: renew or move before.
 - Backups every night at 01:30 on the server. The school computer copies them every day at 10:00, or when it is next on, to
@@ -49,13 +49,21 @@ Use the parts below only to make another one by hand. Part 10 (saving credit) is
 
 The table above and part 10 below describe the time before the move.
 
+## Chapa's test mode on the real Mafed
+
+Switched on by the owner on 2026-12-29 for presenting. **Pretend payments are recorded like real ones**: fees show as paid,
+receipts get real numbers, and families may get messages, but no money arrives. Finance corrects each one under
+Refunds & Adjustments. On the school computer: `D:\r on`, `D:\r off`, `D:\r list` (all online payments since then). They run
+`deploy/chapa-test.sh`, a copy of which is `/opt/mafed/chapa-test.sh`. Switch it off, and correct what the list shows, before
+families pay for real.
+
 ## The public demo with Chapa's test mode
 
 A second Mafed on the same server, with made-up people only: **https://mafed-academy-demo.centralindia.cloudapp.azure.com**.
 Every page has a yellow bar. It has its own database (`mafed_database_demo`), files, secrets and sign-ins
 (`D:\Mafed Demo\sign-ins.txt`). It shares only the front door (Caddy) and the program images with the real Mafed.
 
-- **Never enter real students or real payments here, and never put a Chapa key into the real Mafed's settings.**
+- **Never enter real students or real payments here.**
 - E-mail, SMS, the assistant and uploads are off. Only Chapa TEST keys are accepted.
 - Settings: `/opt/mafed-demo/demo.env`. The name is a DNS label of the server's public address in Azure (free).
 - It may use at most 1 processor per part and is stopped first when memory runs out.
