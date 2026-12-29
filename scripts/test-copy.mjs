@@ -1,8 +1,9 @@
 /**
  * TEST COPY of Mafed: a second Mafed on this computer with its own database, files and made-up people.
- * It never opens the real database, and SMS, email, Chapa and Keleme are off in it.
+ * It never opens the real database, and SMS, email and Keleme are off in it. Chapa is off unless started with `chapa`.
  *
  *   node scripts/test-copy.mjs          start it (the first time also builds and fills it)
+ *   node scripts/test-copy.mjs chapa    start it with online payment in Chapa's TEST mode (pretend money) and school fees
  *   node scripts/test-copy.mjs reset    throw its data away and begin again with the made-up school
  *   node scripts/test-copy.mjs build    rebuild its programs after the code changed
  *
@@ -55,6 +56,22 @@ const settings = {
   BOOTSTRAP_ADMIN_USERNAME: '', BOOTSTRAP_ADMIN_PASSWORD: '', BOOTSTRAP_ADMIN_TOKEN: '',
   NEXT_DIST_DIR: WEB_DIST, NEXT_PUBLIC_MAFED_TEST_COPY: 'true',
 };
+/**
+ * Chapa's test mode: only the two test keys are taken from apps/api/.env. A key that is not a test key is refused here,
+ * and again by Mafed itself.
+ */
+function useChapaTestMode() {
+  const text = readFileSync(join(api, '.env'), 'utf8');
+  const value = (name) => new RegExp(`^${name}=["']?([^"'\\r\\n]+)`, 'm').exec(text)?.[1]?.trim() ?? '';
+  const secret = value('CHAPA_SECRET_KEY');
+  if (!secret) throw new Error('CHAPA_SECRET_KEY is missing in apps/api/.env.');
+  if (!/^CHAPA_TEST_|_TEST-/i.test(secret)) throw new Error('The Chapa key in apps/api/.env is not a TEST key. Nothing was started.');
+  Object.assign(settings, {
+    CHAPA_API_BASE_URL: 'https://api.chapa.global', CHAPA_SECRET_KEY: secret, CHAPA_ENCRYPTION_KEY: value('CHAPA_ENCRYPTION_KEY'),
+    CHAPA_ENABLED_METHODS: value('CHAPA_ENABLED_METHODS') || 'telebirr,cbebirr,cbe',
+  });
+}
+if (process.argv[2] === 'chapa') useChapaTestMode();
 /** Anything secret or outward-looking in the real settings files that is not replaced above is emptied. */
 function testEnv() {
   const env = { ...process.env, ...settings };
@@ -133,6 +150,15 @@ async function fill() {
   psql("INSERT INTO system_config (key,value_json,category,updated_at) VALUES ('test_copy.ready','true','General',now())", DB.name);
 }
 
+/** School fees and one bill for every made-up student, made by Mafed's own billing. Done only once. */
+async function fees() {
+  process.chdir(api);
+  const { seedFees } = await import('./test-copy/seed.mjs');
+  const { billEnrollmentFeesTx } = await import(pathToFileURL(join(api, 'build/finance/enrollment-billing.js')).href);
+  const bills = await seedFees(DB_URL, billEnrollmentFeesTx);
+  if (bills) say(`Made school fees and ${bills} bills.`);
+}
+
 const isBuilt = () => existsSync(BUILT) && existsSync(join(worker, 'dist/main.js'));
 /** Its own output folders: the programs the real Mafed runs are not touched. */
 async function build() {
@@ -190,17 +216,18 @@ async function start() {
 
 const command = process.argv[2] ?? 'start';
 try {
-  if (!['start', 'reset', 'build'].includes(command)) throw new Error('Use: node scripts/test-copy.mjs [start | reset | build]');
+  if (!['start', 'chapa', 'reset', 'build'].includes(command)) throw new Error('Use: node scripts/test-copy.mjs [start | chapa | reset | build]');
   await assertPortAvailable(API_PORT, 'Test copy (stop it first)');
   await assertPortAvailable(WEB_PORT, 'Test copy (stop it first)');
   if (command === 'build' || !isBuilt()) await build();
   if (command !== 'build') {
     await database();
     if (command === 'reset' || !isFilled()) await fill();
-    if (command === 'start') await start();
+    if (command === 'chapa') await fees();
+    if (command === 'start' || command === 'chapa') await start();
     else say('Reset done. Start it with: node scripts/test-copy.mjs');
   } else say('Build done.');
-  if (command !== 'start') process.exit(0);
+  if (command === 'reset' || command === 'build') process.exit(0);
 } catch (error) {
   console.error(`[Test copy] ${error?.message ?? error}`);
   process.exit(1);
