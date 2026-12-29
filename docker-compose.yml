@@ -1,3 +1,5 @@
+# NOT the production deployment: that is deploy/compose.yml, run by deploy/mafed.sh (docs/DEPLOYMENT.md).
+# This is a variant that also carries its own PostgreSQL and Redis on the same machine.
 services:
   # ----------------------------------------------------------------------------
   # 1. Reverse Proxy & Automatic TLS Termination (SC-01)
@@ -9,8 +11,12 @@ services:
     ports:
       - "80:80"
       - "443:443"
+    environment:
+      - SITE_ADDRESS=${SITE_ADDRESS:?}
+      - ACME_PROFILE=${ACME_PROFILE:-classic}
+      - ACME_CA=https://acme-v02.api.letsencrypt.org/directory
     volumes:
-      - ./docker/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
@@ -27,7 +33,7 @@ services:
   web:
     build:
       context: .
-      dockerfile: apps/web/Dockerfile
+      target: web
     container_name: mafed_web
     restart: unless-stopped
     env_file:
@@ -38,7 +44,6 @@ services:
       # ZERO-MOCK: the Next.js tier proxies every API call to the real NestJS
       # service over the internal network; no client-side fixture fallbacks.
       - API_BASE_URL=http://api:4000/api/v1
-      - NEXT_PUBLIC_API_URL=/api/v1
     depends_on:
       api:
         condition: service_healthy
@@ -51,7 +56,7 @@ services:
   api:
     build:
       context: .
-      dockerfile: apps/api/Dockerfile
+      target: api
     container_name: mafed_api
     restart: unless-stopped
     # ZERO-MOCK: all validated env keys come from the single .env source of
@@ -102,7 +107,7 @@ services:
   migrate:
     build:
       context: .
-      dockerfile: apps/api/Dockerfile
+      target: migrate
     profiles: ["migrate"]
     environment:
       - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?schema=public
@@ -120,7 +125,7 @@ services:
   worker:
     build:
       context: .
-      dockerfile: apps/worker/Dockerfile
+      target: worker
     container_name: mafed_worker
     restart: unless-stopped
     env_file:

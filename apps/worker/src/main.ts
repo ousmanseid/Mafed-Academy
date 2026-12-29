@@ -2,6 +2,7 @@
  * MAFED Academy SMIS — BullMQ & Background Worker Process Entrypoint
  */
 
+import { writeFileSync } from 'node:fs';
 import { usesSmsEthiopia } from './workers/sms-ethiopia.js';
 import { QueueService } from './queue/queue.service.js';
 import { loadWorkerEnv } from './config/env.js';
@@ -87,6 +88,12 @@ export async function bootstrapWorker() {
       .catch(() => undefined);
   };
 
+  // The container's health check looks at the age of this file (see Dockerfile).
+  const aliveFile = process.env.WORKER_ALIVE_FILE;
+  const markAlive = () => {
+    if (aliveFile) writeFileSync(aliveFile, new Date().toISOString());
+  };
+
   let lastBeatMs = 0;
   const runOutboxTick = async () => {
     if (!prisma || pollingBusy) return;
@@ -105,6 +112,7 @@ export async function bootstrapWorker() {
         await writeHeartbeat(res.processedCount, res.failureCount);
       }
       ok = true;
+      markAlive();
     } catch (err) {
       console.error('[MAFED Worker] Outbox poll tick failed:', err);
     } finally {

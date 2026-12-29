@@ -23,6 +23,8 @@ MAFED Academy SMIS operates as a containerized monolith stack:
 
 ## 2. Production Deployment & Zero-Downtime Rollouts
 
+> **Replaced on 2026-12-29 by [DEPLOYMENT.md](DEPLOYMENT.md).** The commands in this section describe the older setup and must not be used on the server.
+
 ### 2.1 First-Time Server Provisioning
 ```bash
 # 1. Clone repository

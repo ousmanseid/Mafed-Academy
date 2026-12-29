@@ -1,11 +1,12 @@
 # Mafed test copy
 
 A second Mafed on this computer for trying things out. It has its own database, its own files and made-up people.
-It cannot open the real database. SMS, email, online payment (Chapa) and Keleme are off in it.
+It cannot open the real database. SMS, email and Keleme are off in it. Online payment is off too, unless you start it with
+`chapa` (below).
 
 | | Address | Data |
 |---|---|---|
-| Real Mafed | http://localhost:3000 | Real students. Do not test here. |
+| Real Mafed | https://20.219.8.171 | Real students. Do not test here. |
 | **Test copy** | **http://127.0.0.1:3100** | Made-up people, with a yellow "TEST COPY" bar on every page |
 
 Always open the test copy with `127.0.0.1`. That keeps its sign-ins apart from the real Mafed's.
@@ -15,6 +16,7 @@ Always open the test copy with `127.0.0.1`. That keeps its sign-ins apart from t
 Docker Desktop must be open. In the project folder:
 
 - Start: `node scripts/test-copy.mjs`
+- Start with online payment in Chapa's test mode: `node scripts/test-copy.mjs chapa`
 - Stop: press Ctrl+C in its terminal
 - Begin again (stop it first): `node scripts/test-copy.mjs reset`. This throws away only the test copy's data.
 - After the program code changed (stop it first): `node scripts/test-copy.mjs build`
@@ -61,5 +63,24 @@ Everyone has the password `MafedTest2026!`. It works only in the test copy.
 2. Heads of Mathematics and Natural Sciences: approve them.
 3. Head of Grade 9: approve them.
 4. Registrar: **Mark Submission**, publish the results. A few seconds later Mafed shows who passed and who failed.
+
+## Test C: online payment with Chapa's test mode
+
+Start it with `node scripts/test-copy.mjs chapa`. It needs the internet and the Chapa **test** key in `apps/api/.env`; any
+other key is refused. No real money moves. The first time, every student gets a bill: enrollment 500 ETB and ten school
+fees of 1,000 ETB.
+
+1. Sign in as `test.parent` or a student and open the payments page.
+2. Press **Pay now**, choose what to pay, and press **Pay with Chapa**. Chapa's page opens and says **Test Mode**.
+3. Enter Chapa's test number `0900123456` and press **Pay using Test Mode**. Never use a real number or card. Chapa shows a
+   test receipt.
+4. Go back to the Mafed tab yourself: Chapa can return people only to an https address. The payment shows as paid with a
+   Mafed receipt, at the latest after a few minutes.
+5. Sign in as `test.accountant` to see the same payment on the Finance pages.
+
+"The merchant must rotate the secret API key" or "Invalid secret key": make new keys in the Chapa dashboard (Test mode,
+Settings, API) and put the new private key into `CHAPA_SECRET_KEY` in `apps/api/.env`. Then start the test copy again.
+
+Do not put these keys on the real server: a pretend payment there would mark a real fee as paid.
 
 Attendance cannot be saved for a future date, in the test copy too.

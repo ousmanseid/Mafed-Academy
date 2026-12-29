@@ -20,7 +20,9 @@ const WAIT_FOR_DATABASE_MS = 15 * 60_000;
 /** Only files with exactly this name are ever removed. */
 const OWN_FILE = /^mafed-\d{4}-\d{2}-\d{2}_\d{6}\.mafedbak$/;
 
+// On the server the settings come from the container (MAFED_BACKUP_SETTINGS=environment), at school from apps/api/.env.
 const setting = (name) =>
+  process.env.MAFED_BACKUP_SETTINGS === 'environment' ? process.env[name]?.trim() || undefined :
   new RegExp(`^${name}=["']?([^"'\\r\\n]+)`, 'm').exec(readFileSync(join(root, 'apps/api/.env'), 'utf8'))?.[1]?.trim();
 const code = (file) => import(pathToFileURL(join(root, 'apps/api/dist/iam/backup', file)).href);
 const hide = (text) => String(text).replace(/postgres(ql)?:\/\/\S+/gi, '[database address]').replace(/\s+/g, ' ').slice(-300);
@@ -50,7 +52,7 @@ async function main() {
         await client.$queryRawUnsafe('SELECT 1');
         break;
       } catch (error) {
-        if (Date.now() - startedAt > WAIT_FOR_DATABASE_MS) throw new Error('The database is not running. Is Docker Desktop open?', { cause: error });
+        if (Date.now() - startedAt > WAIT_FOR_DATABASE_MS) throw new Error('The database is not running. (At school: is Docker Desktop open?)', { cause: error });
         await new Promise((done) => setTimeout(done, 15_000));
       }
     }

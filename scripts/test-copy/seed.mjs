@@ -147,3 +147,28 @@ export async function seedSchool(url) {
     await prisma.$disconnect();
   }
 }
+
+/** An approved tariff and one bill for each student. `bill` is Mafed's own billing function. Returns 0 when it exists. */
+export async function seedFees(url, bill) {
+  const prisma = new PrismaClient({ datasources: { db: { url } } });
+  try {
+    if (await prisma.feeVersion.count()) return 0;
+    const year = await prisma.academicYear.findFirstOrThrow({ where: { isCurrent: true } });
+    const who = async (username) => (await prisma.userAccount.findUniqueOrThrow({ where: { username } })).id;
+    await prisma.feeVersion.create({
+      data: {
+        academicYearId: year.id, versionNo: 1, name: 'Test fees 2026/2027', periodCount: 10, status: 'Active', effectiveFrom: date('2026-09-01'),
+        proposedByUserId: await who('test.accountant'), approvedByUserId: await who('test.director'),
+        feeItems: { create: [
+          { category: 'Enrollment', description: 'Enrollment', amountEtb: 500, isRecurringPeriodized: false, dueDate: date('2026-09-30') },
+          { category: 'Educational', description: 'School fee', amountEtb: 1000, isRecurringPeriodized: true, dueDate: date('2026-09-30') },
+        ] },
+      },
+    });
+    const enrollments = await prisma.studentEnrollment.findMany({ where: { academicYearId: year.id, status: 'Active' }, select: { id: true } });
+    for (const { id } of enrollments) await prisma.$transaction((tx) => bill(tx, id), { timeout: 30_000 });
+    return enrollments.length;
+  } finally {
+    await prisma.$disconnect();
+  }
+}

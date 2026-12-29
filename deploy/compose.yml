@@ -1,0 +1,153 @@
+# Mafed Academy in production. Started by deploy/mafed.sh, which sets the MAFED_... and SITE_... values.
+# The database is the hosted PostgreSQL named in production.env, or with DATABASE_ON_SERVER=yes the service below.
+name: mafed
+
+x-common: &common
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  stop_grace_period: 30s
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "5" }
+
+x-settings: &settings
+  env_file:
+    # raw: a $ or # inside a password stays as it is
+    - path: ${MAFED_ENV_FILE:?Start this with deploy/mafed.sh}
+      format: raw
+
+x-server-environment: &server-environment
+  NODE_ENV: production
+  TZ: Africa/Addis_Ababa
+  API_BASE_URL: ${SITE_URL:?}/api/v1
+  WEB_BASE_URL: ${SITE_URL:?}
+  PUBLIC_WEB_BASE_URL: ${SITE_URL:?}
+  CORS_ALLOWED_ORIGINS: ${SITE_URL:?}
+
+services:
+  caddy:
+    <<: *common
+    image: caddy:2.11-alpine
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?}
+      ACME_PROFILE: ${ACME_PROFILE:?}
+      ACME_CA: ${ACME_CA:-https://acme-v02.api.letsencrypt.org/directory}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${MAFED_SITES:-/opt/mafed/sites}:/etc/caddy/sites:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    depends_on:
+      web: { condition: service_healthy }
+    networks: [public]
+
+  web:
+    <<: *common
+    image: mafed-web:${MAFED_VERSION:?}
+    environment:
+      TZ: Africa/Addis_Ababa
+      API_BASE_URL: http://api:4000/api/v1
+      WEB_TRUSTED_PROXY_HOPS: "1"
+      NODE_OPTIONS: --max-old-space-size=640
+    cap_drop: [ALL]
+    mem_limit: 1g
+    depends_on:
+      api: { condition: service_healthy }
+    networks: [public, private]
+
+  api:
+    <<: [*common, *settings]
+    image: mafed-api:${MAFED_VERSION:?}
+    environment:
+      <<: *server-environment
+      PORT: "4000"
+      STORAGE_DRIVER: local_disk
+      LOCAL_STORAGE_ROOT: /app/storage
+      BACKUP_STORAGE_PATH: /app/backups/app
+      MAFED_BACKUP_DIR: /app/backups/daily
+      MAFED_BACKUP_SETTINGS: environment
+      CLAMAV_ENABLED: "true"
+      CLAMAV_HOST: clamav
+      CLAMAV_PORT: "3310"
+      TRUST_PROXY: loopback, linklocal, uniquelocal
+      # No Redis: the assistant's cache stays in memory, nothing else uses it.
+      REDIS_HOST: ""
+      NODE_OPTIONS: --max-old-space-size=1536
+    volumes:
+      - ${MAFED_DATA:?}/uploads:/app/storage
+      - ${MAFED_DATA:?}/backups:/app/backups
+    cap_drop: [ALL]
+    mem_limit: 2g
+    networks: [private]
+
+  worker:
+    <<: [*common, *settings]
+    image: mafed-worker:${MAFED_VERSION:?}
+    environment:
+      <<: *server-environment
+      NODE_OPTIONS: --max-old-space-size=384
+    cap_drop: [ALL]
+    mem_limit: 512m
+    depends_on:
+      api: { condition: service_healthy }
+    networks: [private]
+
+  # Checks every uploaded file for viruses. The API refuses uploads while it is not ready.
+  clamav:
+    <<: *common
+    image: clamav/clamav-debian:1.5
+    environment:
+      # Loading new virus lists next to the old ones needs twice the memory.
+      CLAMD_CONF_ConcurrentDatabaseReload: "no"
+    volumes: ["clamav_db:/var/lib/clamav"]
+    mem_limit: 3g
+    networks: [private]
+
+  # Only with DATABASE_ON_SERVER=yes. No port is open: only the other services reach it.
+  database:
+    <<: *common
+    image: postgres:18-alpine
+    profiles: [database]
+    environment:
+      POSTGRES_USER: mafed
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:-}
+      POSTGRES_DB: mafed_academy
+      TZ: Africa/Addis_Ababa
+    volumes: ["database:/var/lib/postgresql"]
+    shm_size: 256m
+    mem_limit: 2g
+    # Time to write everything down before it is stopped.
+    stop_grace_period: 120s
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "mafed", "-d", "mafed_academy"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 60s
+    networks: [private]
+
+  # Database changes. Runs only when deploy/mafed.sh asks for it.
+  migrate:
+    <<: *settings
+    image: mafed-migrate:${MAFED_VERSION:?}
+    profiles: [migrate]
+    networks: [private]
+
+volumes:
+  caddy_data:
+  caddy_config:
+  clamav_db:
+  database:
+
+networks:
+  public:
+  private:

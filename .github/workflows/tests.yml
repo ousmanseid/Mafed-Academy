@@ -1,0 +1,28 @@
+# Tests every version of "develop" and "main". The real Mafed installs a version of "main" only after this has passed
+# (deploy/mafed.sh update). Also tests pull requests, which are never installed.
+name: Tests
+on:
+  push: { branches: [main, develop] }
+  pull_request: { branches: [main] }
+permissions: { contents: read }
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env: { TZ: Africa/Addis_Ababa, CI: 'true' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install -g pnpm@12.21.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @mafed/shared build
+      - run: pnpm --filter @mafed/api exec prisma generate
+      # Repeated twice at most: a few tests measure time, and a busy machine can upset them. Real errors fail each time.
+      - run: pnpm --filter @mafed/api run test --retry=2
+      - run: pnpm --filter @mafed/worker run test --retry=2
+      - run: pnpm --filter @mafed/web run test --retry=2
+      - run: pnpm --filter @mafed/api build && pnpm --filter @mafed/worker build

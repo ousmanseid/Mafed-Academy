@@ -1,0 +1,113 @@
+# A second, public Mafed with made-up people, for showing Chapa's test mode. Started by deploy/demo/demo.sh.
+# It has its own database, files and secrets. From the real Mafed it shares only the proxy and the program images.
+name: mafed-demo
+
+x-common: &common
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  stop_grace_period: 30s
+  # When the server runs out of memory, the demo goes first and never the real Mafed.
+  oom_score_adj: 800
+  cpus: 1
+  logging:
+    driver: json-file
+    options: { max-size: "5m", max-file: "2" }
+
+x-server-environment: &server-environment
+  NODE_ENV: production
+  TZ: Africa/Addis_Ababa
+  API_BASE_URL: https://${DEMO_NAME:?}/api/v1
+  WEB_BASE_URL: https://${DEMO_NAME:?}
+  PUBLIC_WEB_BASE_URL: https://${DEMO_NAME:?}
+  CORS_ALLOWED_ORIGINS: https://${DEMO_NAME:?}
+
+x-settings: &settings
+  env_file:
+    - path: ${DEMO_HOME:?}/demo.env
+      format: raw
+
+services:
+  # Not named "web" and "api": those names belong to the real Mafed on the shared network.
+  demo-web:
+    <<: *common
+    image: mafed-demo-web:${DEMO_VERSION:?}
+    environment:
+      TZ: Africa/Addis_Ababa
+      API_BASE_URL: http://api:4000/api/v1
+      WEB_TRUSTED_PROXY_HOPS: "1"
+      NODE_OPTIONS: --max-old-space-size=320
+    cap_drop: [ALL]
+    mem_limit: 512m
+    depends_on:
+      demo-api: { condition: service_healthy }
+    networks: [proxy, private]
+
+  demo-api:
+    <<: [*common, *settings]
+    image: mafed-api:${DEMO_VERSION:?}
+    environment:
+      <<: *server-environment
+      PORT: "4000"
+      STORAGE_DRIVER: local_disk
+      LOCAL_STORAGE_ROOT: /app/storage
+      # No virus scanner here, so the demo refuses uploads.
+      CLAMAV_ENABLED: "true"
+      CLAMAV_HOST: 127.0.0.1
+      TRUST_PROXY: loopback, linklocal, uniquelocal
+      REDIS_HOST: ""
+      NODE_OPTIONS: --max-old-space-size=512
+    volumes:
+      - ${DEMO_HOME:?}/uploads:/app/storage
+      - ${DEMO_HOME:?}/tools:/tools:ro
+    cap_drop: [ALL]
+    mem_limit: 768m
+    depends_on:
+      demo-db: { condition: service_healthy }
+    networks:
+      private: { aliases: [api] }
+
+  demo-worker:
+    <<: [*common, *settings]
+    image: mafed-worker:${DEMO_VERSION:?}
+    environment:
+      <<: *server-environment
+      NODE_OPTIONS: --max-old-space-size=256
+    cap_drop: [ALL]
+    mem_limit: 384m
+    depends_on:
+      demo-api: { condition: service_healthy }
+    networks: [private]
+
+  demo-db:
+    <<: *common
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: mafed
+      POSTGRES_PASSWORD: ${DEMO_DATABASE_PASSWORD:?}
+      POSTGRES_DB: mafed_academy
+    volumes: ["database:/var/lib/postgresql"]
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "mafed", "-d", "mafed_academy"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 60s
+    networks: [private]
+
+  demo-migrate:
+    <<: *settings
+    image: mafed-migrate:${DEMO_VERSION:?}
+    profiles: [migrate]
+    networks: [private]
+
+volumes:
+  database:
+    name: mafed_database_demo
+    external: true
+
+networks:
+  private:
+  proxy:
+    name: mafed_public
+    external: true
