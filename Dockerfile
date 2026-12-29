@@ -38,6 +38,12 @@ COPY apps/web apps/web
 ENV API_BASE_URL=http://api:4000/api/v1 MAFED_CONTAINER_BUILD=1 NEXT_TELEMETRY_DISABLED=1
 RUN pnpm --filter @mafed/web build
 
+# Database changes only. Never part of a normal start.
+FROM server AS migrate
+WORKDIR /app/apps/api
+ENV CHECKPOINT_DISABLE=1
+CMD ["node_modules/.bin/prisma", "migrate", "deploy"]
+
 # ---- Images ---------------------------------------------------------------------------------------------------------
 FROM node:22-alpine AS runtime
 RUN apk add --no-cache dumb-init && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
@@ -68,6 +74,7 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=90s --retries=3 \
   CMD node -e "process.exit(Date.now()-require('fs').statSync(process.env.WORKER_ALIVE_FILE).mtimeMs<180000?0:1)"
 CMD ["node", "dist/main.js"]
 
+# Last on purpose: a hosting site that builds this file without naming a target gets only the website, never "migrate".
 FROM runtime AS web
 COPY --from=web-build /app/apps/web/.next/standalone /app
 COPY --from=web-build /app/apps/web/.next/static /app/apps/web/.next/static
@@ -79,9 +86,3 @@ EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
   CMD wget -q -O /dev/null http://127.0.0.1:3000/login || exit 1
 CMD ["node", "server.js"]
-
-# Database changes only. Never part of a normal start.
-FROM server AS migrate
-WORKDIR /app/apps/api
-ENV CHECKPOINT_DISABLE=1
-CMD ["node_modules/.bin/prisma", "migrate", "deploy"]
