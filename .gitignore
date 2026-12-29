@@ -8,6 +8,7 @@ dist/
 build/
 out/
 .next/
+.next-test-copy/
 .turbo/
 *.tsbuildinfo
 
@@ -32,9 +33,11 @@ secrets/
 /uploads/
 /quarantine/
 /backups/
+# Uploaded files and backups. Not **/storage/: that also matches the code in apps/api/src/storage,
+# and hosting sites that apply this file then build without it.
 /storage/
-storage/
-**/storage/
+/apps/*/storage/
+/packages/*/storage/
 /logs/
 *.log
 npm-debug.log*

@@ -86,6 +86,56 @@ html {
   }
 }
 
+/* Academic drawings that drift behind the signed-in pages (components/layout/academic-background.tsx).
+   Only transform moves, so nothing is laid out or painted again while they float. */
+@layer components {
+  .academic-background {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    overflow: hidden;
+    pointer-events: none;
+    contain: strict;
+    color: #0b1843;
+  }
+}
+.academic-float {
+  position: absolute;
+  height: auto;
+  will-change: transform;
+  animation: academic-float 40s ease-in-out infinite;
+}
+.academic-float-gold {
+  color: #a87b32;
+}
+.dark .academic-background {
+  color: #dbe4ff;
+}
+.dark .academic-float-gold {
+  color: #dfb478;
+}
+@keyframes academic-float {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  25% {
+    transform: translate3d(var(--dx), calc(var(--dy) * -0.5), 0) rotate(calc(var(--r) * 0.5));
+  }
+  50% {
+    transform: translate3d(calc(var(--dx) * 0.3), calc(var(--dy) * -1), 0) rotate(var(--r));
+  }
+  75% {
+    transform: translate3d(calc(var(--dx) * -0.8), calc(var(--dy) * -0.4), 0) rotate(calc(var(--r) * 0.3));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .academic-float {
+    animation: none !important;
+    will-change: auto;
+  }
+}
+
 /* ==========================================================================
    Mafed Academy interaction system
    One motion language for every interactive element across all actor consoles.
@@ -471,8 +521,13 @@ input:is([type='checkbox'], [type='radio']):active:not(:disabled, .ui-motion-non
     margin: 0 !important;
     max-width: none !important;
   }
+  /* Screen spacing at the end of a page must not print as an empty sheet. */
+  [data-print-main] > * {
+    padding-bottom: 0 !important;
+    margin-bottom: 0 !important;
+  }
   /* Action controls are not part of the document. */
-  [data-print-main] button,
+  [data-print-main] button:not([data-print-keep]),
   [data-print-main] [role='button'],
   [data-print-main] input[type='button'],
   [data-print-main] input[type='submit'],

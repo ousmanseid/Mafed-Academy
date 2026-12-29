@@ -4,7 +4,8 @@ import { ActorCode, Errors } from '@mafed/shared';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { RealtimeService } from '../events/realtime.service.js';
-import { familyAccounts, hasLeftSchool, notify, readClearance, readStudentRecordPolicy } from '../student-records/student-record-policy.js';
+import { emitStudentNewsTx } from '../events/student-news-event.js';
+import { assertMayFinalize, familyAccounts, hasLeftSchool, notify, readClearance, readStudentRecordPolicy } from '../student-records/student-record-policy.js';
 import { YearResultsService } from './year-results.service.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -29,7 +30,8 @@ export interface OpenLeavingCaseInput {
 const uniqueViolation = (err: unknown) => (err as { code?: string })?.code === 'P2002';
 
 /**
- * A student leaves the active school only through a case: the Registrar verifies and opens it, the Director decides.
+ * A student leaves the active school only through a case: the Registrar verifies and opens it, then approves it, or the
+ * Director does where school policy asks for that (students.director_approval).
  * Approval changes the student's status and closes the open enrollment. Marks, registers, enrollments, the account
  * and issued documents stay.
  */
@@ -103,8 +105,11 @@ export class StudentCaseService {
     };
   }
 
-  /** Registrar: verifies a transfer or withdrawal and sends it to the Director. The student stays active until then. */
-  async openLeaving(input: OpenLeavingCaseInput, caller: Caller) {
+  /**
+   * Registrar: verifies a transfer or withdrawal. The student stays active until it is approved.
+   * `transferRequestId` is set by StudentTransferService only: a family's open request is finished there.
+   */
+  async openLeaving(input: OpenLeavingCaseInput, caller: Caller, { transferRequestId }: { transferRequestId?: string } = {}) {
     if (input?.kind !== 'Transfer' && input?.kind !== 'Withdrawal') throw Errors.validation("kind must be 'Transfer' or 'Withdrawal'.");
     if (!UUID_RE.test(String(input.studentId ?? ''))) throw Errors.validation('studentId must be a UUID.');
     const reason = String(input.reason ?? '').trim();
@@ -123,12 +128,17 @@ export class StudentCaseService {
           studentCode: true,
           currentLifecycleStatus: true,
           enrollments: { where: { status: { in: OPEN_ENROLLMENT } }, orderBy: { enrolledAt: 'desc' }, take: 1, select: { id: true } },
+          transferRequests: { where: { status: { notIn: ['COMPLETED', 'REJECTED', 'CANCELLED'] } }, take: 1, select: { id: true, requestNumber: true } },
         },
       }),
       readClearance(this.prisma, input.studentId),
     ]);
     if (!student) throw Errors.notFound('Student not found.');
     if (hasLeftSchool(student.currentLifecycleStatus)) throw Errors.conflict('This student has already left the school.', 'STUDENT_ALREADY_LEFT');
+    const request = student.transferRequests[0];
+    if (request && request.id !== transferRequestId) {
+      throw Errors.conflict(`Transfer request ${request.requestNumber} of this student is open. Complete, reject or cancel it in Transfers.`, 'TRANSFER_REQUEST_OPEN');
+    }
     if (clearance.blocks) {
       throw Errors.conflict(`School policy asks for fee clearance first. Open balance: ETB ${clearance.outstandingEtb.toFixed(2)}.`, 'CLEARANCE_REQUIRED');
     }
@@ -149,18 +159,26 @@ export class StudentCaseService {
         verifiedByUserId: caller.userId,
       },
       caller,
+      transferRequestId,
     );
     this.changed(student.id);
-    void notify(this.prisma, this.realtime, { actor: ActorCode.ACT_03 }, `${input.kind} waiting for approval`, `The Registrar verified the ${input.kind.toLowerCase()} of student ${student.studentCode}. It is waiting in Approvals.`, student.id);
+    if ((await readStudentRecordPolicy(this.prisma)).directorApproval === 'Required') void notify(this.prisma, this.realtime, { actor: ActorCode.ACT_03 }, `${input.kind} waiting for approval`, `The Registrar verified the ${input.kind.toLowerCase()} of student ${student.studentCode}. It is waiting in Approvals.`, student.id);
     return { id: created.id, status: created.status };
   }
 
-  /** Registrar: verifies Grade 12 completion of the chosen students and sends them to the Director. Each is reported. */
-  async openGraduations(input: { decisionIds: string[]; notes?: string }, caller: Caller) {
+  /**
+   * Registrar: verifies Grade 12 completion of the chosen students. Each is reported. With `finalize` they graduate at
+   * once, unless school policy asks for the Director; then, and without it, they wait for approval.
+   */
+  async openGraduations(input: { decisionIds: string[]; notes?: string; graduationDate?: string; finalize?: boolean }, caller: Caller) {
     const ids = [...new Set((Array.isArray(input?.decisionIds) ? input.decisionIds : []).map((x) => String(x).trim()))];
     if (ids.length === 0) throw Errors.validation('Choose at least one student.');
     if (ids.length > 100) throw Errors.validation('Send at most 100 students at a time.');
     if (ids.some((id) => !UUID_RE.test(id))) throw Errors.validation('decisionIds must be UUIDs.');
+    const graduationDate = input.graduationDate ? new Date(input.graduationDate) : new Date();
+    if (Number.isNaN(graduationDate.getTime()) || graduationDate.getTime() > Date.now()) throw Errors.validation('The graduation date must be today or earlier.');
+    const { directorApproval } = await readStudentRecordPolicy(this.prisma);
+    const finalize = input.finalize === true && directorApproval === 'Optional';
     const decisions = await this.prisma.annualAcademicDecision.findMany({
       where: { id: { in: ids } },
       take: 100,
@@ -184,21 +202,25 @@ export class StudentCaseService {
               if (issues.length > 0) return { ...who, success: false, outcome: null, reason: issues.join(' ') };
               const clearance = await readClearance(this.prisma, decision!.studentId);
               if (clearance.blocks) return { ...who, success: false, outcome: null, reason: `Fee clearance is required first (ETB ${clearance.outstandingEtb.toFixed(2)} open).` };
-              await this.create(
+              if (input.graduationDate && graduationDate < decision!.studentEnrollment.enrolledAt) {
+                return { ...who, success: false, outcome: null, reason: 'The graduation date is before the student was registered in Grade 12.' };
+              }
+              const opened = await this.create(
                 {
                   kind: 'Graduation',
                   studentId: decision!.studentId,
                   enrollmentId: decision!.studentEnrollmentId,
                   annualDecisionId: id,
                   reason: String(input.notes ?? '').trim().slice(0, 1000) || 'Grade 12 completed',
-                  effectiveDate: new Date(),
+                  effectiveDate: graduationDate,
                   clearanceJson: { ...clearance } as Prisma.InputJsonObject,
                   previousStatus: decision!.student.currentLifecycleStatus,
                   verifiedByUserId: caller.userId,
                 },
                 caller,
               );
-              return { ...who, success: true, outcome: 'SentForApproval', reason: null };
+              if (finalize) await this.decide(opened.id, 'Approved', undefined, caller);
+              return { ...who, success: true, outcome: finalize ? 'Graduated' : 'SentForApproval', reason: null };
             } catch (err) {
               // A rule the Registrar can act on is this student's reason; anything else stops the request.
               if ((err as { subCode?: string }).subCode !== 'CASE_ALREADY_OPEN') throw err;
@@ -211,9 +233,16 @@ export class StudentCaseService {
     const succeeded = results.filter((r) => r.success).length;
     if (succeeded > 0) {
       this.changed();
-      void notify(this.prisma, this.realtime, { actor: ActorCode.ACT_03 }, 'Graduation waiting for approval', `The Registrar verified ${succeeded} Grade 12 ${succeeded === 1 ? 'student' : 'students'} for graduation. They are waiting in Approvals.`);
+      if (directorApproval === 'Required') void notify(this.prisma, this.realtime, { actor: ActorCode.ACT_03 }, 'Graduation waiting for approval', `The Registrar verified ${succeeded} Grade 12 ${succeeded === 1 ? 'student' : 'students'} for graduation. They are waiting in Approvals.`);
     }
     return { requested: ids.length, succeeded, failed: ids.length - succeeded, results };
+  }
+
+  /** For the Registrar's check before approving. */
+  async graduationCheck(decisionId: string) {
+    const { decision, issues } = await this.graduationIssues(decisionId);
+    if (!decision) throw Errors.notFound('The annual decision was not found.');
+    return { studentId: decision.studentId, issues, clearance: await readClearance(this.prisma, decision.studentId) };
   }
 
   /** What still stands between a student and graduation; empty when Grade 12 is complete, passed and approved. */
@@ -222,8 +251,8 @@ export class StudentCaseService {
       where: { id: decisionId },
       include: {
         grade: { select: { gradeNumber: true } },
-        student: { select: { currentLifecycleStatus: true } },
-        studentEnrollment: { select: { id: true, academicYearId: true, gradeId: true, status: true } },
+        student: { select: { currentLifecycleStatus: true, transferRequests: { where: { status: { notIn: ['COMPLETED', 'REJECTED', 'CANCELLED'] } }, take: 1, select: { requestNumber: true } } } },
+        studentEnrollment: { select: { id: true, academicYearId: true, gradeId: true, status: true, enrolledAt: true } },
         supplementaryExams: { where: { status: { in: ['Authorized', 'Scheduled', 'Completed'] } }, select: { id: true }, take: 1 },
       },
     });
@@ -234,6 +263,7 @@ export class StudentCaseService {
     else if (decision.decisionOutcome === 'Pending') issues.push('Results are not complete yet.');
     else if (decision.decisionOutcome !== 'Pass' || decision.status !== 'Passed') issues.push('The student did not meet the passing requirements.');
     if (decision.supplementaryExams.length > 0) issues.push('A supplementary examination is still open.');
+    if (decision.student.transferRequests[0]) issues.push(`Transfer request ${decision.student.transferRequests[0].requestNumber} is still open.`);
     if (hasLeftSchool(decision.student.currentLifecycleStatus) && decision.status !== 'Graduated') issues.push('The student has left the school.');
     if (issues.length === 0) {
       // The published register itself, so a mark withdrawn after the decision is noticed.
@@ -243,10 +273,14 @@ export class StudentCaseService {
     return { decision, issues };
   }
 
-  private async create(data: Prisma.StudentStatusCaseUncheckedCreateInput, caller: Caller) {
+  private async create(data: Prisma.StudentStatusCaseUncheckedCreateInput, caller: Caller, transferRequestId?: string) {
     try {
       return await this.prisma.$transaction(async (tx) => {
         const row = await tx.studentStatusCase.create({ data });
+        if (transferRequestId) {
+          const linked = await tx.studentTransferRequest.updateMany({ where: { id: transferRequestId, status: 'APPROVED', statusCaseId: null }, data: { statusCaseId: row.id } });
+          if (linked.count !== 1) throw Errors.conflict('The transfer request was changed by someone else. Refresh and try again.', 'INVALID_TRANSFER_TRANSITION');
+        }
         await this.audit.log(
           {
             actorUserId: caller.userId,
@@ -267,12 +301,13 @@ export class StudentCaseService {
     }
   }
 
-  /** Director: approves or rejects. Registrar: takes back a case that is still waiting. */
+  /** Registrar or Director, by school policy: approves or rejects. Registrar: takes back a case that is still waiting. */
   async decide(caseId: string, outcome: 'Approved' | 'Rejected' | 'Cancelled', note: string | undefined, caller: Caller) {
     const cleaned = String(note ?? '').trim().slice(0, 1000) || null;
     if (outcome === 'Rejected' && (cleaned?.length ?? 0) < 5) throw Errors.validation('Write why the case is rejected (at least 5 characters).');
     const found = await this.prisma.studentStatusCase.findUnique({ where: { id: caseId } });
     if (!found) throw Errors.notFound('Case not found.');
+    if (outcome !== 'Cancelled') await assertMayFinalize(this.prisma, caller.actorCode);
     if (outcome === 'Approved' && found.kind === 'Graduation') {
       const { issues } = await this.graduationIssues(found.annualDecisionId!);
       if (issues.length > 0) throw Errors.conflict(`Graduation cannot be approved. ${issues.join(' ')}`, 'GRADUATION_REQUIREMENTS_NOT_MET');
@@ -300,7 +335,13 @@ export class StudentCaseService {
         if (policy.formerPortalAccess === 'Close') {
           await tx.userAccount.updateMany({ where: { personId: before.personId, status: 'Active', person: { employee: { is: null } } }, data: { status: 'Archived' } });
         }
+        if (found.kind === 'Graduation') {
+          const { academicYearId } = await tx.studentEnrollment.findUniqueOrThrow({ where: { id: found.enrollmentId! }, select: { academicYearId: true } });
+          const academicYear = await tx.academicYear.findUniqueOrThrow({ where: { id: academicYearId }, select: { name: true, code: true } });
+          await emitStudentNewsTx(tx, [{ studentEnrollmentId: found.enrollmentId!, news: 'GraduationApproved', caseId, yearName: academicYear.name || academicYear.code }]);
+        }
       }
+      const requested = found.kind === 'Transfer' && (await this.closeTransferRequest(tx, found, outcome, caller, now));
       await this.audit.log(
         {
           actorUserId: caller.userId,
@@ -314,32 +355,50 @@ export class StudentCaseService {
         },
         tx,
       );
-      return { ...before, status: after };
+      return { ...before, status: after, requested };
     });
 
     this.changed(found.studentId);
     void notify(
       this.prisma,
       this.realtime,
-      { userIds: [found.verifiedByUserId] },
+      { userIds: [found.verifiedByUserId].filter((id) => id !== caller.userId) },
       `${found.kind} ${outcome.toLowerCase()}`,
       `The ${found.kind.toLowerCase()} of student ${student.studentCode} was ${outcome.toLowerCase()}.${cleaned ? ` Note: ${cleaned}` : ''}`,
       found.studentId,
     );
-    if (outcome === 'Approved') {
+    // Graduations and requested transfers are announced by the event saved with them.
+    if (outcome === 'Approved' && found.kind !== 'Graduation' && !student.requested) {
       const family = await familyAccounts(this.prisma, found.studentId).catch(() => []);
       void notify(
         this.prisma,
         this.realtime,
         { userIds: family },
-        found.kind === 'Graduation' ? 'Graduation approved' : `${found.kind} approved`,
-        found.kind === 'Graduation'
-          ? 'Grade 12 graduation was approved. The graduation certificate and final transcript can now be requested.'
-          : `The ${found.kind.toLowerCase()} was approved. All academic records are kept, and an official transcript can still be requested.`,
+        `${found.kind} approved`,
+        `The ${found.kind.toLowerCase()} was approved. All academic records are kept, and an official transcript can still be requested.`,
         found.studentId,
       );
     }
     return { id: caseId, status: outcome, studentStatus: student.status };
+  }
+
+  /** The family's request behind a transfer: finished with it, or free again when the case was not approved. */
+  private async closeTransferRequest(tx: Prisma.TransactionClient, c: { id: string }, outcome: string, caller: Caller, now: Date): Promise<boolean> {
+    const request = await tx.studentTransferRequest.findUnique({ where: { statusCaseId: c.id } });
+    if (!request) return false;
+    const approved = outcome === 'Approved';
+    await tx.studentTransferRequest.update({
+      where: { id: request.id },
+      data: approved ? { status: 'COMPLETED', closedByUserId: caller.userId, closedAt: now } : { statusCaseId: null },
+    });
+    if (approved) {
+      await this.audit.log(
+        { actorUserId: caller.userId, actorCode: caller.actorCode, action: 'TRANSFER_COMPLETED', entityType: 'StudentTransferRequest', entityId: request.id, beforeState: { status: request.status }, afterState: { status: 'COMPLETED', requestNumber: request.requestNumber, destinationSchool: request.destinationSchool } },
+        tx,
+      );
+      await emitStudentNewsTx(tx, [{ studentEnrollmentId: request.enrollmentId, news: 'TransferCompleted', transferRequestId: request.id, destinationSchool: request.destinationSchool }]);
+    }
+    return approved;
   }
 
   private async leave(tx: Prisma.TransactionClient, c: { studentId: string; kind: string; enrollmentId: string | null; reason: string; destinationSchool: string | null; effectiveDate: Date; verifiedByUserId: string }) {
@@ -363,13 +422,13 @@ export class StudentCaseService {
     });
   }
 
-  private async graduate(tx: Prisma.TransactionClient, c: { annualDecisionId: string | null; enrollmentId: string | null; reason: string }, caller: Caller, now: Date) {
+  private async graduate(tx: Prisma.TransactionClient, c: { annualDecisionId: string | null; enrollmentId: string | null; reason: string; effectiveDate: Date }, caller: Caller, now: Date) {
     const done = await tx.annualAcademicDecision.updateMany({
       where: { id: c.annualDecisionId!, status: 'Passed', decisionOutcome: 'Pass', progressionEnrollmentId: null },
       data: { status: 'Graduated', progressionStatus: 'Graduated', progressedByUserId: caller.userId, progressedAt: now, progressionNotes: c.reason },
     });
     if (done.count !== 1) throw Errors.conflict('The results changed since the Registrar verified them.', 'GRADUATION_REQUIREMENTS_NOT_MET');
-    await tx.studentEnrollment.update({ where: { id: c.enrollmentId! }, data: { status: 'Completed', graduatedAt: now } });
+    await tx.studentEnrollment.update({ where: { id: c.enrollmentId! }, data: { status: 'Completed', graduatedAt: c.effectiveDate } });
   }
 
   private changed(studentId?: string) {

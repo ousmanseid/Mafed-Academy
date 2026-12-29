@@ -178,14 +178,13 @@ export class NotificationDispatcherWorker {
       if (optedOut.email) {
         emailSent = true;
         emailDetail = 'SUPPRESSED_BY_PREFERENCE';
-        this.dispatchedLogs.push({
+        return this.remember({
           notificationId,
           emailSent: false,
           inAppCreated,
           emailDetail,
           status: inAppCreated ? 'PARTIAL' : 'FAILED',
         });
-        return this.dispatchedLogs[this.dispatchedLogs.length - 1]!;
       }
       const fromEmail = process.env.SMTP_FROM_EMAIL?.trim() || process.env.SMTP_USER?.trim() || '';
       const replyToRaw = process.env.SMTP_REPLY_TO?.trim() || '';
@@ -343,7 +342,13 @@ export class NotificationDispatcherWorker {
       status,
     };
 
+    return this.remember(result);
+  }
+
+  /** The last results only: the worker runs for months, and the lasting record is in the database. */
+  private remember(result: DispatchResult): DispatchResult {
     this.dispatchedLogs.push(result);
+    if (this.dispatchedLogs.length > 200) this.dispatchedLogs.shift();
     return result;
   }
 

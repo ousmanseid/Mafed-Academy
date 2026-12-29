@@ -15,6 +15,7 @@ import { Button } from '@/components/ui/button';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { useAdmissionStatus } from '@/lib/admissions';
 import { getCachedSnapshot, invalidateClientCache, showThenRefresh, expireClientCache } from '@/lib/client-cache';
+import { announceDataLoad, onDataRetry } from '@/lib/section-loader';
 import { toast } from '@/lib/toast';
 
 interface LiveCampaign {
@@ -84,10 +85,14 @@ export default function AdmissionsCampaignsPage() {
       };
       // The campaigns are the page; the application counters (the largest read) fill in when they arrive.
       void showThenRefresh<any>('/api/v1/admissions/applications', showCounts, { ttlMs: 15_000, force });
-      await Promise.all([
+      const [campaigns, years] = await Promise.all([
         showThenRefresh<any>('/api/v1/admissions/campaigns', showCampaigns, { ttlMs: 15_000, force }),
         showThenRefresh<any>('/api/v1/academics/years', showYears, { ttlMs: 60_000, force }),
       ]);
+      announceDataLoad({
+        source: 'campaigns',
+        failedSections: [...(campaigns.ok ? [] : ['Admission campaigns']), ...(years.ok ? [] : ['Academic years'])],
+      });
     } finally {
       setIsLoading(false);
     }
@@ -95,6 +100,7 @@ export default function AdmissionsCampaignsPage() {
 
   useEffect(() => {
     void loadCampaigns();
+    return onDataRetry('campaigns', () => void loadCampaigns(false, true));
   }, [loadCampaigns]);
 
   useRealtimeSync(['admissions'], () => {

@@ -54,6 +54,13 @@ export class ParentStudentLinkService {
     private readonly outbox: OutboxService,
   ) {}
 
+  /** A caller may attach only files they uploaded themselves; anything else answers like a missing file. */
+  async assertOwnUploads(fileIds: string[], userId: string): Promise<void> {
+    const ids = [...new Set(fileIds)];
+    const own = await this.prisma.documentFile.count({ where: { id: { in: ids }, uploadedByUserId: userId } });
+    if (own !== ids.length) throw Errors.notFound('The uploaded document was not found. Please upload it again.');
+  }
+
   /**
    * Request parent-student link (WF-08, IC-03)
    */

@@ -1,11 +1,11 @@
-import { isAssignmentScopedActor, resolveOwnEmployeeId } from '../auth/teacher-assignment-scope.js';
+import { assertMayReadStudentRecord } from '../auth/enrollment-access.js';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import * as crypto from 'node:crypto';
 import * as argon2 from 'argon2';
 import ExcelJS from 'exceljs';
 import { Prisma } from '@prisma/client';
 import { ActorCode, Errors } from '@mafed/shared';
-import { planCurriculumCourses, registerEnrollmentCourses } from '../academics/course-enrollment.js';
+import { expandCurriculumSemester, planCurriculumCourses, registerEnrollmentCourses } from '../academics/course-enrollment.js';
 import { assertRecordFitsPlan, canonicalGradeLabel, canonicalYearLabel, computePreviousHistoryPlan } from './previous-history-slots.js';
 import { reportCardPromotion } from '../examinations/academic-calculation.js';
 import { AcademicProgressionService } from '../examinations/academic-progression.service.js';
@@ -757,7 +757,7 @@ export class AcademicRecordsService {
     const entry = await this.prisma.studentEnrollment.findFirst({
       where: { studentId: student.id },
       orderBy: { enrolledAt: 'asc' },
-      select: { id: true, academicYearId: true, gradeId: true, sectionId: true, admissionSemester: true },
+      select: { id: true, academicYearId: true, gradeId: true, sectionId: true, streamId: true, admissionSemester: true },
     });
     if (!entry) throw Errors.illegalState('The student has no enrollment yet.', 'NO_ENROLLMENT');
     // Switching back to Semester 1 never deletes a saved first-semester record: it simply stops being offered.
@@ -769,8 +769,25 @@ export class AcademicRecordsService {
           // registrations so MAFED S1 teachers/approvals never stall waiting for nonexistent MAFED marks.
           await this.dropUnassessedSemester1Registrations(tx, entry.id);
         } else {
+          // Only what the grade still teaches comes back: a course that was switched off would wait for marks nobody
+          // enters, and the student would lose the annual average and the annual rank.
+          const offered = await tx.curriculum.findMany({
+            where: {
+              academicYearId: entry.academicYearId,
+              gradeId: entry.gradeId,
+              isActive: true,
+              subject: { isActive: true },
+              AND: [
+                { OR: [{ streamId: null }, ...(entry.streamId ? [{ streamId: entry.streamId }] : [])] },
+                { OR: [{ sectionId: null }, ...(entry.sectionId ? [{ sectionId: entry.sectionId }] : [])] },
+              ],
+            },
+            select: { subjectId: true, semester: true },
+            take: 500,
+          });
+          const subjectIds = offered.filter((c) => expandCurriculumSemester(c.semester).includes('Semester 1')).map((c) => c.subjectId);
           await tx.studentCourseRegistration.updateMany({
-            where: { studentEnrollmentId: entry.id, semester: 'Semester 1', status: 'Dropped' },
+            where: { studentEnrollmentId: entry.id, semester: 'Semester 1', status: 'Dropped', subjectId: { in: subjectIds } },
             data: { status: 'Registered' },
           });
         }
@@ -1025,40 +1042,12 @@ export class AcademicRecordsService {
       throw Errors.notFound(`Student '${studentIdentifier}' not found.`);
     }
 
-    if (!prefetched?.authorized) {
-      if (session?.actorCode === ActorCode.ACT_11 && student.person.userAccount?.id !== session.userId) {
-        throw Errors.forbidden('Students may only inspect their own academic history.');
-      }
-
-      if (session && isAssignmentScopedActor(session)) {
-        // Teachers and department heads see only students they teach (BR-017); a wrong id answers
-        // like any other out-of-scope record.
-        const sectionIds = [...new Set((student.enrollments ?? []).map((e: any) => e.sectionId).filter(Boolean))];
-        const employeeId = await resolveOwnEmployeeId(this.prisma, session);
-        const teaches =
-          sectionIds.length > 0 &&
-          (await this.prisma.teacherAssignment.findFirst({
-            where: { employeeId, sectionId: { in: sectionIds as string[] }, isActive: true },
-            select: { id: true },
-          }));
-        if (!teaches) {
-          throw Errors.forbidden('Teachers may only view academic history for students they teach (BR-017).');
-        }
-      }
-
-      if (session?.actorCode === ActorCode.ACT_12) {
-        const link = await this.prisma.parentStudentLink.findFirst({
-          where: {
-            studentId: student.id,
-            verificationStatus: 'Verified',
-            academicAccess: true,
-            guardian: { person: { userAccount: { id: session.userId } } },
-          },
-        });
-        if (!link) {
-          throw Errors.forbidden('Parents may only view academic history for verified linked children.');
-        }
-      }
+    if (session && !prefetched?.authorized) {
+      await assertMayReadStudentRecord(this.prisma, session, {
+        id: student.id,
+        userId: student.person.userAccount?.id,
+        sectionIds: (student.enrollments ?? []).map((e: any) => e.sectionId),
+      });
     }
 
     const [rawRecords, years, grades, sections, streams] = await historyRead;

@@ -497,9 +497,8 @@ export class PeriodAttendanceService {
           sectionId,
           status: { in: ['Active', 'Repeating'] },
         },
-        include: {
-          student: { include: { person: true } },
-        },
+        // Only what the roster shows; whole student and person records were 1 MB for a full class.
+        select: { id: true, student: { select: { studentCode: true, person: { select: { firstName: true, middleName: true, lastName: true } } } } },
         take: 500,
       }),
     );

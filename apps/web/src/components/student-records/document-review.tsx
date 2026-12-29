@@ -9,6 +9,7 @@ interface Semester { value: number | null; total: number | null; rank: number | 
 interface Previous { score: number; maxMarks: number }
 interface Review {
   status: string;
+  directorApproval: 'Optional' | 'Required';
   issues: string[];
   warnings: string[];
   clearance: { policy: string; outstandingEtb: number };
@@ -31,7 +32,7 @@ const rank = (s: Semester) => (s.previousSchool ? s.previousSchool.rank ?? '–'
  * What a transcript or graduation certificate will contain, before it is issued: one table per grade, and what
  * still stands in the way. `children` draws the decision for the caller's role.
  */
-export function DocumentReview({ requestId, refreshKey, children }: { requestId: string; refreshKey?: string; children: (ready: boolean) => React.ReactNode }) {
+export function DocumentReview({ requestId, refreshKey, children }: { requestId: string; refreshKey?: string; children: (ready: boolean, directorApproval: 'Optional' | 'Required') => React.ReactNode }) {
   const [review, setReview] = useState<Review | null>(null);
   const [error, setError] = useState<string | null>(null);
   const load = useCallback(() => {
@@ -66,22 +67,22 @@ export function DocumentReview({ requestId, refreshKey, children }: { requestId:
           </div>
         </details>
       ))}
-      {children(review.issues.length === 0)}
+      {children(review.issues.length === 0, review.directorApproval)}
     </div>
   );
 }
 
-/** Registrar: confirms the checks and sends the document to the Director. */
-export function VerifyDocument({ requestId, onDone }: { requestId: string; onDone: () => void }) {
+/** Registrar: confirms the checks and issues the document, or sends it to the Director where school policy asks for that. */
+export function VerifyDocument({ requestId, onDone }: { requestId: string; onDone: (issued: boolean) => void }) {
   const [reviewed, setReviewed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const verify = async () => {
+  const verify = async (issue: boolean) => {
     setSaving(true);
     setError(null);
     try {
-      await recordsApi(`/api/v1/official-documents/requests/${requestId}/verify`, { reviewed });
-      onDone();
+      await recordsApi(`/api/v1/official-documents/requests/${requestId}/verify`, { reviewed, issue });
+      onDone(issue);
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -90,14 +91,14 @@ export function VerifyDocument({ requestId, onDone }: { requestId: string; onDon
   };
   return (
     <DocumentReview requestId={requestId}>
-      {(ready) => (
+      {(ready, directorApproval) => (
         <div className="space-y-2">
           <label className="flex items-start gap-2">
             <input type="checkbox" className="mt-0.5" checked={reviewed} disabled={!ready} onChange={(e) => setReviewed(e.target.checked)} />
             I checked the student, every grade and year, the marks, totals, averages, ranks and the clearance.
           </label>
           {error && <p role="alert" className="text-rose-700">{error}</p>}
-          <Button size="sm" disabled={!ready || !reviewed || saving} onClick={() => void verify()}>{saving ? 'Sending…' : 'Verify and send to the Director'}</Button>
+          <Button size="sm" disabled={!ready || !reviewed || saving} onClick={() => void verify(directorApproval === 'Optional')}>{saving ? 'Saving…' : directorApproval === 'Optional' ? 'Verify and issue' : 'Verify and send to the Director'}</Button>
         </div>
       )}
     </DocumentReview>

@@ -60,7 +60,7 @@ export default function SchoolDirectorOverviewPage() {
             {loading && !overview ? '...' : metrics?.students?.totalEnrolled ?? 0}
           </p>
           <span className="text-[11px] text-slate-500 mt-1 inline-block">
-            Attendance: {metrics?.attendance?.averageAttendanceRatePercent ?? metrics?.attendance?.attendanceRatePercent ?? 100}%
+            Attendance: {metrics?.attendance?.totalRecordsEvaluated ? `${metrics.attendance.averageAttendanceRatePercent}%` : '—'}
           </span>
         </Card>
         <Card className="p-5 bg-white border-slate-200 shadow-sm">
@@ -126,7 +126,7 @@ export default function SchoolDirectorOverviewPage() {
                     <div>
                       <p className="font-bold text-slate-900">{item.candidateName}</p>
                       <p className="text-slate-500">
-                        {item.vacancyTitle} · {item.department}
+                        {[item.vacancyTitle, item.departmentName].filter(Boolean).join(' · ')}
                       </p>
                     </div>
                     <Link href="/director/appeals">

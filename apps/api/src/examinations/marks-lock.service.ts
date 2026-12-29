@@ -448,7 +448,7 @@ export class MarksLockService {
         if (r.gradeId !== exam.gradeId) continue;
         if (semester && r.semester !== semester) continue;
         if (!r.sectionId) continue;
-        if (r.semester === 'Semester 1' && joinedLate.has(r.studentEnrollmentId)) continue;
+        if (r.semester === 'Semester 1' && r.studentEnrollmentId && joinedLate.has(r.studentEnrollmentId)) continue;
         const subName = (subjectById.get(r.subjectId)?.name ?? '').trim().toLowerCase();
         if (
           prevCovered.has(`${r.studentId}|${r.gradeId}|${r.semester}|${r.subjectId}`) ||
@@ -461,8 +461,8 @@ export class MarksLockService {
         }
         const rk = `${r.sectionId}:${r.subjectId}`;
         const prev = regTotals.get(rk);
-        if (prev) prev.count += 1;
-        else regTotals.set(rk, { sectionId: r.sectionId, subjectId: r.subjectId, count: 1 });
+        if (prev) prev.count += r.count;
+        else regTotals.set(rk, { sectionId: r.sectionId, subjectId: r.subjectId, count: r.count });
       }
       const regs = [...regTotals.values()];
       const sectionPackages = sections
@@ -553,11 +553,26 @@ export class MarksLockService {
         where: { examination: ofExams, isCurrent: true },
         select: { examinationId: true, sectionId: true, versionNo: true, publishedAt: true },
       }),
-      this.prisma.studentCourseRegistration.findMany({
-        where: { academicYearId: year, status: 'Registered', enrollment: enrolled },
-        select: { gradeId: true, sectionId: true, subjectId: true, semester: true, studentEnrollmentId: true, studentId: true },
-        take: 20000,
-      }),
+      // Counted by the database: a year has thousands of these rows. Only students whose earlier marks or later start
+      // can take them off a count come one by one; for all others the two student columns are empty.
+      this.prisma.$queryRaw<
+        Array<{ gradeId: string; sectionId: string | null; subjectId: string; semester: string; studentEnrollmentId: string | null; studentId: string | null; count: number }>
+      >`
+        SELECT x.grade_id::text AS "gradeId", x.section_id::text AS "sectionId", x.subject_id::text AS "subjectId", x.semester,
+               x.enrollment_id::text AS "studentEnrollmentId", x.student_id::text AS "studentId", COUNT(*)::int AS count
+          FROM (
+            SELECT r.grade_id, r.section_id, r.subject_id, r.semester,
+                   CASE WHEN special.yes THEN r.student_enrollment_id END AS enrollment_id,
+                   CASE WHEN special.yes THEN r.student_id END AS student_id
+              FROM course_registration r
+              JOIN student_enrollment e ON e.id = r.student_enrollment_id
+              CROSS JOIN LATERAL (
+                SELECT COALESCE(e.admission_semester, 1) >= 2
+                    OR r.student_id IN (SELECT ar.student_id FROM student_academic_record ar WHERE ar.source_type = ANY(${PREVIOUS_SOURCES}::text[])) AS yes
+              ) special
+             WHERE r.academic_year_id = ${year}::uuid AND r.status = 'Registered' AND e.status = ANY(${enrolled.status.in}::text[])
+          ) x
+         GROUP BY 1, 2, 3, 4, 5, 6`,
       // Students who joined in the second semester have no first-semester marks here.
       this.prisma.studentEnrollment.findMany({
         where: { academicYearId: year, admissionSemester: { gte: 2 } },

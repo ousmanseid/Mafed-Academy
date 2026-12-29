@@ -2,6 +2,7 @@
 
 import { DecisionBadge, approvalLabel, type ResultOutcome } from './outcome-badge';
 import { readable, sectionLabel } from '@/lib/display-text';
+import { ResultSignatureBlock, useSignatures, type ResultSignatures } from '@/components/signatures/signature-block';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { showThenRefresh } from '@/lib/client-cache';
 import { Loader2 } from 'lucide-react';
@@ -552,11 +553,12 @@ export function useStudentYearResults(studentId?: string) {
 
 /** The student's results registers. Pass `results` when the page already reads them. */
 export function StudentYearResults({ studentId }: { studentId?: string }) {
-  return <StudentYearResultsView results={useStudentYearResults(studentId)} />;
+  return <StudentYearResultsView studentId={studentId} results={useStudentYearResults(studentId)} />;
 }
 
 /** One separate table for every grade and academic year the student attended, Grade 9 first. */
-export function StudentYearResultsView({ results }: { results: ReturnType<typeof useStudentYearResults> }) {
+export function StudentYearResultsView({ results, studentId }: { results: ReturnType<typeof useStudentYearResults>; studentId?: string }) {
+  const signatures = useSignatures<Record<string, ResultSignatures>>(`results${studentId ? `?studentId=${encodeURIComponent(studentId)}` : ''}`);
   const { data, error, loading, reload } = results;
   if (loading && !data) return <p className="text-xs text-slate-500 py-3 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading results…</p>;
   if (error && !data) {
@@ -571,14 +573,14 @@ export function StudentYearResultsView({ results }: { results: ReturnType<typeof
   return (
     <div className="space-y-8" data-testid="student-year-results">
       {registers.length === 0 && <p className="text-xs text-slate-500">No enrollment found.</p>}
-      {registers.map((r) => <GradeRegisterView key={r.enrollmentId} register={r} />)}
+      {registers.map((r) => <GradeRegisterView key={r.enrollmentId} register={r} signatures={signatures.data?.[r.enrollmentId]} signaturesFailed={signatures.failed} />)}
     </div>
   );
 }
 
 const LEFT_DURING_YEAR: Record<string, string> = { Withdrawn: 'Left the school during this year', TransferredOut: 'Transferred to another school during this year' };
 
-function GradeRegisterView({ register }: { register: GradeRegister }) {
+function GradeRegisterView({ register, signatures, signaturesFailed }: { register: GradeRegister; signatures?: ResultSignatures; signaturesFailed: boolean }) {
   const t = register.table;
   if (!t) return null;
   const st = t.student;
@@ -600,6 +602,7 @@ function GradeRegisterView({ register }: { register: GradeRegister }) {
       ) : (
         <p className="text-xs text-slate-500">No approved results or registered subjects for this year yet.</p>
       )}
+      <ResultSignatureBlock value={signatures} failed={signaturesFailed} />
     </section>
   );
 }

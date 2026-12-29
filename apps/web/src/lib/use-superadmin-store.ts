@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { fetchAuthMe } from './auth-me';
 import { expireClientCache } from './client-cache';
 import { cachedSectionJson, useOptionalPathname } from './route-scope';
+import { announceDataLoad, onDataRetry } from './section-loader';
 import { createSharedRoleStore } from './shared-role-store';
 
 export interface TelemetryData {
@@ -154,7 +155,7 @@ function useSuperAdminStoreState(enabled = true) {
 
   const refresh = useCallback(
     async (force = false, _quiet = false, prefetchPath: string | null = null) => {
-      if (!enabled) return;
+      if (!enabled) return false;
       if (force) {
         loadedSlicesRef.current.clear();
         expireClientCache('/api/v1/superadmin/');
@@ -164,9 +165,10 @@ function useSuperAdminStoreState(enabled = true) {
       );
       if (needed.length === 0) {
         if (!prefetchPath) setSettledPages((prev) => (prev.has(pathname ?? '') ? prev : new Set(prev).add(pathname ?? '')));
-        return;
+        return true;
       }
 
+      const failedSections: string[] = [];
       try {
         const jobs: Array<Promise<void>> = [];
         for (const slice of needed) {
@@ -177,7 +179,7 @@ function useSuperAdminStoreState(enabled = true) {
                   if (ok && data) {
                     setTelemetry(data);
                     loadedSlicesRef.current.add('telemetry');
-                  }
+                  } else failedSections.push('System status');
                 },
               ),
             );
@@ -188,7 +190,7 @@ function useSuperAdminStoreState(enabled = true) {
                   setBackups(data.backups || []);
                   setBackupSetup(data.setup ?? null);
                   loadedSlicesRef.current.add('backups');
-                }
+                } else failedSections.push('Database backups');
               }),
             );
           } else if (slice === 'audit') {
@@ -198,7 +200,7 @@ function useSuperAdminStoreState(enabled = true) {
                   if (ok && data) {
                     setAuditLogs(data.logs || data.data || []);
                     loadedSlicesRef.current.add('audit');
-                  }
+                  } else failedSections.push('Activity log');
                 },
               ),
             );
@@ -208,7 +210,7 @@ function useSuperAdminStoreState(enabled = true) {
                 if (ok && data) {
                   setRoles(data.roles || []);
                   loadedSlicesRef.current.add('roles');
-                }
+                } else failedSections.push('Roles');
               }),
             );
           } else if (slice === 'lockouts') {
@@ -219,7 +221,7 @@ function useSuperAdminStoreState(enabled = true) {
                     setLockouts(data.lockedAccounts || []);
                     setRecentFailures(data.recentFailures || []);
                     loadedSlicesRef.current.add('lockouts');
-                  }
+                  } else failedSections.push('Locked accounts');
                 },
               ),
             );
@@ -230,14 +232,15 @@ function useSuperAdminStoreState(enabled = true) {
                   if (ok && data) {
                     setSessions(data.sessions || []);
                     loadedSlicesRef.current.add('sessions');
-                  }
+                  } else failedSections.push('Signed-in users');
                 },
               ),
             );
           } else if (slice === 'profile') {
             jobs.push(
               fetchAuthMe().then((meRes) => {
-                if (meRes.ok && meRes.data) {
+                if (!meRes.ok || !meRes.data) failedSections.push('Your profile');
+                else {
                   const u = meRes.data.user || meRes.data;
                   if (u?.id) {
                     setProfile({
@@ -261,8 +264,10 @@ function useSuperAdminStoreState(enabled = true) {
         }
         await Promise.all(jobs);
       } finally {
+        if (!prefetchPath) announceDataLoad({ source: 'superadmin', failedSections });
         if (!prefetchPath) setSettledPages((prev) => (prev.has(pathname ?? '') ? prev : new Set(prev).add(pathname ?? '')));
       }
+      return failedSections.length === 0;
     },
     [enabled, pathname],
   );
@@ -270,6 +275,7 @@ function useSuperAdminStoreState(enabled = true) {
   useEffect(() => {
     if (!enabled) return;
     void refresh(false);
+    return onDataRetry('superadmin', () => void refresh(true));
   }, [refresh, enabled]);
 
   const reloadBackups = useCallback(async () => {

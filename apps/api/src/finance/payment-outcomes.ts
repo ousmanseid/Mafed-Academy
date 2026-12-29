@@ -7,6 +7,7 @@ import {
   markApplicationPaymentVerifiedTx,
 } from './admission-fee.js';
 import { returningClearance } from './enrollment-billing.js';
+import { documentFeeState, documentRequestReference, isTransferFeePaid } from './document-fee.js';
 import { round2 } from './invoice-builder.js';
 
 /**
@@ -19,6 +20,8 @@ import { round2 } from './invoice-builder.js';
  *                               and the registration-fees invoice is issued from the tariff.
  *   - Registration fees paid  → recorded on the application; the Registrar may register (finance gate 2).
  *   - Returning first period  → returning case finance-cleared; the Registrar may confirm re-enrollment.
+ *   - Transfer transcript fee → the transfer request is PAYMENT_VERIFIED; the Registrar approves and issues.
+ *   - Transcript fee          → recorded on the request; the Registrar may process and issue it.
  *   - Tuition and other fees  → the invoice balance only.
  * Every step is conditional and idempotent: calling it again for the same payment changes nothing.
  */
@@ -38,6 +41,8 @@ export interface OutcomeContext {
 export type PaymentOutcome =
   | { kind: 'APPLICATION_FEE_VERIFIED'; applicationId: string; applicationNumber: string; registrationInvoiceNumber: string | null }
   | { kind: 'REGISTRATION_FEES_PAID'; applicationId: string; applicationNumber: string }
+  | { kind: 'TRANSFER_FEE_PAID'; transferRequestId: string; requestNumber: string; studentId: string }
+  | { kind: 'TRANSCRIPT_FEE_PAID'; documentRequestId: string; studentId: string }
   | { kind: 'RETURNING_CASE_CLEARED'; returningCaseId: string; caseCode: string; studentId: string };
 
 export async function applyPaymentOutcomesTx(
@@ -61,6 +66,8 @@ export async function applyPaymentOutcomesTx(
           invoiceNumber: true,
           applicationId: true,
           returningCaseId: true,
+          transferRequestId: true,
+          documentRequestId: true,
           invoiceItems: { select: { feeItem: { select: { category: true } } } },
         },
       },
@@ -110,6 +117,16 @@ export async function applyPaymentOutcomesTx(
       });
       if (done) outcomes.push({ kind: 'REGISTRATION_FEES_PAID', applicationId: invoice.applicationId, applicationNumber: done });
     }
+  }
+
+  if (invoice.transferRequestId && (await isTransferFeePaid(tx, invoice.transferRequestId))) {
+    const paid = await markTransferFeePaidTx(tx, audit, invoice.transferRequestId, { invoiceNumber: invoice.invoiceNumber, receiptNumber: pay.receipt.receiptNumber, ctx });
+    if (paid) outcomes.push(paid);
+  }
+
+  if (invoice.documentRequestId && (await documentFeeState(tx, { documentRequestId: invoice.documentRequestId })) === 'Paid') {
+    const paid = await markTranscriptFeePaidTx(tx, audit, invoice.documentRequestId, { invoiceNumber: invoice.invoiceNumber, receiptNumber: pay.receipt.receiptNumber, ctx });
+    if (paid) outcomes.push(paid);
   }
 
   if (invoice.returningCaseId) {
@@ -194,6 +211,60 @@ async function markRegistrationFeesPaidTx(
     tx,
   );
   return app.applicationNumber;
+}
+
+/** The document fee is paid: the Registrar may go on. The payment itself never approves or completes a transfer. */
+async function markTransferFeePaidTx(
+  tx: Tx,
+  audit: AuditLogService,
+  transferRequestId: string,
+  v: { invoiceNumber: string; receiptNumber: string; ctx: OutcomeContext },
+): Promise<PaymentOutcome | null> {
+  const now = new Date();
+  // A transcript asked for after the approval or the leaving: only the payment is recorded.
+  const recorded = await tx.studentTransferRequest.updateMany({ where: { id: transferRequestId, paidAt: null }, data: { paidAt: now } });
+  if (recorded.count !== 1) return null;
+  const moved = await tx.studentTransferRequest.updateMany({ where: { id: transferRequestId, status: 'PAYMENT_PENDING' }, data: { status: 'PAYMENT_VERIFIED' } });
+  const request = await tx.studentTransferRequest.findUniqueOrThrow({ where: { id: transferRequestId }, select: { requestNumber: true, studentId: true, status: true } });
+  await audit.log(
+    {
+      entityType: 'StudentTransferRequest',
+      entityId: transferRequestId,
+      action: 'TRANSFER_FEE_PAID',
+      actorUserId: v.ctx.actorUserId ?? undefined,
+      actorCode: v.ctx.actorCode,
+      ipAddress: v.ctx.ipAddress,
+      beforeState: moved.count ? { status: 'PAYMENT_PENDING' } : undefined,
+      afterState: { status: request.status, requestNumber: request.requestNumber, invoiceNumber: v.invoiceNumber, receiptNumber: v.receiptNumber, verifiedBy: v.ctx.verifiedBy },
+    },
+    tx,
+  );
+  return { kind: 'TRANSFER_FEE_PAID', transferRequestId, requestNumber: request.requestNumber, studentId: request.studentId };
+}
+
+/** The transcript fee is paid: the request is now for the Registrar. The payment itself never issues a document. */
+async function markTranscriptFeePaidTx(
+  tx: Tx,
+  audit: AuditLogService,
+  documentRequestId: string,
+  v: { invoiceNumber: string; receiptNumber: string; ctx: OutcomeContext },
+): Promise<PaymentOutcome | null> {
+  const recorded = await tx.documentRequest.updateMany({ where: { id: documentRequestId, feePaidAt: null }, data: { feePaidAt: new Date() } });
+  if (recorded.count !== 1) return null;
+  const request = await tx.documentRequest.findUniqueOrThrow({ where: { id: documentRequestId }, select: { studentId: true, status: true } });
+  await audit.log(
+    {
+      entityType: 'DocumentRequest',
+      entityId: documentRequestId,
+      action: 'DOCUMENT_FEE_PAID',
+      actorUserId: v.ctx.actorUserId ?? undefined,
+      actorCode: v.ctx.actorCode,
+      ipAddress: v.ctx.ipAddress,
+      afterState: { status: request.status, reference: documentRequestReference(documentRequestId), invoiceNumber: v.invoiceNumber, receiptNumber: v.receiptNumber, verifiedBy: v.ctx.verifiedBy },
+    },
+    tx,
+  );
+  return { kind: 'TRANSCRIPT_FEE_PAID', documentRequestId, studentId: request.studentId };
 }
 
 async function clearReturningCaseTx(

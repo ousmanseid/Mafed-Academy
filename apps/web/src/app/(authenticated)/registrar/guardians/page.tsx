@@ -28,6 +28,9 @@ import { Button } from '@/components/ui/button';
 import { isValidEthiopianPhone, ETHIOPIAN_PHONE_FORMAT_MESSAGE } from '@mafed/shared';
 import { PhoneInput } from '@/components/ui/phone-input';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { announceDataLoad, onDataRetry } from '@/lib/section-loader';
+import { GuardianPicker } from '@/components/registrar/guardian-picker';
+import { StudentPicker } from '@/components/registrar/student-picker';
 import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
 import { DocumentViewer, type ViewableDocumentItem } from '@/components/documents/document-viewer';
 import {
@@ -76,9 +79,6 @@ export default function RegistrarGuardiansPage() {
   const [guardians, setGuardians] = useState<GuardianDirectoryRow[]>(
     () => getCachedSnapshot<any>(GUARDIANS_SNAPSHOT_URL)?.guardians || [],
   );
-  const [students, setStudents] = useState<RegistrarStudentRow[]>(
-    () => getCachedSnapshot<any>('/api/v1/registrar/students?view=roster&page=1&pageSize=300')?.students || [],
-  );
 
   const [isLoading, setIsLoading] = useState(
     () => !getCachedSnapshot<any>(GUARDIANS_SNAPSHOT_URL)?.success,
@@ -106,12 +106,11 @@ export default function RegistrarGuardiansPage() {
   const [gChannel, setGChannel] = useState<'EMAIL' | 'SMS' | 'PORTAL'>('EMAIL');
   const [gRelationship, setGRelationship] = useState('LegalGuardian');
   const [gNotes, setGNotes] = useState('');
-  const [gInitialStudentId, setGInitialStudentId] = useState('');
+  const [gInitialStudent, setGInitialStudent] = useState<RegistrarStudentRow | null>(null);
 
   // Link Builder form state
-  const [linkGuardianId, setLinkGuardianId] = useState('');
-  const [linkStudentSearch, setLinkStudentSearch] = useState('');
-  const [linkStudentId, setLinkStudentId] = useState('');
+  const [linkGuardian, setLinkGuardian] = useState<GuardianDirectoryRow | null>(null);
+  const [linkStudent, setLinkStudent] = useState<RegistrarStudentRow | null>(null);
   const [linkRelationship, setLinkRelationship] = useState('Father');
   const [linkEffectiveDate, setLinkEffectiveDate] = useState(new Date().toISOString().slice(0, 10));
   const [linkIsPrimary, setLinkIsPrimary] = useState(false);
@@ -133,6 +132,7 @@ export default function RegistrarGuardiansPage() {
       }
       const gOut = await cachedJsonFetch<any>(guardiansUrl, { ttlMs: 15_000, force });
       const gJson = gOut.data;
+      announceDataLoad({ source: 'guardians', failedSections: gOut.ok && gJson?.success ? [] : ['Guardians'] });
       if (gOut.ok && gJson?.success) {
         setStats(gJson.stats || { totalGuardians: 0, pendingCount: 0, verifiedCount: 0, rejectedCount: 0, revokedCount: 0 });
         setPendingLinks(gJson.pendingLinks || []);
@@ -146,22 +146,9 @@ export default function RegistrarGuardiansPage() {
     }
   }, [debouncedSearch, listLimit]);
 
-  // The full student list is only needed by the Link Builder and the create-guardian form; the
-  // Verification and Directory tabs (the default) no longer download it on every visit.
-  const needsStudents = activeTab === 'LINK_BUILDER' || createGuardianOpen;
-  useEffect(() => {
-    if (!needsStudents || students.length > 0) return;
-    cachedJsonFetch<any>('/api/v1/registrar/students?view=roster&page=1&pageSize=300', { ttlMs: 30_000 })
-      .then((sOut) => {
-        if (sOut.ok && sOut.data?.success) {
-          setStudents(sOut.data.students || []);
-        }
-      })
-      .catch(() => {});
-  }, [needsStudents, students.length]);
-
   useEffect(() => {
     void loadData();
+    return onDataRetry('guardians', () => void loadData(false, true));
   }, [loadData]);
 
   useRealtimeSync(['registrar', 'parents', 'students'], () => void loadData(true, true));
@@ -169,9 +156,12 @@ export default function RegistrarGuardiansPage() {
   const openInspectionModal = (link: GuardianLinkRow) => {
     setSelectedLink(link);
     setDecisionRemarks(link.remarks || '');
-    setGrantAcademic(true);
-    setGrantFinancial(true);
-    setGrantNotifications(true);
+    // A new request starts with everything ticked. A link decided earlier keeps what was decided then, so
+    // opening it again never gives back an access that was taken away.
+    const decidedBefore = link.verificationStatus === 'Verified';
+    setGrantAcademic(decidedBefore ? link.academicAccess : true);
+    setGrantFinancial(decidedBefore ? link.financialAccess : true);
+    setGrantNotifications(decidedBefore ? link.notificationAccess : true);
     setGrantPrimary(link.isPrimary);
   };
 
@@ -246,7 +236,7 @@ export default function RegistrarGuardiansPage() {
           relationshipType: gRelationship,
           defaultRelationship: gRelationship,
           notes: gNotes.trim() || undefined,
-          ...(isEdit || !gInitialStudentId ? {} : { studentId: gInitialStudentId }),
+          ...(isEdit || !gInitialStudent ? {} : { studentId: gInitialStudent.id }),
         }),
       });
       const json = await res.json().catch(() => null);
@@ -326,7 +316,7 @@ export default function RegistrarGuardiansPage() {
 
   const handleLinkGuardianToStudent = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!linkGuardianId || !linkStudentId) {
+    if (!linkGuardian || !linkStudent) {
       toast.error('Select both a guardian and a student.');
       return;
     }
@@ -337,8 +327,8 @@ export default function RegistrarGuardiansPage() {
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
         body: JSON.stringify({
-          guardianId: linkGuardianId,
-          studentId: linkStudentId,
+          guardianId: linkGuardian.id,
+          studentId: linkStudent.id,
           relationshipType: linkRelationship,
           effectiveDate: linkEffectiveDate,
           isPrimary: linkIsPrimary,
@@ -382,7 +372,11 @@ export default function RegistrarGuardiansPage() {
         invalidateClientCache('/api/v1/registrar/guardians');
         toast.success(`Updated primary guardian designation for ${link.studentName}.`);
         await loadData(true);
+      } else {
+        toast.error(extractApiError(json, 'The primary guardian could not be changed.'));
       }
+    } catch {
+      toast.error('The primary guardian could not be changed. Check the connection and try again.');
     } finally {
       setBusyKey(null);
     }
@@ -434,7 +428,7 @@ export default function RegistrarGuardiansPage() {
     setGChannel('EMAIL');
     setGRelationship('LegalGuardian');
     setGNotes('');
-    setGInitialStudentId('');
+    setGInitialStudent(null);
     setCreateGuardianOpen(true);
   };
 
@@ -451,18 +445,6 @@ export default function RegistrarGuardiansPage() {
     setGNotes(g.notes || '');
     setCreateGuardianOpen(true);
   };
-
-  const filteredStudentsForLink = students.filter((s) => {
-    const q = linkStudentSearch.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      s.fullName.toLowerCase().includes(q) ||
-      s.studentCode.toLowerCase().includes(q) ||
-      s.email.toLowerCase().includes(q) ||
-      (s.latestEnrollment?.gradeName || '').toLowerCase().includes(q) ||
-      (s.latestEnrollment?.sectionName || '').toLowerCase().includes(q)
-    );
-  });
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
@@ -821,7 +803,7 @@ export default function RegistrarGuardiansPage() {
                             size="sm"
                             variant="outline"
                             onClick={() => {
-                              setLinkGuardianId(g.id);
+                              setLinkGuardian(g);
                               setActiveTab('LINK_BUILDER');
                             }}
                             className="text-[11px] text-[#0B1843]"
@@ -850,44 +832,13 @@ export default function RegistrarGuardiansPage() {
 
             <form onSubmit={handleLinkGuardianToStudent} className="space-y-3">
               <div>
-                <label className="font-bold block mb-1">1. Select Guardian</label>
-                <select
-                  required
-                  value={linkGuardianId}
-                  onChange={(e) => setLinkGuardianId(e.target.value)}
-                  className="w-full p-2.5 rounded-lg border border-slate-300 bg-white"
-                >
-                  <option value="">-- Choose Existing Guardian --</option>
-                  {guardians.map((g) => (
-                    <option key={g.id} value={g.id}>
-                      {g.fullName} ({g.email} · {g.phone})
-                    </option>
-                  ))}
-                </select>
+                <p className="font-bold block mb-1">1. Select Guardian</p>
+                <GuardianPicker label="Find the guardian" value={linkGuardian} onPick={setLinkGuardian} />
               </div>
 
               <div>
-                <label className="font-bold block mb-1">2. Filter &amp; Select Student</label>
-                <input
-                  type="text"
-                  value={linkStudentSearch}
-                  onChange={(e) => setLinkStudentSearch(e.target.value)}
-                  placeholder="Filter students by name, code, grade, section..."
-                  className="w-full p-2 rounded-lg border border-slate-300 mb-1.5"
-                />
-                <select
-                  required
-                  value={linkStudentId}
-                  onChange={(e) => setLinkStudentId(e.target.value)}
-                  className="w-full p-2.5 rounded-lg border border-slate-300 bg-white"
-                >
-                  <option value="">-- Choose Student --</option>
-                  {filteredStudentsForLink.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.studentCode} — {s.fullName} ({s.latestEnrollment?.gradeName || 'Enrolled'})
-                    </option>
-                  ))}
-                </select>
+                <p className="font-bold block mb-1">2. Select Student</p>
+                <StudentPicker label="Find the student" value={linkStudent} onPick={setLinkStudent} />
               </div>
 
               <div className="grid grid-cols-2 gap-2">
@@ -1213,15 +1164,8 @@ export default function RegistrarGuardiansPage() {
 
             {!editingGuardian && (
               <div>
-                <label className="font-bold block mb-1">Link Student Immediately (Optional)</label>
-                <select value={gInitialStudentId} onChange={(e) => setGInitialStudentId(e.target.value)} className="w-full p-2 rounded-lg border bg-white">
-                  <option value="">-- Create Guardian Standalone Only --</option>
-                  {students.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.studentCode} — {s.fullName}
-                    </option>
-                  ))}
-                </select>
+                <p className="font-bold block mb-1">Link Student Immediately (Optional)</p>
+                <StudentPicker label="Find the student to link" value={gInitialStudent} onPick={setGInitialStudent} />
               </div>
             )}
 

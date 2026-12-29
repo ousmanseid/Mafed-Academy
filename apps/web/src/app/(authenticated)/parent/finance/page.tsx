@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { readable, sectionLabel } from '@/lib/display-text';
 import Link from 'next/link';
 import {
@@ -28,6 +28,16 @@ export default function ParentFinancePage() {
     selectChild,
   } = useParentStore();
 
+  // Sent here to pay for one child (?student=<id>): that child is chosen first, once.
+  const childChosen = useRef(false);
+  useEffect(() => {
+    if (childChosen.current || wards.length === 0) return;
+    childChosen.current = true;
+    const asked = new URLSearchParams(window.location.search).get('student');
+    const ward = asked ? wards.find((w) => w.studentId === asked) : undefined;
+    if (ward && ward.studentId !== activeWard.studentId) selectChild(ward.studentCode);
+  }, [wards, activeWard.studentId, selectChild]);
+
   // A guardian may pay for several children: let them choose whose fees they are looking at.
   const wardPicker =
     wards.length > 1 ? (
@@ -52,6 +62,7 @@ export default function ParentFinancePage() {
   // Inquiry modal state
   const [inquiryModalOpen, setInquiryModalOpen] = useState(false);
   const [inquiryNotes, setInquiryNotes] = useState('');
+  const [sending, setSending] = useState(false);
   const [ticketSuccess, setTicketSuccess] = useState<string | null>(null);
   const [financeActionError, setFinanceActionError] = useState<string | null>(null);
 
@@ -65,7 +76,8 @@ export default function ParentFinancePage() {
 
   const handleInquirySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!inquiryNotes || !activeWard.studentCode) return;
+    if (!inquiryNotes || !activeWard.studentCode || sending) return;
+    setSending(true);
     setFinanceActionError(null);
     try {
       const ticketNo = await createParentRequest(
@@ -83,6 +95,8 @@ export default function ParentFinancePage() {
       }, 2000);
     } catch (err: any) {
       setFinanceActionError(err?.message || 'Unable to submit finance inquiry.');
+    } finally {
+      setSending(false);
     }
   };
 
@@ -297,7 +311,7 @@ export default function ParentFinancePage() {
                 <CheckCircle className="w-12 h-12 text-emerald-600 mx-auto" />
                 <h4 className="text-sm font-bold text-slate-900">Question sent</h4>
                 <p className="text-xs text-slate-500">
-                  Ticket <strong className="font-mono text-slate-800">{ticketSuccess}</strong> was sent to Finance.
+                  Ticket <strong className="font-mono text-slate-800">{ticketSuccess}</strong> was sent to the school office.
                 </p>
               </div>
             ) : (

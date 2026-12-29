@@ -10,7 +10,7 @@ import { Input } from '@/components/ui/input';
 import { toast } from '@/lib/toast';
 
 export default function DirectorCurriculumPage() {
-  const { curriculum, loading, error, updateAcademicPolicies } = useDirectorStore();
+  const { curriculum, curriculumLoaded, loading, error, updateAcademicPolicies } = useDirectorStore();
   const [passingScore, setPassingScore] = useState(50);
   const [absenceWarn, setAbsenceWarn] = useState(15);
   const [absenceCritical, setAbsenceCritical] = useState(20);
@@ -166,7 +166,7 @@ export default function DirectorCurriculumPage() {
                   placeholder="Optional"
                 />
               </div>
-              <Button type="submit" disabled={saving} className="bg-[#0B1843] text-white h-10 text-xs font-bold cursor-pointer shrink-0">
+              <Button type="submit" disabled={saving || !curriculumLoaded} className="bg-[#0B1843] text-white h-10 text-xs font-bold cursor-pointer shrink-0">
                 {saving ? 'Updating...' : 'Save'}
               </Button>
             </div>

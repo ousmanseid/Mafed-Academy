@@ -116,13 +116,17 @@ export class PaymentWebhookController {
                 },
               })
             : 0;
-        if (priorCount > 1) {
+        // Only an event that was really carried out is a duplicate. One that failed half way must be tried again
+        // when the provider repeats it, or the payment would never be confirmed.
+        if (priorCount > 1 && (await this.wasProcessed(verification.paymentId, verification.providerReference))) {
           return { code: 0, message: 'duplicate_ignored', paymentId: verification.paymentId };
         }
       }
     }
 
     // Process valid verification
+    // Written after the transaction: a refusal rolls the transaction back, and the record of it must stay.
+    let quarantine: Prisma.ReconciliationRecordUncheckedCreateInput | undefined;
     const telebirrResult = await this.prisma.$transaction(async (tx) => {
       if (typeof (tx as any).$queryRaw === 'function' && UUID_RE.test(verification.paymentId)) {
         await (tx as any).$queryRaw`SELECT id FROM payment WHERE id = ${verification.paymentId}::uuid FOR UPDATE`;
@@ -132,38 +136,32 @@ export class PaymentWebhookController {
       });
 
       if (!payment) {
-        await tx.reconciliationRecord.create({
-          data: {
-            paymentId: null,
-            discrepancyType: 'UnmatchedReference',
-            status: 'Quarantined',
-            notes: `Telebirr payment ${verification.paymentId} not found in system.`,
-          },
-        });
+        quarantine = {
+          paymentId: null,
+          discrepancyType: 'UnmatchedReference',
+          status: 'Quarantined',
+          notes: `Telebirr payment ${verification.paymentId} not found in system.`,
+        };
         throw Errors.notFound(`Payment ${verification.paymentId} not found.`);
       }
 
       if (payment.provider && payment.provider !== 'telebirr') {
-        await tx.reconciliationRecord.create({
-          data: {
-            paymentId: payment.id,
-            discrepancyType: 'UnmatchedReference',
-            status: 'Quarantined',
-            notes: `Telebirr callback received for non-Telebirr payment provider ${payment.provider}.`,
-          },
-        });
+        quarantine = {
+          paymentId: payment.id,
+          discrepancyType: 'UnmatchedReference',
+          status: 'Quarantined',
+          notes: `Telebirr callback received for non-Telebirr payment provider ${payment.provider}.`,
+        };
         throw Errors.conflict('Payment provider mismatch on webhook callback.');
       }
 
       if (payment.currency && payment.currency !== 'ETB') {
-        await tx.reconciliationRecord.create({
-          data: {
-            paymentId: payment.id,
-            discrepancyType: 'AmountMismatch',
-            status: 'Quarantined',
-            notes: `Unexpected currency ${payment.currency} on Telebirr payment.`,
-          },
-        });
+        quarantine = {
+          paymentId: payment.id,
+          discrepancyType: 'AmountMismatch',
+          status: 'Quarantined',
+          notes: `Unexpected currency ${payment.currency} on Telebirr payment.`,
+        };
         throw Errors.conflict('Payment currency mismatch on webhook callback.');
       }
 
@@ -179,14 +177,12 @@ export class PaymentWebhookController {
       // Check amount matching
       const expectedAmount = Number(payment.amount);
       if (Math.abs(expectedAmount - verification.amountEtb) > 0.01) {
-        await tx.reconciliationRecord.create({
-          data: {
-            paymentId: payment.id,
-            discrepancyType: 'AmountMismatch',
-            status: 'Quarantined',
-            notes: `Amount mismatch: expected ${expectedAmount} ETB, received ${verification.amountEtb} ETB.`,
-          },
-        });
+        quarantine = {
+          paymentId: payment.id,
+          discrepancyType: 'AmountMismatch',
+          status: 'Quarantined',
+          notes: `Amount mismatch: expected ${expectedAmount} ETB, received ${verification.amountEtb} ETB.`,
+        };
         throw Errors.conflict('Payment amount mismatch between order and callback.');
       }
 
@@ -200,14 +196,12 @@ export class PaymentWebhookController {
       });
 
       if (existingRef) {
-        await tx.reconciliationRecord.create({
-          data: {
-            paymentId: payment.id,
-            discrepancyType: 'Replay',
-            status: 'Quarantined',
-            notes: `Duplicate provider reference ${verification.providerReference} (IC-07 conflict).`,
-          },
-        });
+        quarantine = {
+          paymentId: payment.id,
+          discrepancyType: 'Replay',
+          status: 'Quarantined',
+          notes: `Duplicate provider reference ${verification.providerReference} (IC-07 conflict).`,
+        };
         throw Errors.conflict('Duplicate payment provider reference detected (IC-07).');
       }
 
@@ -298,6 +292,9 @@ export class PaymentWebhookController {
         _studentId: payment.studentId ?? null,
         _applicationId: payment.applicationId ?? null,
       };
+    }).catch(async (error) => {
+      if (quarantine) await this.prisma.reconciliationRecord.create({ data: quarantine });
+      throw error;
     });
     if ('_studentId' in telebirrResult || '_applicationId' in telebirrResult) {
       const target = telebirrResult as { code: number; message: string; paymentId: string; _studentId?: string | null; _applicationId?: string | null };
@@ -368,11 +365,13 @@ export class PaymentWebhookController {
           processingOutcome: 'Verified',
         },
       });
-      if (priorCount > 1) {
+      if (priorCount > 1 && (await this.wasProcessed(verification.paymentId, verification.providerReference))) {
         return { status: 'DUPLICATE_IGNORED', paymentId: verification.paymentId };
       }
     }
 
+    // Written after the transaction: a refusal rolls the transaction back, and the record of it must stay.
+    let quarantine: Prisma.ReconciliationRecordUncheckedCreateInput | undefined;
     const cbeResult = await this.prisma.$transaction(async (tx) => {
       if (typeof (tx as any).$queryRaw === 'function' && UUID_RE.test(verification.paymentId)) {
         await (tx as any).$queryRaw`SELECT id FROM payment WHERE id = ${verification.paymentId}::uuid FOR UPDATE`;
@@ -382,38 +381,32 @@ export class PaymentWebhookController {
       });
 
       if (!payment) {
-        await tx.reconciliationRecord.create({
-          data: {
-            paymentId: null,
-            discrepancyType: 'UnmatchedReference',
-            status: 'Quarantined',
-            notes: `CBE Birr payment ${verification.paymentId} not found in system.`,
-          },
-        });
+        quarantine = {
+          paymentId: null,
+          discrepancyType: 'UnmatchedReference',
+          status: 'Quarantined',
+          notes: `CBE Birr payment ${verification.paymentId} not found in system.`,
+        };
         throw Errors.notFound(`Payment ${verification.paymentId} not found.`);
       }
 
       if (payment.provider && payment.provider !== 'cbe_birr') {
-        await tx.reconciliationRecord.create({
-          data: {
-            paymentId: payment.id,
-            discrepancyType: 'UnmatchedReference',
-            status: 'Quarantined',
-            notes: `CBE Birr callback received for non-CBE payment provider ${payment.provider}.`,
-          },
-        });
+        quarantine = {
+          paymentId: payment.id,
+          discrepancyType: 'UnmatchedReference',
+          status: 'Quarantined',
+          notes: `CBE Birr callback received for non-CBE payment provider ${payment.provider}.`,
+        };
         throw Errors.conflict('Payment provider mismatch on webhook callback.');
       }
 
       if (payment.currency && payment.currency !== 'ETB') {
-        await tx.reconciliationRecord.create({
-          data: {
-            paymentId: payment.id,
-            discrepancyType: 'AmountMismatch',
-            status: 'Quarantined',
-            notes: `Unexpected currency ${payment.currency} on CBE Birr payment.`,
-          },
-        });
+        quarantine = {
+          paymentId: payment.id,
+          discrepancyType: 'AmountMismatch',
+          status: 'Quarantined',
+          notes: `Unexpected currency ${payment.currency} on CBE Birr payment.`,
+        };
         throw Errors.conflict('Payment currency mismatch on webhook callback.');
       }
 
@@ -423,14 +416,12 @@ export class PaymentWebhookController {
 
       const expectedAmount = Number(payment.amount);
       if (Math.abs(expectedAmount - verification.amountEtb) > 0.01) {
-        await tx.reconciliationRecord.create({
-          data: {
-            paymentId: payment.id,
-            discrepancyType: 'AmountMismatch',
-            status: 'Quarantined',
-            notes: `Amount mismatch: expected ${expectedAmount} ETB, received ${verification.amountEtb} ETB.`,
-          },
-        });
+        quarantine = {
+          paymentId: payment.id,
+          discrepancyType: 'AmountMismatch',
+          status: 'Quarantined',
+          notes: `Amount mismatch: expected ${expectedAmount} ETB, received ${verification.amountEtb} ETB.`,
+        };
         throw Errors.conflict('Payment amount mismatch between order and callback.');
       }
 
@@ -443,14 +434,12 @@ export class PaymentWebhookController {
       });
 
       if (existingRef) {
-        await tx.reconciliationRecord.create({
-          data: {
-            paymentId: payment.id,
-            discrepancyType: 'Replay',
-            status: 'Quarantined',
-            notes: `Duplicate provider reference ${verification.providerReference} (IC-07 conflict).`,
-          },
-        });
+        quarantine = {
+          paymentId: payment.id,
+          discrepancyType: 'Replay',
+          status: 'Quarantined',
+          notes: `Duplicate provider reference ${verification.providerReference} (IC-07 conflict).`,
+        };
         throw Errors.conflict('Duplicate payment provider reference detected (IC-07).');
       }
 
@@ -496,6 +485,9 @@ export class PaymentWebhookController {
         _studentId: payment.studentId ?? null,
         _applicationId: payment.applicationId ?? null,
       };
+    }).catch(async (error) => {
+      if (quarantine) await this.prisma.reconciliationRecord.create({ data: quarantine });
+      throw error;
     });
     if ('_studentId' in cbeResult || '_applicationId' in cbeResult) {
       const target = cbeResult as { status: string; paymentId: string; _studentId?: string | null; _applicationId?: string | null };
@@ -510,6 +502,13 @@ export class PaymentWebhookController {
       return { status: target.status, paymentId: target.paymentId };
     }
     return cbeResult;
+  }
+
+  /** The provider's reference is written on the payment together with its result, so it marks a finished event. */
+  private async wasProcessed(paymentId: string, providerReference: string): Promise<boolean> {
+    if (!UUID_RE.test(paymentId)) return false;
+    const done = await this.prisma.payment.findFirst({ where: { id: paymentId, providerReference }, select: { id: true } });
+    return done !== null;
   }
 
   /**

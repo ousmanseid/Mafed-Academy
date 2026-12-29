@@ -1,7 +1,7 @@
 'use client';
 
 import { sectionLabel, readable } from '@/lib/display-text';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Calendar,
   Layers,
@@ -10,10 +10,13 @@ import {
   CheckCircle2,
   Power,
   Star,
+  Trash2,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
+import { nextAcademicYear } from '@/lib/next-academic-year';
 import { isEnrollmentGradeNumber } from '@mafed/shared';
 import { Button } from '@/components/ui/button';
+import { confirmDialog, promptDialog } from '@/components/ui/confirm-dialog';
 import { GradeCourseCatalog } from './grade-course-catalog';
 import { CourseManagementPanel } from './course-management-panel';
 import {
@@ -26,6 +29,14 @@ import {
   CurriculumItemDto,
   extractApiError,
 } from './types';
+
+interface YearDeletionPlan {
+  canDelete: boolean;
+  reasons: string[];
+  sections: number;
+  courses: number;
+  students: Array<{ studentCode: string; studentName: string; from: string; backTo: string | null; backToYear: string | null }>;
+}
 
 interface AcademicStructurePanelProps {
   years: AcademicYearDto[];
@@ -53,11 +64,19 @@ export function AcademicStructurePanel({
   const [busy, setBusy] = useState(false);
 
   // Academic Year Form
-  const [yearCode, setYearCode] = useState('2027-2028');
-  const [yearName, setYearName] = useState('2027/2028 Academic Year');
-  const [yearStart, setYearStart] = useState('2027-09-01');
-  const [yearEnd, setYearEnd] = useState('2028-06-30');
+  const suggested = nextAcademicYear(years);
+  const [yearCode, setYearCode] = useState(suggested.code);
+  const [yearName, setYearName] = useState(suggested.name);
+  const [yearStart, setYearStart] = useState(suggested.start);
+  const [yearEnd, setYearEnd] = useState(suggested.end);
   const [makeCurrentYear, setMakeCurrentYear] = useState(false);
+  // When the years arrive, or one was just created, the form moves on to the next one.
+  useEffect(() => {
+    setYearCode(suggested.code);
+    setYearName(suggested.name);
+    setYearStart(suggested.start);
+    setYearEnd(suggested.end);
+  }, [suggested.code, suggested.name, suggested.start, suggested.end]);
 
   // Grade Form
   // High school only: Grades 9–12 are the only enrollment grades (older grade rows are kept inactive for history).
@@ -99,6 +118,67 @@ export function AcademicStructurePanel({
     } finally {
       setBusy(false);
     }
+  };
+
+  /** Shows what goes and which students return to their old grade, then deletes the year for good. */
+  const deleteYear = async (y: AcademicYearDto) => {
+    setBusy(true);
+    const plan = await fetch(`/api/v1/academics/years/${y.id}`, { credentials: 'include', cache: 'no-store' })
+      .then(async (res) => {
+        const json = await res.json().catch(() => null);
+        if (!res.ok || json?.success === false) throw new Error(extractApiError(json, 'Request failed'));
+        return (json?.data ?? json) as YearDeletionPlan;
+      })
+      .catch((err: Error) => {
+        onNotice(`Error: ${err.message || 'Network failure'}`);
+        return null;
+      })
+      .finally(() => setBusy(false));
+    if (!plan) return;
+    if (!plan.canDelete) {
+      await confirmDialog({ title: `${y.name} cannot be deleted`, message: plan.reasons.join('\n\n'), confirmLabel: 'OK', cancelLabel: 'Close' });
+      return;
+    }
+    const count = plan.students.length;
+    const typed = await promptDialog({
+      title: `Delete ${y.name} from the whole system?`,
+      message: (
+        <>
+          This removes the year with its {plan.sections} section(s), {plan.courses} course line(s), timetables and teacher assignments. It cannot be undone.
+          {count > 0 ? (
+            <>
+              {'\n\n'}
+              {count === 1 ? 'This student goes' : `These ${count} students go`} back to the year before. After that you can promote or register them again. Their marks and payments stay:
+              <ul className="mt-1 max-h-40 list-disc overflow-y-auto pl-5">
+                {plan.students.map((s) => (
+                  <li key={s.studentCode}>
+                    {s.studentName} ({s.studentCode}): {s.from} → {s.backTo}, {s.backToYear}
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            '\n\nNo student is in this year.'
+          )}
+        </>
+      ),
+      label: `Type ${y.code} to confirm`,
+      multiline: false,
+      required: true,
+      confirmLabel: 'Delete year',
+      tone: 'danger',
+    });
+    if (typed === null) return;
+    if (typed !== y.code) {
+      onNotice(`Error: "${typed}" is not ${y.code}. Nothing was deleted.`);
+      return;
+    }
+    await runApi(
+      `/api/v1/academics/years/${y.id}?students=${count}`,
+      'DELETE',
+      null,
+      `Academic year "${y.name}" was deleted.${count ? ` ${count} student(s) went back to the year before.` : ''}`,
+    );
   };
 
   return (
@@ -298,6 +378,17 @@ export function AcademicStructurePanel({
                           className="text-rose-700 border-rose-200 text-[11px]"
                         >
                           Close
+                        </Button>
+                      )}
+                      {!y.isCurrent && new Date(y.startDate) > new Date() && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={busy}
+                          onClick={() => void deleteYear(y)}
+                          className="text-rose-700 border-rose-300 text-[11px]"
+                        >
+                          <Trash2 className="w-3 h-3 mr-1" /> Delete
                         </Button>
                       )}
                     </div>

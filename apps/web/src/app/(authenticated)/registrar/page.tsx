@@ -36,6 +36,7 @@ import { Badge } from '@/components/ui/badge';
 import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { cachedJsonFetch, getCachedSnapshot, expireClientCache } from '@/lib/client-cache';
+import { announceDataLoad, onDataRetry } from '@/lib/section-loader';
 import {
   AcademicYearDto,
   GradeDto,
@@ -142,6 +143,10 @@ export default function RegistrarConsolePage() {
       ]);
       const regRes = regOut?.ok ? regOut.data : null;
       const deptRes = deptOut?.ok ? deptOut.data : null;
+      announceDataLoad({
+        source: 'registrar-desk',
+        failedSections: [...(regRes?.success ? [] : ['Registration desk and student counts']), ...(deptRes ? [] : ['Departments'])],
+      });
 
       if (regRes?.success) {
         if (Array.isArray(regRes.academicYears)) setYears(regRes.academicYears);
@@ -162,6 +167,7 @@ export default function RegistrarConsolePage() {
 
   useEffect(() => {
     void loadRegistrarData();
+    return onDataRetry('registrar-desk', () => void loadRegistrarData(false, true));
   }, [loadRegistrarData]);
 
   const rosterUrl = useMemo(() => {
@@ -191,6 +197,11 @@ export default function RegistrarConsolePage() {
     const timer = setTimeout(() => void loadRoster(), searchQuery ? 250 : 0);
     return () => clearTimeout(timer);
   }, [activeTab, loadRoster, searchQuery]);
+
+  // Former Students links here to register someone who comes back.
+  React.useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('tab') === 'returning') setActiveTab('RETURNING');
+  }, []);
 
   /** After a change: the queue and counts, and the roster page when it is open. */
   const refreshAll = useCallback(async () => {

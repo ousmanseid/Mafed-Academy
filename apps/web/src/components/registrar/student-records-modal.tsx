@@ -2,6 +2,7 @@
 
 import { readable } from '@/lib/display-text';
 import { showThenRefresh } from '@/lib/client-cache';
+import { toast } from '@/lib/toast';
 import { confirmDialog } from '@/components/ui/confirm-dialog';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
@@ -53,11 +54,12 @@ export function StudentRecordsModal({
     if (!studentIdOrCode) return;
     setIsLoading(true);
     try {
-      await showThenRefresh<any>(
+      const result = await showThenRefresh<any>(
         `/api/v1/registrar/students/${encodeURIComponent(studentIdOrCode)}/records`,
         (json) => json?.data && setHistory(json.data),
         { fresh: true },
       );
+      if (!result.ok) toast.error(result.error || 'The student record could not be loaded.', { id: 'student-history' });
     } finally {
       setIsLoading(false);
     }
@@ -195,7 +197,7 @@ function RegistrarHistorySection({
     <div className="space-y-6">
       <section className="space-y-3">
         <h3 className="text-sm font-bold text-slate-900">Academic results</h3>
-        <StudentYearResultsView results={results} />
+        <StudentYearResultsView studentId={studentId} results={results} />
       </section>
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -283,7 +285,11 @@ export function ReturningAndWithdrawnPanel({
       const json = await res.json().catch(() => null);
       if (res.ok && Array.isArray(json?.data)) {
         setMatches(json.data);
+      } else {
+        onNotice(`Error: ${extractApiError(json, 'The students could not be searched.')}`);
       }
+    } catch {
+      onNotice('Error: The students could not be searched. Check the connection and try again.');
     } finally {
       setIsSearching(false);
     }
@@ -299,8 +305,19 @@ export function ReturningAndWithdrawnPanel({
     (s) => s.isActive && (!targetYearId || s.academicYearId === targetYearId) && (!targetGradeId || s.gradeId === targetGradeId),
   );
 
+  const [reactivating, setReactivating] = useState(false);
   const handleReactivate = async () => {
-    if (!reactivatingStudent) return;
+    if (!reactivatingStudent || reactivating) return;
+    setReactivating(true);
+    try {
+      await reactivate();
+    } catch {
+      onNotice('Error: The student could not be reactivated. Check the connection and try again.');
+    } finally {
+      setReactivating(false);
+    }
+  };
+  const reactivate = async () => {
     const res = await fetch('/api/v1/registrar/returning/reactivate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -459,8 +476,8 @@ export function ReturningAndWithdrawnPanel({
             <Button variant="outline" size="sm" onClick={() => setReactivatingStudent(null)}>
               Cancel
             </Button>
-            <Button size="sm" onClick={() => void handleReactivate()} className="bg-[#0B1843] text-white font-bold">
-              Confirm Reactivation
+            <Button size="sm" disabled={reactivating} onClick={() => void handleReactivate()} className="bg-[#0B1843] text-white font-bold">
+              {reactivating ? 'Saving…' : 'Confirm Reactivation'}
             </Button>
           </div>
         </div>

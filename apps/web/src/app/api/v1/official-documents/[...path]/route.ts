@@ -8,7 +8,7 @@ export const runtime = 'nodejs';
 const ID = '[0-9a-fA-F-]{36}';
 const GET_PATHS = new RegExp(`^(verify/[0-9A-Za-z-]{23}|requests/${ID}/review)$`);
 const PDF_PATH = new RegExp(`^(${ID})/pdf$`);
-const POST_PATHS = new RegExp(`^(requests/${ID}/(verify|return|approve)|${ID}/revoke)$`);
+const POST_PATHS = new RegExp(`^(requests|requests/${ID}/(verify|return|approve)|${ID}/(revoke|reissue))$`);
 
 /** Transcripts and graduation certificates. `<id>/pdf` prints the issued copy; the API decides who may read it. */
 export async function GET(request: Request, { params }: { params: { path: string[] } }) {

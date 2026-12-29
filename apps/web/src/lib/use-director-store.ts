@@ -152,6 +152,8 @@ function useDirectorStoreState(enabled = true) {
     departments: [],
     grades: [],
   });
+  /** Until the school's own policy is here, the form shows defaults that must not be saved over it. */
+  const [curriculumLoaded, setCurriculumLoaded] = useState(false);
   const [curriculum, setCurriculum] = useState<{
     academicYears: { id: string; code: string; name: string; isCurrent: boolean }[];
     grades: { id: string; name: string }[];
@@ -311,6 +313,7 @@ function useDirectorStoreState(enabled = true) {
                 else {
                   setCurriculum(data);
                   loadedSlicesRef.current.add('curriculum');
+                  setCurriculumLoaded(true);
                 }
               }),
             );
@@ -401,6 +404,7 @@ function useDirectorStoreState(enabled = true) {
     appeals,
     appointmentsWorkbench,
     curriculum,
+    curriculumLoaded,
     facultyState,
     circulars,
     requests,

@@ -18,8 +18,7 @@ export default function SystemTelemetryPage() {
   const handlePing = async () => {
     setProbing(true);
     try {
-      await refresh(true);
-      toast.success('Status refreshed.');
+      if (await refresh(true)) toast.success('Status refreshed.');
     } finally {
       setProbing(false);
     }

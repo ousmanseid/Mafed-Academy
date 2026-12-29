@@ -6,20 +6,22 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { useStudentStore } from '@/lib/use-student-store';
 import { StudentAcademicRecordsPanel } from '@/components/academics/academic-record-views';
+import { SchoolStamp } from '@/components/signatures/school-stamp';
 
 export default function StudentResultsPage() {
   const { profile } = useStudentStore();
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-stitch-border shadow-xs" data-print-hide>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-stitch-border shadow-xs">
         <div>
+          <p className="hidden text-sm font-bold text-slate-900 print:block">Mafed Academy</p>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
             My results
           </h1>
           <p className="text-xs text-slate-500 mt-1">
             <strong className="text-slate-900">{profile.fullName || 'Student'}</strong> · {profile.studentIdNumber || ''} ·{' '}
-            {profile.grade} ({profile.section})
+            {profile.section ? `${profile.grade} (${profile.section})` : profile.grade}
           </p>
         </div>
 
@@ -34,6 +36,7 @@ export default function StudentResultsPage() {
 
       <Card className="p-6 bg-white border-stitch-border">
         <StudentAcademicRecordsPanel />
+        <SchoolStamp />
       </Card>
     </div>
   );

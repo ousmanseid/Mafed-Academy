@@ -72,6 +72,8 @@ model UserAccount {
   kelemeConversations     KelemeConversation[]
   notificationPreferences NotificationPreference[]
   smsMessages             SmsMessage[]
+  signatures              UserSignature[]
+  recordSignatures        RecordSignature[]
 
   @@index([email])
   @@index([status, createdAt])
@@ -375,6 +377,7 @@ model Student {
   annualDecisions     AnnualAcademicDecision[]
   supplementaryExams  SupplementaryExamRecord[]
   statusCases         StudentStatusCase[]
+  transferRequests    StudentTransferRequest[]
   officialDocuments   OfficialDocument[]
 
   @@index([currentLifecycleStatus, createdAt])
@@ -409,6 +412,7 @@ model StudentEnrollment {
   resultRegister        AcademicResultRegister      @relation(fields: [academicYearId, gradeId], references: [academicYearId, gradeId], onDelete: Restrict)
   supplementaryExams    SupplementaryExamRecord[]
   statusCases           StudentStatusCase[]
+  transferRequests      StudentTransferRequest[]
 
   @@unique([studentId, academicYearId], name: "ic_02_unique_student_year") // IC-02: 1 enrollment per student per academic year
   @@index([academicYearId, gradeId, sectionId])
@@ -1639,6 +1643,10 @@ model Invoice {
   applicationId       String?  @map("application_id") @db.Uuid
   /// Returning student's re-enrollment invoice, issued before the new year's enrollment exists.
   returningCaseId     String?  @map("returning_case_id") @db.Uuid
+  /// Document-processing fee of a transfer transcript (billed to the enrollment, kept apart from tuition).
+  transferRequestId   String?  @map("transfer_request_id") @db.Uuid
+  /// Document-processing fee of an official transcript a family asked for (kept apart from tuition).
+  documentRequestId   String?  @map("document_request_id") @db.Uuid
   totalAmountEtb      Decimal  @map("total_amount_etb") @db.Decimal(12, 2)
   currency            String   @default("ETB") @db.Char(3)
   status              String   @default("Issued") @db.VarChar(30) // Issued, PartiallyPaid, Paid, Cancelled
@@ -1651,6 +1659,11 @@ model Invoice {
   adjustments        Adjustment[]
   payments           Payment[]
 
+  transferRequest StudentTransferRequest? @relation(fields: [transferRequestId], references: [id], onDelete: Restrict)
+  documentRequest DocumentRequest?        @relation(fields: [documentRequestId], references: [id], onDelete: Restrict)
+
+  @@index([transferRequestId])
+  @@index([documentRequestId])
   @@index([studentEnrollmentId])
   @@index([applicationId])
   @@index([returningCaseId])
@@ -2393,11 +2406,20 @@ model DocumentRequest {
   decidedAt           DateTime? @map("decided_at") @db.Timestamptz
   updatedAt           DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
+  /// The transfer this transcript belongs to (docType TransferTranscript).
+  transferRequestId String? @map("transfer_request_id") @db.Uuid
+
+  /// When the document fee of the request was paid in full and verified.
+  feePaidAt         DateTime? @map("fee_paid_at") @db.Timestamptz
+
+  transferRequest  StudentTransferRequest? @relation(fields: [transferRequestId], references: [id], onDelete: Restrict)
   officialDocument OfficialDocument?
+  invoices         Invoice[]
 
   @@index([status, createdAt])
   @@index([studentId, createdAt])
   @@index([requestedByUserId, createdAt])
+  @@index([transferRequestId])
   @@map("document_request")
 }
 
@@ -2422,15 +2444,56 @@ model StudentStatusCase {
   decisionNote      String?   @map("decision_note") @db.Text
   createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz
 
-  student        Student                 @relation(fields: [studentId], references: [id], onDelete: Restrict)
-  enrollment     StudentEnrollment?      @relation(fields: [enrollmentId], references: [id], onDelete: Restrict)
-  annualDecision AnnualAcademicDecision? @relation(fields: [annualDecisionId], references: [id], onDelete: Restrict)
+  student         Student                 @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  enrollment      StudentEnrollment?      @relation(fields: [enrollmentId], references: [id], onDelete: Restrict)
+  annualDecision  AnnualAcademicDecision? @relation(fields: [annualDecisionId], references: [id], onDelete: Restrict)
+  transferRequest StudentTransferRequest?
 
   @@index([status, createdAt(sort: Desc)])
   @@index([studentId, createdAt(sort: Desc)])
   @@index([annualDecisionId])
   @@index([enrollmentId])
   @@map("student_status_case")
+}
+
+/// A family's request to move to another school. The student stays active until the Registrar completes it.
+/// One open request per student and one live fee invoice per request (partial unique indexes in 000059).
+model StudentTransferRequest {
+  id                  String    @id @default(uuid()) @db.Uuid
+  requestNumber       String    @unique @map("request_number") @db.VarChar(30)
+  studentId           String    @map("student_id") @db.Uuid
+  /// Grade, section and academic year of the request.
+  enrollmentId        String    @map("enrollment_id") @db.Uuid
+  requestedByUserId   String    @map("requested_by_user_id") @db.Uuid
+  requesterRole       String    @map("requester_role") @db.VarChar(20) // Student, Guardian, Registrar
+  destinationSchool   String    @map("destination_school") @db.VarChar(200)
+  reason              String    @db.Text
+  transcriptRequested Boolean   @default(true) @map("transcript_requested")
+  status              String    @default("REQUESTED") @db.VarChar(20) // REQUESTED, UNDER_REVIEW, PAYMENT_PENDING, PAYMENT_VERIFIED, APPROVED, COMPLETED, REJECTED, CANCELLED
+  effectiveDate       DateTime? @map("effective_date") @db.Date
+  reviewedByUserId    String?   @map("reviewed_by_user_id") @db.Uuid
+  reviewedAt          DateTime? @map("reviewed_at") @db.Timestamptz
+  paidAt              DateTime? @map("paid_at") @db.Timestamptz
+  approvedByUserId    String?   @map("approved_by_user_id") @db.Uuid
+  approvedAt          DateTime? @map("approved_at") @db.Timestamptz
+  /// Who completed, rejected or cancelled it.
+  closedByUserId      String?   @map("closed_by_user_id") @db.Uuid
+  closedAt            DateTime? @map("closed_at") @db.Timestamptz
+  decisionNote        String?   @map("decision_note") @db.Text
+  statusCaseId        String?   @unique @map("status_case_id") @db.Uuid
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt           DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  student          Student            @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  enrollment       StudentEnrollment  @relation(fields: [enrollmentId], references: [id], onDelete: Restrict)
+  statusCase       StudentStatusCase? @relation(fields: [statusCaseId], references: [id], onDelete: Restrict)
+  documentRequests DocumentRequest[]
+  invoices         Invoice[]
+
+  @@index([status, createdAt(sort: Desc)])
+  @@index([studentId, createdAt(sort: Desc)])
+  @@index([enrollmentId])
+  @@map("student_transfer_request")
 }
 
 /// An issued transcript or graduation certificate exactly as approved. Never edited or deleted (trigger in 000057).
@@ -2993,4 +3056,37 @@ model SoftwareLicense {
 
   @@index([status, expiresAt])
   @@map("software_license")
+}
+
+/// One version of a staff member's signature. Older versions stay for the records approved while they were in use.
+model UserSignature {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  imagePng   Bytes     @map("image_png")
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  replacedAt DateTime? @map("replaced_at") @db.Timestamptz
+  removedAt  DateTime? @map("removed_at") @db.Timestamptz
+
+  user UserAccount @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([userId, createdAt])
+  @@map("user_signature")
+}
+
+/// A sign-off of a record without an approval step of its own. Append-only (database trigger).
+/// Results: subject = academic_result_register, part = semester; it lapses when marks are published again.
+/// FinanceReport: subject = academic_year; it lapses when the figures no longer match content_hash.
+model RecordSignature {
+  id             String   @id @default(uuid()) @db.Uuid
+  kind           String   @db.VarChar(30) // Results, IdCard, OfficialDocument, FinanceReport
+  subjectId      String   @map("subject_id") @db.Uuid
+  part           Int      @default(0) @db.SmallInt
+  contentHash    String?  @map("content_hash") @db.Char(64)
+  signedByUserId String   @map("signed_by_user_id") @db.Uuid
+  signedAt       DateTime @default(now()) @map("signed_at") @db.Timestamptz
+
+  signedBy UserAccount @relation(fields: [signedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([kind, subjectId, part, signedAt(sort: Desc)])
+  @@map("record_signature")
 }

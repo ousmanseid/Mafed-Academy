@@ -721,7 +721,7 @@ export class AuthController {
       );
     }
 
-    if (user && (user.status === 'Suspended' || user.status === 'Archived')) {
+    if (user && ['Suspended', 'Archived', 'Deactivated', 'Restricted'].includes(user.status)) {
       await Promise.all([
         this.recordLoginAttempt({
           userId: user.id,
@@ -741,7 +741,9 @@ export class AuthController {
         }),
       ]);
       throw Errors.forbidden(
-        'This account is currently suspended or archived. Contact your system administrator.',
+        user.status === 'Restricted'
+          ? 'This account is currently restricted. Contact the school office.'
+          : 'This account is currently suspended or archived. Contact your system administrator.',
         'ACCOUNT_SUSPENDED',
       );
     }
@@ -761,7 +763,8 @@ export class AuthController {
     const isPasswordValid = await this.passwordService.verify(password, user.passwordHash);
     if (!isPasswordValid) {
       const lockResult = this.rateLimiter.recordFailedLogin(normalizedIdentifier);
-      const nextFailures = (user.failedLoginCount ?? 0) + 1;
+      // After a lock has run out the count starts again; otherwise one more mistake would lock the account at once.
+      const nextFailures = (user.lockedUntil ? 0 : user.failedLoginCount ?? 0) + 1;
       const shouldLock = lockResult.isLocked || nextFailures >= LOCKOUT_MAX_ATTEMPTS;
 
       // The failure count (or lock) and the login history row are independent; both are saved before the answer.
@@ -771,6 +774,9 @@ export class AuthController {
               where: { id: user.id },
               data: {
                 failedLoginCount: nextFailures,
+                ...(!shouldLock && user.lockedUntil
+                  ? { lockedUntil: null, ...(user.status === 'Locked' ? { status: 'Active' } : {}) }
+                  : {}),
                 ...(shouldLock
                   ? {
                     status: 'Locked',
@@ -1362,6 +1368,16 @@ export class AuthController {
    */
   @Get('me')
   async me(@CurrentSession() session: SmisSession) {
+    if (session.actorCode !== 'ACT-11') return this.readMe(session);
+    // A former student gets their own portal instead of the class pages.
+    const [me, student] = await Promise.all([
+      this.readMe(session),
+      Promise.resolve(this.prisma.student?.findUnique?.({ where: { personId: session.personId }, select: { currentLifecycleStatus: true } })).catch(() => null),
+    ]);
+    return student && me?.user ? { ...me, user: { ...me.user, studentStatus: student.currentLifecycleStatus } } : me;
+  }
+
+  private async readMe(session: SmisSession): Promise<any> {
     const userId = session.userId;
     const hasResolvedSessionAccess =
       Array.isArray((session as any).roles) &&

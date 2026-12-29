@@ -75,6 +75,7 @@ describe('MOD-10 Finance & Student Billing Integration Suite (WF-14, IC-07..IC-1
       },
       invoice: {
         findUnique: vi.fn(),
+        findFirst: vi.fn().mockResolvedValue(null), // not a document fee
         create: vi.fn(),
       },
       invoiceItem: {

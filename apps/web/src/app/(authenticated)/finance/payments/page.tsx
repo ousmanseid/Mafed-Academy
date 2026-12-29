@@ -1,5 +1,6 @@
 'use client';
 
+import { paidWithChapa } from '@/components/finance/payment-provider-logos';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { readable } from '@/lib/display-text';
 import { FilterBar, useFilters } from '@/components/ui/filter-bar';
@@ -310,7 +311,7 @@ export default function PaymentVerificationDeskPage() {
                         <div className="text-[10px] text-slate-500">
                           {isChapa ? (
                             <>
-                              Chapa{t.paymentMethod ? ` · ${t.paymentMethod}` : ''}
+                              {paidWithChapa(t.paymentMethod)}
                             </>
                           ) : (
                             `Recorded by Finance · ${t.provider}`

@@ -13,12 +13,15 @@ import {
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { SignatureBlock, useSignatures, type SignatureLine } from '@/components/signatures/signature-block';
 import { useStudentStore } from '@/lib/use-student-store';
+import { SchoolStamp } from '@/components/signatures/school-stamp';
 
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'] as const;
 
 export default function StudentTimetablePage() {
   const { timetable, profile } = useStudentStore();
+  const signatures = useSignatures<SignatureLine[]>('timetable');
   const [selectedDay, setSelectedDay] = useState<string>('All');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   // Saturday only appears when the published timetable actually uses it.
@@ -240,6 +243,8 @@ export default function StudentTimetablePage() {
           </div>
         </Card>
       )}
+      {timetable.length > 0 && <SignatureBlock lines={signatures.data} failed={signatures.failed} />}
+      {timetable.length > 0 && <SchoolStamp />}
     </div>
   );
 }

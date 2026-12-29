@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ensureDatabase } from './ensure-database.mjs';
 import {
   acquireSingleInstanceLock,
   assertPortAvailable,
@@ -128,6 +129,7 @@ async function main() {
   try {
     await assertPortAvailable(apiPort, 'MAFED API');
     await assertPortAvailable(webPort, 'MAFED Web');
+    await ensureDatabase();
 
     let workerDbConnected = false;
     let workerQueueOnly = false;
@@ -144,7 +146,8 @@ async function main() {
 
       if (label === 'worker') {
         child.stdout.on('data', (chunk) => {
-          workerOutput += chunk.toString();
+          if (workerDbConnected || workerQueueOnly) return; // known now; do not collect its output for ever
+          workerOutput = (workerOutput + chunk.toString()).slice(-4000);
           if (workerOutput.includes('PostgreSQL connected')) {
             workerDbConnected = true;
           }

@@ -1,0 +1,16 @@
+# Kept out of the images: secrets, local data and builds made on this computer
+.git
+.env
+.env.*
+!.env.example
+**/node_modules
+**/dist
+**/dist-*
+**/build-*
+**/.next
+**/.next-*
+**/storage
+**/*.log
+docs
+.vscode
+.claude

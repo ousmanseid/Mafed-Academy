@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { StreamChoiceCard } from '@/components/academics/stream-choice-card';
 import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
 import { useStudentStore, STUDENT_UPLOAD_ACCEPT, STUDENT_UPLOAD_HINT } from '@/lib/use-student-store';
 
@@ -39,6 +40,7 @@ export default function StudentDashboardPage() {
     announcements,
     notifications,
     attendanceRate,
+    attendanceSummary,
     outstandingBalanceEtb,
     totalPaidEtb,
     feeTotalsLoaded,
@@ -167,6 +169,8 @@ export default function StudentDashboardPage() {
         }
       />
 
+      <StreamChoiceCard />
+
       {/* Password Change Advisory Banner */}
       {mustChangePassword && (
         <div className="p-4 rounded-xl bg-amber-50 border border-amber-300 text-xs text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -235,7 +239,7 @@ export default function StudentDashboardPage() {
             </span>
           </div>
           <div className="mt-3 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between">
-            <span>{attendance.filter((a) => a.status === 'Present').length} / {attendance.length} sessions present</span>
+            <span>{attendanceSummary.present + attendanceSummary.late} / {attendanceSummary.total} sessions attended</span>
             <Link href="/student/attendance" className="text-stitch-primary font-bold hover:underline flex items-center gap-0.5">
               <span>View Log</span>
               <ArrowRight className="w-3 h-3" />

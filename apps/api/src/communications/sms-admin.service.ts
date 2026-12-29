@@ -83,7 +83,7 @@ export class SmsAdminService {
       items: rows.map(({ expiresAt, phone, ...r }) => ({
         ...r,
         phone: maskPhone(phone),
-        canResend: r.status === 'Failed' && expiresAt.getTime() > now,
+        canResend: r.status === 'Failed' && r.category !== 'Account' && r.lastError !== 'NUMBER_NOT_SUPPORTED' && expiresAt.getTime() > now,
       })),
       total,
       page,
@@ -99,6 +99,8 @@ export class SmsAdminService {
     });
     if (!message) throw Errors.notFound('This SMS was not found.');
     if (message.status !== 'Failed') throw Errors.validation('Only a failed SMS can be sent again.');
+    // The text of an account message is wiped after sending: the person asks for a new code instead.
+    if (message.category === 'Account') throw Errors.validation('An account SMS cannot be sent again. The person can ask for a new code.');
     if (message.expiresAt.getTime() <= Date.now()) throw Errors.validation('This SMS is too old to send again.');
     if (message.recipientUserId) {
       const refused = await this.prisma.notificationPreference.count({

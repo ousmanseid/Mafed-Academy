@@ -8,6 +8,7 @@ import { RealtimeService } from '../events/realtime.service.js';
 import { bumpSyncEpoch } from '../common/sync-epoch.js';
 import { emitStudentNewsTx } from '../events/student-news-event.js';
 import { planCurriculumCourses, type PlannedCourse } from '../academics/course-enrollment.js';
+import { readStreamChoices } from './stream-choice.js';
 import { billEnrollmentAfterCommit } from '../finance/enrollment-billing.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -20,7 +21,7 @@ export interface BulkProgressionInput {
   targetAcademicYearId?: string;
   /** One section for everyone; without it each student gets a section with free seats (same name first). */
   targetSectionId?: string | null;
-  /** Stream for students entering a grade that needs one and who have none yet. */
+  /** Repeating only: the stream of a student whose record has none. A promoted student's stream is the student's choice. */
   targetStreamId?: string | null;
   notes?: string;
 }
@@ -149,6 +150,10 @@ export class BulkProgressionService {
     const sourceName = new Map(sourceSections.map((s) => [s.id, s.name.trim().toLowerCase()]));
     const already = new Set(existing.map((e) => e.studentId));
 
+    // Students entering the streams go where they chose themselves; nobody is placed in a stream without a choice.
+    const choosing = action === 'promote' ? movers.filter((m) => m.grade.requiresStream && !m.d.studentEnrollment.streamId).map((m) => m.d.studentId) : [];
+    const choices = await readStreamChoices(this.prisma, choosing, targetYear ? [targetYear.id] : []);
+
     // Courses once per (grade, stream, section); a curriculum gap fails only the students it concerns.
     const plans = new Map<string, Promise<PlannedCourse[] | string>>();
     const coursesFor = (grade: { id: string; name: string; requiresStream: boolean }, streamId: string | null, sectionId: string) => {
@@ -179,14 +184,16 @@ export class BulkProgressionService {
         fail(d.id, `Already enrolled in ${targetYear!.name}.`);
         continue;
       }
-      const stream = grade.requiresStream ? d.studentEnrollment.streamId ?? input.targetStreamId ?? null : null;
+      const stream = grade.requiresStream
+        ? d.studentEnrollment.streamId ?? (action === 'promote' ? choices.get(d.studentId)?.streamId : input.targetStreamId) ?? null
+        : null;
       const ofGrade = sections.filter((s) => s.gradeId === grade.id);
       if (ofGrade.length === 0) {
         fail(d.id, `No section has been created for ${grade.name} in ${targetYear!.name}.`);
         continue;
       }
       if (grade.requiresStream && !stream) {
-        fail(d.id, `${grade.name} needs a stream. Choose Natural or Social Science.`);
+        fail(d.id, action === 'promote' ? `The student has not chosen a stream for ${grade.name} yet.` : `${grade.name} needs a stream. Choose Natural or Social Science.`);
         continue;
       }
       const fitting = ofGrade.filter((s) => !grade.requiresStream || !s.streamId || s.streamId === stream);
@@ -221,6 +228,8 @@ export class BulkProgressionService {
                 ORDER BY id FOR UPDATE`
             ).map((r) => r.id),
           );
+          // Read again now that the decisions are locked: a choice changed a moment ago is never overruled.
+          const latest = await readStreamChoices(tx, choosing, [targetYear!.id]);
           const free = new Map<string, number>();
           const size = new Map<string, number>();
           if (candidates.length > 0) {
@@ -251,6 +260,10 @@ export class BulkProgressionService {
           for (const c of candidates) {
             if (!open.has(c.d.id)) {
               fail(c.d.id, 'Already confirmed by someone else, or the results changed.');
+              continue;
+            }
+            if (choosing.includes(c.d.studentId) && latest.get(c.d.studentId)?.streamId !== choices.get(c.d.studentId)?.streamId) {
+              fail(c.d.id, 'The student has just changed the stream. Confirm again.');
               continue;
             }
             // Classmates stay together when their section name exists and has seats; otherwise the emptiest section.

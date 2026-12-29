@@ -29,6 +29,7 @@ import { Input } from '@/components/ui/input';
 import { PhoneInput } from '@/components/ui/phone-input';
 import { isValidEthiopianPhone, ETHIOPIAN_PHONE_FORMAT_MESSAGE } from '@mafed/shared';
 import { SCHOOL_EMAIL } from '@/lib/school-contact';
+import { dateInputValue, dateTimeInputValue, daysFromNow } from '@/lib/local-date';
 
 const LIFECYCLE_STATUSES = [
   'ALL',
@@ -126,7 +127,7 @@ function HrCandidatesContent() {
 
   // Schedule / reschedule interview form
   const [interviewDate, setInterviewDate] = useState(
-    new Date(Date.now() + 86400000).toISOString().slice(0, 16),
+    dateTimeInputValue(daysFromNow(1)),
   );
   const [interviewLocation, setInterviewLocation] = useState('MAFED Academy Campus — HR Boardroom');
   const [interviewNotes, setInterviewNotes] = useState('');
@@ -142,7 +143,7 @@ function HrCandidatesContent() {
   // Offer form
   const [offerSalary, setOfferSalary] = useState(26000);
   const [offerContractType, setOfferContractType] = useState<'Permanent' | 'FixedTerm' | 'Probation'>('Permanent');
-  const [offerStartDate, setOfferStartDate] = useState(new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0]!);
+  const [offerStartDate, setOfferStartDate] = useState(dateInputValue(daysFromNow(7)));
   const [offerEndDate, setOfferEndDate] = useState('');
   const [offerBenefits, setOfferBenefits] = useState('');
 
@@ -165,7 +166,7 @@ function HrCandidatesContent() {
     setEmailSubject(`Update regarding ${app.applicationCode} — ${app.vacancyTitle}`);
     setEmailMessage('');
     if (app.latestInterview) {
-      setInterviewDate(new Date(app.latestInterview.scheduledAt).toISOString().slice(0, 16));
+      setInterviewDate(dateTimeInputValue(new Date(app.latestInterview.scheduledAt)));
       setInterviewLocation(app.latestInterview.locationOrLink || 'MAFED Academy Campus');
       setInterviewNotes(app.latestInterview.interviewNotes || '');
     }
@@ -527,7 +528,7 @@ function HrCandidatesContent() {
                     >
                       {HR_DIRECT_STATUS_OPTIONS.map((opt) => (
                         <option key={opt} value={opt}>
-                          {opt}
+                          {readable(opt)}
                         </option>
                       ))}
                     </select>
@@ -783,7 +784,7 @@ function HrCandidatesContent() {
                     onClick={() =>
                       void runAction(
                         () => onboardHiredCandidate(activeApp.id),
-                        'Registered as Teacher! Username and one-time temporary password emailed.',
+                        'Registered as teacher.',
                       )
                     }
                     className="bg-[#0B1843] text-white text-xs font-bold rounded-xl"

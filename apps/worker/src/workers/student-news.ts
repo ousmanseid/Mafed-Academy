@@ -1,5 +1,6 @@
 /**
- * MAFED Academy SMIS — news about a student: registration, promotion, repeating, section, supplementary exams, results.
+ * MAFED Academy SMIS — news about a student: registration, promotion, repeating, section, supplementary exams, results,
+ * graduation, transfer and official documents.
  *
  * The API saves the event with the step itself (events/student-news-event.ts). Here it becomes the text of the notices,
  * and the SMS for guardians who chose SMS. Marks and pass or fail are never in an SMS: it says where to look.
@@ -8,7 +9,7 @@
 import type { WorkerDbClient } from '../db/prisma.js';
 import { enqueueSms, guardianRecipients, hoursFromNow, isSmsActive, personName, wantedNumbers, type SmsRecipient } from './sms-outbox.js';
 
-const NEWS = ['Registered', 'Promoted', 'Repeating', 'SectionAssigned', 'SupplementaryExam', 'SupplementaryResult', 'ResultsCorrected', 'MeetingScheduled', 'MeetingCancelled'] as const;
+const NEWS = ['Registered', 'Promoted', 'Repeating', 'SectionAssigned', 'SupplementaryExam', 'SupplementaryResult', 'ResultsCorrected', 'MeetingScheduled', 'MeetingCancelled', 'GraduationApproved', 'DocumentIssued', 'TransferRequested', 'TransferApproved', 'TransferRejected', 'TransferCompleted'] as const;
 export type StudentNewsKind = (typeof NEWS)[number];
 export const isStudentNews = (value: unknown): value is StudentNewsKind => NEWS.includes(value as StudentNewsKind);
 
@@ -47,7 +48,14 @@ async function readEnrollment(prisma: WorkerDbClient, news: string, id: string):
 
 /** What tells this message apart from others of its kind for the same student. */
 const refOf = (news: StudentNewsKind, enrollmentId: string, p: Record<string, any>): string =>
-  String(p.applicationId ?? p.meetingId ?? p.recordId ?? p.correctionRequestId ?? (news === 'SectionAssigned' ? p.sectionId : enrollmentId));
+  String(p.applicationId ?? p.meetingId ?? p.recordId ?? p.correctionRequestId ?? p.caseId ?? p.documentId ?? p.transferRequestId ?? (news === 'SectionAssigned' ? p.sectionId : enrollmentId));
+
+const TRANSFER_HOLDS: Record<string, string[]> = {
+  TransferRequested: ['REQUESTED', 'UNDER_REVIEW', 'PAYMENT_PENDING', 'PAYMENT_VERIFIED', 'APPROVED', 'COMPLETED'],
+  TransferApproved: ['APPROVED', 'COMPLETED'],
+  TransferRejected: ['REJECTED'],
+  TransferCompleted: ['COMPLETED'],
+};
 
 /** Is it still so? A registration can be cancelled and a supplementary exam withdrawn before the message goes out. */
 async function holds(prisma: WorkerDbClient, news: string, enrollment: any, ref: string): Promise<boolean> {
@@ -57,6 +65,10 @@ async function holds(prisma: WorkerDbClient, news: string, enrollment: any, ref:
     const record = await prisma.supplementaryExamRecord?.findUnique({ where: { id: ref }, select: { status: true } });
     return ['Authorized', 'Scheduled'].includes(record?.status);
   }
+  if (news === 'GraduationApproved') return (await prisma.studentStatusCase?.findUnique({ where: { id: ref }, select: { status: true } }))?.status === 'Approved';
+  if (news === 'DocumentIssued') return (await prisma.officialDocument?.findUnique({ where: { id: ref }, select: { status: true } }))?.status === 'Valid';
+  const still = TRANSFER_HOLDS[news];
+  if (still) return still.includes((await prisma.studentTransferRequest?.findUnique({ where: { id: ref }, select: { status: true } }))?.status);
   if (isMeeting(news)) {
     const meeting = await prisma.meetingRequest?.findUnique({ where: { id: ref }, select: { status: true, proposedSlot: true } });
     return meeting?.status === (news === 'MeetingScheduled' ? 'Accepted' : 'Declined') && meeting.proposedSlot.getTime() > Date.now();
@@ -114,6 +126,32 @@ function write(news: StudentNewsKind, name: string, p: Record<string, any>): { t
     case 'MeetingCancelled': {
       const text = `The meeting about ${name} on ${schoolTime(p.at)} is cancelled.`;
       return { title: 'Meeting Cancelled', body: text, sms: text };
+    }
+    case 'GraduationApproved': {
+      const text = `The graduation of ${name} (${p.yearName}) is approved.`;
+      return { title: 'Graduation Approved', body: `Congratulations! ${text} The graduation certificate and the final transcript will be in the portal when the Registrar issues them.`, sms: `Congratulations! ${text}` };
+    }
+    case 'DocumentIssued': {
+      const label = String(p.documentLabel).toLowerCase();
+      return { title: `${p.documentLabel} Ready`, body: `The ${label} of ${name} is issued (document number ${p.documentNumber}). It can be downloaded in the portal.`, sms: `The ${label} of ${name} is ready. ${portal}` };
+    }
+    case 'TransferRequested': {
+      const text = `The school received the transfer request of ${name} to ${p.destinationSchool}.`;
+      return { title: 'Transfer Request Received', body: `${text} Its status is in the portal. ${name} stays a student of the school until the Registrar completes the transfer.`, sms: text };
+    }
+    case 'TransferApproved': {
+      const text = `The transfer of ${name} to ${p.destinationSchool} is approved.`;
+      return { title: 'Transfer Approved', body: `${text} The Registrar will complete it on the transfer date.`, sms: text };
+    }
+    case 'TransferRejected':
+      return {
+        title: 'Transfer Request Not Approved',
+        body: `The transfer request of ${name} to ${p.destinationSchool} was not approved.${p.note ? `\n\nReason: ${p.note}` : ''}\n\nPlease contact the Registrar if you have a question.`,
+        sms: `The transfer request of ${name} was not approved. ${portal}`,
+      };
+    case 'TransferCompleted': {
+      const text = `The transfer of ${name} to ${p.destinationSchool} is completed.`;
+      return { title: 'Transfer Completed', body: `${text} All academic records and receipts stay available in the portal.`, sms: text };
     }
   }
 }

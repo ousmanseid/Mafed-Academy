@@ -31,6 +31,7 @@ import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { getCachedSnapshot, invalidateClientCache, showThenRefresh, expireClientCache } from '@/lib/client-cache';
 import { BillingSummaryStrip } from '@/components/finance/billing-summary-strip';
 import type { BillingSummary } from '@/components/finance/billing-client';
+import { announceDataLoad, onDataRetry } from '@/lib/section-loader';
 import {
   normalizeApplicationRecord,
   NormalizedApplicationRecord,
@@ -62,7 +63,7 @@ interface ReturningStudentCaseItem {
 /** How a payment method is shown; anything else (a provider name) stays readable. */
 const paymentMethodLabel = (method: string | null | undefined) => {
   const key = (method ?? '').toUpperCase();
-  const known: Record<string, string> = { CBE_BIRR: 'CBE Birr', TELEBIRR: 'Telebirr', BANK_TRANSFER: 'Bank transfer', CASH: 'Cash' };
+  const known: Record<string, string> = { CBE_BIRR: 'CBE Birr', TELEBIRR: 'Telebirr', BANK_TRANSFER: 'Bank transfer', CASH: 'Cash', CHAPA: 'Chapa', CBEBIRR: 'CBE Birr', BANK: 'Bank transfer' };
   return known[key] ?? readable(method);
 };
 
@@ -102,7 +103,7 @@ export default function FinanceOfficerConsolePage() {
   // Live Workflow & Payment Data
   const [pendingApplications, setPendingApplications] = useState<NormalizedApplicationRecord[]>([]);
   const [livePayments, setLivePayments] = useState<LivePaymentRow[]>([]);
-  const [unpaidObligationsTotal, setUnpaidObligationsTotal] = useState(0);
+  const [billing, setBilling] = useState<BillingSummary | null>(null);
   const [returningCases, setReturningCases] = useState<ReturningStudentCaseItem[]>([]);
   const [isLoadingWorkflow, setIsLoadingWorkflow] = useState(false);
 
@@ -124,7 +125,7 @@ export default function FinanceOfficerConsolePage() {
     if (!silent && !getCachedSnapshot('/api/v1/finance/applications')) setIsLoadingWorkflow(true);
     try {
       // Each queue appears as soon as its own answer arrives.
-      await Promise.all([
+      const [applications, returning] = await Promise.all([
         showThenRefresh<any>(
           '/api/v1/finance/applications',
           (appRes) => {
@@ -143,6 +144,10 @@ export default function FinanceOfficerConsolePage() {
           { ttlMs: 15_000, force },
         ),
       ]);
+      announceDataLoad({
+        source: 'finance-queues',
+        failedSections: [...(applications.ok ? [] : ['Applications and payments']), ...(returning.ok ? [] : ['Returning students'])],
+      });
     } catch (err) {
       console.error('Error fetching finance workflow queues:', err);
     } finally {
@@ -152,10 +157,11 @@ export default function FinanceOfficerConsolePage() {
 
   useEffect(() => {
     void fetchWorkflowQueues();
+    return onDataRetry('finance-queues', () => void fetchWorkflowQueues(false, true));
   }, [fetchWorkflowQueues]);
 
   const handleBillingSummary = useCallback((s: BillingSummary) => {
-    setUnpaidObligationsTotal(s.amounts.outstandingEtb);
+    setBilling(s);
   }, []);
 
   useRealtimeSync(['finance', 'admissions', 'registrar'], () => {
@@ -311,13 +317,12 @@ export default function FinanceOfficerConsolePage() {
     }
   };
 
-  const { receiptedPayments, totalCollectedEtb, digitalGatewayTotalEtb } = useMemo(() => {
+  const { receiptedPayments, digitalGatewayTotalEtb } = useMemo(() => {
     const receipted = livePayments.filter((p) => p.status === 'Receipted');
-    const total = receipted.reduce((s, p) => s + Number(p.amount || 0), 0);
     const digital = receipted
-      .filter((p) => /telebirr|cbe/i.test(`${p.provider || ''} ${p.paymentMethod || ''}`))
+      .filter((p) => /chapa|telebirr|cbe/i.test(`${p.provider || ''} ${p.paymentMethod || ''}`))
       .reduce((s, p) => s + Number(p.amount || 0), 0);
-    return { receiptedPayments: receipted, totalCollectedEtb: total, digitalGatewayTotalEtb: digital };
+    return { receiptedPayments: receipted, digitalGatewayTotalEtb: digital };
   }, [livePayments]);
 
   const filteredPayments = useMemo(() => {
@@ -959,18 +964,19 @@ export default function FinanceOfficerConsolePage() {
             <DollarSign className="w-4 h-4 text-emerald-600" />
           </div>
           <div className="text-xl font-bold text-slate-900 font-mono">
-            ETB {totalCollectedEtb.toLocaleString()}
+            {billing ? `ETB ${billing.amounts.collectedEtb.toLocaleString()}` : '—'}
           </div>
         </Card>
 
         <Card className="p-4 border-slate-200 bg-white">
           <div className="flex items-center justify-between text-slate-500 text-xs font-semibold mb-2">
-            <span>Telebirr &amp; CBE Birr</span>
+            <span>Online (Chapa and mobile money)</span>
             <Smartphone className="w-4 h-4 text-blue-600" />
           </div>
           <div className="text-xl font-bold text-slate-900 font-mono">
             ETB {digitalGatewayTotalEtb.toLocaleString()}
           </div>
+          <p className="text-[10px] text-slate-500 mt-1">Newest {receiptedPayments.length} receipted payments</p>
         </Card>
 
         <Card className="p-4 border-slate-200 bg-white">
@@ -979,7 +985,7 @@ export default function FinanceOfficerConsolePage() {
             <AlertCircle className="w-4 h-4 text-amber-600" />
           </div>
           <div className="text-xl font-bold text-slate-900 font-mono">
-            ETB {unpaidObligationsTotal.toLocaleString()}
+            {billing ? `ETB ${billing.amounts.outstandingEtb.toLocaleString()}` : '—'}
           </div>
         </Card>
 
@@ -989,7 +995,7 @@ export default function FinanceOfficerConsolePage() {
             <Receipt className="w-4 h-4 text-purple-600" />
           </div>
           <div className="text-xl font-bold text-slate-900 font-mono">
-            {receiptedPayments.length}
+            {billing ? billing.receipts.toLocaleString() : '—'}
           </div>
         </Card>
       </div>
@@ -1021,6 +1027,7 @@ export default function FinanceOfficerConsolePage() {
               className="text-xs py-1.5 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-700 focus:outline-none"
             >
               <option value="ALL">All Payment Channels</option>
+              <option value="CHAPA">Chapa (online)</option>
               <option value="TELEBIRR">Telebirr</option>
               <option value="CBE">CBE Birr</option>
               <option value="BANK">Bank Deposit</option>
@@ -1064,7 +1071,7 @@ export default function FinanceOfficerConsolePage() {
                         {new Date(v.createdAt).toLocaleString()}
                       </div>
                     </td>
-                    <td className="py-3 px-3 font-medium">{v.provider}</td>
+                    <td className="py-3 px-3 font-medium">{paymentMethodLabel(v.provider)}</td>
                     <td className="py-3 px-3 font-mono font-bold text-slate-900">
                       ETB {Number(v.amount || 0).toLocaleString()}
                     </td>

@@ -90,7 +90,7 @@ describe.skipIf(!TEST_URL)('SMS control and history', () => {
     expect(pick(await prefs.getForUser(admin), 'Finance').channels).not.toContain('sms');
     const g = await account('EMAIL');
     expect(pick(await prefs.getForUser(g), 'Finance')).toMatchObject({ channels: ['inApp', 'email', 'sms'], sms: false });
-    expect(pick(await prefs.getForUser(g), 'Academic').channels).not.toContain('sms');
+    expect(pick(await prefs.getForUser(g), 'Security').channels).not.toContain('sms');
 
     // Saving the form without touching SMS stores no choice.
     await prefs.updateForUser(g, { preferences: [{ category: 'Finance', inApp: true, email: false, sms: false }] });

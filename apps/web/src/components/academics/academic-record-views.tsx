@@ -374,7 +374,7 @@ export function StudentAcademicRecordsView({ studentId, results }: { studentId?:
         <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
           <BookOpen className="w-4 h-4 text-[#0B1843]" /> Academic results
         </h3>
-        <StudentYearResultsView results={results} />
+        <StudentYearResultsView studentId={studentId} results={results} />
       </section>
     </div>
   );

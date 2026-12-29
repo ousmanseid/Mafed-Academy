@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import QRCode from 'qrcode';
-import { SCHOOL_ADDRESS, SCHOOL_EMAIL, SCHOOL_NAME } from '@/lib/school-contact';
+import { SCHOOL_ADDRESS, SCHOOL_EMAIL, SCHOOL_NAME, SCHOOL_PHONE } from '@/lib/school-contact';
 import { PdfDocument, readRgbaPng, textWidth } from './pdf-writer';
 
 interface Mark { score: number; maxMarks: number }
@@ -48,8 +48,10 @@ export interface IssuedDocument {
   verificationCode: string;
   verificationUrl: string;
   issuedAt: string;
+  /** Who approved it, read when it is printed. */
+  signatures?: Array<{ role: string; signed: boolean; name: string | null; image: string | null }>;
   content: {
-    docType: 'Transcript' | 'GraduationCertificate';
+    docType: 'Transcript' | 'GraduationCertificate' | 'TransferTranscript';
     student: { fullName: string; studentCode: string; gender: string | null; dateOfBirth: string | null };
     years: Year[];
     previousSchools: PreviousRecord[];
@@ -59,9 +61,14 @@ export interface IssuedDocument {
     graduatedAt: string | null;
     verifiedByName: string;
     issuedByName: string;
+    /** Absent on documents issued before the Registrar could issue them: those were approved by the Director. */
+    issuedByRole?: 'Registrar' | 'Director';
+    /** Transfer transcripts only. */
+    transfer?: { requestNumber: string; destinationSchool: string; transferDate: string | null; lastGrade: string | null } | null;
   };
 }
 
+const STAMP = 310; // points
 const NAVY: [number, number, number] = [11, 24, 67];
 const GREY: [number, number, number] = [71, 85, 105];
 const RULE: [number, number, number] = [100, 116, 139];
@@ -126,11 +133,15 @@ function fit(text: string, width: number, size: number, font: 'regular' | 'bold'
   return `${cut.trimEnd()}...`;
 }
 
-let crest: Promise<ReturnType<typeof readRgbaPng>> | null = null;
-const loadCrest = () => {
-  crest ??= readFile(path.join(process.cwd(), 'public', 'images', 'mafed-crest.png')).then(readRgbaPng);
-  crest.catch(() => (crest = null));
-  return crest;
+const pictures = new Map<string, Promise<ReturnType<typeof readRgbaPng>>>();
+const loadPicture = (name: string) => {
+  let picture = pictures.get(name);
+  if (!picture) {
+    picture = readFile(path.join(process.cwd(), 'public', 'images', name)).then(readRgbaPng);
+    picture.catch(() => pictures.delete(name));
+    pictures.set(name, picture);
+  }
+  return picture;
 };
 
 function drawQr(page: ReturnType<PdfDocument['addPage']>, value: string, x: number, y: number, size: number) {
@@ -152,8 +163,8 @@ function transcript(pdf: PdfDocument, doc: IssuedDocument) {
 
   page.image(L, y - 6, 46, 56.7);
   page.text(SCHOOL_NAME, 98, y + 14, { size: 18, font: 'bold', color: NAVY });
-  page.text(`${SCHOOL_ADDRESS}  ·  ${SCHOOL_EMAIL}`, 98, y + 30, { size: 8, color: GREY });
-  page.text('OFFICIAL ACADEMIC TRANSCRIPT', R, y + 14, { size: 11, font: 'bold', color: NAVY, align: 'right' });
+  page.text(`${SCHOOL_ADDRESS}  ·  ${SCHOOL_PHONE}  ·  ${SCHOOL_EMAIL}`, 98, y + 30, { size: 8, color: GREY });
+  page.text(c.transfer ? 'OFFICIAL TRANSFER TRANSCRIPT' : 'OFFICIAL ACADEMIC TRANSCRIPT', R, y + 14, { size: 11, font: 'bold', color: NAVY, align: 'right' });
   page.text(`No. ${doc.documentNumber}`, R, y + 30, { size: 9, align: 'right' });
   page.text(`Issued ${day(doc.issuedAt)}`, R, y + 43, { size: 9, align: 'right' });
   y += 60;
@@ -164,7 +175,9 @@ function transcript(pdf: PdfDocument, doc: IssuedDocument) {
     ['Student ID', c.student.studentCode],
     ['Date of birth', day(c.student.dateOfBirth)],
     ['Gender', c.student.gender || '—'],
-    ['Status', STATUS[c.studentStatus] ?? c.studentStatus],
+    ...(c.transfer
+      ? ([['Transfer to', c.transfer.destinationSchool], ['Transfer date', day(c.transfer.transferDate)], ['Last grade', c.transfer.lastGrade || '—'], ['Request No.', c.transfer.requestNumber]] as Array<[string, string]>)
+      : ([['Status', STATUS[c.studentStatus] ?? c.studentStatus]] as Array<[string, string]>)),
   ];
   facts.forEach(([label, value], i) => {
     const x = i % 2 ? 320 : L;
@@ -236,7 +249,7 @@ function transcript(pdf: PdfDocument, doc: IssuedDocument) {
   }
   page.text(`Marks are out of 100 unless shown otherwise. The pass mark is ${mark(c.passMark)}.`, L, y + 8, { size: 8, color: GREY });
   y += 60;
-  signatures(page, doc, [[L, 195], [215, 370]], y);
+  signatures(pdf, page, doc, [[L, 195], [215, 370]], y);
   drawQr(page, doc.verificationUrl, 470, y - 48, 80);
   page.text('Scan to verify', 510, y + 44, { size: 7.5, color: GREY, align: 'center' });
   pdf.pages.forEach((p, i) => {
@@ -246,10 +259,22 @@ function transcript(pdf: PdfDocument, doc: IssuedDocument) {
   });
 }
 
-function signatures(page: ReturnType<PdfDocument['addPage']>, doc: IssuedDocument, [a, b]: [[number, number], [number, number]], y: number) {
-  for (const [[x1, x2], role, name] of [[a, 'Registrar', doc.content.verifiedByName], [b, 'School Director', doc.content.issuedByName]] as const) {
+/** Names print in the standard typefaces: one in another script is left for the hand-written signature. */
+const latin = (name: string | null | undefined) => (name && /^[\u0020-\u007e\u00a0-\u00ff\u2013\u2014\u2018\u2019]*$/.test(name) ? name : '');
+
+/** A signature only where that person approved the document; otherwise the line stays free for signing by hand. */
+function signatures(pdf: PdfDocument, page: ReturnType<PdfDocument['addPage']>, doc: IssuedDocument, [a, b]: [[number, number], [number, number]], y: number) {
+  const { verifiedByName, issuedByName, issuedByRole } = doc.content;
+  for (const [[x1, x2], role, frozenName] of [[a, 'Registrar', verifiedByName], [b, 'School Director', issuedByRole === 'Registrar' ? '' : issuedByName]] as const) {
+    const signed = doc.signatures?.find((s) => s.role === role && s.signed);
+    if (signed?.image) {
+      const picture = readRgbaPng(Buffer.from(signed.image.slice(signed.image.indexOf(',') + 1), 'base64'));
+      const scale = Math.min((x2 - x1) / picture.width, 42 / picture.height);
+      const [w, h] = [picture.width * scale, picture.height * scale];
+      page.image((x1 + x2 - w) / 2, y - h - 1, w, h, pdf.addPicture(picture));
+    }
     page.line(x1, y, x2, y, 0.8, RULE);
-    page.text(fit(name || ' ', x2 - x1, 9, 'bold'), (x1 + x2) / 2, y + 12, { font: 'bold', align: 'center' });
+    page.text(fit(frozenName || latin(signed?.name) || ' ', x2 - x1, 9, 'bold'), (x1 + x2) / 2, y + 12, { font: 'bold', align: 'center' });
     page.text(`${role}, signature and stamp`, (x1 + x2) / 2, y + 23, { size: 8, color: GREY, align: 'center' });
   }
 }
@@ -262,7 +287,7 @@ function certificate(pdf: PdfDocument, doc: IssuedDocument) {
   page.box(32, 32, 778, 531, { stroke: [180, 138, 40], width: 1 });
   page.image(mid - 34, 50, 68, 83.8);
   page.text(SCHOOL_NAME.toUpperCase(), mid, 162, { size: 24, font: 'bold', color: NAVY, align: 'center' });
-  page.text(SCHOOL_ADDRESS, mid, 178, { size: 9, color: GREY, align: 'center' });
+  page.text(`${SCHOOL_ADDRESS}  ·  ${SCHOOL_PHONE}`, mid, 178, { size: 9, color: GREY, align: 'center' });
   page.text('GRADUATION CERTIFICATE', mid, 220, { size: 22, font: 'bold', color: [140, 100, 20], align: 'center' });
   page.text('This is to certify that', mid, 252, { size: 12, color: GREY, align: 'center' });
   let size = 28;
@@ -274,7 +299,7 @@ function certificate(pdf: PdfDocument, doc: IssuedDocument) {
   page.text(`has successfully completed ${year?.grade ?? 'Grade 12'} in the academic year ${year?.academicYear ?? ''}`.trimEnd(), mid, 350, { size: 13, align: 'center' });
   page.text(`and has fulfilled the graduation requirements of ${SCHOOL_NAME}.`, mid, 370, { size: 13, align: 'center' });
   page.text(`Graduation approved on ${day(c.graduatedAt)}`, mid, 394, { size: 10.5, color: GREY, align: 'center' });
-  signatures(page, doc, [[90, 290], [330, 530]], 478);
+  signatures(pdf, page, doc, [[90, 290], [330, 530]], 478);
   drawQr(page, doc.verificationUrl, 640, 418, 88);
   page.text('Scan to verify', 684, 518, { size: 8, color: GREY, align: 'center' });
   page.text(`Certificate No. ${doc.documentNumber}  ·  Issued ${day(doc.issuedAt)}  ·  Verification code ${doc.verificationCode}`, mid, 548, { size: 8.5, color: GREY, align: 'center' });
@@ -282,9 +307,13 @@ function certificate(pdf: PdfDocument, doc: IssuedDocument) {
 
 /** The printable copy of an issued document, always drawn from the content stored when it was approved. */
 export async function renderOfficialDocument(doc: IssuedDocument): Promise<Buffer> {
-  const isTranscript = doc.content.docType === 'Transcript';
-  const pdf = new PdfDocument(`${isTranscript ? 'Transcript' : 'Graduation certificate'} ${doc.documentNumber}`, await loadCrest());
+  const isTranscript = doc.content.docType !== 'GraduationCertificate';
+  const [crest, stamp] = await Promise.all([loadPicture('mafed-crest.png'), loadPicture('mafed-stamp.png')]);
+  const pdf = new PdfDocument(`${doc.content.transfer ? 'Transfer transcript' : isTranscript ? 'Transcript' : 'Graduation certificate'} ${doc.documentNumber}`, crest);
   if (isTranscript) transcript(pdf, doc);
   else certificate(pdf, doc);
+  // The school stamp in the centre of every page, like ink on paper.
+  const number = pdf.addPicture(stamp);
+  for (const p of pdf.pages) p.image((p.width - STAMP) / 2, (p.height - STAMP) / 2, STAMP, STAMP, number, true);
   return pdf.build();
 }

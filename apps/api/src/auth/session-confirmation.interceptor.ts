@@ -20,6 +20,7 @@ function sameAccess(a: SmisSession, b: SmisSession): boolean {
     a.accountStatus === b.accountStatus &&
     Boolean(a.mustChangePassword) === Boolean(b.mustChangePassword) &&
     a.mfaVerified === b.mfaVerified &&
+    Boolean(a.restricted) === Boolean(b.restricted) &&
     // An unchanged role and appointment fingerprint returns the very same lists.
     a.roles === b.roles &&
     a.permissions === b.permissions &&

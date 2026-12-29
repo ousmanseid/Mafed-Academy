@@ -6,6 +6,7 @@ import * as crypto from 'node:crypto';
 import * as argon2 from 'argon2';
 import { Prisma } from '@prisma/client';
 import { ATTENDANCE_INSTRUCTOR_JOINS } from '../attendance/attendance-course.sql.js';
+import { countByStatus, summarizeAttendance, type AttendanceTotals } from '../attendance/attendance-summary.js';
 import {
   ActorCode,
   ENROLLMENT_GRADE_POLICY_MESSAGE,
@@ -3560,6 +3561,14 @@ export class EnrollmentWorkflowService {
       if (chosen(filters?.academicYearId)) enrollmentClauses.push(Prisma.sql`AND re.academic_year_id = ${filters!.academicYearId}::uuid`);
       if (chosen(filters?.gradeId)) enrollmentClauses.push(Prisma.sql`AND re.grade_id = ${filters!.gradeId}::uuid`);
       if (chosen(filters?.sectionId)) enrollmentClauses.push(Prisma.sql`AND re.section_id = ${filters!.sectionId}::uuid`);
+      // Graduated, transferred and withdrawn students are not in the current lists (see Former Students). A search,
+      // a status or result filter, or a past year still finds them.
+      if (view === 'roster' && !cleanQ && !chosen(filters?.registrationStatus) && !chosen(filters?.outcome)) {
+        const past = chosen(filters?.academicYearId)
+          ? Prisma.sql` OR EXISTS (SELECT 1 FROM academic_year fy WHERE fy.id = ${filters!.academicYearId}::uuid AND NOT fy.is_current)`
+          : Prisma.empty;
+        studentClauses.push(Prisma.sql`(s.current_lifecycle_status NOT IN ('Graduated', 'Transferred_Out', 'Withdrawn')${past})`);
+      }
       if (!view) {
         if (filters?.academicYearId && filters.academicYearId !== 'ALL') {
           studentClauses.push(
@@ -6052,6 +6061,7 @@ export class EnrollmentWorkflowService {
     let allDepartments: any[];
     let publishedResults: any[];
     let attendanceRows: any[];
+    let attendanceTotals: AttendanceTotals | null = null;
     let invoices: any[];
     let payments: any[];
     let courseRegistrations: any[];
@@ -6140,6 +6150,9 @@ export class EnrollmentWorkflowService {
           },
               '[]'::json
             ) AS "attendanceRows",
+            (SELECT json_object_agg(t.status, t.n)
+               FROM (SELECT status, COUNT(*)::int AS n FROM attendance_record
+                      WHERE student_enrollment_id = ${activeEnrollment?.id ?? null}::uuid GROUP BY status) t) AS "attendanceTotals",
             COALESCE(
               ${enrollmentIds.length
             ? Prisma.sql`(
@@ -6319,6 +6332,7 @@ export class EnrollmentWorkflowService {
       allDepartments = [];
       publishedResults = Array.isArray(b.publishedResults) ? b.publishedResults : [];
       attendanceRows = Array.isArray(b.attendanceRows) ? b.attendanceRows : [];
+      attendanceTotals = b.attendanceTotals ?? {};
       invoices = Array.isArray(b.invoices) ? b.invoices : [];
       payments = Array.isArray(b.payments) ? b.payments : [];
       courseRegistrations = Array.isArray(b.courseRegistrations) ? b.courseRegistrations : [];
@@ -6734,6 +6748,8 @@ export class EnrollmentWorkflowService {
         }),
         academicHistory: historyData.groupedYears,
         academicRecords: historyData.records,
+        // The whole year, while the list below holds the newest 60 sessions.
+        attendanceSummary: summarizeAttendance(attendanceTotals ?? countByStatus(attendanceRows)),
         attendance: attendanceRows.map((a: any) => ({
           id: a.id,
           sessionDate: a.attendanceDate,

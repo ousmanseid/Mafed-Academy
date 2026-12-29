@@ -25,8 +25,8 @@ export class CsrfMiddleware implements NestMiddleware {
 
   use(req: Request, res: Response, next: NextFunction): void {
     const safeMethods = ['GET', 'HEAD', 'OPTIONS'];
-    const isWebhook = req.originalUrl?.includes('/webhooks/');
     const normalizedPath = (req.originalUrl ?? '').split('?')[0] ?? '';
+    const isWebhook = normalizedPath.includes('/webhooks/');
     // Contract accept/decline endpoints are @Public() links opened from candidate email clients
     // and authenticate strictly via the unguessable 256-bit single-use token in the JSON body.
     const isTokenAuthenticatedContractResponse =

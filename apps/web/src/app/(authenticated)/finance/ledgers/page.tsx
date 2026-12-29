@@ -408,7 +408,7 @@ export default function StudentObligationLedgersPage() {
                         <div className="font-mono font-bold text-emerald-900">{p.receiptNumber ?? 'No receipt yet'}</div>
                         <div className="text-slate-500 text-[11px]">
                           {PROVIDER_LABEL[p.provider] ?? p.provider}
-                          {p.testMode ? ' (test)' : ''} · Ref: {p.reference ?? '—'} · {p.invoiceNumber}
+                          {' '}· Ref: {p.reference ?? '—'} · {p.invoiceNumber}
                         </div>
                         <div className="text-slate-400 text-[10px]">{fmtDate(p.verifiedAt ?? p.createdAt)}</div>
                       </div>

@@ -150,6 +150,19 @@ describe.skipIf(!TEST_URL)('promotion rule on real published results', () => {
     expect(() => assertMayEnterGrade(passed, 11)).not.toThrow();
   });
 
+  it('confirming a Semester 1 admission restores only courses the grade still teaches, and keeps the annual rank', async () => {
+    const star = students.semesterTwoStar!;
+    await prisma.curriculum.createMany({ data: [['math', true], ['physics', true], ['english', false]].map(([k, isActive]) => ({ academicYearId: year, gradeId: grade, subjectId: subject[k as 'math'], semester: 'Both', maxMarks: 100, weeklyPeriods: 3, isActive: isActive as boolean })) as any });
+    await prisma.studentCourseRegistration.create({ data: { studentId: star.id, studentEnrollmentId: star.enrollment, academicYearId: year, gradeId: grade, subjectId: subject.english, semester: 'Semester 1', status: 'Dropped' } });
+    await prisma.studentCourseRegistration.updateMany({ where: { studentEnrollmentId: star.enrollment, subjectId: subject.physics, semester: 'Semester 1' }, data: { status: 'Dropped' } });
+    await records.setAdmissionSemester(star.id, 1, caller);
+    const open = await prisma.studentCourseRegistration.findMany({ where: { studentEnrollmentId: star.enrollment, semester: 'Semester 1', status: 'Registered' }, select: { subjectId: true } });
+    expect(open.map((r) => r.subjectId).sort()).toEqual([subject.math, subject.physics].sort());
+    bumpSyncEpoch('results');
+    const row = (await years.build(year, grade, false)).students.find((r) => r.enrollmentId === star.enrollment)!;
+    expect(row.yearly).toMatchObject({ average: 79, gradeRank: expect.any(Number) });
+  });
+
   it('refuses the registration itself, not only the check', async () => {
     const next = await prisma.academicYear.create({ data: { code: `${tag}2061`, name: `${tag} 2061`, startDate: new Date('2061-09-01'), endDate: new Date('2062-07-01'), status: 'Planned' } });
     const grade11 = await prisma.grade.findFirstOrThrow({ where: { name: 'Grade 11' } });

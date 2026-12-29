@@ -16,6 +16,7 @@ import { FilterBar, matchesSearch, optionsFrom, useFilters } from '@/components/
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { dateInputValue, nextSchoolYearEnd } from '@/lib/local-date';
 import { toast } from '@/lib/toast';
 
 export default function DirectorAppointmentsPage() {
@@ -35,8 +36,8 @@ export default function DirectorAppointmentsPage() {
   const [appointmentType, setAppointmentType] = useState<'DepartmentHead' | 'HeadOfGrade'>('DepartmentHead');
   const [departmentId, setDepartmentId] = useState('');
   const [gradeId, setGradeId] = useState('');
-  const [startDate, setStartDate] = useState(new Date().toISOString().split('T')[0]!);
-  const [endDate, setEndDate] = useState('2027-07-15');
+  const [startDate, setStartDate] = useState(() => dateInputValue());
+  const [endDate, setEndDate] = useState(() => nextSchoolYearEnd());
   const [activateImmediately, setActivateImmediately] = useState(true);
   const [endingId, setEndingId] = useState<string | null>(null);
   const [endReason, setEndReason] = useState('');

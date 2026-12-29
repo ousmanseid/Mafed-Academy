@@ -211,7 +211,8 @@ export class AttendanceController {
    */
   @Get('thresholds/section/:sectionId')
   @RequireActor(ActorCode.ACT_08, ActorCode.ACT_10, ActorCode.ACT_04, ActorCode.ACT_03)
-  async scanSectionAbsenceThresholds(@Param('sectionId') sectionId: string) {
+  async scanSectionAbsenceThresholds(@Param('sectionId') sectionId: string, @CurrentSession() session?: SmisSession) {
+    await assertTeacherSectionScope(this.prisma, session, { sectionId });
     return await this.thresholdService.scanSectionAbsenceThresholds(sectionId);
   }
 
@@ -225,6 +226,11 @@ export class AttendanceController {
     @Param('enrollmentId') enrollmentId: string,
     @CurrentSession() session: SmisSession,
   ) {
+    if (isAssignmentScopedActor(session)) {
+      const enrollment = await this.prisma.studentEnrollment.findUnique({ where: { id: enrollmentId }, select: { sectionId: true } });
+      if (!enrollment?.sectionId) throw Errors.notFound('Enrollment not found.');
+      await assertTeacherSectionScope(this.prisma, session, { sectionId: enrollment.sectionId });
+    }
     return await this.thresholdService.generateStudentAbsenceAlerts(enrollmentId, {
       userId: session.userId,
       actorCode: session.actorCode,
@@ -240,6 +246,7 @@ export class AttendanceController {
     @Param('sectionId') sectionId: string,
     @CurrentSession() session: SmisSession,
   ) {
+    await assertTeacherSectionScope(this.prisma, session, { sectionId });
     return await this.thresholdService.generateSectionAbsenceAlerts(sectionId, {
       userId: session.userId,
       actorCode: session.actorCode,

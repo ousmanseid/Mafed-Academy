@@ -1097,23 +1097,25 @@ export class TeacherOpsService {
            -- Confidential notes are visible only to the teacher who wrote them.
            AND (n.is_confidential = FALSE OR n.teacher_employee_id = ${employeeId}::uuid)
          ORDER BY n.created_at DESC`,
-      this.prisma.$queryRaw<Array<{ student_enrollment_id: string; subject_id: string; semester: string }>>`
-        SELECT cr.student_enrollment_id::text, cr.subject_id::text, cr.semester
+      // One row per set of subjects, with the students who take exactly that set: usually one row per class.
+      this.prisma.$queryRaw<Array<{ enrollments: string[]; subjects: string[] }>>`
+        SELECT array_agg(x.enrollment_id) AS enrollments, x.subjects
+          FROM (
+        SELECT cr.student_enrollment_id::text AS enrollment_id, array_agg(DISTINCT cr.subject_id::text) AS subjects
           FROM course_registration cr
           JOIN student_enrollment se ON se.id = cr.student_enrollment_id
          WHERE se.academic_year_id = ANY(${yearIds}::uuid[])
            AND se.section_id = ANY(${sectionIds}::uuid[])
            AND se.status IN ('Active', 'Repeating')
-           AND cr.status = 'Registered'`,
+           AND cr.status = 'Registered'
+         GROUP BY 1
+               ) x
+         GROUP BY x.subjects`,
     ]);
 
     const scopedRows = rows.filter((r) => r.section_id && allowedPairs.has(`${r.academic_year_id}::${r.section_id}`));
-    const subjectsByEnrollment = new Map<string, Set<string>>();
-    for (const r of regs) {
-      const set = subjectsByEnrollment.get(r.student_enrollment_id) ?? new Set<string>();
-      set.add(r.subject_id);
-      subjectsByEnrollment.set(r.student_enrollment_id, set);
-    }
+    const subjectsByEnrollment = new Map<string, string[]>();
+    for (const r of regs) for (const id of r.enrollments) subjectsByEnrollment.set(id, r.subjects);
 
     const sectionNameMap = new Map(assignments.map((a) => [`${a.academicYearId}::${a.sectionId}`, a.sectionName]));
     const notesByEnrollment = new Map<string, typeof notes>();
@@ -1136,7 +1138,7 @@ export class TeacherOpsService {
           academicYearId: r.academic_year_id,
           sectionId: r.section_id,
           sectionName: r.section_id ? sectionNameMap.get(key) || r.section_id : 'Unassigned',
-          registeredSubjectIds: [...(subjectsByEnrollment.get(r.enrollment_id) ?? new Set<string>())],
+          registeredSubjectIds: subjectsByEnrollment.get(r.enrollment_id) ?? [],
           attendanceRate: totalAtt > 0 ? Math.round(((totalAtt - absCount) / totalAtt) * 100) : 100,
           absenceCount: absCount,
           pastoralNotes: (notesByEnrollment.get(r.enrollment_id) || []).map((n) => ({
@@ -1362,6 +1364,14 @@ export class TeacherOpsService {
     };
   }
 
+  /** The term that is running today; before or between terms, the first one. */
+  private async termForNewWork(academicYearId: string) {
+    const terms = await this.prisma.term.findMany({ where: { academicYearId }, orderBy: { sequenceNo: 'asc' } });
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Addis_Ababa' });
+    const day = (d: Date) => d.toISOString().slice(0, 10);
+    return terms.find((t) => day(t.startDate) <= today && today <= day(t.endDate)) ?? terms[0] ?? null;
+  }
+
   async createAssignment(
     dto: {
       teacherAssignmentId: string;
@@ -1392,7 +1402,8 @@ export class TeacherOpsService {
     if (isNaN(maxScore) || maxScore <= 0) {
       throw Errors.validation('Maximum score must be greater than zero.');
     }
-    const dueAt = new Date(dto.dueAt);
+    // A date without a time means the whole day in Addis Ababa. As midnight UTC it closed at 03:00 that morning.
+    const dueAt = new Date(/^\d{4}-\d{2}-\d{2}$/.test(String(dto.dueAt)) ? `${dto.dueAt}T23:59:59+03:00` : dto.dueAt);
     if (isNaN(dueAt.getTime())) {
       throw Errors.validation('Valid assignment due date is required.');
     }
@@ -1408,7 +1419,7 @@ export class TeacherOpsService {
     const term$ = eager(() =>
       dto.termId
         ? this.prisma.term.findFirst({ where: { id: dto.termId, academicYearId: ta.academicYearId } })
-        : this.prisma.term.findFirst({ where: { academicYearId: ta.academicYearId }, orderBy: { sequenceNo: 'asc' } }),
+        : this.termForNewWork(ta.academicYearId),
     );
     const checksCurriculum =
       typeof (this.prisma as any).section?.findUnique === 'function' &&

@@ -3,7 +3,7 @@ import { proxyApiResponse } from '@/lib/server/api-proxy';
 
 export const dynamic = 'force-dynamic';
 
-const ALLOWED_ACTIONS = new Set(['promote', 'repeat']);
+const ALLOWED_ACTIONS = new Set(['promote', 'repeat', 'stream']);
 
 export async function POST(
   request: Request,

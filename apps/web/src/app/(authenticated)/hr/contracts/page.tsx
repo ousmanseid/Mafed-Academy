@@ -249,9 +249,12 @@ export default function HrContractsPage() {
                       setOnboardingId(item.id);
                       try {
                         const res = await onboardHiredCandidate(item.id);
-                        toast.success(
-                          `Registered ${item.candidateName} (${res?.employee?.employeeCode || ''}) with username "${res?.username}" and emailed one-time temporary password.`,
-                        );
+                        const done = `Registered ${item.candidateName} (${res?.employee?.employeeCode || ''}) with username "${res?.username}".`;
+                        if (res?.emailDelivery && !res.emailDelivery.sent) {
+                          toast.warning(`${done} The email with the one-time password was not sent.`);
+                        } else {
+                          toast.success(`${done} The one-time password was emailed.`);
+                        }
                       } catch (err) {
                         toast.error(err instanceof Error ? err.message : 'Unable to register teacher.');
                       } finally {

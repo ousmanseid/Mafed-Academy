@@ -1064,7 +1064,7 @@ export class TeacherMaterialsService {
           },
         },
       },
-      orderBy: [{ status: 'asc' }, { createdAt: 'desc' }],
+      orderBy: [{ status: 'desc' }, { createdAt: 'desc' }], // Submitted, Rejected, Approved: waiting ones first
       take: 100,
     });
 

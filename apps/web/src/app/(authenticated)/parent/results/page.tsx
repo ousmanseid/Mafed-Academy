@@ -11,6 +11,7 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { useParentStore } from '@/lib/use-parent-store';
 import { StudentAcademicRecordsPanel } from '@/components/academics/academic-record-views';
+import { SchoolStamp } from '@/components/signatures/school-stamp';
 
 export default function ParentResultsPage() {
   const {
@@ -69,6 +70,7 @@ export default function ParentResultsPage() {
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-stitch-border shadow-xs">
         <div>
+          <p className="hidden text-sm font-bold text-slate-900 print:block">Mafed Academy</p>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
             Results · {activeWard.fullName}
           </h1>
@@ -94,6 +96,7 @@ export default function ParentResultsPage() {
         ) : (
           <p className="text-xs text-slate-500">Select a linked child to view academic records.</p>
         )}
+        <SchoolStamp />
       </Card>
 
       {inquiryModalOpen && (

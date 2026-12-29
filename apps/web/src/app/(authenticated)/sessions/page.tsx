@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { readable } from '@/lib/display-text';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { Activity, ShieldAlert, Unlock, PowerOff, Loader2, RefreshCw } from 'lucide-react';
+import { announceDataLoad, onDataRetry } from '@/lib/section-loader';
 import { toast } from '@/lib/toast';
 import { ipText } from '@/lib/ip-display';
 import { getActorDisplayName } from '@mafed/shared';
@@ -22,7 +23,7 @@ export default function SessionsAndLockoutsPage() {
     if (!quiet) setLoading(!getCachedSnapshot('/api/v1/superadmin/sessions'));
     try {
       if (force) expireClientCache('/api/v1/superadmin/');
-      await Promise.all([
+      const results = await Promise.all([
         showThenRefresh<any>('/api/v1/superadmin/sessions', (data) => setSessions(data?.sessions || []), {
           ttlMs: 15_000,
           force,
@@ -36,13 +37,18 @@ export default function SessionsAndLockoutsPage() {
           { ttlMs: 15_000, force },
         ),
       ]);
+      announceDataLoad({
+        source: 'sessions',
+        failedSections: ['Signed-in users', 'Locked accounts'].filter((_, i) => !results[i]?.ok),
+      });
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadData();
+    void loadData();
+    return onDataRetry('sessions', () => void loadData(true));
   }, []);
   useRealtimeSync(['admin'], () => void loadData(true, true));
 

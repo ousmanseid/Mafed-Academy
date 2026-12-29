@@ -1,6 +1,7 @@
 'use client';
 
 import { PROVIDER_LABEL } from '@/components/finance/billing-client';
+import { ReceiptSignature } from '@/components/signatures/signature-block';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { Printer, ArrowLeft, RefreshCw, Shield } from 'lucide-react';
@@ -12,6 +13,7 @@ import { toast } from '@/lib/toast';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { showThenRefresh, getCachedSnapshot, expireClientCache } from '@/lib/client-cache';
 import { QrCodeSvg } from '@/components/registrar/qr-code-svg';
+import { SchoolStamp } from '@/components/signatures/school-stamp';
 
 interface ReceiptRow {
   id: string;
@@ -173,7 +175,7 @@ export default function OfficialReceiptsRegisterPage() {
 
       {selectedReceipt && (
         <div data-print-modal className="fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl border border-slate-200">
+          <div className="relative bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl border border-slate-200">
             <div className="flex items-center justify-between border-b pb-3">
               <div className="flex items-center gap-2">
                 <Shield className="w-5 h-5 text-[#0B1843]" />
@@ -206,6 +208,8 @@ export default function OfficialReceiptsRegisterPage() {
                 <span className="text-slate-500">Issued At:</span>
                 <span>{new Date(selectedReceipt.issuedAt).toLocaleString()}</span>
               </div>
+              <ReceiptSignature receiptId={selectedReceipt.id} />
+              <SchoolStamp on="card" />
               <div className="pt-3 mt-2 border-t border-slate-100 flex flex-col items-center gap-2 text-center">
                 <QrCodeSvg
                   value={
@@ -213,7 +217,7 @@ export default function OfficialReceiptsRegisterPage() {
                       ? `${window.location.origin}${selectedReceipt.verifyUrl || `/verify/receipt/${encodeURIComponent(selectedReceipt.receiptNumber)}`}`
                       : selectedReceipt.receiptNumber
                   }
-                  size={108}
+                  size={108} className="relative z-10"
                 />
                 <Link
                   href={selectedReceipt.verifyUrl || `/verify/receipt/${encodeURIComponent(selectedReceipt.receiptNumber)}`}

@@ -18,6 +18,9 @@ RUN pnpm install --frozen-lockfile
 COPY packages/shared ./packages/shared
 COPY apps/web ./apps/web
 
+# Written into the build: where the web server passes API requests on to.
+ENV API_BASE_URL=http://api:4000/api/v1
+
 WORKDIR /app
 RUN pnpm --filter @mafed/shared build
 RUN pnpm --filter @mafed/web build
@@ -32,12 +35,15 @@ ENV PORT=3000
 RUN addgroup --system --gid 1001 nodejs
 RUN adduser --system --uid 1001 nextjs
 
-# Copy Next.js public assets and build output
-COPY --chown=nextjs:nodejs --from=builder /app/apps/web/public ./public
-COPY --chown=nextjs:nodejs --from=builder /app/apps/web/.next ./.next
+# Same folders as in the workspace: pnpm links apps/web/node_modules to ../../node_modules and to packages/shared
 COPY --chown=nextjs:nodejs --from=builder /app/node_modules ./node_modules
+COPY --chown=nextjs:nodejs --from=builder /app/packages/shared ./packages/shared
 COPY --chown=nextjs:nodejs --from=builder /app/apps/web/node_modules ./apps/web/node_modules
-COPY --chown=nextjs:nodejs --from=builder /app/apps/web/package.json ./package.json
+COPY --chown=nextjs:nodejs --from=builder /app/apps/web/public ./apps/web/public
+COPY --chown=nextjs:nodejs --from=builder /app/apps/web/.next ./apps/web/.next
+COPY --chown=nextjs:nodejs --from=builder /app/apps/web/package.json /app/apps/web/next.config.* ./apps/web/
+
+WORKDIR /app/apps/web
 
 USER nextjs
 
@@ -45,4 +51,4 @@ EXPOSE 3000
 
 ENV NEXT_TELEMETRY_DISABLED=1
 
-CMD ["npm", "run", "start"]
+CMD ["node", "node_modules/next/dist/bin/next", "start", "-p", "3000"]

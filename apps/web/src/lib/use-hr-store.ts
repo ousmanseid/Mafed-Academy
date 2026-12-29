@@ -313,7 +313,7 @@ function useHrStoreState(enabled = true) {
                           e.activeContract?.contractType === 'FixedTerm'
                             ? 'CONTRACT'
                             : e.activeContract?.contractType === 'Probation'
-                              ? 'PART_TIME'
+                              ? 'PROBATION'
                               : 'FULL_TIME',
                         registrationSource: e.registrationSource || 'DirectHR',
                         teachingMajor: e.teachingMajor || null,
@@ -327,8 +327,10 @@ function useHrStoreState(enabled = true) {
                           e.employmentStatus === 'Exited'
                             ? 'Terminated'
                             : e.employmentStatus === 'OnLeave'
-                              ? 'Under Review'
-                              : 'Active',
+                              ? 'On Leave'
+                              : e.employmentStatus === 'Suspended'
+                                ? 'Suspended'
+                                : 'Active',
                         credentialStatus:
                           e.credentialStatus === 'Verified' ? 'Verified' : 'Pending Document',
                         campusAllocation: e.campusAllocation || 'MAFED Academy Campus',

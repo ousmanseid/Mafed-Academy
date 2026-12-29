@@ -176,6 +176,7 @@ export default function SuperAdminConsolePage() {
     email: string;
     emailSent: boolean;
     emailStatus: string;
+    isReset?: boolean;
   } | null>(null);
 
   const [copiedField, setCopiedField] = useState<string | null>(null);
@@ -480,6 +481,7 @@ export default function SuperAdminConsolePage() {
           email: activeActor.email,
           emailSent,
           emailStatus,
+          isReset: true,
         });
 
         if (emailSent) {
@@ -604,7 +606,7 @@ export default function SuperAdminConsolePage() {
               <div className="flex items-center gap-2">
                 <Sparkles className="w-5 h-5 text-emerald-700" />
                 <h3 className="text-base font-extrabold text-emerald-950 font-heading">
-                  User Account Created
+                  {credentialCard.isReset ? 'Password Reset' : 'User Account Created'}
                 </h3>
                 {credentialCard.emailSent ? (
                   <Badge variant="verified" className="bg-[#07102E] text-white font-bold text-[10px]">
@@ -667,7 +669,7 @@ export default function SuperAdminConsolePage() {
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <Card className="p-5 bg-white border-slate-200 shadow-2xs">
           <div className="flex items-center justify-between text-slate-500 text-xs font-semibold">
-            <span>Staff User Accounts</span>
+            <span>User Accounts</span>
             <Users className="w-4 h-4 text-stitch-primary" />
           </div>
           <div className="text-2xl font-black text-slate-900 mt-2 font-mono">

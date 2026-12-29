@@ -16,6 +16,7 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache, expireClientCache } from '@/lib/client-cache';
+import { announceDataLoad, onDataRetry } from '@/lib/section-loader';
 import {
   AcademicYearDto,
   GradeDto,
@@ -65,6 +66,7 @@ export default function RegistrarAdmissionsPage() {
         ttlMs: 15_000,
         force,
       });
+      announceDataLoad({ source: 'registration-queue', failedSections: ok && json?.success ? [] : ['Accepted applicants waiting for registration'] });
       if (ok && json?.success) {
         setReadyApplications(json.readyApplications || []);
         setYears(json.academicYears || []);
@@ -80,6 +82,7 @@ export default function RegistrarAdmissionsPage() {
 
   useEffect(() => {
     void loadQueue();
+    return onDataRetry('registration-queue', () => void loadQueue(false, true));
   }, [loadQueue]);
 
   useRealtimeSync(['registrar', 'finance', 'admissions'], () => void loadQueue(true, true));

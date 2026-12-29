@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { toast } from '@/lib/toast';
 import { errorText, recordsApi } from './api';
 
-/** Registrar: verifies a transfer or withdrawal and sends it to the Director. The student stays active until approval. */
+/** Registrar: verifies a transfer or withdrawal and sends it for approval. The student stays active until approval. */
 export function LeavingDialog({ student, onClose, onSent }: { student: { id: string; fullName: string; studentCode: string }; onClose: () => void; onSent: () => void }) {
   const [kind, setKind] = useState<'Transfer' | 'Withdrawal'>('Transfer');
   const [destinationSchool, setDestination] = useState('');
@@ -23,7 +23,7 @@ export function LeavingDialog({ student, onClose, onSent }: { student: { id: str
     setError(null);
     try {
       await recordsApi('/api/v1/student-cases/leaving', { studentId: student.id, kind, reason, destinationSchool, effectiveDate, clearanceReviewed });
-      toast.success(`${student.fullName}: sent to the Director for approval.`);
+      toast.success(`${student.fullName}: sent for approval. See Withdrawals & Approvals.`);
       onSent();
     } catch (err) {
       setError(errorText(err));
@@ -39,7 +39,7 @@ export function LeavingDialog({ student, onClose, onSent }: { student: { id: str
           <h3 id="leaving-title" className="text-base font-bold text-slate-900">Transfer or withdraw</h3>
           <p className="text-slate-600">{student.fullName} · {student.studentCode}</p>
         </div>
-        <p className="text-slate-600">The student stays active until the Director approves. All results and enrollment records are kept.</p>
+        <p className="text-slate-600">The student stays active until this is approved. All results and enrollment records are kept.</p>
         <fieldset className="flex gap-4 text-sm">
           <legend className="sr-only">How the student leaves</legend>
           {(['Transfer', 'Withdrawal'] as const).map((k) => (

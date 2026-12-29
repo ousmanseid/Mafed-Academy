@@ -9,6 +9,9 @@ export type StudentNews =
   | { news: 'SupplementaryExam'; recordId: string; subjects: string[]; examDate: string | null }
   | { news: 'SupplementaryResult'; recordId: string }
   | { news: 'MeetingScheduled' | 'MeetingCancelled'; meetingId: string; at: string }
+  | { news: 'GraduationApproved'; caseId: string; yearName: string }
+  | { news: 'DocumentIssued'; documentId: string; documentLabel: string; documentNumber: string }
+  | { news: 'TransferRequested' | 'TransferApproved' | 'TransferRejected' | 'TransferCompleted'; transferRequestId: string; destinationSchool: string; note?: string | null }
   | { news: 'ResultsCorrected'; correctionRequestId: string; examinationName: string };
 
 export type StudentNewsRow = StudentNews & {

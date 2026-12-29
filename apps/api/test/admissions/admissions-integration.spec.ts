@@ -100,6 +100,7 @@ describe('Admissions Integration Suite (WF-01, WF-02, TC-005..TC-010, UAT-01)', 
           offer: {
             create: vi.fn().mockResolvedValue({ id: 'off_1' }),
             update: vi.fn().mockResolvedValue({ id: 'off_1' }),
+            updateMany: vi.fn().mockResolvedValue({ count: 1 }),
           },
           applicationDocument: { update: vi.fn() },
           documentVerification: { create: vi.fn().mockResolvedValue({ id: 'dv_1' }) },

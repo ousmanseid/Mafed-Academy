@@ -42,6 +42,8 @@ export interface SmisSession {
   /** Live user_account.status, read in the same request as the session (lets the guard skip a query). */
   accountStatus?: string;
   mfaVerified: boolean;
+  /** An account restriction decided by the school is in force (governance). */
+  restricted?: boolean;
   createdAt: Date;
   lastActivityAt: Date;
   expiresAt?: Date;
@@ -63,6 +65,10 @@ const SESSION_APPOINTMENT_SELECT = {
 } as const;
 
 /** Changes whenever the permissions of any role are edited (roles are saved by replacing their permission rows). */
+/** Failed sign-ins lock the sign-in form (locked_until), not the person who is already signed in: otherwise anyone who
+ *  knows a username could throw its owner out. A lock set by an administrator has no end time and does end sessions. */
+const ACCOUNT_STATE_SQL = Prisma.sql`(CASE WHEN u.status = 'Locked' AND u.locked_until IS NOT NULL THEN 'Active' ELSE u.status END)`;
+const RESTRICTED_SQL = Prisma.sql`EXISTS (SELECT 1 FROM account_restriction ar WHERE ar.user_id = u.id AND ar.status IN ('Active', 'Appealed'))`;
 const PERMISSION_VERSION_SQL = Prisma.sql`(SELECT count(*)::text || '/' || COALESCE(max(rpv.granted_at)::text, '') FROM role_permission rpv)`;
 
 const ROLE_DASHBOARD_MAP: Record<string, string> = {
@@ -431,6 +437,7 @@ export class SessionService {
             ...(live.mfaEnabled !== undefined ? { mfaEnabled: live.mfaEnabled } : {}),
             ...(live.lastLoginAt !== undefined ? { lastLoginAt: live.lastLoginAt } : {}),
             accountStatus: live.status,
+            restricted: live.restricted ?? cached.session.restricted ?? false,
             mustChangePassword: live.mustChangePassword,
             mfaVerified: live.revokeReason !== 'MFA_PENDING',
             lastActivityAt: new Date(nowMs),
@@ -523,6 +530,7 @@ export class SessionService {
     createdAt: Date | null;
     lastActivityAt: Date | null;
     status: string;
+    restricted?: boolean;
     mustChangePassword: boolean;
     roleFingerprint: string;
     permsFp?: string;
@@ -553,6 +561,7 @@ export class SessionService {
               last_activity_at: Date | null;
               status: string;
               must_change_password: boolean;
+              restricted?: boolean;
               username: string;
               email: string | null;
               phone: string | null;
@@ -570,7 +579,8 @@ export class SessionService {
             }>
           >`SELECT s.id AS session_id, s.revoked_at, s.revoke_reason,
                    s.expires_at, s.created_at, s.last_activity_at,
-                   u.status, u.must_change_password, u.username, u.email, u.phone,
+                   ${ACCOUNT_STATE_SQL} AS status, ${RESTRICTED_SQL} AS restricted,
+                   u.must_change_password, u.username, u.email, u.phone,
                    u.department, u.mfa_enabled, u.last_login_at,
                    p.first_name, p.middle_name, p.last_name, p.primary_phone, p.primary_email,
                    (SELECT COALESCE(string_agg(ur.id::text, ',' ORDER BY ur.id::text), '')
@@ -605,6 +615,7 @@ export class SessionService {
           createdAt: row.created_at,
           lastActivityAt: row.last_activity_at,
           status: row.status,
+          restricted: Boolean(row.restricted),
           mustChangePassword: Boolean(row.must_change_password),
           roleFingerprint: `${row.roles_fp ?? ''}|${row.apts_fp ?? ''}`,
           permsFp: row.perms_fp ?? undefined,
@@ -962,6 +973,7 @@ export class SessionService {
           phone: string | null;
           department: string | null;
           account_status: string;
+          restricted?: boolean;
           must_change_password: boolean;
           mfa_enabled: boolean;
           last_login_at: Date | null;
@@ -978,7 +990,7 @@ export class SessionService {
       >`SELECT s.id AS session_id, s.user_id, s.ip_address, s.user_agent,
                s.expires_at, s.last_activity_at, s.revoked_at, s.revoke_reason, s.created_at,
                u.person_id, u.username, u.email, u.phone, u.department,
-               u.status AS account_status, u.must_change_password, u.mfa_enabled, u.last_login_at,
+               ${ACCOUNT_STATE_SQL} AS account_status, ${RESTRICTED_SQL} AS restricted, u.must_change_password, u.mfa_enabled, u.last_login_at,
                p.first_name, p.middle_name, p.last_name, p.primary_phone, p.primary_email,
                ${PERMISSION_VERSION_SQL} AS perms_fp,
                COALESCE((
@@ -1154,6 +1166,7 @@ export class SessionService {
       dashboardUrl: ROLE_DASHBOARD_MAP[actorCode] || '/dashboard',
       mustChangePassword: Boolean(row.must_change_password),
       accountStatus: row.account_status,
+      restricted: Boolean(row.restricted),
       mfaEnabled: Boolean(row.mfa_enabled),
       lastLoginAt: row.last_login_at,
       mfaVerified: row.revoke_reason !== 'MFA_PENDING',

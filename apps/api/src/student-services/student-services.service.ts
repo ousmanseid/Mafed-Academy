@@ -7,6 +7,7 @@ import { FileDownloadService } from '../storage/file-download.service.js';
 import { filterRecipientsByPreference } from '../notification-preferences/notification-preference.policy.js';
 import type { SmisSession } from '../auth/session.service.js';
 import { ActorCode, Errors } from '@mafed/shared';
+import { closeUnpaidDocumentFeeTx, documentFeeState, ensureDocumentFeeInvoiceTx, TRANSCRIPT_FEE_ETB } from '../finance/document-fee.js';
 import {
   allowedNextStatuses,
   assertDocumentRequestTransition,
@@ -139,7 +140,7 @@ export class StudentServicesService {
     en.grade_name AS "gradeName",
     en.section_name AS "sectionName",
     dr.doc_type AS "docType",
-    (dr.doc_type IN ('Transcript', 'GraduationCertificate', 'EnrollmentCertificate', 'Recommendation')) AS "isAcademicDocument",
+    (dr.doc_type IN ('Transcript', 'GraduationCertificate', 'EnrollmentCertificate', 'Recommendation', 'TransferTranscript')) AS "isAcademicDocument",
     dr.purpose,
     dr.status,
     dr.decision_note AS "decisionNote",
@@ -157,6 +158,9 @@ export class StudentServicesService {
     od.id AS "officialDocumentId",
     od.document_number AS "documentNumber",
     od.status AS "documentStatus",
+    fee.id AS "feeInvoiceId",
+    fee.total_amount_etb::float8 AS "feeEtb",
+    dr.fee_paid_at AS "feePaidAt",
     dr.verified_at AS "verifiedAt",
     dr.created_at AS "createdAt",
     dr.processing_started_at AS "processingStartedAt",
@@ -172,6 +176,7 @@ export class StudentServicesService {
     LEFT JOIN user_account hu ON hu.id = COALESCE(dr.handled_by_user_id, dr.issued_by_user_id)
     LEFT JOIN person hp ON hp.id = hu.person_id
     LEFT JOIN official_document od ON od.document_request_id = dr.id
+    LEFT JOIN invoice fee ON fee.document_request_id = dr.id AND fee.status <> 'Cancelled'
     LEFT JOIN LATERAL (
       SELECT g.name AS grade_name, sec.name AS section_name
         FROM student_enrollment e
@@ -203,8 +208,8 @@ export class StudentServicesService {
       }
       conds.push(Prisma.sql`dr.doc_type = ${filters.docType}`);
     }
-    if (filters.category === 'academic') conds.push(Prisma.sql`dr.doc_type IN ('Transcript', 'GraduationCertificate', 'EnrollmentCertificate', 'Recommendation')`);
-    else if (filters.category === 'inquiry') conds.push(Prisma.sql`dr.doc_type NOT IN ('Transcript', 'GraduationCertificate', 'EnrollmentCertificate', 'Recommendation')`);
+    if (filters.category === 'academic') conds.push(Prisma.sql`dr.doc_type IN ('Transcript', 'GraduationCertificate', 'EnrollmentCertificate', 'Recommendation', 'TransferTranscript')`);
+    else if (filters.category === 'inquiry') conds.push(Prisma.sql`dr.doc_type NOT IN ('Transcript', 'GraduationCertificate', 'EnrollmentCertificate', 'Recommendation', 'TransferTranscript')`);
     const q = (filters.q ?? '').trim().slice(0, 100);
     if (q) {
       const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
@@ -267,7 +272,8 @@ export class StudentServicesService {
       ...row,
       reference: `DOC-${String(row.id).slice(0, 8).toUpperCase()}`,
       docTypeLabel: documentTypeLabel(row.docType),
-      allowedNextStatuses: allowedNextStatuses(row.status, row.docType),
+      // Nobody works on a transcript before its fee is paid.
+      allowedNextStatuses: allowedNextStatuses(row.status, row.docType).filter((s) => s === 'Rejected' || !row.feeInvoiceId || row.feePaidAt),
     };
   }
 
@@ -299,13 +305,17 @@ export class StudentServicesService {
   /**
    * Files a new academic document request. Students request for themselves; guardians for a verified child
    * they hold academic access for; registry staff on behalf of any student. One open request per student and
-   * document type (409 otherwise, also enforced by a partial unique index).
+   * document type (409 otherwise, also enforced by a partial unique index). An official transcript a family asks for
+   * is billed at once; the Registrar gets the request when the fee is paid.
    */
   async requestDocument(dto: RequestOfficialDocumentDto, session: SmisSession) {
     if (!isAcademicDocumentType(dto?.docType)) {
       throw Errors.validation(
         `Invalid document type '${String(dto?.docType)}'. Use Transcript, GraduationCertificate, EnrollmentCertificate or Recommendation.`,
       );
+    }
+    if (dto.docType === 'TransferTranscript') {
+      throw Errors.validation('An official transfer transcript is requested with a transfer request.', undefined, 'USE_TRANSFER_REQUEST');
     }
     const docType = dto.docType;
     const purpose = normalizeNote(dto.purpose, 'Purpose', MAX_PURPOSE_LENGTH);
@@ -367,7 +377,9 @@ export class StudentServicesService {
       throw Errors.conflict('A graduation certificate can be requested once the graduation is approved.', 'NOT_GRADUATED');
     }
 
+    const billed = docType === 'Transcript' && !REGISTRY_ACTORS.has(session.actorCode);
     let created: { id: string; createdAt: Date };
+    let invoice: { id: string; invoiceNumber: string } | null = null;
     try {
       created = await this.prisma.$transaction(async (tx) => {
         const inserted = await tx.$queryRaw<Array<{ id: string; createdAt: Date }>>`
@@ -376,6 +388,7 @@ export class StudentServicesService {
                   CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
           RETURNING id, created_at AS "createdAt"`;
         const row = inserted[0]!;
+        if (billed) invoice = await this.billTranscriptTx(tx, row.id, studentId, session);
         await this.audit.log(
           {
             actorUserId: session.userId,
@@ -383,12 +396,12 @@ export class StudentServicesService {
             action: 'DOCUMENT_REQUESTED',
             entityType: 'DocumentRequest',
             entityId: row.id,
-            afterState: { status: 'Submitted', studentId, docType, purpose },
+            afterState: { status: 'Submitted', studentId, docType, purpose, ...(invoice ? { invoiceNumber: invoice.invoiceNumber } : {}) },
           },
           tx,
         );
         return row;
-      });
+      }, { timeout: 20_000 });
     } catch (err) {
       if (isUniqueViolation(err)) {
         throw this.duplicateRequestError(docType, { id: '', status: 'Submitted' });
@@ -398,7 +411,9 @@ export class StudentServicesService {
 
     this.realtime?.publish({ domain: 'registrar', action: 'DOCUMENT_REQUEST_CREATED', targetStudentId: studentId });
     this.realtime?.publish({ domain: 'students', action: 'DOCUMENT_REQUEST_CREATED', targetStudentId: studentId });
-    void this.notifyRegistrars(
+    if (billed) this.realtime?.publish({ domain: 'finance', action: 'DOCUMENT_REQUEST_CREATED', targetStudentId: studentId });
+    // A billed request is announced to the Registrar when it is paid.
+    else void this.notifyRegistrars(
       `New ${documentTypeLabel(docType).toLowerCase()} request`,
       `${student[0].name} (${student[0].code}) requested an ${documentTypeLabel(docType).toLowerCase()}${purpose ? ` — purpose: ${purpose.slice(0, 160)}` : ''
       }. It is waiting in Academic Requests.`,
@@ -415,7 +430,18 @@ export class StudentServicesService {
       purpose,
       status: 'Submitted' as const,
       createdAt: created.createdAt,
+      feeInvoiceId: (invoice as { id: string } | null)?.id ?? null,
+      feeEtb: billed ? TRANSCRIPT_FEE_ETB : null,
     };
+  }
+
+  private async billTranscriptTx(tx: Prisma.TransactionClient, documentRequestId: string, studentId: string, session: SmisSession) {
+    // Nobody pays for a transcript that would be empty.
+    if (!(await tx.publishedResult.findFirst({ where: { studentEnrollment: { studentId } }, select: { id: true } }))) {
+      throw Errors.conflict('No results of this student are published yet, so there is nothing to print. Ask again when results are published.', 'NO_RESULTS_TO_PRINT');
+    }
+    const enrollment = await tx.studentEnrollment.findFirstOrThrow({ where: { studentId }, orderBy: { enrolledAt: 'desc' }, select: { id: true } });
+    return ensureDocumentFeeInvoiceTx(tx, { documentRequestId }, { studentEnrollmentId: enrollment.id, userId: session.userId });
   }
 
   private duplicateRequestError(docType: string, open: { id: string; status: string }) {
@@ -457,6 +483,10 @@ export class StudentServicesService {
 
       const note = assertDocumentRequestTransition(current.status, to, body?.note, current.docType);
       const target = to as DocumentRequestStatus;
+      if (target === 'Rejected') await closeUnpaidDocumentFeeTx(tx, { documentRequestId: id });
+      else if ((await documentFeeState(tx, { documentRequestId: id })) === 'Unpaid') {
+        throw Errors.conflict(`The document fee of ETB ${TRANSCRIPT_FEE_ETB} is not paid yet.`, 'DOCUMENT_FEE_UNPAID');
+      }
 
       if (issuedFileId) {
         const file = await tx.$queryRaw<Array<{ scanStatus: string; uploadedByUserId: string | null }>>`

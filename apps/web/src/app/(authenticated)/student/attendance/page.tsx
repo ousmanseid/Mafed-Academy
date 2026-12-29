@@ -23,10 +23,10 @@ export default function StudentAttendancePage() {
   const {
     attendance,
     attendanceRate,
+    attendanceSummary,
     submitAbsenceExplanation,
     createServiceRequest,
   } = useStudentStore();
-  const presentCountForBanner = attendance.filter((a) => a.status === 'Present').length;
 
   const filters = useFilters({ status: '', subject: '', from: '', to: '' });
 
@@ -48,11 +48,8 @@ export default function StudentAttendancePage() {
   const [ticketError, setTicketError] = useState<string | null>(null);
 
   // Computed counts
-  const totalSessions = attendance.length;
-  const presentCount = attendance.filter((a) => a.status === 'Present').length;
-  const excusedCount = attendance.filter((a) => a.status === 'AbsentExcused').length;
-  const unexcusedCount = attendance.filter((a) => a.status === 'AbsentUnexcused').length;
-  const lateCount = attendance.filter((a) => a.status === 'Late').length;
+  const { total: totalSessions, present: presentCount, excused: excusedCount, absent: unexcusedCount, late: lateCount } =
+    attendanceSummary;
 
   const { status, subject, from, to } = filters.applied;
   const filteredAttendance = attendance.filter((a) => {
@@ -250,7 +247,7 @@ export default function StudentAttendancePage() {
           <div className="text-xs text-amber-900">
             <span className="font-bold">Attendance status: below the 85% requirement.</span>
             <p className="mt-0.5 text-amber-800">
-              Your recorded attendance rate is {attendanceRate.toFixed(1)}% ({presentCountForBanner} of {attendance.length} sessions present). Speak with your Grade Head if a record is wrong; absences can be explained from the log below.
+              Your recorded attendance rate is {attendanceRate.toFixed(1)}% ({presentCount + lateCount} of {totalSessions} sessions attended). Speak with your Grade Head if a record is wrong; absences can be explained from the log below.
             </p>
           </div>
         </div>

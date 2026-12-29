@@ -35,6 +35,7 @@ describe('RefundAdjustmentService (BR-024, BR-025, SC-06, SC-29, TC-046)', () =>
       },
       invoice: {
         findUnique: vi.fn(),
+        findFirst: vi.fn().mockResolvedValue(null), // not a document fee
         update: vi.fn(),
       },
       monthlyObligation: {

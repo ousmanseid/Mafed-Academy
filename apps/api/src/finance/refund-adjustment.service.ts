@@ -1,3 +1,4 @@
+import { assertNotDocumentFee } from './document-fee.js';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
@@ -599,6 +600,7 @@ export class RefundAdjustmentService {
     }
 
     const result = await this.prisma.$transaction(async (tx) => {
+      await assertNotDocumentFee(tx, dto.invoiceId);
       // Credit (discount) and Waiver (exemption) lower the unpaid part of the invoice's obligations and record an
       // append-only Adjustment row; the invoice status is refreshed.
       const adjustment = await applyReduction(tx, {

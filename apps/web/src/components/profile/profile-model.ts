@@ -5,7 +5,7 @@ import { ActorCode, PasswordSchema, getActorDisplayName } from '@mafed/shared';
  * Kept free of React so it can be unit tested directly.
  */
 
-export const PROFILE_TABS = ['personal', 'password', 'security', 'notifications'] as const;
+export const PROFILE_TABS = ['personal', 'password', 'security', 'notifications', 'signature'] as const;
 export type ProfileTab = (typeof PROFILE_TABS)[number];
 
 export const PROFILE_TAB_LABELS: Record<ProfileTab, string> = {
@@ -13,7 +13,13 @@ export const PROFILE_TAB_LABELS: Record<ProfileTab, string> = {
   password: 'Change password',
   security: 'Account & security',
   notifications: 'Notification preferences',
+  signature: 'My signature',
 };
+
+/** Staff whose approval is printed on documents: they keep their signature in their profile. */
+const SIGNERS: ReadonlySet<string> = new Set([ActorCode.ACT_03, ActorCode.ACT_04, ActorCode.ACT_07, ActorCode.ACT_10]);
+export const profileTabsFor = (roles: ReadonlyArray<string | null | undefined>): ProfileTab[] =>
+  PROFILE_TABS.filter((tab) => tab !== 'signature' || roles.some((r) => SIGNERS.has(r ?? '')));
 
 /** Reads ?tab= (case-insensitive); anything unknown falls back to the personal tab. */
 export function resolveProfileTab(value: string | null | undefined): ProfileTab {

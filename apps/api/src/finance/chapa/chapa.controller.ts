@@ -34,18 +34,21 @@ export class ChapaWebhookController {
     }
   }
 
-  /** callback_url: Chapa calls it after checkout. The status it carries is ignored; we verify. */
+  /**
+   * callback_url: Chapa calls it after checkout. The status it carries is ignored; we verify. It is answered at
+   * once and the check runs on: the payer's page and the 5-minute sweep verify the same payment if it fails.
+   */
   @Get('callback')
   @PublicRoute()
   @HttpCode(HttpStatus.OK)
-  async callback(
+  callback(
     @Query('merchant_reference') merchantReference?: string,
     @Query('ref') ref0?: string,
     @Query('trx_ref') trxRef?: string,
     @Query('tx_ref') txRef?: string,
   ) {
     const ref = merchantReference ?? ref0 ?? trxRef ?? txRef;
-    if (ref && TX_REF_RE.test(ref)) await this.chapa.reconcile(ref, 'callback').catch(() => undefined);
+    if (ref && TX_REF_RE.test(ref)) void this.chapa.reconcile(ref, 'callback').catch(() => undefined);
     return { received: true };
   }
 }
@@ -74,44 +77,33 @@ export class ChapaController {
     return this.client.checkAuthentication();
   }
 
-  /** What payers see: whether online payment is open and which methods the school accepts through Chapa. */
-  @Get('methods')
-  @RequireActor(ActorCode.ACT_11, ActorCode.ACT_12, ActorCode.ACT_07, ActorCode.ACT_01)
-  async methods() {
-    return this.onlinePayment();
-  }
-
-  private async onlinePayment() {
-    const s = this.client.status();
-    // Only methods Chapa reports as enabled for this merchant are offered.
-    const methods = s.configured ? await this.client.enabledMethods().catch(() => []) : [];
-    return { available: s.configured && methods.length > 0, mode: s.mode, methods };
+  /**
+   * Whether a payer can start a checkout. How to pay (telebirr, CBE Birr, ...) is chosen on Chapa's own page, so
+   * nothing here waits for Chapa.
+   */
+  private onlinePayment() {
+    return { available: this.client.status().configured, returnsToSite: this.client.returnsToSite() };
   }
 
   @Get('invoices')
   @RequireActor(ActorCode.ACT_11, ActorCode.ACT_12, ActorCode.ACT_07, ActorCode.ACT_01, ActorCode.ACT_03, ActorCode.ACT_02)
   async invoices(@CurrentSession() session: SmisSession, @Query('studentId') studentId?: string) {
     const ids = await this.chapa.resolvePayableStudentIds(session, studentId || undefined);
-    const [invoices, payments, onlinePayment] = await Promise.all([
-      this.chapa.listInvoicesForStudents(ids),
-      this.chapa.listPaymentHistory(ids),
-      this.onlinePayment(),
-    ]);
-    return { onlinePayment, invoices, payments };
+    const [invoices, payments] = await Promise.all([this.chapa.listInvoicesForStudents(ids), this.chapa.listPaymentHistory(ids)]);
+    return { onlinePayment: this.onlinePayment(), invoices, payments };
   }
 
   @Post('checkout')
   @RequireActor(ActorCode.ACT_11, ActorCode.ACT_12)
   @HttpCode(HttpStatus.OK)
-  async checkout(@CurrentSession() session: SmisSession, @Body() body: { invoiceId?: string; method?: string; periods?: number }) {
+  async checkout(@CurrentSession() session: SmisSession, @Body() body: { invoiceId?: string; periods?: number }) {
     // The amount is never taken from the client; the server charges the invoice's remaining balance, or the
     // sum of its first N unpaid periods when `periods` is given.
-    const method = typeof body?.method === 'string' && /^[a-z0-9_-]{2,40}$/i.test(body.method) ? body.method : undefined;
     const periods = body?.periods === undefined || body?.periods === null ? undefined : Number(body.periods);
-    const out = await this.chapa.startCheckout(session, String(body?.invoiceId ?? ''), method, periods);
-    // Chapa only redirects payers back to an HTTPS return URL. Without one (local development) the
-    // web app opens the TEST checkout in a new tab and keeps the status page open here.
-    return { ...out, mode: 'test' as const, returnsToSite: this.client.returnUrl(out.txRef) !== null };
+    const out = await this.chapa.startCheckout(session, String(body?.invoiceId ?? ''), periods);
+    // Chapa only redirects payers back to an HTTPS return URL. Without one (a local address) the web app
+    // opens the checkout in a new tab and keeps the fees page open.
+    return { ...out, returnsToSite: this.client.returnsToSite() };
   }
 
   @Get('transactions/:txRef')
@@ -158,16 +150,15 @@ export class ApplicantChapaController {
   @HttpCode(HttpStatus.OK)
   async checkout(
     @Param('applicationNumber') applicationNumber: string,
-    @Body() body: { method?: string; stage?: string },
+    @Body() body: { stage?: string },
     @CurrentSession() session?: SmisSession,
     @Headers('x-applicant-email') email?: string,
   ) {
     // Only the applicant pays: staff record manual payments through Finance verification instead.
     const app = await this.chapa.resolveApplicantApplication(applicationNumber, session, email);
-    const method = typeof body?.method === 'string' && /^[a-z0-9_-]{2,40}$/i.test(body.method) ? body.method : undefined;
     const stage = body?.stage === 'registration' || body?.stage === 'application' ? body.stage : undefined;
-    const out = await this.chapa.startApplicationCheckout(app, session, method, stage);
-    return { ...out, mode: 'test' as const, returnsToSite: this.client.returnUrl(out.txRef) !== null };
+    const out = await this.chapa.startApplicationCheckout(app, session, stage);
+    return { ...out, returnsToSite: this.client.returnsToSite() };
   }
 
   @Get(':applicationNumber/transactions/:txRef')

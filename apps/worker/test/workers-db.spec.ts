@@ -3,6 +3,7 @@ import { QueueService } from '../src/queue/queue.service.js';
 import { OutboxPollerWorker } from '../src/workers/outbox-poller.worker.js';
 import { NotificationDispatcherWorker } from '../src/workers/notification-dispatcher.worker.js';
 import { AppointmentExpirySweeperWorker } from '../src/workers/appointment-expiry-sweeper.worker.js';
+import { OfferExpirySweeperWorker } from '../src/workers/offer-expiry-sweeper.worker.js';
 import { ActorCode, OutboxEventType } from '@mafed/shared';
 import type { WorkerDbClient } from '../src/db/prisma.js';
 
@@ -29,11 +30,11 @@ describe('Stage 5 PostgreSQL-Backed Worker Integration', () => {
       },
       appointment: {
         findMany: vi.fn().mockResolvedValue([]),
-        update: vi.fn().mockResolvedValue({}),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
       offer: {
         findMany: vi.fn().mockResolvedValue([]),
-        update: vi.fn().mockResolvedValue({}),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
       seatReservation: {
         update: vi.fn().mockResolvedValue({}),
@@ -118,7 +119,7 @@ describe('Stage 5 PostgreSQL-Backed Worker Integration', () => {
         employeeId: 'emp-1',
         appointmentType: 'DepartmentHead',
         status: 'Active',
-        endDate: new Date(Date.now() - 86_400_000),
+        endDate: new Date(Date.now() - 2 * 86_400_000),
         employee: {
           person: {
             firstName: 'Dawit',
@@ -138,8 +139,8 @@ describe('Stage 5 PostgreSQL-Backed Worker Integration', () => {
 
     expect(res.scannedCount).toBe(1);
     expect(res.expiredCount).toBe(1);
-    expect(db.appointment.update).toHaveBeenCalledWith({
-      where: { id: 'apt-exp-1' },
+    expect(db.appointment.updateMany).toHaveBeenCalledWith({
+      where: { id: 'apt-exp-1', status: 'Active', endDate: { lt: expect.any(Date) } },
       data: { status: 'Ended' },
     });
     expect(db.outboxEvent.create).toHaveBeenCalledWith(
@@ -150,6 +151,29 @@ describe('Stage 5 PostgreSQL-Backed Worker Integration', () => {
         }),
       }),
     );
+    // The person is told by the saved event, with the real change of status.
+    expect((db.outboxEvent.create as any).mock.calls[0][0].data.payload).toMatchObject({ previousStatus: 'Active', newStatus: 'Ended' });
     expect(ActorCode.ACT_08).toBe('ACT-08');
+  });
+
+  it('keeps an appointment active on its last day (Addis Ababa date)', async () => {
+    const sweeper = new AppointmentExpirySweeperWorker(queueService, db);
+    // 30 June 22:30 in Addis Ababa: an appointment that ends on 30 June is still running.
+    await sweeper.sweepExpiredAppointments(new Date('2026-06-30T19:30:00Z'));
+    expect((db.appointment.findMany as any).mock.calls[0][0].where).toEqual({
+      status: 'Active',
+      endDate: { lt: new Date('2026-06-30T00:00:00.000Z') },
+    });
+  });
+
+  it('does not expire an offer that was accepted after the list was read', async () => {
+    (db.offer.findMany as any).mockResolvedValue([
+      { id: 'off-1', applicationId: 'app-1', expiresAt: new Date(Date.now() - 1000), seatReservation: { id: 'r-1', status: 'Active', seatCapacityId: 'c-1' } },
+    ]);
+    (db.offer.updateMany as any).mockResolvedValue({ count: 0 });
+    const res = await new OfferExpirySweeperWorker(queueService, db).sweepExpiredOffers();
+    expect(res).toMatchObject({ scannedCount: 1, expiredCount: 0, seatsReleased: 0 });
+    expect(db.seatReservation.update).not.toHaveBeenCalled();
+    expect(db.outboxEvent.create).not.toHaveBeenCalled();
   });
 });

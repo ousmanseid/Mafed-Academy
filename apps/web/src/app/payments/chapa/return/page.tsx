@@ -5,12 +5,16 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { CheckCircle, Clock, Loader2, XCircle } from 'lucide-react';
 import { APPLICANT_PAY_EMAIL_KEY } from '@/components/admission/applicant-fee-payment';
-import { announceChapaStatus, rememberedCheckoutUrl } from '@/lib/chapa-checkout';
+import { ChapaLogo, paidWithChapa } from '@/components/finance/payment-provider-logos';
+import { announceChapaStatus, forgetTrackedPayment, rememberedCheckoutUrl } from '@/lib/chapa-checkout';
+import { SchoolStamp } from '@/components/signatures/school-stamp';
 
 interface AttemptView {
   txRef: string;
   status: string;
   verified: boolean;
+  /** The payer cancelled at Chapa. */
+  cancelled?: boolean;
   amountEtb: number;
   invoiceNumber: string | null;
   paymentMethod: string | null;
@@ -59,6 +63,17 @@ function ReturnInner() {
   const [networkIssue, setNetworkIssue] = useState<'retrying' | 'stopped' | null>(null);
   const [checkoutLink, setCheckoutLink] = useState<string | null>(null);
 
+  /** Where the signed-in payer pays fees from (read after mounting: it is kept in this browser). */
+  const [feesPage, setFeesPage] = useState<string | null>(null);
+  useEffect(() => {
+    try {
+      const actor = JSON.parse(localStorage.getItem('mafed_user_session') || '{}')?.actorCode;
+      setFeesPage(actor === 'ACT-12' ? '/parent/finance' : actor === 'ACT-11' ? '/student/finance' : null);
+    } catch {
+      setFeesPage(null);
+    }
+  }, []);
+
   useEffect(() => {
     if (ref) setCheckoutLink(rememberedCheckoutUrl(ref));
   }, [ref]);
@@ -103,6 +118,7 @@ function ReturnInner() {
         setError(null);
         setNetworkIssue(null);
         failures = 0;
+        if (v.verified || v.status === 'Failed' || v.status === 'Timeout') forgetTrackedPayment(v.txRef);
         const open = !v.verified && v.status !== 'Failed' && v.status !== 'Timeout';
         // Verified but the receipt or application status update is still finishing: keep checking briefly.
         const awaitingSync = v.verified && (!v.receiptNumber || v.workflowSynced === false);
@@ -144,15 +160,15 @@ function ReturnInner() {
   return (
     <main className="min-h-screen flex items-center justify-center bg-slate-50 p-4">
       <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-sm p-8 text-center space-y-4">
-        <p className="text-[11px] text-slate-500 text-left">
-          If Chapa opened in another tab, finish the payment there.
-        </p>
+        <div className="flex justify-center"><ChapaLogo className="h-6" /></div>
         <div className="flex justify-center">{icon}</div>
         <h1 className="text-lg font-bold text-slate-900">
           {error
             ? 'Payment status unavailable'
             : view?.verified
               ? 'Payment verified'
+              : view?.cancelled
+                ? 'Payment cancelled'
               : view?.status === 'Failed'
                 ? 'Payment not completed'
                 : view?.status === 'Timeout'
@@ -219,7 +235,7 @@ function ReturnInner() {
               <div className="flex justify-between"><dt className="text-slate-500">Reference</dt><dd className="font-mono">{view.txRef}</dd></div>
               {view.invoiceNumber && <div className="flex justify-between"><dt className="text-slate-500">Invoice</dt><dd className="font-mono">{view.invoiceNumber}</dd></div>}
               <div className="flex justify-between"><dt className="text-slate-500">Amount</dt><dd>{view.amountEtb.toLocaleString(undefined, { minimumFractionDigits: 2 })} ETB</dd></div>
-              {view.paymentMethod && <div className="flex justify-between"><dt className="text-slate-500">Method</dt><dd>{view.paymentMethod}</dd></div>}
+              {view.paymentMethod && <div className="flex justify-between"><dt className="text-slate-500">Method</dt><dd>{paidWithChapa(view.paymentMethod)}</dd></div>}
               {view.receiptNumber ? (
                 <div className="flex justify-between"><dt className="text-slate-500">Receipt</dt><dd className="font-mono">{view.receiptNumber}</dd></div>
               ) : view.verified ? (
@@ -228,6 +244,8 @@ function ReturnInner() {
               {view.applicationNumber && <div className="flex justify-between"><dt className="text-slate-500">Application</dt><dd className="font-mono">{view.applicationNumber}</dd></div>}
               {view.issuedToName && <div className="flex justify-between"><dt className="text-slate-500">Issued to</dt><dd>{view.issuedToName}</dd></div>}
             </dl>
+            {isApplicant && view.verified && view.receiptNumber && <p className="text-xs text-slate-500">Issued automatically by the Finance Office after the online payment was verified.</p>}
+            {view.verified && view.receiptNumber && <SchoolStamp />}
             {!view.verified && view.status !== 'Failed' && polls >= MAX_POLLS && (
               <p className="text-xs text-slate-500">Still waiting for Chapa. You can leave this page; the invoice updates automatically once Chapa confirms.</p>
             )}
@@ -258,16 +276,12 @@ function ReturnInner() {
             </>
           ) : (
             <>
-              <Link href="/student/finance" className="text-xs font-bold px-3 py-2 rounded-lg border border-slate-300 hover:bg-slate-50">Student finance</Link>
-              <Link href="/parent/finance" className="text-xs font-bold px-3 py-2 rounded-lg border border-slate-300 hover:bg-slate-50">Guardian finance</Link>
+              <Link href={feesPage ?? '/login'} className="text-xs font-bold px-3 py-2 rounded-lg bg-[#0B1843] text-white hover:bg-[#07102E]" data-testid="back-to-fees">
+                {!feesPage ? 'Sign in' : view?.status === 'Failed' || view?.status === 'Timeout' ? 'Back to fees to try again' : 'Back to fees'}
+              </Link>
             </>
           )}
         </div>
-        {view && (view.verified || view.status === 'Failed') && (
-          <p className="text-[11px] text-slate-500" data-testid="close-tab-hint">
-            You can close this tab and return to MAFED Academy.
-          </p>
-        )}
       </div>
     </main>
   );

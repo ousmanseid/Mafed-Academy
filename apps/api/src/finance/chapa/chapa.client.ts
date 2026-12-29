@@ -1,4 +1,4 @@
-import { Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { chapaTestOnlyProblems } from '../../config/env.config.js';
 import * as crypto from 'crypto';
 import { Errors } from '@mafed/shared';
@@ -8,7 +8,10 @@ import { Errors } from '@mafed/shared';
  *
  *   POST {base}/v2/payments/hosted             hosted checkout  -> data.checkout_url
  *   GET  {base}/v2/payments/{ref}/verify       verification     -> data.status SUCCESS|PENDING|FAILED|…
- *   GET  {base}/v2/payments/methods            methods enabled for this merchant
+ *   GET  {base}/v2/payments/methods            methods enabled for this merchant (Finance's connection check)
+ *
+ * The payer chooses the method and enters its details on Chapa's hosted page, never in Mafed Academy.
+ *
  * Auth: `Authorization: Bearer <private key>`; payment creation also sends `Idempotency-Key`.
  * Amounts are integers in cents (10000 = 100.00 ETB). `merchant_reference` is at most 20 chars.
  *
@@ -35,15 +38,12 @@ export interface ChapaConfigStatus {
   hasPublicKey: boolean;
   hasEncryptionKey: boolean;
   hasWebhookSecret: boolean;
-  /** Method slugs the school accepts (filtered further by what Chapa reports as enabled). */
-  acceptedMethodSlugs: string[];
 }
 
 export interface ChapaInitializeInput {
   merchantReference: string;
   idempotencyKey: string;
   amountEtb: number;
-  preferredMethod?: string | null;
   email?: string | null;
   firstName?: string | null;
   lastName?: string | null;
@@ -71,9 +71,6 @@ export interface ChapaVerification {
 
 const DEFAULT_BASE_URL = 'https://api.chapa.global';
 const REQUEST_TIMEOUT_MS = 15_000;
-const METHODS_CACHE_MS = 10 * 60 * 1000;
-/** Telebirr, CBE Birr, and CBE bank transfer when Chapa enables it for the merchant. */
-const DEFAULT_ACCEPTED = ['telebirr', 'cbebirr', 'cbe'];
 
 function env(name: string): string {
   return String(process.env[name] ?? '').trim();
@@ -96,36 +93,8 @@ export function isTestKey(key: string): boolean {
 }
 
 @Injectable()
-export class ChapaClient implements OnApplicationBootstrap {
+export class ChapaClient {
   private readonly logger = new Logger(ChapaClient.name);
-  private methodsCache: { at: number; methods: ChapaMethod[] } | null = null;
-  private methodsInFlight: Promise<void> | null = null;
-
-  /** Loads the merchant's payment methods in the background so the first payments page does not wait on Chapa. */
-  onApplicationBootstrap(): void {
-    if (this.status().configured && process.env.NODE_ENV !== 'test') void this.refreshMethods();
-  }
-
-  /** One Chapa lookup at a time; a failure keeps the last good list. */
-  private refreshMethods(): Promise<void> {
-    if (!this.methodsInFlight) {
-      this.methodsInFlight = (async () => {
-        try {
-          const { status, body } = await this.request('/v2/payments/methods', { method: 'GET' });
-          if (status !== 200) {
-            this.logger.warn(`Chapa methods lookup failed http=${status}: ${ChapaClient.message(body)}`);
-            return;
-          }
-          this.methodsCache = { at: Date.now(), methods: this.parseMethods(body) };
-        } catch (err) {
-          this.logger.warn(`Chapa methods lookup failed: ${(err as Error)?.message ?? err}`);
-        } finally {
-          this.methodsInFlight = null;
-        }
-      })();
-    }
-    return this.methodsInFlight;
-  }
 
   status(): ChapaConfigStatus {
     const mode: ChapaMode = 'test';
@@ -135,10 +104,6 @@ export class ChapaClient implements OnApplicationBootstrap {
     if (!secret) problems.push('CHAPA_SECRET_KEY (private key) is not set');
     // Same TEST-only rules as startup validation, re-checked on every call (defence in depth).
     for (const p of chapaTestOnlyProblems(process.env)) problems.push(p.message);
-    const accepted = (env('CHAPA_ENABLED_METHODS') || DEFAULT_ACCEPTED.join(','))
-      .split(',')
-      .map((m) => m.trim().toLowerCase())
-      .filter(Boolean);
     return {
       configured: problems.length === 0,
       mode,
@@ -147,7 +112,6 @@ export class ChapaClient implements OnApplicationBootstrap {
       hasPublicKey: !!publicKey,
       hasEncryptionKey: !!env('CHAPA_ENCRYPTION_KEY'),
       hasWebhookSecret: !!env('CHAPA_WEBHOOK_SECRET'),
-      acceptedMethodSlugs: accepted,
     };
   }
 
@@ -169,6 +133,11 @@ export class ChapaClient implements OnApplicationBootstrap {
     if (!/^https:\/\//i.test(base)) return null;
     const params = new URLSearchParams({ ref: reference, ...(extra ?? {}) });
     return `${base}${base.includes('?') ? '&' : '?'}${params.toString()}`;
+  }
+
+  /** Whether Chapa can send payers back here (it only accepts an HTTPS address). */
+  returnsToSite(): boolean {
+    return this.returnUrl('x') !== null;
   }
 
   private requireConfigured(): string {
@@ -224,7 +193,6 @@ export class ChapaClient implements OnApplicationBootstrap {
     const { status, body } = await this.request('/v2/payments/methods', { method: 'GET' });
     const ok = status === 200 && String(body?.status).toLowerCase() === 'success';
     const methods = ok ? this.parseMethods(body) : [];
-    if (ok) this.methodsCache = { at: Date.now(), methods };
     return { ok, httpStatus: status, message: ChapaClient.message(body), enabledMethods: methods };
   }
 
@@ -240,27 +208,6 @@ export class ChapaClient implements OnApplicationBootstrap {
         return et ? et.is_enabled !== false : true;
       })
       .map((m) => ({ slug: String(m.slug).toLowerCase(), name: String(m.name ?? m.slug), logo: typeof m.logo === 'string' ? m.logo : null }));
-  }
-
-  /**
-   * Methods actually enabled for this merchant in ETB (from Chapa), narrowed to the ones the school
-   * accepts. Nothing is listed when Chapa cannot be asked — no method is ever invented.
-   */
-  async enabledMethods(): Promise<ChapaMethod[]> {
-    const s = this.status();
-    if (!s.configured) return [];
-    if (!this.methodsCache) {
-      await this.refreshMethods();
-    } else if (Date.now() - this.methodsCache.at > METHODS_CACHE_MS) {
-      // Serve the last list while a fresh one loads: method changes at Chapa are rare.
-      void this.refreshMethods();
-    }
-    return this.methodsCache?.methods.filter((m) => this.accepted(m, s.acceptedMethodSlugs)) ?? [];
-  }
-
-  private accepted(m: ChapaMethod, accepted: string[]): boolean {
-    // "cbe" admits CBE bank transfer variants (e.g. cbe, cbe_bank, cbebank) besides cbebirr.
-    return accepted.some((a) => m.slug === a || (a === 'cbe' && /^cbe/.test(m.slug)));
   }
 
   async initialize(input: ChapaInitializeInput): Promise<{ checkoutUrl: string; chapaReference: string | null }> {
@@ -284,15 +231,19 @@ export class ChapaClient implements OnApplicationBootstrap {
       meta: { invoice_number: input.invoiceNumber },
     };
     if (Object.keys(customer).length > 0) payload.customer = customer;
-    if (input.preferredMethod) payload.preferred_payment_methods = [input.preferredMethod];
     if (input.callbackUrl) payload.callback_url = input.callbackUrl;
     if (input.returnUrl) payload.return_url = input.returnUrl;
 
-    const { status, body } = await this.request('/v2/payments/hosted', {
-      method: 'POST',
-      headers: { 'Idempotency-Key': input.idempotencyKey },
-      body: JSON.stringify(payload),
-    });
+    const create = (idempotencyKey: string) =>
+      this.request('/v2/payments/hosted', { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey }, body: JSON.stringify(payload) });
+    let { status, body } = await create(input.idempotencyKey);
+    if (customer.phone_number && status >= 400 && status < 500 && /phone/i.test(ChapaClient.message(body))) {
+      // The number on file is one Chapa does not accept. It is only a prefill (the payer enters the paying number on
+      // Chapa's page), so it must not stop the payment. Nothing was created, so the same reference is used again.
+      delete customer.phone_number;
+      if (Object.keys(customer).length === 0) delete payload.customer;
+      ({ status, body } = await create(`${input.idempotencyKey}-nophone`));
+    }
     const checkoutUrl = body?.data?.checkout_url;
     if (status >= 400 || String(body?.status).toLowerCase() !== 'success' || typeof checkoutUrl !== 'string') {
       const msg = ChapaClient.message(body);
@@ -309,7 +260,7 @@ export class ChapaClient implements OnApplicationBootstrap {
     // else is never handed to a payer.
     if (!isTestCheckoutUrl(checkoutUrl)) {
       this.logger.error(`Chapa returned a non-test checkout for ref=${input.merchantReference}; refused (test mode only).`);
-      throw Errors.illegalState('Online payments are available in Chapa test mode only.', 'LIVE_MODE_DISABLED');
+      throw Errors.illegalState('Online payment is not available right now. Nothing was charged.', 'LIVE_MODE_DISABLED');
     }
     return { checkoutUrl, chapaReference: last };
   }

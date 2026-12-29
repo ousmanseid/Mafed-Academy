@@ -26,7 +26,7 @@ describe('ACT-12: Parent / Guardian Actor Specification & Data Integrity', () =>
   it('defines the official 10 dedicated parent navigation items', () => {
     // Profile entries are merged into the shared /profile account item and Keleme is a branded
     // pinned entry (KELEME_NAV_BY_ACTOR), so neither is part of the workspace list anymore.
-    expect(PARENT_NAV_ITEMS).toHaveLength(9);
+    expect(PARENT_NAV_ITEMS).toHaveLength(10);
 
     const labels = PARENT_NAV_ITEMS.map((item) => item.label);
     expect(labels).toContain('Dashboard');

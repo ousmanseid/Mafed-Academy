@@ -3,16 +3,13 @@
 import React from 'react';
 import { readable } from '@/lib/display-text';
 import Link from 'next/link';
-import {
-  ArrowLeft,
-  CheckCircle,
-} from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { useBoardStore } from '@/lib/use-board-store';
 
 export default function BoardAcademicsPage() {
-  const { benchmarks } = useBoardStore();
+  const { benchmarks, isLoaded, loadError } = useBoardStore();
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
@@ -31,6 +28,12 @@ export default function BoardAcademicsPage() {
         </div>
 
       </div>
+
+      {isLoaded && !loadError && benchmarks.length === 0 && (
+        <Card className="p-8 bg-white border-stitch-border text-center text-xs text-slate-500">
+          No attendance has been recorded for this year yet.
+        </Card>
+      )}
 
       {/* Strategic Benchmarks Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -69,13 +72,6 @@ export default function BoardAcademicsPage() {
               </div>
 
               <p className="text-xs text-slate-500 mt-2 leading-relaxed">{bm.notes}</p>
-            </div>
-
-            <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
-              <span className="text-emerald-700 font-bold flex items-center gap-1">
-                <CheckCircle className="w-3.5 h-3.5" />
-                <span>Awaiting verification</span>
-              </span>
             </div>
           </Card>
         ))}

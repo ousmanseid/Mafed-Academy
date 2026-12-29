@@ -1,3 +1,4 @@
+import { hasLeftSchool } from '../student-records/student-record-policy.js';
 import { Injectable, Optional } from '@nestjs/common';
 import { componentCategory } from '../examinations/assessment-structure.js';
 import { Prisma } from '@prisma/client';
@@ -65,12 +66,13 @@ export class StudentPortalService {
   private async resolveTargetEnrollment(session: SmisSession, requestedStudentId?: string) {
     let studentId: string;
     let enrollments: TargetEnrollment[];
+    let left: boolean;
     const requested = requestedStudentId?.trim() || undefined;
 
     if (session.actorCode === ActorCode.ACT_11) {
       const student = await this.prisma.student.findFirst({
         where: { person: { userAccount: { id: session.userId } } },
-        select: { id: true, studentCode: true, enrollments: TARGET_ENROLLMENTS },
+        select: { id: true, studentCode: true, currentLifecycleStatus: true, enrollments: TARGET_ENROLLMENTS },
       });
       if (!student) throw Errors.notFound('No student record is linked to this account.');
       if (requested && requested !== student.id && requested !== student.studentCode) {
@@ -78,6 +80,7 @@ export class StudentPortalService {
       }
       studentId = student.id;
       enrollments = student.enrollments;
+      left = hasLeftSchool(student.currentLifecycleStatus);
     } else if (session.actorCode === ActorCode.ACT_12) {
       const links = await this.prisma.parentStudentLink.findMany({
         where: {
@@ -86,7 +89,7 @@ export class StudentPortalService {
           academicAccess: true,
           guardian: { person: { userAccount: { id: session.userId } } },
         },
-        select: { studentId: true, isPrimary: true, student: { select: { studentCode: true, enrollments: TARGET_ENROLLMENTS } } },
+        select: { studentId: true, isPrimary: true, student: { select: { studentCode: true, currentLifecycleStatus: true, enrollments: TARGET_ENROLLMENTS } } },
         orderBy: { isPrimary: 'desc' },
         take: 50,
       });
@@ -98,13 +101,15 @@ export class StudentPortalService {
       }
       studentId = match.studentId;
       enrollments = match.student.enrollments;
+      left = hasLeftSchool(match.student.currentLifecycleStatus);
     } else {
       throw Errors.forbidden('Your role cannot access the student self-service portal.');
     }
 
 
-    const enrollment = enrollments.find((e) => e.status === 'Active') || enrollments[0] || null;
-    return { studentId, enrollment };
+    // A former student has no class: no timetable, no assignments and nothing to submit.
+    const enrollment = left ? null : enrollments.find((e) => e.status === 'Active') || enrollments[0] || null;
+    return { studentId, enrollment, left };
   }
 
   private async teacherNames(employeeIds: string[]): Promise<Map<string, string>> {
@@ -312,7 +317,8 @@ export class StudentPortalService {
     if (session.actorCode !== ActorCode.ACT_11) {
       throw Errors.forbidden('Only students can submit coursework.');
     }
-    const { studentId, enrollment } = await this.resolveTargetEnrollment(session);
+    const { studentId, enrollment, left } = await this.resolveTargetEnrollment(session);
+    if (left) throw Errors.forbidden('Former students cannot submit coursework.', 'STUDENT_ALREADY_LEFT');
     if (!enrollment?.sectionId) {
       throw Errors.illegalState('You are not placed in a class section yet, so coursework cannot be submitted.');
     }

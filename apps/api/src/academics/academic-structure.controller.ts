@@ -5,6 +5,7 @@ import {
   Get,
   Optional,
   Param,
+  ParseUUIDPipe,
   Patch,
   Post,
   Put,
@@ -21,6 +22,7 @@ import {
 } from '../auth/decorators/auth.decorators.js';
 import type { SmisSession } from '../auth/session.service.js';
 import { AcademicYearService } from './academic-year.service.js';
+import { AcademicYearDeletionService } from './academic-year-deletion.service.js';
 import { CurriculumService } from './curriculum.service.js';
 import { CourseManagementService } from './course-management.service.js';
 import { ClassroomService } from './classroom.service.js';
@@ -44,6 +46,7 @@ export class AcademicStructureController {
     private readonly gradeTimetables: GradeTimetableService,
     @Optional() private readonly realtime?: RealtimeService,
     @Optional() private readonly courses?: CourseManagementService,
+    @Optional() private readonly yearDeletion?: AcademicYearDeletionService,
   ) { }
 
   // ==========================================
@@ -78,6 +81,25 @@ export class AcademicStructureController {
     const out = await this.academicYearService.updateAcademicYear(id, body, session.userId);
     bumpSyncEpoch('academics');
     return out;
+  }
+
+  /** What deleting this year would do, or why it is refused. */
+  @Get('years/:id/deletion')
+  @RequireActor(ActorCode.ACT_04)
+  async previewYearDeletion(@Param('id', ParseUUIDPipe) id: string) {
+    const { moves: _moves, ...plan } = await this.yearDeletion!.preview(id);
+    return plan;
+  }
+
+  /** Only a future year without school work. `students` is the number the Registrar saw go back. */
+  @Delete('years/:id')
+  @RequireActor(ActorCode.ACT_04)
+  async deleteYear(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('students') students: string,
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.yearDeletion!.delete(id, students, session.userId);
   }
 
   @Get('years/current')

@@ -7,18 +7,20 @@ import { Errors } from '@mafed/shared';
  *     │              │
  *     └──────────────┴──────► Rejected (a reason is mandatory)
  *
- * Official documents (Transcript, GraduationCertificate) are never marked issued by hand:
- * Processing ──► Verified (Registrar) ──► Issued (Director approves; see OfficialDocumentsService).
+ * Official documents (transcripts and graduation certificates) are never marked issued by hand:
+ * Processing ──► Verified (Registrar) ──► Issued (by the Registrar, or by the Director where school policy asks for it;
+ * see OfficialDocumentsService). A TransferTranscript is asked for with a transfer request only, which bills its fee.
  *
  * Issued and Rejected are final. The registrar cannot skip Processing: a request is issued only after
  * someone took it into processing, so the docket always shows who is working on what.
  */
-export const ACADEMIC_DOCUMENT_TYPES = ['Transcript', 'GraduationCertificate', 'EnrollmentCertificate', 'Recommendation'] as const;
+export const ACADEMIC_DOCUMENT_TYPES = ['Transcript', 'GraduationCertificate', 'EnrollmentCertificate', 'Recommendation', 'TransferTranscript'] as const;
 export type AcademicDocumentType = (typeof ACADEMIC_DOCUMENT_TYPES)[number];
 
-/** Generated from the student's own published results, verified by the Registrar and approved by the Director. */
-export type OfficialDocumentType = 'Transcript' | 'GraduationCertificate';
-export const isOfficialDocumentType = (value: unknown): value is OfficialDocumentType => value === 'Transcript' || value === 'GraduationCertificate';
+/** Generated from the student's own published results and verified by the Registrar. */
+export const OFFICIAL_DOCUMENT_TYPES = ['Transcript', 'GraduationCertificate', 'TransferTranscript'] as const;
+export type OfficialDocumentType = (typeof OFFICIAL_DOCUMENT_TYPES)[number];
+export const isOfficialDocumentType = (value: unknown): value is OfficialDocumentType => (OFFICIAL_DOCUMENT_TYPES as readonly unknown[]).includes(value);
 
 export const DOCUMENT_REQUEST_STATUSES = ['Submitted', 'Processing', 'Verified', 'Issued', 'Rejected'] as const;
 export type DocumentRequestStatus = (typeof DOCUMENT_REQUEST_STATUSES)[number];
@@ -31,6 +33,7 @@ export const DOCUMENT_TYPE_LABELS: Record<AcademicDocumentType, string> = {
   GraduationCertificate: 'Graduation certificate',
   EnrollmentCertificate: 'Enrollment certificate',
   Recommendation: 'Recommendation letter',
+  TransferTranscript: 'Official transfer transcript',
 };
 
 const ALLOWED_TRANSITIONS: Record<DocumentRequestStatus, readonly DocumentRequestStatus[]> = {
@@ -91,7 +94,7 @@ export function assertDocumentRequestTransition(from: string, to: unknown, note?
   }
   if (!allowedNextStatuses(from, docType).includes(to)) {
     if (to === 'Issued' && isOfficialDocumentType(docType)) {
-      throw Errors.conflict('This document is issued when the Registrar has verified it and the Director approves it.', 'OFFICIAL_DOCUMENT_NEEDS_APPROVAL');
+      throw Errors.conflict('This document is issued from its review, after its results were verified. Where school policy asks for it, the Director approves it.', 'OFFICIAL_DOCUMENT_NEEDS_APPROVAL');
     }
     const final = from === 'Issued' || from === 'Rejected';
     throw Errors.conflict(

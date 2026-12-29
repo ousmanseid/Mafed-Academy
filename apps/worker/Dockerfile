@@ -41,6 +41,7 @@ COPY --chown=node:node --from=builder /app/packages/shared ./packages/shared
 COPY --chown=node:node --from=builder /app/apps/api/node_modules ./apps/api/node_modules
 COPY --chown=node:node --from=builder /app/apps/api/package.json ./apps/api/package.json
 COPY --chown=node:node --from=builder /app/apps/api/prisma ./apps/api/prisma
+COPY --chown=node:node --from=builder /app/apps/worker/node_modules ./apps/worker/node_modules
 COPY --chown=node:node --from=builder /app/apps/worker/dist ./apps/worker/dist
 COPY --chown=node:node --from=builder /app/apps/worker/package.json ./apps/worker/package.json
 

@@ -2,10 +2,10 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckCircle, CreditCard, Loader2, Printer, RefreshCw } from 'lucide-react';
-import { checkChapaPayment, closeCheckoutTab, goToChapaCheckout, openCheckoutTab, startChapaCheckout } from '@/lib/chapa-checkout';
-import { ChapaPaymentStatus, useChapaPaymentTracker } from '@/components/finance/chapa-payment-tracker';
-import { SecuredByChapa } from '@/components/finance/payment-provider-logos';
-import { toast } from '@/lib/toast';
+import { checkChapaPayment } from '@/lib/chapa-checkout';
+import { ChapaPaymentStatus, useChapaCheckout } from '@/components/finance/chapa-payment-tracker';
+import { paidWithChapa, PayWithChapaButton, SecuredByChapa } from '@/components/finance/payment-provider-logos';
+import { SchoolStamp } from '@/components/signatures/school-stamp';
 
 interface ApplicantPaymentRow {
   txRef: string;
@@ -48,8 +48,9 @@ interface ApplicantFeeSummary {
   studentName: string | null;
   applicationStatus: string;
   financeStatus: string;
-  mode?: string;
   gatewayConfigured: boolean;
+  /** Chapa can send the payer back to this address after paying. */
+  returnsToSite?: boolean;
   stage?: 'application' | 'registration';
   feeConfigured: boolean;
   amountDueEtb: number | null;
@@ -107,7 +108,6 @@ export function ApplicantFeePayment({
   const [summary, setSummary] = useState<ApplicantFeeSummary | null>(null);
   const [policyAccepted, setPolicyAccepted] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
   const [printing, setPrinting] = useState<ApplicantPaymentRow | null>(null);
 
   const headers = useCallback((): Record<string, string> => (email?.trim() ? { 'x-applicant-email': email.trim() } : {}), [email]);
@@ -140,53 +140,41 @@ export function ApplicantFeePayment({
     void load();
   }, [load]);
 
-  // Back from Chapa without its redirect: check each open payment with Chapa once, then refresh.
-  const checkedRefs = useRef(new Set<string>());
-  useEffect(() => {
-    const refs = (summary?.stages ?? [])
-      .map((st) => st.openAttempt?.txRef)
-      .filter((r): r is string => !!r && !checkedRefs.current.has(r));
-    if (refs.length === 0) return;
-    refs.forEach((r) => checkedRefs.current.add(r));
-    void Promise.all(refs.map((r) => checkChapaPayment(`${base}/transactions/${encodeURIComponent(r)}`, headers()))).then((statuses) => {
-      if (statuses.some((st) => st && st !== 'Pending' && st !== 'Initiated')) void load();
-    });
-  }, [summary, base, headers, load]);
-
   const statusUrl = useCallback((r: string) => `${base}/transactions/${encodeURIComponent(r)}`, [base]);
-  const tracker = useChapaPaymentTracker({
+  const checkout = useChapaCheckout({
     scope: `app:${applicationNumber}`,
     statusUrl,
     headers: headers(),
     // Applicants are often unauthenticated on /admissions/apply and /admissions/status: never open SSE there.
     useRealtime: false,
     onFinal: () => void load(),
+    returnsToSite: summary?.returnsToSite ?? false,
   });
+  const trackedRef = checkout.tracked?.txRef;
+
+  // Back from Chapa without its redirect: check each open payment with Chapa once (the one tracked above is
+  // already being checked), then refresh.
+  const checkedRefs = useRef(new Set<string>());
+  useEffect(() => {
+    const refs = (summary?.stages ?? [])
+      .map((st) => st.openAttempt?.txRef)
+      .filter((r): r is string => !!r && r !== trackedRef && !checkedRefs.current.has(r));
+    if (refs.length === 0) return;
+    refs.forEach((r) => checkedRefs.current.add(r));
+    void Promise.all(refs.map((r) => checkChapaPayment(statusUrl(r), headers()))).then((statuses) => {
+      if (statuses.some((st) => st && st !== 'Pending' && st !== 'Initiated')) void load();
+    });
+  }, [summary, statusUrl, headers, load, trackedRef]);
 
   const pay = async (stage: 'application' | 'registration') => {
-    if (busy) return;
-    // Opened inside the click so it is not blocked as a pop-up; it loads Chapa once the checkout exists.
-    const tab = openCheckoutTab();
-    setBusy(stage);
-    setError(null);
     try {
-      const out = await startChapaCheckout(`${base}/checkout`, { stage }, headers());
-      try {
-        if (email?.trim()) sessionStorage.setItem(APPLICANT_PAY_EMAIL_KEY, email.trim());
-      } catch {
-        // Private mode: the return page asks for the email again.
-      }
-      const opened = goToChapaCheckout(out, tab);
-      tracker.track(out.txRef, out.checkoutUrl, opened);
-      setBusy(null);
-      void load();
-    } catch (e: any) {
-      closeCheckoutTab(tab);
-      const msg = e?.message || 'Could not start the payment.';
-      setError(msg);
-      toast.error('Payment could not be started', { description: msg });
-      setBusy(null);
+      if (email?.trim()) sessionStorage.setItem(APPLICANT_PAY_EMAIL_KEY, email.trim());
+    } catch {
+      // Private mode: the return page asks for the email again.
     }
+    const out = await checkout.start(stage, `${base}/checkout`, { stage });
+    // The first Pay also creates the invoice, which is shown here.
+    if (out && !summary?.returnsToSite) void load();
   };
 
   if (!summary && !error) {
@@ -225,18 +213,21 @@ export function ApplicantFeePayment({
           <h3 id="applicant-fee-heading" className="font-bold text-slate-900 flex items-center gap-2">
             <CreditCard className="w-4 h-4 text-indigo-600" /> Admission fees
           </h3>
-          <p className="text-[11px] text-slate-500 font-mono">{applicationNumber}</p>
+          <p className="text-[11px] text-slate-500">
+            {summary?.studentName ? `${summary.studentName} · ` : ''}
+            <span className="font-mono">{applicationNumber}</span>
+          </p>
         </div>
         <button type="button" onClick={() => void load()} className="text-[11px] text-slate-500 hover:text-slate-800 flex items-center gap-1">
           <RefreshCw className="w-3 h-3" /> Refresh
         </button>
       </div>
 
-      <ChapaPaymentStatus tracked={tracker.tracked} onCheckNow={() => void tracker.checkNow()} onClose={tracker.clear} />
+      <ChapaPaymentStatus tracked={checkout.tracked} onCheckNow={() => void checkout.checkNow()} onClose={checkout.clear} />
 
-      {error && (
+      {(error || checkout.error) && (
         <p className="text-xs text-rose-700" role="alert">
-          {error}
+          {error || checkout.error}
         </p>
       )}
 
@@ -317,19 +308,14 @@ export function ApplicantFeePayment({
                     <span>{REGISTRATION_FEE_POLICY} I agree.</span>
                   </label>
                 )}
-                <SecuredByChapa />
-                <button
-                  type="button"
+                <PayWithChapaButton
+                  amount={etb(st.openAttempt ? st.openAttempt.amountEtb : st.amountDueEtb)}
+                  busy={checkout.startingKey === st.stage}
+                  resume={!!st.openAttempt}
+                  disabled={checkout.startingKey !== null || (st.stage === 'application' && !policyAccepted)}
                   onClick={() => void pay(st.stage)}
-                  disabled={busy !== null || (st.stage === 'application' && !policyAccepted)}
-                  className="w-full text-xs font-bold px-3 py-2.5 rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-60"
-                >
-                  {busy === st.stage
-                    ? 'Opening Chapa checkout…'
-                    : st.openAttempt
-                      ? `Continue payment · ${etb(st.openAttempt.amountEtb)}`
-                      : `Pay now · ${etb(st.amountDueEtb)}`}
-                </button>
+                />
+                <SecuredByChapa />
               </div>
             ) : (
               st.reason && st.reason !== 'Paid.' && <p className="text-xs text-slate-600">{st.reason}</p>
@@ -363,7 +349,7 @@ export function ApplicantFeePayment({
       )}
 
       {summary && printing?.receipt && (
-        <div className="rounded-lg border border-slate-300 p-3 text-xs space-y-1 print:border-0" data-testid="applicant-receipt">
+        <div className="relative rounded-lg border border-slate-300 p-3 text-xs space-y-1 print:border-0" data-testid="applicant-receipt">
           <p className="font-bold text-slate-900">MAFED Academy · Payment receipt</p>
           <p>
             Receipt <span className="font-mono">{printing.receipt.receiptNumber}</span> · {String(printing.receipt.issuedAt).slice(0, 10)}
@@ -376,8 +362,10 @@ export function ApplicantFeePayment({
           <p>
             Amount: {etb(printing.receipt.amountEtb)} · {PROVIDER_TEXT[printing.provider ?? 'chapa'] ?? printing.provider} reference{' '}
             <span className="font-mono">{printing.txRef}</span>
-            {printing.paymentMethod ? ` · ${printing.paymentMethod}` : ''}
+            {(printing.provider ?? 'chapa') === 'chapa' && ` · ${paidWithChapa(printing.paymentMethod)}`}
           </p>
+          {(printing.provider ?? 'chapa') === 'chapa' && <p>Issued automatically by the Finance Office after the online payment was verified.</p>}
+          <SchoolStamp on="card" />
           <div className="flex gap-2 pt-1 print:hidden">
             <button type="button" onClick={() => window.print()} className="px-2 py-1 rounded border border-slate-300">
               Print / save as PDF

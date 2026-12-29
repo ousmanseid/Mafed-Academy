@@ -13,6 +13,7 @@ import { approvalLabel, decisionLabel } from '@/components/academics/outcome-bad
 import { SCHOOL_EMAIL } from '@/lib/school-contact';
 import { showThenRefresh } from '@/lib/client-cache';
 import { HistorySummaryRows, type HistoryEntry } from '@/components/academics/academic-record-views';
+import { SchoolStamp } from '@/components/signatures/school-stamp';
 
 interface TranscriptSemester {
   value: number | null;
@@ -261,6 +262,7 @@ export default function TranscriptPage({ params }: { params: { id: string } }) {
             <p className="mt-1 text-xs text-slate-600">
               Marks are out of 100. A student is promoted with a Mathematics annual average above 50 and an overall annual average above 50.
             </p>
+            <SchoolStamp />
             <p className="mt-6 text-center text-[11px] text-slate-500">Working copy of {day(data.generatedAt)}. The official transcript has a document number and a verification code.</p>
           </section>
         </article>

@@ -2,14 +2,14 @@
 
 import { showThenRefresh } from '@/lib/client-cache';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertCircle, CheckCircle, Clock, CreditCard, Loader2, Receipt, XCircle } from 'lucide-react';
+import { AlertCircle, Clock, CreditCard, Receipt, XCircle } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
-import { checkChapaPayment, closeCheckoutTab, goToChapaCheckout, openCheckoutTab, startChapaCheckout } from '@/lib/chapa-checkout';
-import { ChapaPaymentStatus, useChapaPaymentTracker } from '@/components/finance/chapa-payment-tracker';
-import { PaymentMethodLogo, PaymentMethodPicker, SecuredByChapa, paymentMethodLabel } from '@/components/finance/payment-provider-logos';
-import { toast } from '@/lib/toast';
+import { checkChapaPayment } from '@/lib/chapa-checkout';
+import { ChapaPaymentStatus, useChapaCheckout } from '@/components/finance/chapa-payment-tracker';
+import { ChapaLogo, paidWithChapa, PayWithChapaButton, SecuredByChapa } from '@/components/finance/payment-provider-logos';
+import { PROVIDER_LABEL } from '@/components/finance/billing-client';
 
 export interface PayableInvoice {
   invoiceId: string;
@@ -56,14 +56,9 @@ interface PaymentHistoryRow {
   receiptId: string | null;
 }
 
-interface ChapaMethod {
-  slug: string;
-  name: string;
-  logo: string | null;
-}
-
 interface InvoicesResponse {
-  onlinePayment: { available: boolean; mode: 'test'; methods: ChapaMethod[] };
+  /** `returnsToSite`: Chapa can send the payer back to this address after paying. */
+  onlinePayment: { available: boolean; returnsToSite: boolean };
   invoices: PayableInvoice[];
   payments: PaymentHistoryRow[];
 }
@@ -110,11 +105,6 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<PayableInvoice | null>(null);
-  const [method, setMethod] = useState<string>('');
-  const [paying, setPaying] = useState(false);
-  const [payError, setPayError] = useState<string | null>(null);
-  /** The payment reference once the server has created the attempt (shown while leaving for Chapa). */
-  const [startedRef, setStartedRef] = useState<string | null>(null);
   /** 0 = whole balance; N = the first N unpaid periods. */
   const [periods, setPeriods] = useState(0);
   const requestId = useRef(0);
@@ -151,26 +141,31 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
   useRealtimeSync(['finance'], () => void load());
 
   const statusUrl = useCallback((r: string) => `/api/v1/finance/chapa/transactions/${encodeURIComponent(r)}`, []);
-  const tracker = useChapaPaymentTracker({ scope: `fees:${studentId ?? 'me'}`, statusUrl, onFinal: () => void load() });
+  const checkout = useChapaCheckout({
+    scope: `fees:${studentId ?? 'me'}`,
+    statusUrl,
+    onFinal: () => void load(),
+    returnsToSite: data?.onlinePayment.returnsToSite ?? false,
+  });
+  const trackedRef = checkout.tracked?.txRef;
 
   // Back from Chapa without its redirect (no public return address): check each open payment with Chapa once,
-  // then reload, so a completed payment shows as paid without waiting for the background check.
+  // then reload (the payment tracked above is already being checked), so a completed payment shows as paid without waiting for the background check.
   const checkedRefs = useRef(new Set<string>());
   useEffect(() => {
     const refs = (data?.invoices ?? [])
       .map((i) => i.openAttempt?.txRef)
-      .filter((r): r is string => !!r && !checkedRefs.current.has(r));
+      .filter((r): r is string => !!r && r !== trackedRef && !checkedRefs.current.has(r));
     if (refs.length === 0) return;
     refs.forEach((r) => checkedRefs.current.add(r));
-    void Promise.all(refs.map((r) => checkChapaPayment(`/api/v1/finance/chapa/transactions/${encodeURIComponent(r)}`))).then((statuses) => {
+    void Promise.all(refs.map((r) => checkChapaPayment(statusUrl(r)))).then((statuses) => {
       if (statuses.some((st) => st && st !== 'Pending' && st !== 'Initiated')) void load();
     });
-  }, [data, load]);
+  }, [data, load, statusUrl, trackedRef]);
 
   const openPay = (inv: PayableInvoice) => {
     setSelected(inv);
-    setPayError(null);
-    setMethod(data?.onlinePayment.methods[0]?.slug ?? '');
+    checkout.clearError();
     // Continuing an open checkout: keep its amount, so the same transaction is reused.
     const open = inv.openPeriods ?? [];
     let n = 0;
@@ -180,33 +175,37 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
     setPeriods(n);
   };
 
-  const startCheckout = async () => {
-    if (!selected || paying) return;
-    // Opened inside the click, before any await, so the browser does not block it as a pop-up.
-    const tab = openCheckoutTab();
-    setPaying(true);
-    setPayError(null);
-    setStartedRef(null);
-    try {
-      // No amount is sent: the server charges the balance, or the first N unpaid periods.
-      const out = await startChapaCheckout('/api/v1/finance/chapa/checkout', {
-        invoiceId: selected.invoiceId,
-        method: method || undefined,
-        periods: periods > 0 ? periods : undefined,
-      });
-      setStartedRef(out.txRef);
-      const opened = goToChapaCheckout(out, tab);
-      tracker.track(out.txRef, out.checkoutUrl, opened);
-      setSelected(null);
-      setPaying(false);
-      void load();
-    } catch (e: any) {
-      closeCheckoutTab(tab);
-      const msg = e?.message || 'The payment could not be started.';
-      setPayError(msg);
-      toast.error('Payment could not be started', { description: msg });
-      setPaying(false);
-    }
+  // Sent here to pay one invoice (?pay=<invoice id>): its payment opens once, when the invoices are known.
+  const askedFor = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (askedFor.current === undefined) askedFor.current = new URLSearchParams(window.location.search).get('pay');
+    const inv = askedFor.current && data?.onlinePayment.available ? data.invoices.find((i) => i.invoiceId === askedFor.current) : undefined;
+    if (!inv) return;
+    askedFor.current = null;
+    window.history.replaceState(window.history.state, '', window.location.pathname);
+    if (inv.remainingEtb > 0) openPay(inv);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data]);
+
+  const pay = async () => {
+    if (!selected) return;
+    const { invoiceId } = selected;
+    // No amount is sent: the server charges the balance, or the first N unpaid periods.
+    const out = await checkout.start(invoiceId, '/api/v1/finance/chapa/checkout', { invoiceId, periods: periods > 0 ? periods : undefined });
+    if (!out) return;
+    // Only this invoice changed, and what changed is already known: the list is not fetched again.
+    setData((d) =>
+      d && {
+        ...d,
+        invoices: d.invoices.map((i) =>
+          i.invoiceId === invoiceId
+            ? { ...i, openAttempt: { txRef: out.txRef, status: 'Pending', createdAt: new Date().toISOString(), amountEtb: out.amountEtb } }
+            : i,
+        ),
+      },
+    );
+    // When this page is leaving for Chapa the dialog stays, with its busy button, until it has left.
+    if (!data?.onlinePayment.returnsToSite) setSelected(null);
   };
 
   const online = data?.onlinePayment;
@@ -228,25 +227,17 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
                 : `${outstanding.length} outstanding · ${etb(totalDue)} due`}
             </p>
           </div>
-          {online && (
-            <div className="text-[11px] text-slate-600">
-              {online.available ? (
-                <span className="flex flex-wrap items-center gap-1.5">
-                  Pay online with Chapa:
-                  {online.methods.map((m) => (
-                    <span key={m.slug} title={paymentMethodLabel(m.slug, m.name)}>
-                      <PaymentMethodLogo slug={m.slug} name={m.name} logo={m.logo} size="sm" />
-                    </span>
-                  ))}
-                </span>
-              ) : (
-                <span>Online payment is not available right now. Pay at the Finance Office.</span>
-              )}
-            </div>
-          )}
+          {online &&
+            (online.available ? (
+              <span className="flex items-center gap-2 text-[11px] text-slate-600">
+                Pay online with <ChapaLogo className="h-5" />
+              </span>
+            ) : (
+              <span className="text-[11px] text-slate-600">Online payment is not available right now. Pay at the Finance Office.</span>
+            ))}
         </div>
 
-        <ChapaPaymentStatus tracked={tracker.tracked} onCheckNow={() => void tracker.checkNow()} onClose={tracker.clear} />
+        <ChapaPaymentStatus tracked={checkout.tracked} onCheckNow={() => void checkout.checkNow()} onClose={checkout.clear} />
 
         {error && (
           <div className="flex items-center justify-between gap-3 text-xs bg-rose-50 border border-rose-200 text-rose-800 rounded-lg p-3">
@@ -255,7 +246,52 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
           </div>
         )}
 
-        <div className="overflow-x-auto">
+        {/* Phones: one card per invoice, so the amount and the Pay button are on screen. */}
+        <ul className="space-y-3 md:hidden" data-testid="invoice-cards">
+          {loading && !data && <li className="h-20 rounded-xl bg-slate-100 animate-pulse" />}
+          {!loading && invoices.length === 0 && !error && <li className="py-4 text-center text-xs text-slate-500">No fees billed yet.</li>}
+          {invoices.map((inv) => {
+            const next = inv.remainingEtb > 0 ? inv.openPeriods?.[0] : undefined;
+            const overdue = !!next && next.dueDate < new Date().toISOString().slice(0, 10);
+            return (
+              <li key={inv.invoiceId} className="rounded-xl border border-slate-200 p-3.5 space-y-2 text-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="min-w-0">
+                    <span className="block font-semibold text-slate-800">{inv.description}</span>
+                    <span className="block text-[11px] text-slate-500">
+                      {inv.studentName} · <span className="font-mono">{inv.invoiceNumber}</span>
+                    </span>
+                  </span>
+                  {statusBadge(inv.status)}
+                </div>
+                <div className="flex items-end justify-between gap-2">
+                  <span className="text-slate-500">
+                    Balance
+                    <strong className="block text-base text-slate-900 tabular-nums">{etb(inv.remainingEtb)}</strong>
+                  </span>
+                  <span className="text-right text-[11px] text-slate-500 tabular-nums">
+                    Paid {etb(inv.amountPaidEtb)} of {etb(inv.originalAmountEtb)}
+                    {next && (
+                      <span className={`block ${overdue ? 'font-semibold text-rose-700' : ''}`}>
+                        {overdue ? 'Overdue since' : 'Next due'} {next.dueDate}
+                      </span>
+                    )}
+                  </span>
+                </div>
+                {inv.openAttempt && inv.remainingEtb > 0 && (
+                  <p className="flex items-center gap-1 text-[11px] text-amber-700"><Clock className="w-3 h-3" /> Payment being confirmed</p>
+                )}
+                {inv.remainingEtb > 0 && online?.available && (
+                  <Button className="w-full min-h-[44px] text-xs font-bold bg-stitch-primary text-white hover:bg-stitch-primary-700" onClick={() => openPay(inv)}>
+                    {inv.openAttempt ? 'Continue payment' : 'Pay now'}
+                  </Button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+
+        <div className="hidden overflow-x-auto md:block">
           <table className="w-full text-xs">
             <thead>
               <tr className="text-left text-[10px] uppercase tracking-wider text-slate-500 border-b border-slate-100">
@@ -296,7 +332,7 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
                           <li key={i}>
                             <span className="font-semibold text-slate-800">{l.description}</span>
                             <span className="text-slate-500">
-                              {l.category && l.category !== l.description ? ` · ${l.category}` : ''} · {etb(l.amountEtb)}
+                              {l.category && l.category !== l.description && !['DocumentProcessing', 'TranscriptProcessing'].includes(l.category) ? ` · ${l.category}` : ''} · {etb(l.amountEtb)}
                               {l.dueDate ? ` · due ${l.dueDate}` : ''}
                             </span>
                           </li>
@@ -341,7 +377,7 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
                   </td>
                   <td className="py-2.5 text-right">
                     {inv.remainingEtb > 0 && online?.available && (
-                      <Button className="h-7 text-[11px] font-bold bg-stitch-primary text-white hover:bg-stitch-primary-700" onClick={() => openPay(inv)}>
+                      <Button className="h-7 whitespace-nowrap text-[11px] font-bold bg-stitch-primary text-white hover:bg-stitch-primary-700" onClick={() => openPay(inv)}>
                         {inv.openAttempt ? 'Continue payment' : 'Pay now'}
                       </Button>
                     )}
@@ -379,7 +415,7 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
                   <td className="py-2 pr-3">{new Date(p.createdAt).toLocaleDateString()}</td>
                   <td className="py-2 pr-3 font-mono text-[11px]">{p.invoiceNumber ?? '—'}</td>
                   <td className="py-2 pr-3 font-mono text-[11px]">{p.transactionReference ?? '—'}</td>
-                  <td className="py-2 pr-3">{p.provider === 'chapa' ? `Chapa${p.paymentMethod ? ` · ${paymentMethodLabel(p.paymentMethod)}` : ''}` : p.provider}</td>
+                  <td className="py-2 pr-3">{p.provider === 'chapa' ? paidWithChapa(p.paymentMethod) : (PROVIDER_LABEL[p.provider] ?? p.provider)}</td>
                   <td className="py-2 pr-3 text-right tabular-nums">{etb(p.amountEtb)}</td>
                   <td className="py-2 pr-3">{statusBadge(p.status, p.verified)}</td>
                   <td className="py-2 font-mono text-[11px]">
@@ -397,11 +433,14 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
       </Card>
 
       {selected && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" role="dialog" aria-modal="true">
-          <Card className="w-full max-w-md p-6 rounded-2xl bg-white space-y-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" role="dialog" aria-modal="true" aria-label={`Pay invoice ${selected.invoiceNumber}`}>
+          <Card className="w-full max-w-md max-h-[calc(100vh-2rem)] overflow-y-auto p-6 rounded-2xl bg-white space-y-4">
             <div>
               <h3 className="text-base font-bold text-slate-900">Pay invoice {selected.invoiceNumber}</h3>
-              <p className="text-xs text-slate-500 mt-1">{selected.studentName} · {selected.description}</p>
+              <p className="text-xs text-slate-500 mt-1">
+                {selected.studentName} · {selected.studentCode} · {selected.description}
+              </p>
+              <p className="mt-2">{statusBadge(selected.status)}</p>
             </div>
             {(selected.lines ?? []).length > 0 && (
               <ul className="text-[11px] text-slate-600 border border-slate-100 rounded-lg divide-y divide-slate-100">
@@ -443,25 +482,21 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
               <span>Amount to pay now</span>
               <strong className="tabular-nums">{etb(periods > 0 ? periodsAmount(selected, periods) : selected.remainingEtb)}</strong>
             </div>
-            <fieldset className="space-y-2">
-              <legend className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Payment method</legend>
-              <PaymentMethodPicker methods={online?.methods ?? []} value={method} onChange={setMethod} />
-            </fieldset>
-            <SecuredByChapa />
-            <p className="text-[11px] text-slate-500">Chapa opens in a new tab.</p>
-            {paying && (
-              <div className="text-xs bg-sky-50 border border-sky-200 text-sky-900 rounded-lg p-2.5 flex gap-2" role="status" aria-live="polite">
-                <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
-                <span>{startedRef ? 'Opening Chapa checkout…' : 'Starting payment…'}</span>
+            {checkout.error && (
+              <div className="text-xs bg-rose-50 border border-rose-200 text-rose-800 rounded-lg p-2.5 flex gap-2" role="alert">
+                <XCircle className="w-4 h-4 shrink-0" /> {checkout.error}
               </div>
             )}
-            {payError && <div className="text-xs bg-rose-50 border border-rose-200 text-rose-800 rounded-lg p-2.5 flex gap-2"><XCircle className="w-4 h-4 shrink-0" /> {payError}</div>}
-            <div className="flex justify-end gap-2">
-              <Button variant="outline" className="text-xs" disabled={paying} onClick={() => setSelected(null)}>Cancel</Button>
-              <Button className="text-xs font-bold bg-stitch-primary text-white hover:bg-stitch-primary-700" disabled={paying || !method} onClick={() => void startCheckout()}>
-                {paying ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" /> {startedRef ? 'Opening Chapa…' : 'Starting payment…'}</> : <><CheckCircle className="w-3.5 h-3.5 mr-1.5" /> Pay now</>}
-              </Button>
-            </div>
+            <PayWithChapaButton
+              amount={etb(periods > 0 ? periodsAmount(selected, periods) : selected.remainingEtb)}
+              busy={checkout.startingKey !== null}
+              resume={!!selected.openAttempt}
+              onClick={() => void pay()}
+            />
+            <SecuredByChapa />
+            <Button variant="outline" className="w-full text-xs" disabled={checkout.startingKey !== null} onClick={() => setSelected(null)}>
+              Cancel
+            </Button>
           </Card>
         </div>
       )}

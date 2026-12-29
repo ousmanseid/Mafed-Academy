@@ -348,6 +348,9 @@ export default function PortalLoginPage() {
                   {recoverySending ? 'Sending...' : 'Send Reset Link'}
                 </button>
               </div>
+              <Link href="/activate?sms=1" className="inline-block font-semibold text-[#162A63] underline">
+                Reset it with an SMS code instead
+              </Link>
             </div>
           )}
 
@@ -361,6 +364,9 @@ export default function PortalLoginPage() {
               />
               <span>Keep me signed in</span>
             </label>
+            <Link href="/activate?sms=1" className="text-xs font-semibold text-slate-500 hover:text-[#162A63]">
+              Activate with an SMS code
+            </Link>
           </div>
 
           <div className="pt-2">

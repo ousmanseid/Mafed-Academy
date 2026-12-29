@@ -8,6 +8,8 @@ import { RealtimeService } from '../events/realtime.service.js';
 import { bumpSyncEpoch } from '../common/sync-epoch.js';
 import { assertStudying } from '../student-records/student-record-policy.js';
 import { planCurriculumCourses, registerEnrollmentCourses, semesterForTerm } from '../academics/course-enrollment.js';
+import { annualDecisionView } from './annual-decision-view.js';
+import { readStreamChoices } from './stream-choice.js';
 import { billEnrollmentAfterCommit } from '../finance/enrollment-billing.js';
 import { canonicalGradeLabel, canonicalYearLabel } from '../portals/previous-history-slots.js';
 import type { SmisSession } from '../auth/session.service.js';
@@ -678,11 +680,14 @@ export class AcademicProgressionService {
     }
 
     const nextGrade = grades.find((g) => g.gradeNumber === sourceGrade.gradeNumber + 1) ?? null;
-    const targetYears = years.filter(
-      (y) =>
-        new Date(y.startDate).getTime() > new Date(sourceYear.startDate).getTime() &&
-        !['Closed', 'Archived'].includes(y.status),
-    );
+    const targetYears = years
+      .filter(
+        (y) =>
+          new Date(y.startDate).getTime() > new Date(sourceYear.startDate).getTime() &&
+          !['Closed', 'Archived'].includes(y.status),
+      )
+      // The very next year first: it is the one offered, and the one students choose their stream for.
+      .sort((a, b) => new Date(a.startDate).getTime() - new Date(b.startDate).getTime());
     const targetYearIds = targetYears.map((y) => y.id);
     const targetGradeIds = [...new Set([sourceGrade.id, ...(nextGrade ? [nextGrade.id] : [])])];
 
@@ -706,13 +711,14 @@ export class AcademicProgressionService {
           Array<{
             decisionId: string; studentCode: string; lifecycleStatus: string; name: string;
             enrollmentStatus: string; streamId: string | null; admissionSemester: number | null; reasons: unknown;
-            awaitingApproval: string | null;
+            awaitingApproval: string | null; hasAccount: boolean;
           }>
         >`
           SELECT d.id::text AS "decisionId", s.student_code AS "studentCode", s.current_lifecycle_status AS "lifecycleStatus",
                  CONCAT_WS(' ', NULLIF(p.first_name, ''), NULLIF(p.middle_name, ''), NULLIF(p.last_name, '')) AS name,
                  se.status AS "enrollmentStatus", se.stream_id::text AS "streamId", se.admission_semester AS "admissionSemester",
                  (SELECT c.kind FROM student_status_case c WHERE c.student_id = d.student_id AND c.status = 'PendingApproval') AS "awaitingApproval",
+                 EXISTS (SELECT 1 FROM user_account u WHERE u.person_id = s.person_id AND u.status = 'Active') AS "hasAccount",
                  -- The list shows the first three reasons; opening the student loads the full breakdown.
                  jsonb_path_query_array(d.blocking_reasons_json, '$[0 to 2]') AS reasons
           FROM annual_academic_decision d
@@ -787,6 +793,10 @@ export class AcademicProgressionService {
       await this.evaluateAcademicYearGrade(sourceYear.id, sourceGrade.id);
       decisions = await loadDecisions();
     }
+    // Only students about to enter the streams have a choice to show.
+    const streamChoices = nextGrade?.requiresStream
+      ? await readStreamChoices(this.prisma, decisions.map((d) => d.studentId), targetYearIds)
+      : new Map<string, { streamId: string; byStudent: boolean; academicYearId: string }>();
     const occupiedBySec = new Map(occupiedCounts.map((o) => [o.sectionId!, o._count.id]));
     const secNameById = new Map([...sourceSections, ...targetSections].map((s) => [s.id, s.name]));
     const yearById = new Map(years.map((y) => [y.id, y]));
@@ -811,6 +821,10 @@ export class AcademicProgressionService {
           enrollmentStatus: d.person.enrollmentStatus,
           admissionSemester: d.person.admissionSemester,
           streamId: d.person.streamId,
+          /** The stream chosen for the next grade, and for which year; null while the student has not chosen. */
+          streamChoice: streamChoices.get(d.studentId) ?? null,
+          /** Can sign in, so chooses the stream in the student portal. */
+          hasAccount: Boolean(d.person.hasAccount),
           academicYearId: d.academicYearId,
           academicYearName: sourceYear.name || sourceYear.code,
           gradeId: d.gradeId,
@@ -1368,17 +1382,26 @@ export class AcademicProgressionService {
     }
 
     let resolvedSectionId: string | null = dto.targetSectionId ? assertUuid(dto.targetSectionId, 'targetSectionId') : null;
-    let resolvedStreamId: string | null = targetGrade.requiresStream
-      ? (dto.targetStreamId ? assertUuid(dto.targetStreamId, 'targetStreamId') : decision.studentEnrollment.streamId)
-      : null;
+    // Students entering the streams go where they chose themselves; the Registrar never picks for them.
+    const choosesStream = targetGrade.requiresStream && !decision.studentEnrollment.streamId;
+    const chosenStream = async (db: Pick<Prisma.TransactionClient, 'streamPreference'>) =>
+      (await readStreamChoices(db, [decision.studentId], [targetYear.id])).get(decision.studentId)?.streamId ?? null;
+    const resolvedStreamId: string | null = !targetGrade.requiresStream
+      ? null
+      : choosesStream
+        ? await chosenStream(this.prisma)
+        : decision.studentEnrollment.streamId;
+    if (targetGrade.requiresStream && !resolvedStreamId) {
+      throw Errors.conflict(`The student has not chosen a stream for ${targetGrade.name} yet.`, 'STREAM_NOT_CHOSEN');
+    }
 
     if (resolvedSectionId) {
       const sec = targetSection;
       if (!sec || !sec.isActive || sec.academicYearId !== targetYear.id || sec.gradeId !== targetGrade.id) {
         throw Errors.validation('Selected section does not belong to the chosen academic year and target grade.');
       }
-      if (targetGrade.requiresStream && sec.streamId) {
-        resolvedStreamId = sec.streamId;
+      if (targetGrade.requiresStream && sec.streamId && sec.streamId !== resolvedStreamId) {
+        throw Errors.validation(`Section ${sec.name} belongs to the other stream. Choose a section of the student's stream.`);
       }
     }
 
@@ -1435,6 +1458,10 @@ export class AcademicProgressionService {
       });
       if (lock.count !== 1) {
         throw Errors.conflict('Promotion was already confirmed concurrently.', 'PROGRESSION_ALREADY_COMPLETED');
+      }
+      // The decision is locked now: a choice changed a moment ago is never overruled.
+      if (choosesStream && (await chosenStream(tx)) !== resolvedStreamId) {
+        throw Errors.conflict('The student has just changed the stream. Refresh the list and confirm again.', 'STREAM_CHOICE_CHANGED');
       }
 
       await tx.studentEnrollment.update({
@@ -1793,6 +1820,7 @@ export class AcademicProgressionService {
       : enrollments[0];
     if (!chosen) return { decision: null };
 
-    return { decision: chosen.annualDecision };
+    // Database decimals travel as text, which the guardian's page cannot show.
+    return { decision: chosen.annualDecision ? await annualDecisionView(this.prisma, chosen.annualDecision) : null };
   }
 }

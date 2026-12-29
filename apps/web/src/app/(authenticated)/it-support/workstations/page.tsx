@@ -149,7 +149,12 @@ export default function ItSupportWorkstationsPage() {
                     <select
                       aria-label={`Status for ${w.assetTag}`}
                       value={w.status}
-                      onChange={(e) => void updateWorkstationStatus(w.id, e.target.value)}
+                      onChange={(e) => {
+                        updateWorkstationStatus(w.id, e.target.value).then(
+                          () => toast.success(`${w.assetTag} updated.`),
+                          (err) => toast.error(err instanceof Error ? err.message : 'The status could not be changed.'),
+                        );
+                      }}
                       className="h-8 px-2 rounded border border-slate-200 text-xs bg-white"
                     >
                       <option value="Online">Online</option>

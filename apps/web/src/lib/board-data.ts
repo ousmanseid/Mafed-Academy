@@ -39,6 +39,14 @@ export interface FiduciaryQuarterSummary {
   collectionRatePercent: number;
 }
 
+/** Students of the current year, from the students and sections blocks of the same overview. */
+export interface BoardEnrollment {
+  total: number;
+  byGrade: { gradeName: string; count: number }[];
+  seatsTaken: number;
+  seats: number;
+}
+
 export interface AcademicStrategicBenchmark {
   metricId: string;
   title: string;

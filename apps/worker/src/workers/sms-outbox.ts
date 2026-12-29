@@ -8,6 +8,7 @@
 import { normalizeEthiopianPhone } from '@mafed/shared';
 import type { WorkerDbClient } from '../db/prisma.js';
 import { announcementSmsRecipients } from './announcement-news.js';
+import { smsEthiopiaProblems, usesSmsEthiopia } from './sms-ethiopia.js';
 import { studentNewsRecipients } from './student-news.js';
 
 /** The Super Admin's on/off switch in system_config. A missing row means off. */
@@ -15,12 +16,14 @@ export const SMS_SWITCH_KEY = 'sms.enabled';
 
 /** Settings that stop SMS from working. Names only, never values: the list is shown to the Super Admin. */
 export function smsConfigProblems(env: NodeJS.ProcessEnv = process.env): string[] {
-  const problems = ['SMS_GATEWAY_URL', 'SMS_API_KEY', 'SMS_SENDER_ID']
+  const ownFormat = usesSmsEthiopia(env);
+  const problems = ['SMS_GATEWAY_URL', 'SMS_API_KEY', ...(ownFormat ? [] : ['SMS_SENDER_ID'])]
     .filter((name) => !env[name]?.trim())
     .map((name) => `${name} is missing`);
   const url = env.SMS_GATEWAY_URL?.trim();
   if (url && !isSafeGatewayUrl(url)) problems.push('SMS_GATEWAY_URL must be a valid https address');
   if (env.SMS_PROVIDER?.trim() === 'twilio') problems.push('SMS_PROVIDER twilio is not supported yet');
+  if (ownFormat) problems.push(...smsEthiopiaProblems(env));
   return problems;
 }
 
@@ -74,6 +77,21 @@ export interface SmsDraft {
   sourceEventId?: string;
   /** An emergency: also to guardians who did not choose SMS. */
   everyone?: boolean;
+}
+
+/** Written by the API: a code somebody asked for, or news of a new account. Only while it is of use, and to the number on file now. */
+async function accountSmsApplies(prisma: WorkerDbClient, kind: string, id: string, phone: string): Promise<boolean> {
+  const select = { status: true, person: { select: { primaryPhone: true } } };
+  let user: any;
+  if (kind === 'account-code') {
+    const code = await prisma.activationToken?.findUnique({ where: { id }, select: { consumedAt: true, expiresAt: true, user: { select } } });
+    if (!code || code.consumedAt || code.expiresAt.getTime() <= Date.now()) return false;
+    user = code.user;
+  } else {
+    user = await prisma.userAccount.findUnique?.({ where: { id }, select });
+    if (!['PendingActivation', 'Invited'].includes(user?.status)) return false;
+  }
+  return normalizeEthiopianPhone(user?.person?.primaryPhone) === phone && !isPlaceholderPhone(phone);
 }
 
 /** The reason on an Expired row that was stopped because its message was no longer true or no longer wanted. */
@@ -417,6 +435,7 @@ export async function enqueueAdmissionSms(
  */
 export async function stillApplies(prisma: WorkerDbClient, row: { dedupeKey: string; category: string; phone: string; recipientUserId?: string | null }): Promise<boolean> {
   const [kind, first = '', second = '', third = ''] = row.dedupeKey.split(':');
+  if (kind === 'account-code' || kind === 'account-ready') return accountSmsApplies(prisma, kind, first, row.phone);
   let recipients: SmsRecipient[];
   let everyone = false;
   if (kind === 'receipt') recipients = (await receiptAudience(prisma, first))?.recipients ?? [];

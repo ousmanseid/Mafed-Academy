@@ -1,7 +1,11 @@
+import { DOCUMENT_FEE_INVOICE } from '../finance/document-fee.js';
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service.js';
 import { getSyncEpoch } from '../common/sync-epoch.js';
+
+/** Counted as enrolled in a year: not the students who withdrew, transferred out or are not registered yet. */
+const IN_SCHOOL = ['Active', 'Repeating', 'Completed'];
 
 export interface ExecutiveOverviewMetrics {
   students: {
@@ -166,6 +170,7 @@ export class InstitutionalMetricsService {
             JOIN student s ON s.id = se.student_id
             JOIN person p ON p.id = s.person_id
             WHERE ((SELECT id FROM resolved_ay) IS NULL OR se.academic_year_id = (SELECT id FROM resolved_ay))
+              AND se.status IN (${Prisma.join(IN_SCHOOL)})
           ) AS "enrollmentStats",
           COALESCE(
             (
@@ -176,6 +181,7 @@ export class InstitutionalMetricsService {
                     FROM student_enrollment se
                     LEFT JOIN grade g ON g.id = se.grade_id
                    WHERE ((SELECT id FROM resolved_ay) IS NULL OR se.academic_year_id = (SELECT id FROM resolved_ay))
+                     AND se.status IN (${Prisma.join(IN_SCHOOL)})
                    GROUP BY se.grade_id, g.name, g.grade_number
                    ORDER BY MIN(g.grade_number) ASC NULLS LAST
                 ) gd
@@ -216,7 +222,8 @@ export class InstitutionalMetricsService {
             SELECT COALESCE(SUM(inv.total_amount_etb), 0)::double precision
               FROM invoice inv
               LEFT JOIN fee_version fv ON fv.id = inv.fee_version_id
-             WHERE ((SELECT id FROM resolved_ay) IS NULL OR fv.academic_year_id = (SELECT id FROM resolved_ay))
+             WHERE inv.transfer_request_id IS NULL AND inv.document_request_id IS NULL
+               AND ((SELECT id FROM resolved_ay) IS NULL OR fv.academic_year_id = (SELECT id FROM resolved_ay))
           ) AS "totalInvoicedEtb",
           (
             SELECT COALESCE(SUM(p.amount), 0)::double precision
@@ -224,6 +231,7 @@ export class InstitutionalMetricsService {
               LEFT JOIN invoice inv ON inv.id = p.invoice_id
               LEFT JOIN fee_version fv ON fv.id = inv.fee_version_id
              WHERE p.status IN ('Verified', 'Allocated', 'Receipted')
+               AND inv.transfer_request_id IS NULL AND inv.document_request_id IS NULL
                AND ((SELECT id FROM resolved_ay) IS NULL OR fv.academic_year_id = (SELECT id FROM resolved_ay))
           ) AS "totalCollectedEtb",
           COALESCE(
@@ -441,7 +449,7 @@ export class InstitutionalMetricsService {
       historicalRecordsResult,
     ] = await Promise.all([
       this.prisma.studentEnrollment.findMany({
-        where: yearId ? { academicYearId: yearId } : undefined,
+        where: { ...(yearId ? { academicYearId: yearId } : {}), status: { in: IN_SCHOOL } },
         select: {
           status: true,
           gradeId: true,
@@ -477,12 +485,13 @@ export class InstitutionalMetricsService {
       }),
       // 5. Finance & Revenue Velocity
       this.prisma.invoice.aggregate({
-        where: yearId ? { feeVersion: { academicYearId: yearId } } : undefined,
+        where: { transferRequestId: null, documentRequestId: null, ...(yearId ? { feeVersion: { academicYearId: yearId } } : {}) },
         _sum: { totalAmountEtb: true },
       }),
       this.prisma.payment.aggregate({
         where: {
           status: { in: ['Verified', 'Allocated', 'Receipted'] },
+          NOT: { invoice: { is: DOCUMENT_FEE_INVOICE } },
           ...(yearId ? { invoice: { feeVersion: { academicYearId: yearId } } } : {}),
         },
         _sum: { amount: true },

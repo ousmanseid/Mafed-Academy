@@ -60,6 +60,14 @@ describe('AcademicYearService (MOD-04, BR-015, TC-020)', () => {
     ).rejects.toThrow(SmisDomainError);
   });
 
+  it('rejects a year whose dates overlap another one', async () => {
+    vi.spyOn(mockPrisma.academicYear, 'findFirst').mockResolvedValue({ name: '2027/2028', startDate: new Date('2027-09-01'), endDate: new Date('2028-06-30') } as never);
+    await expect(
+      service.createAcademicYear({ code: '2028-2029', name: '2028/2029', startDate: '2027-09-01', endDate: '2028-06-30' }, 'user_1'),
+    ).rejects.toThrow(/overlap 2027\/2028/);
+    expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+  });
+
   it('rejects duplicate academic year code', async () => {
     vi.spyOn(mockPrisma.academicYear, 'findUnique').mockResolvedValue({ id: 'ay_exist' } as never);
 

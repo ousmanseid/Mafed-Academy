@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { StudentPicker } from '@/components/registrar/student-picker';
 import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache, expireClientCache } from '@/lib/client-cache';
+import { announceDataLoad, onDataRetry } from '@/lib/section-loader';
 import {
   AcademicYearDto,
   GradeDto,
@@ -40,6 +41,7 @@ export default function RegistrarSectionsPage() {
     () => !getCachedSnapshot<any>(CATALOG_URL)?.success,
   );
 
+  const [assigning, setAssigning] = useState(false);
   const loadData = useCallback(async (silent = false, force = false) => {
     if (!silent) setIsLoading(true);
     try {
@@ -48,6 +50,7 @@ export default function RegistrarSectionsPage() {
         ttlMs: 15_000,
         force,
       });
+      announceDataLoad({ source: 'sections', failedSections: ok && json?.success ? [] : ['Sections'] });
       if (ok && json?.success) {
         setSections(json.sections || []);
         setYears(json.academicYears || []);
@@ -61,6 +64,7 @@ export default function RegistrarSectionsPage() {
 
   useEffect(() => {
     void loadData();
+    return onDataRetry('sections', () => void loadData(false, true));
   }, [loadData]);
 
   useRealtimeSync(['registrar', 'academics', 'students'], () => void loadData(true, true));
@@ -70,23 +74,30 @@ export default function RegistrarSectionsPage() {
 
   const handleAssign = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedStudent || !targetSectionId) return;
-    const res = await fetch('/api/v1/registrar/sections/assign', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-      body: JSON.stringify({ studentId: selectedStudent.id, sectionId: targetSectionId }),
-    });
-    const json = await res.json().catch(() => null);
-    if (res.ok && json?.success !== false) {
-      invalidateClientCache('/api/v1/registrar/');
-      toast.success('Student assigned to the section', { description: 'The change is saved.' });
-      setTransferModalOpen(false);
-      setSelectedStudent(null);
-      setTargetSectionId('');
-      await loadData(true, true);
-    } else {
-      toast.error(extractApiError(json, 'Section assignment failed'));
+    if (!selectedStudent || !targetSectionId || assigning) return;
+    setAssigning(true);
+    try {
+      const res = await fetch('/api/v1/registrar/sections/assign', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ studentId: selectedStudent.id, sectionId: targetSectionId }),
+      });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.success !== false) {
+        invalidateClientCache('/api/v1/registrar/');
+        toast.success('Student assigned to the section', { description: 'The change is saved.' });
+        setTransferModalOpen(false);
+        setSelectedStudent(null);
+        setTargetSectionId('');
+        await loadData(true, true);
+      } else {
+        toast.error(extractApiError(json, 'Section assignment failed'));
+      }
+    } catch {
+      toast.error('Section assignment failed. Check the connection and try again.');
+    } finally {
+      setAssigning(false);
     }
   };
 
@@ -203,8 +214,8 @@ export default function RegistrarSectionsPage() {
               <Button type="button" variant="outline" onClick={() => setTransferModalOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit" className="bg-[#0B1843] text-white font-bold">
-                Assign Section
+              <Button type="submit" disabled={assigning} className="bg-[#0B1843] text-white font-bold">
+                {assigning ? 'Saving…' : 'Assign Section'}
               </Button>
             </div>
           </form>

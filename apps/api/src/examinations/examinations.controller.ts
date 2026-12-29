@@ -21,6 +21,7 @@ import {
 } from '../auth/decorators/auth.decorators.js';
 import type { SmisSession } from '../auth/session.service.js';
 import { assertTeacherSectionScope, isAssignmentScopedActor } from '../auth/teacher-assignment-scope.js';
+import { assertMayReadStudentRecord } from '../auth/enrollment-access.js';
 import {
   AssessmentWeightingService,
   type CreateAssessmentComponentDto,
@@ -105,42 +106,21 @@ export class ExaminationsController {
 
   private async assertEnrollmentAccess(enrollmentId: string, session?: SmisSession) {
     if (!session || !this.prisma) return;
-    if (isAssignmentScopedActor(session)) {
-      await this.assertTeacherEnrollmentScope(enrollmentId, session);
-      return;
-    }
-    if (session.actorCode === ActorCode.ACT_11) {
-      const enrollment = await this.prisma.studentEnrollment.findUnique({
-        where: { id: enrollmentId },
-        include: {
-          student: {
-            include: { person: { include: { userAccount: { select: { id: true } } } } },
-          },
-        },
-      });
-      if (!enrollment || enrollment.student.person.userAccount?.id !== session.userId) {
-        throw Errors.forbidden('Students may only access their own academic results.');
-      }
-    } else if (session.actorCode === ActorCode.ACT_12) {
-      const enrollment = await this.prisma.studentEnrollment.findUnique({
-        where: { id: enrollmentId },
-        select: { studentId: true },
-      });
-      if (!enrollment) {
-        throw Errors.notFound('Enrollment not found.');
-      }
-      const link = await this.prisma.parentStudentLink.findFirst({
-        where: {
-          studentId: enrollment.studentId,
-          verificationStatus: 'Verified',
-          academicAccess: true,
-          guardian: { person: { userAccount: { id: session.userId } } },
-        },
-      });
-      if (!link) {
-        throw Errors.forbidden('Parents may only view academic results for verified linked students.');
-      }
-    }
+    const enrollment = await this.prisma.studentEnrollment.findUnique({
+      where: { id: enrollmentId },
+      select: {
+        sectionId: true,
+        studentId: true,
+        student: { select: { person: { select: { userAccount: { select: { id: true } } } } } },
+      },
+    });
+    if (!enrollment) throw Errors.notFound('Enrollment not found.');
+    await assertMayReadStudentRecord(
+      this.prisma,
+      session,
+      { id: enrollment.studentId, userId: enrollment.student?.person?.userAccount?.id, sectionIds: [enrollment.sectionId] },
+      'academic results',
+    );
   }
 
   /**

@@ -79,7 +79,7 @@ export default function InitialBootstrapSetupPage() {
       });
       const data = await res.json();
       if (!res.ok) {
-        setErrorMsg(data.message || data.error || 'Bootstrap initialization failed.');
+        setErrorMsg(data.message || data.error?.message || data.error || 'Bootstrap initialization failed.');
         if (res.status === 403 && data.subCode === 'BOOTSTRAP_PERMANENTLY_DISABLED') {
           setLocked(true);
         }

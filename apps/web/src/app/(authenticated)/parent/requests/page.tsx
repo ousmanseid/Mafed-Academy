@@ -16,6 +16,7 @@ import { FilterBar, matchesSearch, optionsFrom, useFilters } from '@/components/
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { useParentStore } from '@/lib/use-parent-store';
+import { toast } from '@/lib/toast';
 import { ParentRequestTicket } from '@/lib/parent-data';
 import { AcademicDocumentRequests } from '@/app/(authenticated)/student/requests/academic-document-requests';
 
@@ -44,6 +45,7 @@ export default function ParentRequestsPage() {
 
   // Reply state
   const [replyText, setReplyText] = useState('');
+  const [replying, setReplying] = useState(false);
 
   useEffect(() => {
     if (!targetStudentCode && wards[0]?.studentCode) {
@@ -53,7 +55,7 @@ export default function ParentRequestsPage() {
 
   const handleCreateTicket = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!subject || !description) return;
+    if (!subject || !description || isSubmitting) return;
     setTicketError(null);
     setIsSubmitting(true);
     try {
@@ -81,13 +83,17 @@ export default function ParentRequestsPage() {
 
   const handleSendReply = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedTicket || !replyText.trim()) return;
+    if (!currentSelected || !replyText.trim() || replying) return;
     setTicketError(null);
+    setReplying(true);
     try {
-      await addParentRequestComment(selectedTicket.id, replyText.trim());
+      await addParentRequestComment(currentSelected, replyText.trim());
       setReplyText('');
+      toast.success('Your message was sent to the Registrar.');
     } catch (err: any) {
-      setTicketError(err?.message || 'Unable to send your reply.');
+      toast.error(err?.message || 'Unable to send your reply.');
+    } finally {
+      setReplying(false);
     }
   };
 
@@ -293,10 +299,11 @@ export default function ParentRequestsPage() {
                 <div className="flex justify-end">
                   <Button
                     type="submit"
+                    disabled={replying}
                     className="bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-700"
                   >
                     <Send className="w-4 h-4 mr-1.5" />
-                    Send Reply
+                    {replying ? 'Sending…' : 'Send Reply'}
                   </Button>
                 </div>
               </form>

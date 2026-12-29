@@ -159,7 +159,7 @@ export class IamService {
             WHERE 1 = 1
               ${statuses ? Prisma.sql`AND u.status = ANY(${statuses})` : Prisma.empty}
               ${roleCode ? Prisma.sql`AND EXISTS (SELECT 1 FROM user_role ur JOIN role r ON r.id = ur.role_id WHERE ur.user_id = u.id AND ur.revoked_at IS NULL AND r.code = ${roleCode})` : Prisma.empty}
-              ${pattern ? Prisma.sql`AND (u.username ILIKE ${pattern} OR COALESCE(u.email,'') ILIKE ${pattern} OR COALESCE(u.department,'') ILIKE ${pattern} OR COALESCE(p.first_name,'') ILIKE ${pattern} OR COALESCE(p.last_name,'') ILIKE ${pattern} OR COALESCE(p.primary_email,'') ILIKE ${pattern} OR COALESCE(u.phone,'') ILIKE ${pattern} OR COALESCE(p.primary_phone,'') ILIKE ${pattern} OR COALESCE(p.middle_name,'') ILIKE ${pattern})` : Prisma.empty}
+              ${pattern ? Prisma.sql`AND (u.username ILIKE ${pattern} OR COALESCE(u.email,'') ILIKE ${pattern} OR COALESCE(u.department,'') ILIKE ${pattern} OR COALESCE(p.first_name,'') ILIKE ${pattern} OR COALESCE(p.last_name,'') ILIKE ${pattern} OR COALESCE(p.primary_email,'') ILIKE ${pattern} OR COALESCE(u.phone,'') ILIKE ${pattern} OR COALESCE(p.primary_phone,'') ILIKE ${pattern} OR COALESCE(p.middle_name,'') ILIKE ${pattern} OR concat_ws(' ', NULLIF(p.first_name,''), NULLIF(p.middle_name,''), NULLIF(p.last_name,'')) ILIKE ${pattern} OR concat_ws(' ', NULLIF(p.first_name,''), NULLIF(p.last_name,'')) ILIKE ${pattern})` : Prisma.empty}
           ), page AS (
             SELECT f.id, f.created_at, (SELECT COUNT(*) FROM filtered)::int AS total
             FROM filtered f
@@ -1197,7 +1197,6 @@ export class IamService {
           FROM user_account u
           LEFT JOIN person p ON p.id = u.person_id
           WHERE u.status = 'Locked'
-             OR u.failed_login_count >= 1
              OR u.locked_until > ${now}
           ORDER BY u.updated_at DESC
           LIMIT 200`,
@@ -1236,7 +1235,6 @@ export class IamService {
         where: {
           OR: [
             { status: 'Locked' },
-            { failedLoginCount: { gte: 1 } },
             { lockedUntil: { gt: new Date() } },
           ],
         },

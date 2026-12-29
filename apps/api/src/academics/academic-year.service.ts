@@ -75,6 +75,8 @@ export class AcademicYearService {
       );
     }
 
+    await this.assertNoOverlap(startDate, endDate);
+
     const created = await this.prisma.$transaction(async (tx) => {
       if (dto.isCurrent) {
         await tx.academicYear.updateMany({
@@ -142,6 +144,17 @@ export class AcademicYearService {
     return created;
   }
 
+  /** Promotion goes to a year that starts later, so two years must never share dates. */
+  private async assertNoOverlap(startDate: Date, endDate: Date, exceptId?: string) {
+    const other = await this.prisma.academicYear.findFirst({
+      where: { startDate: { lte: endDate }, endDate: { gte: startDate }, ...(exceptId ? { id: { not: exceptId } } : {}) },
+      select: { name: true, startDate: true, endDate: true },
+    });
+    if (!other) return;
+    const day = (d: Date) => d.toISOString().slice(0, 10);
+    throw Errors.conflict(`These dates overlap ${other.name} (${day(other.startDate)} to ${day(other.endDate)}). Check the start and end dates.`, 'ACADEMIC_YEAR_OVERLAP');
+  }
+
   async updateAcademicYear(id: string, dto: UpdateAcademicYearDto, actorUserId: string) {
     const existing = await this.prisma.academicYear.findUnique({ where: { id } });
     if (!existing) {
@@ -153,6 +166,7 @@ export class AcademicYearService {
     if (startDate >= endDate) {
       throw Errors.validation('Academic year start date must strictly precede end date.');
     }
+    if (startDate.getTime() !== existing.startDate?.getTime() || endDate.getTime() !== existing.endDate?.getTime()) await this.assertNoOverlap(startDate, endDate, id);
 
     const updated = await this.prisma.$transaction(async (tx) => {
       if (dto.isCurrent === true) {

@@ -7,6 +7,7 @@ import {
   KeyRound,
   ShieldCheck,
   Bell,
+  PenLine,
   Loader2,
   AlertTriangle,
   CheckCircle2,
@@ -22,6 +23,7 @@ import { PhoneInput } from '@/components/ui/phone-input';
 import { clearAuthMeCache, fetchAuthMe } from '@/lib/auth-me';
 import { cachedJsonFetch, getCachedSnapshot } from '@/lib/client-cache';
 import { toast } from '@/lib/toast';
+import { SignaturePanel } from '@/components/signatures/signature-panel';
 import { NotificationPreferencesPanel } from './notification-preferences-panel';
 import {
   GuardianChildrenSection,
@@ -36,7 +38,7 @@ import {
 } from './profile-sections';
 import {
   PASSWORD_POLICY_HINTS,
-  PROFILE_TABS,
+  profileTabsFor,
   PROFILE_TAB_LABELS,
   apiErrorMessage,
   formatDateTime,
@@ -56,6 +58,7 @@ const TAB_ICONS: Record<ProfileTab, React.ElementType> = {
   password: KeyRound,
   security: ShieldCheck,
   notifications: Bell,
+  signature: PenLine,
 };
 
 interface AccountUser {
@@ -611,7 +614,7 @@ export function UnifiedProfile() {
       </div>
 
       <nav aria-label="Profile sections" className="flex gap-2 overflow-x-auto pb-1" role="tablist">
-        {PROFILE_TABS.map((key) => {
+        {profileTabsFor([user?.actorCode, ...(user?.roles ?? [])]).map((key) => {
           const Icon = TAB_ICONS[key];
           const active = tab === key;
           return (
@@ -661,6 +664,7 @@ export function UnifiedProfile() {
           {tab === 'password' && <PasswordTab onChanged={() => refresh(true)} />}
           {tab === 'security' && <SecurityTab user={data.user} />}
           {tab === 'notifications' && <NotificationPreferencesPanel />}
+          {tab === 'signature' && <SignaturePanel />}
         </div>
       )}
     </div>

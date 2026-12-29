@@ -115,11 +115,13 @@ export class OfferExpirySweeperWorker {
     };
 
     const issuedOffers = await prisma.offer.findMany({
-      where: { status: 'OfferIssued' },
+      where: { status: 'OfferIssued', expiresAt: { lte: asOfDate } },
       include: {
         seatReservation: true,
         application: true,
       },
+      orderBy: { expiresAt: 'asc' },
+      take: 200, // the rest follow in the next run
     });
 
     result.scannedCount = issuedOffers.length;
@@ -128,9 +130,15 @@ export class OfferExpirySweeperWorker {
       if (new Date(offer.expiresAt).getTime() > asOfDate.getTime()) continue;
 
       let released = false;
-      await prisma.$transaction(async (tx) => {
-        await tx.offer.update({
-          where: { id: offer.id },
+      const expired = await prisma.$transaction(async (tx) => {
+        // The family may have accepted or declined since the list was read: only an offer still open expires.
+        const claimed = await tx.offer.updateMany({
+          where: { id: offer.id, status: 'OfferIssued' },
+          data: { status: 'OfferExpired' },
+        });
+        if (claimed.count === 0) return false;
+        await tx.application?.updateMany?.({
+          where: { id: offer.applicationId, status: 'OfferIssued' },
           data: { status: 'OfferExpired' },
         });
 
@@ -165,7 +173,9 @@ export class OfferExpirySweeperWorker {
             status: 'Pending',
           },
         });
+        return true;
       });
+      if (!expired) continue;
 
       result.expiredCount += 1;
       if (released) result.seatsReleased += 1;

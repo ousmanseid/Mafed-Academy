@@ -65,6 +65,7 @@ export class OutboxPollerWorker {
   private readonly queueService: QueueService;
   private readonly prisma?: WorkerDbClient | null;
   private readonly dispatcher?: NotificationDispatcherWorker | null;
+  private lastReclaimAt = 0;
   private readonly outboxStore = new Map<string, OutboxEventRecord>();
 
   constructor(
@@ -151,10 +152,13 @@ export class OutboxPollerWorker {
       deadLetterCount: 0,
     };
 
+    let reclaim: Promise<unknown> | undefined;
     // Reclaim abandoned Processing rows (e.g., after a worker crash) older than 10 minutes.
-    if (typeof prisma.outboxEvent.updateMany === 'function') {
+    // Once a minute is enough for a 10-minute limit, and the due events do not wait for it.
+    if (typeof prisma.outboxEvent.updateMany === 'function' && Date.now() - this.lastReclaimAt >= 60_000) {
+      this.lastReclaimAt = Date.now();
       const staleCutoff = new Date(Date.now() - 10 * 60_000);
-      await prisma.outboxEvent
+      reclaim = prisma.outboxEvent
         .updateMany({
           where: { status: 'Processing', availableAt: { lte: staleCutoff } },
           data: { status: 'Failed', availableAt: now },
@@ -171,6 +175,7 @@ export class OutboxPollerWorker {
       orderBy: { createdAt: 'asc' },
       take: 50,
     });
+    await reclaim;
 
     const concurrency = Math.max(1, Math.min(5, Number(process.env.OUTBOX_CONCURRENCY || '2')));
     let nextIdx = 0;
@@ -481,6 +486,8 @@ export class OutboxPollerWorker {
       case OutboxEventType.EV_02_ADMISSION_DECISION_OR_OFFER:
       case 'offer.extended':
         if (await addAdmissionSms()) break;
+        // An expired offer is announced by the sweeper that expired it, never as a new offer.
+        if (payload.status === 'OfferExpired') break;
         if (recipientEmail || recipientUserId) {
           await this.deliverOrEnqueue(
             'send-email-sms',

@@ -70,6 +70,10 @@ interface ProgressionDecisionRow {
   enrollmentStatus: string;
   admissionSemester: number;
   streamId: string | null;
+  /** The stream chosen for the next grade; null while the student has not chosen. */
+  streamChoice: { streamId: string; byStudent: boolean; academicYearId: string } | null;
+  /** Can sign in, so chooses the stream in the student portal. */
+  hasAccount: boolean;
   academicYearId: string;
   academicYearName: string;
   gradeId: string;
@@ -178,7 +182,6 @@ export default function RegistrarProgressionPage() {
   const [promoteRow, setPromoteRow] = useState<ProgressionDecisionRow | null>(null);
   const [targetYearId, setTargetYearId] = useState('');
   const [targetSectionId, setTargetSectionId] = useState('');
-  const [targetStreamId, setTargetStreamId] = useState('');
   const [actionNotes, setActionNotes] = useState('');
 
   // Repeat modal
@@ -304,6 +307,10 @@ export default function RegistrarProgressionPage() {
     }
   };
 
+  /** The stream the student goes into: the one already studied, else the student's choice. */
+  const nextStreamOf = (row: ProgressionDecisionRow) => row.streamId ?? row.streamChoice?.streamId ?? null;
+  const streamName = (id: string | null) => workspace?.streams.find((s) => s.id === id)?.name ?? null;
+
   const openPromoteModal = (row: ProgressionDecisionRow) => {
     const defaultYear = workspace?.targetAcademicYears[0]?.id || '';
     const nextGradeObj = workspace?.nextGrade;
@@ -313,10 +320,13 @@ export default function RegistrarProgressionPage() {
             (s) => s.academicYearId === defaultYear && s.gradeId === nextGradeObj.id,
           )?.id || ''
         : '';
+    const stream = nextStreamOf(row);
+    const ownSection = stream
+      ? workspace?.targetSections.find((s) => s.academicYearId === defaultYear && s.gradeId === nextGradeObj?.id && (!s.streamId || s.streamId === stream))?.id || ''
+      : defaultSec;
     setPromoteRow(row);
     setTargetYearId(defaultYear);
-    setTargetSectionId(defaultSec);
-    setTargetStreamId(row.streamId || workspace?.streams[0]?.id || '');
+    setTargetSectionId(ownSection);
     setActionNotes('');
   };
 
@@ -330,14 +340,15 @@ export default function RegistrarProgressionPage() {
     setRepeatRow(row);
     setTargetYearId(defaultYear);
     setTargetSectionId(defaultSec);
-    setTargetStreamId(row.streamId || workspace?.streams[0]?.id || '');
     setActionNotes('');
   };
 
   const availablePromoteSections = useMemo(() => {
     if (!workspace || !promoteRow || !targetYearId || !workspace.nextGrade) return [];
     return workspace.targetSections.filter(
-      (s) => s.academicYearId === targetYearId && s.gradeId === workspace.nextGrade!.id,
+      (s) =>
+        s.academicYearId === targetYearId && s.gradeId === workspace.nextGrade!.id &&
+        (!s.streamId || !workspace.nextGrade!.requiresStream || s.streamId === (promoteRow.streamId ?? promoteRow.streamChoice?.streamId)),
     );
   }, [workspace, promoteRow, targetYearId]);
 
@@ -361,7 +372,6 @@ export default function RegistrarProgressionPage() {
           targetAcademicYearId: targetYearId,
           targetGradeId: workspace?.nextGrade?.id,
           targetSectionId,
-          targetStreamId: workspace?.nextGrade?.requiresStream ? targetStreamId : undefined,
           notes: actionNotes.trim() || undefined,
         }),
       });
@@ -514,6 +524,49 @@ export default function RegistrarProgressionPage() {
     !r.awaitingApproval &&
     (tab === 'ELIGIBLE' ? r.status === 'Passed' : tab === 'FAILED' ? r.status === 'Failed' : false);
   const selectable = rowsToShow.filter(canSelect);
+  const choosesStream = tab === 'ELIGIBLE' && Boolean(workspace?.nextGrade?.requiresStream);
+  const notChosen = choosesStream ? selectable.filter((r) => !nextStreamOf(r)) : [];
+  const canRemind = notChosen.filter((r) => r.hasAccount);
+  const remindToChoose = async () => {
+    setBusyAction('remind');
+    try {
+      const res = await fetch('/api/v1/registrar/progression/stream-reminders', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ decisionIds: canRemind.map((r) => r.id) }),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(body?.error?.message || body?.message || 'The reminder could not be sent.');
+      const { reminded, alreadyReminded } = body.data;
+      if (reminded === 0 && alreadyReminded > 0) toast.info('These students were already reminded in the last 24 hours.');
+      else toast.success(`${reminded} ${reminded === 1 ? 'student' : 'students'} reminded in Mafed.`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'The reminder could not be sent.');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+  const recordStream = async (row: ProgressionDecisionRow, streamId: string) => {
+    if (!streamId) return;
+    setBusyAction(`stream-${row.id}`);
+    try {
+      const res = await fetch(`/api/v1/registrar/progression/decisions/${row.id}/stream`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ streamId }),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(body?.error?.message || body?.message || 'The stream could not be saved.');
+      toast.success(`${streamName(streamId)} saved for ${row.studentName}.`);
+      await loadWorkspace();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'The stream could not be saved.');
+    } finally {
+      setBusyAction(null);
+    }
+  };
   const chosen = selectable.filter((r) => selected.has(r.id));
   const allChosen = selectable.length > 0 && chosen.length === selectable.length;
   useEffect(() => setSelected(new Set()), [tab, academicYearId, gradeId, sectionId, debouncedSearch]);
@@ -715,6 +768,20 @@ export default function RegistrarProgressionPage() {
         </div>
       )}
 
+      {notChosen.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950">
+          <span>
+            <strong>{notChosen.length} {notChosen.length === 1 ? 'student has' : 'students have'} not chosen a stream for {workspace?.nextGrade?.name} yet.</strong>{' '}
+            They stay in this list until they choose.
+          </span>
+          {canRemind.length > 0 && (
+            <Button size="sm" variant="outline" disabled={busyAction === 'remind'} onClick={() => void remindToChoose()} className="text-xs font-bold">
+              Remind {canRemind.length} {canRemind.length === 1 ? 'student' : 'students'} in Mafed
+            </Button>
+          )}
+        </div>
+      )}
+
       {bulkStudents && sourceGrade && workspace && (
         <BulkProgressionDialog
           action={tab === 'FAILED' ? 'repeat' : 'promote'}
@@ -846,6 +913,28 @@ export default function RegistrarProgressionPage() {
                       {row.targetAcademicYearName && isAlreadyProgressed && (
                         <div className="text-[11px] text-indigo-900 font-semibold">
                           Placed: {[row.targetGradeName, row.targetSectionName, row.targetAcademicYearName].filter(Boolean).join(' · ')}
+                        </div>
+                      )}
+
+                      {choosesStream && !isAlreadyProgressed && (
+                        <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-700">
+                          <span>
+                            Stream: <strong>{streamName(nextStreamOf(row)) ?? 'Not chosen yet'}</strong>
+                            {row.streamChoice && !row.streamId && !row.streamChoice.byStudent ? ' (recorded by the Registrar)' : ''}
+                          </span>
+                          {!row.hasAccount && !row.streamId && !row.streamChoice?.byStudent && (
+                            <select
+                              aria-label={`Stream chosen by ${row.studentName}`}
+                              title="This student has no account. Record the stream the student or the family chose."
+                              className="h-7 rounded border border-slate-300 bg-white px-1.5"
+                              value={row.streamChoice?.streamId ?? ''}
+                              disabled={busyAction === `stream-${row.id}`}
+                              onChange={(e) => void recordStream(row, e.target.value)}
+                            >
+                              <option value="">Record the family&apos;s choice</option>
+                              {workspace?.streams.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                            </select>
+                          )}
                         </div>
                       )}
 
@@ -1077,7 +1166,9 @@ export default function RegistrarProgressionPage() {
                         const yId = e.target.value;
                         setTargetYearId(yId);
                         const firstSec = workspace?.targetSections.find(
-                          (s) => s.academicYearId === yId && s.gradeId === workspace?.nextGrade?.id,
+                          (s) =>
+                            s.academicYearId === yId && s.gradeId === workspace?.nextGrade?.id &&
+                            (!s.streamId || !nextStreamOf(promoteRow) || s.streamId === nextStreamOf(promoteRow)),
                         );
                         setTargetSectionId(firstSec?.id || '');
                       }}
@@ -1122,19 +1213,11 @@ export default function RegistrarProgressionPage() {
                   </div>
                   {workspace?.nextGrade?.requiresStream && (
                     <div>
-                      <label className="block font-bold text-slate-700 mb-1">Academic Stream</label>
-                      <select
-                        required
-                        value={targetStreamId}
-                        onChange={(e) => setTargetStreamId(e.target.value)}
-                        className="w-full h-9 px-2.5 border border-slate-200 rounded-md bg-white"
-                      >
-                        {workspace.streams.map((st) => (
-                          <option key={st.id} value={st.id}>
-                            {st.name}
-                          </option>
-                        ))}
-                      </select>
+                      <p className="font-bold text-slate-700">Stream</p>
+                      <p>
+                        {streamName(nextStreamOf(promoteRow)) ?? 'Not chosen yet'}
+                        {promoteRow.streamChoice && !promoteRow.streamId ? (promoteRow.streamChoice.byStudent ? ', chosen by the student' : ', recorded by the Registrar') : ''}
+                      </p>
                     </div>
                   )}
                 </>
@@ -1149,7 +1232,7 @@ export default function RegistrarProgressionPage() {
                   type="submit"
                   disabled={
                     Boolean(busyAction) ||
-                    !targetYearId || !targetSectionId
+                    !targetYearId || !targetSectionId || (Boolean(workspace?.nextGrade?.requiresStream) && !nextStreamOf(promoteRow))
                   }
                   className="bg-emerald-700 hover:bg-emerald-800 text-white font-bold"
                 >

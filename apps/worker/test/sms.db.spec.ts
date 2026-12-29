@@ -29,6 +29,60 @@ describe('SMS settings and numbers', () => {
   });
 });
 
+describe.skipIf(!TEST_URL)('Account SMS', () => {
+  let db: any;
+  const env = { ...process.env };
+  const setUp = async (code: { consumedAt?: Date; phoneNow?: string } = {}) => {
+    const phone = newPhone();
+    const p = await db.person.create({
+      data: {
+        firstName: 'Code', middleName: 'T', lastName: 'Sms', gender: 'Female', dateOfBirth: new Date('1980-01-01'), primaryPhone: code.phoneNow ?? phone,
+        userAccount: { create: { username: `code-${randomUUID()}`, email: `${randomUUID()}@example.test`, passwordHash: 'x', status: 'Active' } },
+      },
+      include: { userAccount: true },
+    });
+    const expiresAt = new Date(Date.now() + 600_000);
+    const token = await db.activationToken.create({
+      data: { userId: p.userAccount.id, purpose: 'SmsCode', channel: 'SMS', tokenHash: randomUUID().replace(/-/g, '').padEnd(64, '0'), expiresAt, consumedAt: code.consumedAt },
+    });
+    return db.smsMessage.create({
+      data: { dedupeKey: `account-code:${token.id}`, category: 'Account', template: 'ACCOUNT_CODE', recipientUserId: p.userAccount.id, phone, body: 'Your code is 123456.', nextAttemptAt: new Date(0), expiresAt },
+    });
+  };
+  const row = (id: string) => db.smsMessage.findUnique({ where: { id } });
+
+  beforeAll(async () => {
+    process.env.DATABASE_URL = TEST_URL;
+    Object.assign(process.env, { SMS_PROVIDER: 'http', SMS_GATEWAY_URL: 'http://127.0.0.1:9/none', SMS_API_KEY: 'k', SMS_SENDER_ID: 'MAFED' });
+    db = await createWorkerPrisma();
+    await db.systemConfig.upsert({ where: { key: SMS_SWITCH_KEY }, create: { key: SMS_SWITCH_KEY, category: 'Sms', valueJson: { enabled: true } }, update: { valueJson: { enabled: true } } });
+  });
+  afterAll(async () => {
+    await db.systemConfig.deleteMany({ where: { key: SMS_SWITCH_KEY } });
+    await db.$disconnect?.();
+    process.env = env;
+  });
+
+  it('sends a code without asking for SMS choices, then wipes the text', async () => {
+    const m = await setUp();
+    const bodies: string[] = [];
+    await new SmsSenderWorker(db, async (x) => (bodies.push(x.body), { kind: 'accepted', providerMessageId: null })).sendDue();
+    expect(bodies).toContain('Your code is 123456.');
+    expect(await row(m.id)).toMatchObject({ status: 'Accepted', body: '(hidden)' });
+  });
+  it('keeps the text while it will try again, and wipes it after a refusal', async () => {
+    const [again, refused] = [await setUp(), await setUp()];
+    await new SmsSenderWorker(db, async (x) => (x.phone === again.phone ? { kind: 'retry', error: 'E' } : { kind: 'failed', error: 'E' })).sendDue();
+    expect(await row(again.id)).toMatchObject({ status: 'Pending', body: 'Your code is 123456.' });
+    expect(await row(refused.id)).toMatchObject({ status: 'Failed', body: '(hidden)' });
+  });
+  it('does not send a used code, or one to a number that has changed', async () => {
+    const stopped = [await setUp({ consumedAt: new Date() }), await setUp({ phoneNow: newPhone() })];
+    await new SmsSenderWorker(db, async () => ({ kind: 'accepted', providerMessageId: null })).sendDue();
+    for (const m of stopped) expect(await row(m.id)).toMatchObject({ status: 'Expired', lastError: 'NO_LONGER_APPLIES' });
+  });
+});
+
 describe.skipIf(!TEST_URL)('SMS from event to provider', () => {
   let db: any;
   let server: Server;

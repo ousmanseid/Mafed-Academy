@@ -9,10 +9,11 @@ import {
   ParseUUIDPipe,
   Post,
   Query,
+  Req,
   Res,
   UseGuards,
 } from '@nestjs/common';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 import { ActorCode, Errors } from '@mafed/shared';
 import { SmisAuthzGuard } from '../auth/guards/smis-authz.guard.js';
 import {
@@ -28,6 +29,7 @@ import { ClamavScannerService } from './clamav-scanner.service.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { RateLimiterGuard } from '../common/guards/rate-limiter.guard.js';
+import { RateLimiterService } from '../common/guards/rate-limiter.service.js';
 
 interface DocumentAttachmentRecord {
   id: string;
@@ -67,6 +69,7 @@ export class FileController {
     private readonly audit: AuditLogService,
     @Optional() private readonly fileValidation?: FileValidationService,
     @Optional() private readonly virusScanner?: ClamavScannerService,
+    @Optional() private readonly rateLimiter?: RateLimiterService,
   ) {}
 
   private sanitizeFilename(name: string): string {
@@ -335,7 +338,13 @@ export class FileController {
       fileName?: string;
     },
     @CurrentSession() session?: SmisSession,
+    @Req() req?: Request,
   ) {
+    // The application form uploads before anyone is signed in; one address may not fill the disk.
+    if (!session?.userId) {
+      const check = this.rateLimiter?.checkLimit(`upload-visitor:${req?.ip || 'unknown'}`, 60, 600);
+      if (check && !check.isAllowed) throw Errors.rateLimitExceeded(check.resetSeconds);
+    }
     let declaredMime = (body?.mimeType || '').trim().toLowerCase();
     let base64Raw = (body?.base64Content || '').trim();
 

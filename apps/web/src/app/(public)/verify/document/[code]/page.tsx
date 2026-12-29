@@ -75,8 +75,8 @@ export default function VerifyDocumentPage({ params }: { params: { code: string 
             )}
             {answer.years && answer.years.length > 0 && (
               <table className="register-table">
-                <thead><tr><th>Grade</th><th>Academic year</th><th className="mid avg">Average</th></tr></thead>
-                <tbody>{answer.years.map((y) => <tr key={y.grade + y.academicYear}><th scope="row">{y.grade}</th><td>{yearLabel(y.academicYear)}</td><td className="num avg">{y.average ?? '–'}</td></tr>)}</tbody>
+                <thead><tr><th>Grade</th><th>Academic year</th></tr></thead>
+                <tbody>{answer.years.map((y) => <tr key={y.grade + y.academicYear}><th scope="row">{y.grade}</th><td>{yearLabel(y.academicYear)}</td></tr>)}</tbody>
               </table>
             )}
             {answer.valid && <p className="text-xs text-slate-600">Compare these details with the paper you were given.</p>}

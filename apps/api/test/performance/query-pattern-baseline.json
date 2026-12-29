@@ -11,6 +11,7 @@
     "academics/curriculum.service.ts": 10,
     "academics/timetable.service.ts": 1,
     "admissions/admission-campaign.service.ts": 2,
+    "admissions/admissions.controller.ts": 1,
     "admissions/document-verification.service.ts": 1,
     "admissions/seat-reservation.service.ts": 1,
     "attendance/attendance-absence-threshold.service.ts": 4,
@@ -25,13 +26,17 @@
     "config/system-config.service.ts": 1,
     "director-ops/director-ops.service.ts": 15,
     "events/realtime.service.ts": 2,
+    "examinations/academic-progression.service.ts": 1,
     "examinations/assessment-weighting.service.ts": 2,
+    "examinations/bulk-progression.service.ts": 4,
     "examinations/examination-setup.service.ts": 4,
     "examinations/mark-entry.service.ts": 7,
     "examinations/mark-verification.service.ts": 2,
     "examinations/marks-lock.service.ts": 12,
     "examinations/marks-workflow-notifier.service.ts": 6,
+    "examinations/result-register.service.ts": 1,
     "examinations/student-report-card.service.ts": 4,
+    "finance/fee-billing.service.ts": 1,
     "finance/fee-item.service.ts": 1,
     "finance/fee-version.service.ts": 1,
     "finance/finance.controller.ts": 3,
@@ -69,6 +74,7 @@
     "students/stream-placement.service.ts": 1
   },
   "dbAwaitsInLoops": {
+    "academics/academic-year-deletion.service.ts": 2,
     "academics/curriculum.service.ts": 1,
     "admissions/seat-reservation.service.ts": 3,
     "attendance/daily-attendance.service.ts": 3,
@@ -80,6 +86,7 @@
     "examinations/marks-lock.service.ts": 3,
     "finance/monthly-obligation.service.ts": 2,
     "finance/payment-allocation.service.ts": 1,
+    "iam/backup/backup.service.ts": 1,
     "iam/iam.service.ts": 1,
     "keleme/knowledge-chunker.service.ts": 1,
     "portals/academic-records.service.ts": 18,
@@ -88,5 +95,14 @@
     "staff/public-recruitment.service.ts": 3,
     "staff/staff-profile.service.ts": 3,
     "student-services/digital-student-card.service.ts": 1
+  },
+  "_raised_2026_12_29": {
+    "admissions/admissions.controller.ts": "keys only, of contact inquiries that already have a sent reply",
+    "examinations/academic-progression.service.ts": "fixed list of settings keys",
+    "examinations/bulk-progression.service.ts": "the decisions chosen on the page and the sections of their next grades",
+    "examinations/result-register.service.ts": "one grade in one academic year",
+    "finance/fee-billing.service.ts": "ids only; the status filter is worked out from every matching invoice",
+    "academics/academic-year-deletion.service.ts": "loop over the two values true/false",
+    "iam/backup/backup.service.ts": "loop over files of the backup folder, no query per row"
   }
 }

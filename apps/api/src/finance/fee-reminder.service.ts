@@ -79,12 +79,19 @@ export class FeeReminderService implements OnModuleInit, OnModuleDestroy {
     const rows = await db.$queryRaw<Array<Omit<DueReminder, 'overdue' | 'unpaidEtb'> & { unpaidEtb: unknown }>>`
       WITH sent AS (
         SELECT aggregate_id, created_at, payload->'obligationIds' AS ids FROM outbox_event WHERE event_type = ${FEE_REMINDER_EVENT}
+      ), sent_fee AS (
+        SELECT s.aggregate_id, x.id, count(*) AS times
+        FROM sent s CROSS JOIN LATERAL jsonb_array_elements_text(CASE WHEN jsonb_typeof(s.ids) = 'array' THEN s.ids ELSE '[]'::jsonb END) x(id)
+        GROUP BY 1, 2
+      ), sent_last AS (
+        SELECT aggregate_id, max(created_at) AS at FROM sent GROUP BY 1
       ), unpaid AS (
         SELECT e.id AS enrollment_id, e.student_id, e.grade_id, o.id, o.due_date, o.amount_due - o.amount_allocated AS amount,
-               (SELECT count(*) FROM sent s WHERE s.aggregate_id = e.id AND s.ids @> to_jsonb(o.id::text)) AS reminders
+               COALESCE(sf.times, 0) AS reminders
         FROM monthly_obligation o
-        JOIN invoice i ON i.id = o.invoice_id AND i.status IN ('Issued', 'PartiallyPaid')
+        JOIN invoice i ON i.id = o.invoice_id AND i.status IN ('Issued', 'PartiallyPaid') AND i.transfer_request_id IS NULL AND i.document_request_id IS NULL
         JOIN student_enrollment e ON e.id = i.student_enrollment_id AND e.status IN (${Prisma.join(BILLABLE_ENROLLMENT_STATUSES)})
+        LEFT JOIN sent_fee sf ON sf.aggregate_id = e.id AND sf.id = o.id::text
         WHERE o.status IN ('Unpaid', 'PartiallyPaid') AND o.due_date <= ${horizon}::date AND o.amount_due > o.amount_allocated
       ), family AS (
         SELECT u.enrollment_id, u.student_id, u.grade_id, sum(u.amount) AS amount, min(u.due_date) AS first_due,
@@ -107,7 +114,8 @@ export class FeeReminderService implements OnModuleInit, OnModuleDestroy {
             AND (gp.primary_email IS NOT NULL OR EXISTS (SELECT 1 FROM user_account a WHERE a.person_id = gp.id))
         ) AS reachable
       ) gl
-      WHERE NOT EXISTS (SELECT 1 FROM sent s WHERE s.aggregate_id = f.enrollment_id AND s.created_at > ${lastBefore})
+      LEFT JOIN sent_last sl ON sl.aggregate_id = f.enrollment_id
+      WHERE (sl.at IS NULL OR sl.at <= ${lastBefore})
         AND (gl.reachable OR p.primary_email IS NOT NULL OR EXISTS (SELECT 1 FROM user_account a WHERE a.person_id = p.id))
       ORDER BY f.first_due, st.student_code`;
     return rows.map((r) => ({ ...r, unpaidEtb: Number(r.unpaidEtb), overdue: r.firstDueDate < today }));

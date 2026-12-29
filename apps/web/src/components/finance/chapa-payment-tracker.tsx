@@ -4,10 +4,17 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckCircle2, ExternalLink, Loader2, RefreshCw, XCircle } from 'lucide-react';
 import {
   checkChapaAttempt,
+  closeCheckoutTab,
+  goToChapaCheckout,
+  openCheckoutTab,
   OPEN_PAYMENT_STATUSES,
   PAID_PAYMENT_STATUSES,
+  redirectToChapaCheckout,
   rememberedCheckoutUrl,
+  startChapaCheckout,
+  TRACK_KEY,
   watchChapaPayment,
+  type ChapaCheckoutStart,
 } from '@/lib/chapa-checkout';
 import { toast } from '@/lib/toast';
 
@@ -20,8 +27,6 @@ export interface TrackedPayment {
   tabOpened: boolean;
   watching: boolean;
 }
-
-const TRACK_KEY = 'mafed_chapa_tracking';
 
 /**
  * Tracks the payment the payer just started in a Chapa tab, from the original Mafed Academy tab. The page keeps
@@ -79,12 +84,13 @@ export function useChapaPaymentTracker(opts: {
   );
 
   const watch = useCallback(
-    (txRef: string) => {
+    (txRef: string, checkFirst = false) => {
       stopRef.current?.();
       setTracked((t) => (t ? { ...t, watching: true } : t));
       stopRef.current = watchChapaPayment(statusUrl(txRef), txRef, {
         headers: headersRef.current,
         useRealtime,
+        checkFirst,
         onStatus: (s, snap) => handleStatus(txRef, s, snap),
         onStop: (reason) => {
           setTracked((t) => (t && t.txRef === txRef ? { ...t, watching: false } : t));
@@ -101,14 +107,16 @@ export function useChapaPaymentTracker(opts: {
 
   /** Starts tracking a checkout that was just opened. */
   const track = useCallback(
-    (txRef: string, checkoutUrl: string, tabOpened: boolean) => {
+    (txRef: string, checkoutUrl: string, tabOpened: boolean, announce = true) => {
       setTracked({ txRef, status: 'Pending', checkoutUrl, tabOpened, watching: true });
       try {
         sessionStorage.setItem(storageKey, txRef);
       } catch {
         /* ignore */
       }
-      if (tabOpened) {
+      if (!announce) {
+        // This page is leaving for Chapa.
+      } else if (tabOpened) {
         toast.info('Chapa checkout opened in a new tab', {
           id: `pay-${txRef}`,
           description: 'Complete the payment there.',
@@ -135,7 +143,8 @@ export function useChapaPaymentTracker(opts: {
     }
     if (!ref) return;
     setTracked({ txRef: ref, status: 'Pending', checkoutUrl: rememberedCheckoutUrl(ref), tabOpened: true, watching: true });
-    watch(ref);
+    // It may have been completed meanwhile: ask at once rather than showing "waiting" first.
+    watch(ref, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [storageKey]);
 
@@ -162,6 +171,67 @@ export function useChapaPaymentTracker(opts: {
   }, [storageKey]);
 
   return { tracked, track, checkNow, clear };
+}
+
+/**
+ * Starts a Chapa checkout from a Pay button and tracks it. Repeated clicks start one request. `start` resolves
+ * with the checkout, or null when it could not be started (the reason is in `error`).
+ */
+export function useChapaCheckout(
+  opts: Parameters<typeof useChapaPaymentTracker>[0] & {
+    /** Chapa can send the payer back here: this page goes to Chapa. Otherwise Chapa opens in a new tab. */
+    returnsToSite: boolean;
+  },
+) {
+  const { returnsToSite, headers } = opts;
+  const tracker = useChapaPaymentTracker(opts);
+  const [startingKey, setStartingKey] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const running = useRef(false);
+  const track = tracker.track;
+
+  const release = useCallback(() => {
+    running.current = false;
+    setStartingKey(null);
+  }, []);
+
+  // Back from Chapa with the browser's Back button: the page is shown as it was left, with its button busy.
+  useEffect(() => {
+    const onShow = (e: PageTransitionEvent) => {
+      if (e.persisted) release();
+    };
+    window.addEventListener('pageshow', onShow);
+    return () => window.removeEventListener('pageshow', onShow);
+  }, [release]);
+
+  const start = async (key: string, url: string, payload: Record<string, unknown>): Promise<ChapaCheckoutStart | null> => {
+    if (running.current) return null;
+    running.current = true;
+    // Opened inside the click, before any await, so the browser does not block it as a pop-up.
+    const tab = returnsToSite ? null : openCheckoutTab();
+    setStartingKey(key);
+    setError(null);
+    try {
+      const out = await startChapaCheckout(url, payload, headers);
+      if (returnsToSite) {
+        track(out.txRef, out.checkoutUrl, true, false);
+        // The button stays busy until the browser has left for Chapa.
+        if (redirectToChapaCheckout(out)) return out;
+      }
+      track(out.txRef, out.checkoutUrl, goToChapaCheckout(out, tab));
+      release();
+      return out;
+    } catch (e: any) {
+      closeCheckoutTab(tab);
+      const message = e?.message || 'The payment could not be started.';
+      setError(message);
+      toast.error('Payment could not be started', { description: message });
+      release();
+      return null;
+    }
+  };
+
+  return { ...tracker, start, startingKey, error, clearError: () => setError(null) };
 }
 
 /** Non-blocking status strip for the tracked payment. */
@@ -202,7 +272,7 @@ export function ChapaPaymentStatus({
                   ? 'Not confirmed by Chapa'
                   : 'Payment not completed'
                 : tracked.tabOpened
-                  ? 'Waiting for your payment in the Chapa tab…'
+                  ? 'Waiting for Chapa to confirm your payment…'
                   : 'Open the Chapa checkout to pay'}
           </strong>
           <span className="font-mono text-[10px] opacity-80">Ref {tracked.txRef}</span>

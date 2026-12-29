@@ -13,8 +13,10 @@ import {
   type FinanceReport,
 } from '@/components/finance/billing-client';
 import { BarChart, DonutChart, monthLabel } from '@/components/finance/report-charts';
+import { FinanceReportSignature } from '@/components/signatures/finance-report-signature';
 import { downloadCsv } from '@/lib/export-csv';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { SchoolStamp } from '@/components/signatures/school-stamp';
 
 const PROVIDER_LABEL: Record<string, string> = {
   chapa: 'Chapa',
@@ -343,6 +345,8 @@ export default function FinancialReportsPage() {
               <Table head={['Status', 'Count', 'Amount']} rows={report.refunds.map((f) => [readable(f.status), f.count, ETB(f.amountEtb)])} />
             </Card>
           </div>
+          <FinanceReportSignature key={yearId} academicYearId={yearId} />
+          <SchoolStamp />
           <p className="text-[11px] text-slate-400">Generated {new Date(report.generatedAt).toLocaleString()} · {yearName}</p>
         </>
       )}

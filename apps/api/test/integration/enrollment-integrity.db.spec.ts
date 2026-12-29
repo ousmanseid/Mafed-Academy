@@ -415,7 +415,7 @@ describe.skipIf(!isIsolatedLocalDb)('enrollment integrity on real PostgreSQL (is
     const notInCourse = await mk('NoPhysics', sec10A.id, false);
     const otherSection = await mk('OtherSection', sec10B.id, true);
 
-    const teacherOps = new TeacherOpsService(prisma, audit as any, {} as any);
+    const teacherOps = new TeacherOpsService(prisma, audit as any, new MarkEntryService(prisma, audit as any, { emit: vi.fn() } as any, {} as any, {} as any) as any);
     const workbench: any = await teacherOps.getGradebookWorkbench(
       { personId: teacherPerson.id, userId: randomUUID(), actorCode: ActorCode.ACT_08 } as any,
       { sectionId: sec10A.id, subjectId: physics.id, examinationId: exam.id },
@@ -438,6 +438,10 @@ describe.skipIf(!isIsolatedLocalDb)('enrollment integrity on real PostgreSQL (is
       { isTeacherAssigned: vi.fn().mockResolvedValue(true) } as any,
       {} as any,
     );
+    // Marks can only be entered while the Registrar has the entry period open.
+    await prisma.assessmentEntryWindow.createMany({
+      data: ['test', 'assignment', 'final'].map((category) => ({ examinationId: exam.id, category, opensAt: new Date(Date.now() - 86_400_000), closesAt: new Date(Date.now() + 86_400_000) })),
+    });
     const base = {
       examinationId: exam.id, sectionId: sec10A.id, subjectId: physics.id,
       assessmentComponentId: component.id, employeeId: employee.id,
@@ -546,6 +550,10 @@ describe.skipIf(!isIsolatedLocalDb)('enrollment integrity on real PostgreSQL (is
       { isTeacherAssigned: vi.fn().mockResolvedValue(true) } as any,
       { validateSubjectWeighting: vi.fn().mockResolvedValue({ isValid: true, totalWeight: 100 }) } as any,
     );
+    // Marks can only be entered while the Registrar has the entry period open.
+    await prisma.assessmentEntryWindow.createMany({
+      data: ['test', 'assignment', 'final'].map((category) => ({ examinationId: exam.id, category, opensAt: new Date(Date.now() - 86_400_000), closesAt: new Date(Date.now() + 86_400_000) })),
+    });
     const base = {
       examinationId: exam.id, sectionId: sec10A.id, subjectId: math.id,
       assessmentComponentId: component.id, employeeId: employee.id,
@@ -604,7 +612,9 @@ describe.skipIf(!isIsolatedLocalDb)('enrollment integrity on real PostgreSQL (is
   describe('Excel bulk import', () => {
     let importYear: any, historyYear: any, importGrade: any, bareGrade: any, records: AcademicRecordsService;
     const caller = { userId: registrarUserId, actorCode: ActorCode.ACT_04 };
-    const gradeNumber = 100 + Math.floor(Math.random() * 1_000_000);
+    const gradeNumber = 9; // Grades 9 and 10: active, and no stream needed
+    const activeGrade = async (n: number) =>
+      (await prisma.grade.findFirst({ where: { gradeNumber: n, isActive: true } })) ?? prisma.grade.create({ data: { gradeNumber: n, name: `Grade ${n}` } });
     const row = (n: number, email: string, overrides: Record<string, any> = {}) => ({
       rowNumber: n,
       fullName: `Import Student ${n}`,
@@ -631,8 +641,8 @@ describe.skipIf(!isIsolatedLocalDb)('enrollment integrity on real PostgreSQL (is
       historyYear = await prisma.academicYear.create({
         data: { code: `HIS-${tag}`, name: `History ${tag}`, startDate: new Date('2020-09-01'), endDate: new Date('2021-07-01'), isCurrent: false },
       });
-      importGrade = await prisma.grade.create({ data: { gradeNumber, name: `Grade ${gradeNumber}` } });
-      bareGrade = await prisma.grade.create({ data: { gradeNumber: gradeNumber + 1, name: `Grade ${gradeNumber + 1}` } });
+      importGrade = await activeGrade(gradeNumber);
+      bareGrade = await activeGrade(gradeNumber + 1);
       await prisma.curriculum.createMany({
         data: [
           { academicYearId: importYear.id, gradeId: importGrade.id, subjectId: math.id, semester: 'Both', weeklyPeriods: 5 },

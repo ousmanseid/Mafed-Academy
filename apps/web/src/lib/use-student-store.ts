@@ -1,6 +1,7 @@
 'use client';
 
 import { cachedJsonFetch } from './client-cache';
+import { announceDataLoad, onDataRetry } from './section-loader';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { notifyNotificationsChanged } from '@/lib/notification-badge';
 
@@ -130,6 +131,9 @@ export async function uploadStudentFile(file: File): Promise<{ id: string; fileN
   if (!id) throw new Error(`"${file.name}" could not be uploaded.`);
   return { id, fileName: body?.fileName || body?.data?.fileName || file.name, byteSize: Number(body?.byteSize ?? file.size) };
 }
+
+/** Counted by the server over the whole year; the attendance list holds the newest sessions only. */
+const NO_ATTENDANCE = { total: 0, present: 0, late: 0, absent: 0, excused: 0, rate: 0 };
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -338,6 +342,9 @@ const PAGE_SLICES: Record<string, StudentSlice[]> = {
   '/student/announcements': ['announcements'],
   '/student/assignments': ['assignments'],
   '/student/attendance': ['profile'],
+  // Read their own data (the fees panel, the documents list): nothing else is loaded for them.
+  '/student/documents': [],
+  '/student/finance': [],
   '/student/notifications': ['notifications'],
   '/student/requests': ['requests'],
   '/student/results': ['profile'],
@@ -391,6 +398,7 @@ function useStudentStoreState(enabled = true) {
   const [digitalIdCard, setDigitalIdCard] = useState<any | null>(null);
   const [mustChangePassword, setMustChangePassword] = useState(false);
   const [feeTotals, setFeeTotals] = useState<{ outstandingEtb: number; paidEtb: number } | null>(null);
+  const [attendanceSummary, setAttendanceSummary] = useState(NO_ATTENDANCE);
   const [isLoading, setIsLoading] = useState(false);
   const [isLoaded, setIsLoaded] = useState(false);
   const reloadRef = useRef<Partial<Record<StudentSlice, () => Promise<void>>> | null>(null);
@@ -401,11 +409,19 @@ function useStudentStoreState(enabled = true) {
     let active = true;
     clearAllStudentState();
     setIsLoading(true);
+    // Which parts could not be read; they are named on screen instead of looking empty.
+    const failed = new Set<string>();
+    const settle = (label: string, ok: boolean) => {
+      if (!active || (ok ? !failed.delete(label) : failed.has(label))) return;
+      if (!ok) failed.add(label);
+      announceDataLoad({ source: 'student', failedSections: [...failed] });
+    };
 
     const fetchMyStudentProfile = () =>
       cachedJsonFetch<any>('/api/v1/students/me', { force: true })
         .then((res) => (res.ok ? res.data : null))
         .then((json) => {
+          settle('Your school record', Boolean(json?.success));
           if (!active || !json?.success) return;
           const payload = json.data || json;
           const profilePayload = json.profile || payload.profile || json.student;
@@ -421,6 +437,7 @@ function useStudentStoreState(enabled = true) {
           }
           const attendanceList = json.attendance || payload.attendance;
           if (Array.isArray(attendanceList)) setAttendanceState(attendanceList.map(mapAttendance));
+          setAttendanceSummary(json.attendanceSummary || payload.attendanceSummary || NO_ATTENDANCE);
 
           const resultsList = json.results || payload.results || payload.publishedResults;
           if (Array.isArray(resultsList)) setResultsState(resultsList);
@@ -487,6 +504,7 @@ function useStudentStoreState(enabled = true) {
       fetch('/api/v1/finance/chapa/invoices', { credentials: 'include', cache: 'no-store' })
         .then((r) => (r.ok ? r.json() : null))
         .then((body) => {
+          settle('Fees', Boolean(body));
           if (!active || !body) return;
           const payload = body && typeof body === 'object' && 'data' in body && !('invoices' in body) ? body.data : body;
           const invoices = Array.isArray(payload?.invoices) ? payload.invoices : null;
@@ -498,20 +516,21 @@ function useStudentStoreState(enabled = true) {
 
     // Timetable, coursework, announcements, notifications and requests each come from their
     // own endpoint. A failed read keeps what is already shown (never replaced by invented rows).
-    const loadInto = <T,>(url: string, map: (row: any) => T, set: (rows: T[]) => void, ...keys: string[]) =>
+    const loadInto = <T,>(label: string, url: string, map: (row: any) => T, set: (rows: T[]) => void, ...keys: string[]) =>
       getList(url, ...keys)
         .then((rows) => {
+          settle(label, rows !== null);
           if (active && rows) set(rows.map(map));
         })
         .catch(() => {});
-    const loadTimetable = () => loadInto('/api/v1/students/me/timetable', (p) => p as TimetablePeriod, setTimetableState);
-    const loadAssignments = () => loadInto('/api/v1/students/me/assignments', mapAssignment, setAssignmentsState);
+    const loadTimetable = () => loadInto('Timetable', '/api/v1/students/me/timetable', (p) => p as TimetablePeriod, setTimetableState);
+    const loadAssignments = () => loadInto('Assignments', '/api/v1/students/me/assignments', mapAssignment, setAssignmentsState);
     const loadAnnouncements = () =>
-      loadInto('/api/v1/communications/announcements/feed', mapAnnouncement, setAnnouncementsState, 'announcements');
+      loadInto('Announcements', '/api/v1/communications/announcements/feed', mapAnnouncement, setAnnouncementsState, 'announcements');
     const loadNotifications = () =>
-      loadInto('/api/v1/notifications', mapNotification, setNotificationsState, 'notifications');
+      loadInto('Notifications', '/api/v1/notifications', mapNotification, setNotificationsState, 'notifications');
     const loadRequests = () =>
-      loadInto('/api/v1/communications/requests/my-requests', mapRequest, setRequestsState, 'requests');
+      loadInto('Requests', '/api/v1/communications/requests/my-requests', mapRequest, setRequestsState, 'requests');
     reloadRef.current = {
       assignments: loadAssignments,
       timetable: loadTimetable,
@@ -532,8 +551,13 @@ function useStudentStoreState(enabled = true) {
 
     // Live SSE (useRealtimeSync) updates changed domains immediately and handles tab-focus revalidation,
     // so no redundant 5-endpoint 60s background poll is needed here.
+    const stopRetry = onDataRetry('student', () => {
+      failed.clear();
+      for (const slice of loadedSlices.current) void reloadRef.current?.[slice]?.();
+    });
     return () => {
       active = false;
+      stopRetry();
     };
   }, [enabled]);
 
@@ -778,9 +802,7 @@ function useStudentStoreState(enabled = true) {
   }, [setNotifications]);
 
   // Derived statistics (calculated strictly from database items)
-  const totalAttendanceSessions = attendance.length;
-  const presentSessions = attendance.filter((a) => a.status === 'Present').length;
-  const attendanceRate = totalAttendanceSessions > 0 ? (presentSessions / totalAttendanceSessions) * 100 : 0;
+  const attendanceRate = attendanceSummary.rate;
 
   const pendingAssignments = assignments.filter((a) => !a.submission || a.submission.status === 'ResubmissionRequested');
   const nextAssignmentDue = pendingAssignments.sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime())[0];
@@ -838,8 +860,7 @@ function useStudentStoreState(enabled = true) {
     markNotificationAsRead,
     markAllNotificationsAsRead,
     // Calculated statistics
-    totalAttendanceSessions,
-    presentSessions,
+    attendanceSummary,
     attendanceRate,
     nextAssignmentDue,
     pendingAssignmentsCount: pendingAssignments.length,

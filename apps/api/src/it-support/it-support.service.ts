@@ -58,7 +58,7 @@ export class ItSupportService {
         ),
         user_stats AS (
           SELECT
-            COUNT(*) FILTER (WHERE status = 'Locked' OR failed_login_count >= 3 OR locked_until > ${now})::int AS locked_accounts,
+            COUNT(*) FILTER (WHERE status = 'Locked' OR locked_until > ${now})::int AS locked_accounts,
             COUNT(*) FILTER (WHERE status = 'PendingActivation' OR must_change_password = TRUE)::int AS pending_activations
           FROM user_account
         )
@@ -628,11 +628,23 @@ export class ItSupportService {
     const requested = Number(opts.limit);
     const take = Number.isFinite(requested) && requested > 0 ? Math.min(Math.floor(requested), 1000) : 200;
     const q = String(opts.search ?? '').trim();
+    // "Abebe Kebede": every word has to match one of the person's names.
+    const words = q.split(/\s+/).filter(Boolean);
+    const name = (word: string) => ({ contains: word, mode: 'insensitive' as const });
     const where: Prisma.UserAccountWhereInput = {
       ...(opts.status ? { status: opts.status } : {}),
       ...(q
       ? {
           OR: [
+            ...(words.length > 1
+              ? [
+                  {
+                    AND: words.map((word) => ({
+                      person: { OR: [{ firstName: name(word) }, { middleName: name(word) }, { lastName: name(word) }] },
+                    })),
+                  },
+                ]
+              : []),
             { username: { contains: q, mode: 'insensitive' } },
             { email: { contains: q, mode: 'insensitive' } },
             { person: { firstName: { contains: q, mode: 'insensitive' } } },

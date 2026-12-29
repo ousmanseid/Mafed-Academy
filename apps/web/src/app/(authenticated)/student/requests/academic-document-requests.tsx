@@ -5,14 +5,18 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { FileText, PlusCircle, RefreshCw, Download, X } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { cachedJsonFetch, getCachedSnapshot, expireClientCache } from '@/lib/client-cache';
 import { toast } from '@/lib/toast';
 import { pdfUrl } from '@/components/student-records/api';
+import { money } from '@/components/student-exit/shared';
 
 /**
  * Student side of the Registrar's "Academic Requests" docket: file a transcript / enrollment certificate /
  * recommendation request and follow its status (Submitted → Processing → Issued, or Rejected with a reason).
+ * An official transcript is paid first: the request goes on to its payment and reaches the Registrar once it is paid.
  * Self-contained: it talks to /student-services/documents directly and refreshes on the student's live events.
  */
 
@@ -31,12 +35,18 @@ interface MyDocumentRequest {
   officialDocumentId: string | null;
   documentNumber: string | null;
   documentStatus: 'Valid' | 'Revoked' | null;
+  /** Document fee of an official transcript. Null: nothing to pay. */
+  feeInvoiceId: string | null;
+  feeEtb: number | null;
+  feePaidAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
 
 const BASE = '/api/v1/student-services/documents';
 const LIST_URL = `${BASE}?category=academic&status=All&pageSize=50`;
+/** Charged by the server; shown here before the request is sent. */
+const TRANSCRIPT_FEE_ETB = 100;
 const DOC_TYPES = [
   { value: 'Transcript', label: 'Official transcript' },
   { value: 'GraduationCertificate', label: 'Graduation certificate (after graduation)' },
@@ -50,6 +60,8 @@ const STATUS_STYLE: Record<string, string> = {
   Issued: 'bg-emerald-50 text-emerald-800 border-emerald-200',
   Rejected: 'bg-red-50 text-red-700 border-red-200',
 };
+
+const awaitingFee = (r: MyDocumentRequest) => r.status === 'Submitted' && !!r.feeInvoiceId && !r.feePaidAt;
 
 function unwrap<T>(json: any): T {
   return json && typeof json === 'object' && 'success' in json && 'data' in json ? json.data : json;
@@ -65,6 +77,9 @@ function itemsOf(json: any): MyDocumentRequest[] {
 
 /** `wards`: the students a guardian may ask for. A student asks for themself and passes nothing. */
 export function AcademicDocumentRequests({ wards }: { wards?: Array<{ studentId: string; fullName: string }> } = {}) {
+  const router = useRouter();
+  const payHref = (r: { feeInvoiceId?: string | null; studentId: string }) =>
+    wards ? `/parent/finance?pay=${r.feeInvoiceId}&student=${r.studentId}` : `/student/finance?pay=${r.feeInvoiceId}`;
   const [chosenWard, setChosenWard] = useState('');
   const studentId = wards ? chosenWard || wards[0]?.studentId : undefined;
   const [items, setItems] = useState<MyDocumentRequest[]>(() => itemsOf(getCachedSnapshot<any>(LIST_URL)));
@@ -90,7 +105,7 @@ export function AcademicDocumentRequests({ wards }: { wards?: Array<{ studentId:
   }, [load]);
 
   // Status changes by the Registrar arrive as a 'students' event for this student (and as a notification).
-  useRealtimeSync(['students'], () => void load(true));
+  useRealtimeSync(['students', 'finance'], () => void load(true));
 
   const openTypes = new Set(items.filter((r) => ['Submitted', 'Processing', 'Verified'].includes(r.status) && (!studentId || r.studentId === studentId)).map((r) => r.docType));
 
@@ -112,9 +127,15 @@ export function AcademicDocumentRequests({ wards }: { wards?: Array<{ studentId:
         return;
       }
       const created = unwrap<any>(json);
-      toast.success(`Request ${created?.reference ?? ''} submitted.`, { description: 'The Registrar was notified.' });
       setPurpose('');
       setFormOpen(false);
+      if (created?.feeInvoiceId) {
+        expireClientCache(BASE);
+        toast.success(`Request ${created.reference} saved.`, { description: `Pay ${money(created.feeEtb)} to send it to the Registrar.` });
+        router.push(payHref(created));
+        return;
+      }
+      toast.success(`Request ${created?.reference ?? ''} submitted.`, { description: 'The Registrar was notified.' });
       await load(true);
     } catch {
       setFormError('Your request could not be submitted. Check your connection and try again.');
@@ -185,9 +206,10 @@ export function AcademicDocumentRequests({ wards }: { wards?: Array<{ studentId:
               className="mt-1 w-full text-xs border border-slate-200 rounded-md p-2 bg-white"
             />
           </label>
-          {formError && <div className="text-[11px] text-red-700">{formError}</div>}
+          {docType === 'Transcript' && <p className="text-xs text-slate-700">The document fee is <strong>{money(TRANSCRIPT_FEE_ETB)}</strong>. The Registrar starts on the transcript after it is paid.</p>}
+          {formError && <div role="alert" className="text-[11px] text-red-700">{formError}</div>}
           <Button type="submit" size="sm" className="text-xs" disabled={submitting || openTypes.has(docType) || (wards !== undefined && !studentId)}>
-            {submitting ? 'Submitting…' : 'Submit request'}
+            {submitting ? 'Submitting…' : docType === 'Transcript' ? 'Continue to payment' : 'Submit request'}
           </Button>
         </form>
       )}
@@ -205,6 +227,7 @@ export function AcademicDocumentRequests({ wards }: { wards?: Array<{ studentId:
                   {r.docTypeLabel} <span className="font-mono text-[10px] text-slate-500">{r.reference}</span>
                 </div>
                 {wards && <div className="text-slate-600">{r.studentName}</div>}
+                {r.feeInvoiceId && <div className="text-slate-600">Document fee {money(r.feeEtb ?? 0)}: {r.feePaidAt ? 'paid' : 'not paid yet'}</div>}
                 {r.status === 'Verified' && <div className="text-slate-600">Verified by the Registrar, waiting for the Director.</div>}
                 {r.documentNumber && <div className="text-slate-600">Document number {r.documentNumber}{r.documentStatus === 'Revoked' ? ' (revoked)' : ''}</div>}
                 {r.purpose && <div className="text-slate-600">Purpose: {r.purpose}</div>}
@@ -227,7 +250,8 @@ export function AcademicDocumentRequests({ wards }: { wards?: Array<{ studentId:
                     <Download className="w-3.5 h-3.5 mr-1" /> Download
                   </Button>
                 )}
-                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${STATUS_STYLE[r.status] ?? ''}`}>{readable(r.status)}</span>
+                {awaitingFee(r) && <Link href={payHref(r)} className="rounded-lg bg-[#0B1843] px-3 py-2 font-bold text-white">Pay {money(r.feeEtb ?? 0)}</Link>}
+                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${STATUS_STYLE[r.status] ?? ''}`}>{awaitingFee(r) ? 'Waiting for payment' : readable(r.status)}</span>
               </div>
             </li>
           ))}

@@ -10,7 +10,7 @@ const prisma: any = {
   employee: { findUnique: vi.fn(async ({ where }: any) => (where.personId === 'person-u-t' ? { id: 'emp-t' } : null)) },
   teacherAssignment: {
     findFirst: vi.fn(async ({ where }: any) =>
-      where.employeeId === 'emp-t' && where.sectionId === 'sec-1' && (!where.subjectId || where.subjectId === 'sub-1')
+      where.employeeId === 'emp-t' && (where.sectionId?.in ?? [where.sectionId]).includes('sec-1') && (!where.subjectId || where.subjectId === 'sub-1')
         ? { id: 'ta' }
         : null,
     ),

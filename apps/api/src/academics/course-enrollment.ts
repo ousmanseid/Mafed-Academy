@@ -30,6 +30,7 @@ type CurriculumReader = {
 };
 
 type CourseWriter = {
+  $executeRaw?: (query: any) => Promise<number>;
   studentCourseRegistration: {
     createMany: (args: any) => Promise<{ count: number }>;
     updateMany: (args: any) => Promise<{ count: number }>;
@@ -178,6 +179,8 @@ export async function registerEnrollmentCourses(
   // Keep pre-existing rows of this enrollment aligned with the (possibly changed) section placement
   // and re-activate planned courses that had been dropped (none when every course was inserted just now).
   if (created?.count !== params.courses.length) {
+    // Two requests for the same student change these rows one after the other; together they could block each other.
+    await tx.$executeRaw?.(Prisma.sql`SELECT 1 FROM student_enrollment WHERE id = ${params.studentEnrollmentId}::uuid FOR NO KEY UPDATE`);
     await tx.studentCourseRegistration.updateMany({
       where: {
         studentEnrollmentId: params.studentEnrollmentId,
