@@ -6,6 +6,9 @@
 #   mafed restore-database FILE    put a backup into the EMPTY database named in DIRECT_URL
 #   mafed deploy [VERSION]         build a Git version, back up, change the database if needed, start, check, or go back
 #   mafed rollback                 start the version that ran before
+#   mafed update                   install the newest tested version from GitHub, if there is one (runs by itself)
+#   mafed update approve|retry     install a waiting version with database changes | try a refused version again
+#   mafed update off|on|status     pause, resume or show the automatic updates
 #   mafed status | logs [SERVICE] | restart [SERVICE] | stop | start
 #   mafed backup                   encrypted copy of database, files and settings, also away from the server
 #   mafed verify-backup [FILE]     open a backup completely and count its rows
@@ -45,7 +48,7 @@ load() {
 compose() { MAFED_VERSION="${MAFED_VERSION:-none}" docker compose -f "$APP/deploy/compose.yml" ${MAFED_COMPOSE_EXTRA:+-f "$MAFED_COMPOSE_EXTRA"} "$@"; }
 
 # One change at a time.
-lock() { mkdir -p "$STATE"; exec 9>"$STATE/lock"; flock -n 9 || die "another mafed command is still working"; }
+lock() { mkdir -p "$STATE"; exec 9>"$STATE/lock"; flock -w "${LOCK_WAIT:-0}" 9 || die "another mafed command is still working"; }
 
 cmd_init() {
   mkdir -p "$HOME_DIR/config" "$MAFED_DATA/uploads" "$MAFED_DATA/backups/app" "$MAFED_DATA/backups/daily" "$MAFED_DATA/backups/files" "$STATE"
@@ -229,8 +232,74 @@ cmd_rollback() {
   say "Going back to $old. The database keeps its present form and every record."
   start_version "$old" || die "$old does not start: mafed logs"
   compose restart caddy >/dev/null
+  # Otherwise the automatic update would install the same version again.
+  local live; live="$(git -C "$APP" rev-parse -q --verify "origin/$LIVE_BRANCH" || true)"
+  if [ -n "$live" ] && [ "$live" = "$(git -C "$APP" rev-parse "$(current)^{commit}")" ]; then echo "$live" >> "$STATE/refused"; fi
   remember "$old" "rolled back"
   say "Version $old is running"
+}
+
+# Automatic updates: the newest version of "main", once GitHub's tests of exactly that version have passed
+# (.github/workflows/tests.yml). The server only reads from GitHub.
+LIVE_BRANCH=main
+tests_of() { # version: success, failure, waiting or unknown
+  local repo; repo="$(git -C "$APP" remote get-url origin | sed -E 's#^https://github.com/##; s#\.git$##')"
+  curl -sS --max-time 30 "${GITHUB_API:-https://api.github.com}/repos/$repo/actions/workflows/tests.yml/runs?head_sha=$1&branch=$LIVE_BRANCH&event=push" 2>/dev/null | python3 -c '
+import json, sys
+try: runs = [r for r in json.load(sys.stdin)["workflow_runs"] if r["head_sha"] == sys.argv[1]]
+except Exception: print("unknown"); sys.exit()
+newest = max(runs, key=lambda r: r["run_number"], default=None)
+print("waiting" if not newest or newest["status"] != "completed" else "success" if newest["conclusion"] == "success" else "failure")' "$1"
+}
+tell_once() { # subject, text: one e-mail for each new state
+  say "$1. $2"
+  [ "$(cat "$STATE/update-told" 2>/dev/null)" != "$1 $2" ] || return 0
+  printf '%s' "$1 $2" > "$STATE/update-told"; warn_by_mail "Mafed update: $1" "$2"
+}
+cmd_update() {
+  local new old name changes
+  case "${1:-}" in
+    off) touch "$STATE/update-off"; say "Automatic updates are paused"; return ;;
+    on) rm -f "$STATE/update-off"; say "Automatic updates are on"; return ;;
+    status)
+      [ -e "$STATE/update-off" ] && say "Automatic updates are paused" || say "Automatic updates are on"
+      say "Running: $(current)"; tail -5 "$STATE/deployments.log" 2>/dev/null; cat "$STATE/update-told" 2>/dev/null; echo; return ;;
+    ''|approve|retry) ;;
+    *) die "unknown: mafed update $1" ;;
+  esac
+  [ -z "${1:-}" ] && { [ ! -e "$STATE/update-off" ] && [ ! -e "$STATE/stopped" ] || return 0; }
+  exec 8>"$STATE/update-lock"; flock -n 8 || return 0
+  git -C "$APP" remote get-url origin >/dev/null 2>&1 || die "the server is not connected to GitHub"
+  timeout 120 git -C "$APP" fetch --quiet origin "+refs/heads/$LIVE_BRANCH:refs/remotes/origin/$LIVE_BRANCH" || { say "GitHub could not be reached, or has no version yet"; return 0; }
+  new="$(git -C "$APP" rev-parse "origin/$LIVE_BRANCH")"; old="$(git -C "$APP" rev-parse "$(current)^{commit}")"; name="${new:0:10}"
+  # Already running, or older than what runs.
+  ! git -C "$APP" merge-base --is-ancestor "$new" "$old" || return 0
+  if ! git -C "$APP" merge-base --is-ancestor "$old" "$new"; then
+    tell_once "$name is waiting" "It does not contain the version that runs now ($(current)), so installing it would remove something. Merge develop into main first."; return 0
+  fi
+  if grep -qxF "$new" "$STATE/refused" 2>/dev/null; then
+    [ "${1:-}" = retry ] || return 0
+    sed -i "/^$new\$/d" "$STATE/refused"
+  fi
+  case "$(tests_of "$new")" in
+    success) ;;
+    failure) tell_once "$name was not installed" "Its tests failed on GitHub. $(current) is still used. See the page Actions of the project on GitHub."; return 0 ;;
+    *) return 0 ;;
+  esac
+  # Only guides changed: nothing to install.
+  ! git -C "$APP" diff --quiet "$old" "$new" -- . ':!docs' ':!*.md' ':!.github' || return 0
+  changes="$(git -C "$APP" diff --name-only "$old" "$new" -- apps/api/prisma/migrations)"
+  if [ -n "$changes" ] && [ "${1:-}" != approve ]; then
+    tell_once "$name is waiting for a yes" "It changes the database. Install it with: mafed update approve"; return 0
+  fi
+  say "Installing $name from GitHub"
+  if LOCK_WAIT=300 bash "$APP/deploy/mafed.sh" deploy "$new" 8>&-; then
+    tell_once "$name is online" "$(git -C "$APP" log --no-merges --format='- %s' "$old..$new" | head -20)"
+  else
+    echo "$new" >> "$STATE/refused"
+    tell_once "$name was not installed" "The version $(current) is still used. The reason is in: journalctl -u mafed-update"
+    exit 1
+  fi
 }
 
 prune() {
@@ -338,6 +407,7 @@ case "$command" in
   build) cmd_build "${1:-HEAD}" ;;
   deploy) cmd_deploy "${1:-}" ;;
   rollback) cmd_rollback ;;
+  update) cmd_update "${1:-}" ;;
   restore-database) cmd_restore_database "$@" ;;
   migrations) cmd_migrations ;;
   backup) lock; cmd_backup ;;

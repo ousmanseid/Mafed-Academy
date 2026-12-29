@@ -50,6 +50,9 @@ unit mafed-backup.service <<< $'[Unit]\nDescription=Mafed daily backup\nAfter=do
 unit mafed-backup.timer <<< $'[Unit]\nDescription=Mafed daily backup\n[Timer]\nOnCalendar=*-*-* 01:30:00\nPersistent=true\n[Install]\nWantedBy=timers.target'
 unit mafed-monitor.service <<< $'[Unit]\nDescription=Mafed checks\nAfter=docker.service\n[Service]\nType=oneshot\nExecStart=/usr/local/bin/mafed monitor'
 unit mafed-monitor.timer <<< $'[Unit]\nDescription=Mafed checks\n[Timer]\nOnBootSec=6min\nOnUnitActiveSec=5min\n[Install]\nWantedBy=timers.target'
+# Automatic updates from GitHub. Switched on by hand: docs/DEPLOYMENT.md
+unit mafed-update.service <<< $'[Unit]\nDescription=Mafed update from GitHub\nAfter=docker.service network-online.target\n[Service]\nType=oneshot\nExecStart=/usr/local/bin/mafed update'
+unit mafed-update.timer <<< $'[Unit]\nDescription=Mafed update from GitHub\n[Timer]\nOnBootSec=10min\nOnUnitInactiveSec=3min\n[Install]\nWantedBy=timers.target'
 systemctl daemon-reload
 systemctl enable --now mafed-backup.timer mafed-monitor.timer
 echo "Ready. Next: sudo mafed init"

@@ -316,6 +316,34 @@ That one command:
 People notice a short interruption during step 7. Every version keeps the name of its Git commit. The last three stay on
 the server. `mafed deploy 1a2b3c4` deploys one exact version.
 
+### Automatic updates from GitHub
+
+`develop` only saves and tests work. **A merge into `main` goes online by itself**, usually within 20 minutes:
+
+1. GitHub tests that version (`.github/workflows/tests.yml`, page **Actions**).
+2. The server looks at `main` every 3 minutes (`mafed-update.timer`). It installs the newest version when its tests passed.
+   It then does the same as `mafed deploy`: build, start, check, and go back by itself when the new version does not start.
+3. The result is e-mailed to SUPER_ADMIN_ALERT_EMAIL.
+
+It does not install by itself: a version whose tests failed, one with **database changes**, one that lacks something that
+already runs, one that was refused or rolled back, and changes in guides only.
+
+```
+sudo mafed update status     # running version and the last result
+sudo mafed update approve    # install the waiting version with its database changes; it makes a backup first
+sudo mafed update retry      # try a refused version again
+sudo mafed update off        # pause, for example before a presentation; "on" resumes
+```
+
+Everyone who can push to `main` can change the real website. Switch it on once per server:
+
+```
+sudo git -C /opt/mafed/app remote add origin https://github.com/ousmanseid/Mafed-Academy.git
+sudo systemctl enable --now mafed-update.timer
+```
+
+This needs a project that everyone can read. If it becomes private, the server needs a key for GitHub first.
+
 ### Go back
 
 ```bash
