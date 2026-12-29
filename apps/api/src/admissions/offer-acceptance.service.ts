@@ -75,14 +75,17 @@ export class OfferAcceptanceService {
     const registrationFeeAmount = round2((fees?.items ?? []).reduce((sum, i) => sum + Number(i.amountEtb), 0));
 
     await this.prisma.$transaction(async (tx) => {
-      // 1. Update Offer to OfferAccepted
-      await tx.offer.update({
-        where: { id: offerId },
+      // 1. Update Offer to OfferAccepted, unless it expired or was answered in the meantime
+      const claimed = await tx.offer.updateMany({
+        where: { id: offerId, status: 'OfferIssued' },
         data: {
           status: 'OfferAccepted',
           respondedAt: new Date(),
         },
       });
+      if (claimed.count === 0) {
+        throw Errors.illegalState('This offer has already been answered or has expired.', 'INVALID_OFFER_STATUS');
+      }
 
       // 2. Update Application status
       await tx.application.update({

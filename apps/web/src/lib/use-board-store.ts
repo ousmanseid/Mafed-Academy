@@ -6,6 +6,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { expireClientCache } from './client-cache';
 import { cachedSectionJson, useOptionalPathname } from './route-scope';
+import { announceDataLoad, onDataRetry } from './section-loader';
 import { createSharedRoleStore } from './shared-role-store';
 import { extractApiError } from './api-error';
 import { fetchAuthMe } from './auth-me';
@@ -16,6 +17,7 @@ import {
   ExpulsionEscalationCase,
   CapitalExpansionProject,
   AccreditationComplianceItem,
+  BoardEnrollment,
 } from './board-data';
 
 const EMPTY_ACCREDITATION_STANDING: AccreditationComplianceItem = {
@@ -62,6 +64,7 @@ interface BoardStoreState {
   cases: RawDisciplinaryCase[];
   projects: CapitalExpansionProject[];
   accreditation: AccreditationComplianceItem;
+  enrollment: BoardEnrollment | null;
 }
 
 function asList(data: any): any[] {
@@ -101,6 +104,7 @@ function useBoardStoreState(enabled = true) {
     cases: [],
     projects: [],
     accreditation: EMPTY_ACCREDITATION_STANDING,
+    enrollment: null,
   });
 
   const [feedbackNotice, setFeedbackNoticeState] = useState<string | null>(null);
@@ -148,8 +152,20 @@ function useBoardStoreState(enabled = true) {
                 const finance = metrics?.finance;
                 const attendance = metrics?.attendance;
                 const yearName = metrics?.academicYear?.name || metrics?.academicYear?.code || '';
+                const sections: any[] = (Array.isArray(metrics?.sections) ? metrics.sections : []).filter(
+                  (s: any) => s.isActive !== false && s.academicYearId === metrics?.academicYear?.id,
+                );
+                const sum = (key: string) => sections.reduce((t, s) => t + (Number(s[key]) || 0), 0);
                 setState((prev) => ({
                   ...prev,
+                  enrollment: metrics?.students
+                    ? {
+                        total: Number(metrics.students.totalEnrolled ?? 0),
+                        byGrade: Array.isArray(metrics.students.gradeDistribution) ? metrics.students.gradeDistribution : [],
+                        seatsTaken: sum('occupied'),
+                        seats: sum('capacity'),
+                      }
+                    : null,
                   fiduciary: finance
                     ? [
                         {
@@ -240,6 +256,11 @@ function useBoardStoreState(enabled = true) {
         await Promise.all(jobs);
       } finally {
         if (!prefetchPath) setLoadError(failures.length ? failures.join(' ') : null);
+        // These pages show no message of their own, so a zero there could be taken for a real figure.
+        if (!prefetchPath) {
+          const quiet = pathname === '/board' || pathname === '/board/academics';
+          announceDataLoad({ source: 'board', failedSections: quiet ? failures.map((f) => f.replace(/\.$/, '')) : [] });
+        }
         if (!prefetchPath) setSettledPages((prev) => (prev.has(pathname ?? '') ? prev : new Set(prev).add(pathname ?? '')));
       }
     },
@@ -249,6 +270,7 @@ function useBoardStoreState(enabled = true) {
   useEffect(() => {
     if (!enabled) return;
     void refresh(false);
+    return onDataRetry('board', () => void refresh(true));
   }, [refresh, enabled]);
 
   // Board-level escalations are Major / Severe cases; a case counts as decided once a
@@ -372,6 +394,7 @@ function useBoardStoreState(enabled = true) {
     expulsions,
     projects: state.projects,
     accreditation: state.accreditation,
+    enrollment: state.enrollment,
     feedbackNotice,
     feedbackIsError,
     loadError,

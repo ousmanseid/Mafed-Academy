@@ -29,11 +29,39 @@ type Listener = (domain: string | null) => void;
  * HTTP/1.1 (6 connections per origin) the remaining API calls of the page queued behind them.
  * Subscribers now share a single stream that opens with the first subscriber and closes with the last
  * (and at sign-out).
+ *
+ * A tab in the background holds no stream. The browser allows six connections per site for ALL its tabs together, so
+ * six open dashboards used to keep every one of them and the seventh tab could never load anything. A hidden tab
+ * gives its connection back after a moment; when it is shown again it reconnects and every subscriber reloads once,
+ * as after any dropped connection.
  */
+const HIDDEN_STREAM_GRACE_MS = 3_000;
 const listeners = new Set<Listener>();
 const focusListeners = new Set<() => void>();
 let sharedSource: EventSource | null = null;
 let windowListenersAttached = false;
+let hiddenTimer: ReturnType<typeof setTimeout> | null = null;
+/** Set while the stream is closed because the tab is hidden: changes may have been missed. */
+let missedWhileHidden = false;
+
+const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
+
+function handleStreamVisibility() {
+  if (hiddenTimer) {
+    clearTimeout(hiddenTimer);
+    hiddenTimer = null;
+  }
+  if (!isHidden()) {
+    if (listeners.size > 0) openSharedStream();
+    return;
+  }
+  hiddenTimer = setTimeout(() => {
+    hiddenTimer = null;
+    if (!isHidden() || !sharedSource) return;
+    missedWhileHidden = true;
+    closeSharedStream();
+  }, HIDDEN_STREAM_GRACE_MS);
+}
 
 function handleGlobalVisibility() {
   if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
@@ -98,6 +126,10 @@ function openSharedStream() {
   // Never open an authenticated SSE stream on unauthenticated public routes (e.g. /admissions/apply),
   // otherwise a 401 from /realtime/stream would redirect active applicants to /login?reason=session_ended.
   if (isPublicPathname(window.location.pathname)) return;
+  if (isHidden()) {
+    missedWhileHidden = true; // opened when the tab is shown
+    return;
+  }
   try {
     sharedSource = new EventSource('/api/v1/realtime/stream', { withCredentials: true });
     let lastErrorAt = 0;
@@ -114,7 +146,8 @@ function openSharedStream() {
     });
     // The browser reconnects by itself after a dropped connection; events sent while it was down are not
     // replayed, so after a reconnect every subscriber reloads once (the database is the source of truth).
-    let dropped = false;
+    let dropped = missedWhileHidden;
+    missedWhileHidden = false;
     sharedSource.addEventListener('error', () => {
       dropped = true;
       const now = Date.now();
@@ -165,12 +198,22 @@ export function subscribeRealtime(listener: (domain: string | null) => void): ()
 }
 
 function subscribe(listener: Listener): () => void {
+  if (listeners.size === 0) document.addEventListener('visibilitychange', handleStreamVisibility);
   listeners.add(listener);
   openSharedStream();
   return () => {
     listeners.delete(listener);
-    if (listeners.size === 0) closeSharedStream();
+    if (listeners.size === 0) stopStream();
   };
+}
+
+/** Nobody is listening any more (or signed out). */
+function stopStream() {
+  document.removeEventListener('visibilitychange', handleStreamVisibility);
+  if (hiddenTimer) clearTimeout(hiddenTimer);
+  hiddenTimer = null;
+  missedWhileHidden = false;
+  closeSharedStream();
 }
 
 if (typeof window !== 'undefined') {
@@ -178,7 +221,7 @@ if (typeof window !== 'undefined') {
     listeners.clear();
     focusListeners.clear();
     detachGlobalFocusListeners();
-    closeSharedStream();
+    stopStream();
   });
 }
 

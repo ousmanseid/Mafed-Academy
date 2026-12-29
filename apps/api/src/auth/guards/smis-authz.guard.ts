@@ -25,6 +25,16 @@ const NEXT_ARGUMENT = 2;
 
 export const SESSION_COOKIE_NAME = 'mafed_session';
 
+/** On a public route a session only adds to the answer, so one that could not use the system adds nothing. */
+function isUsableSession(session: SmisSession): boolean {
+  return (
+    (session.accountStatus === undefined || session.accountStatus === 'Active') &&
+    session.mfaVerified !== false &&
+    !session.mustChangePassword &&
+    !session.restricted
+  );
+}
+
 /** True for API routes under /finance (the request path, without the query string). */
 export function isFinanceRoute(req: { originalUrl?: string; url?: string; baseUrl?: string; path?: string }): boolean {
   const path = String(req.originalUrl ?? req.url ?? `${req.baseUrl ?? ''}${req.path ?? ''}`).split('?')[0] ?? '';
@@ -83,18 +93,18 @@ export class SmisAuthzGuard implements CanActivate {
         try {
           const sessionId = this.extractSessionId(request);
           if (sessionId && confirmedSession) {
-            request.userSession = confirmedSession;
+            request.userSession = isUsableSession(confirmedSession) ? confirmedSession : undefined;
           } else if (sessionId) {
             // As below: the read starts now and its answer waits for the confirmation. A session that turns out to
             // be over does not refuse a public read; it is answered again as for a visitor who is not signed in.
             const pending = this.canDeferConfirmation(context, request) ? this.sessionService.beginSession?.(sessionId) ?? null : null;
-            if (pending) {
+            if (pending && isUsableSession(pending.used)) {
               request.pendingSession = { ...pending, optional: true };
               request.userSession = pending.used;
               return true;
             }
             const session = await this.sessionService.getSession(sessionId);
-            if (session) {
+            if (session && isUsableSession(session)) {
               request.userSession = session;
             }
           }
@@ -179,6 +189,17 @@ export class SmisAuthzGuard implements CanActivate {
       throw Errors.forbidden(
         'Multi-factor authentication verification required before accessing system resources.',
         'MFA_VERIFICATION_REQUIRED',
+      );
+    }
+
+    // A restriction decided by the school stops everything except leaving and appealing.
+    if (
+      session.restricted === true &&
+      !['/auth/logout', '/governance/restrictions/appeal'].some((p) => requestPath.endsWith(p))
+    ) {
+      throw Errors.forbidden(
+        'Your account is restricted by a decision of the school. Contact the school office to ask about it or to appeal.',
+        'ACCOUNT_RESTRICTED',
       );
     }
 

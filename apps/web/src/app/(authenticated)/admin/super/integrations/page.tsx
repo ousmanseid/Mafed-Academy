@@ -40,13 +40,15 @@ export default function ApiIntegrationsPage() {
   }, []);
 
   useEffect(() => {
-    void loadKeleme();
-  }, [loadKeleme]);
+    if (isSuperAdmin) void loadKeleme(); // the settings are for the Super Admin only
+  }, [loadKeleme, isSuperAdmin]);
 
   const handleProbeAll = async () => {
     setProbing(true);
     try {
-      const [, probeRes] = await Promise.all([refresh(true), probeKelemeConfig()]);
+      const [loaded, probeRes] = await Promise.all([refresh(true), isSuperAdmin ? probeKelemeConfig() : null]);
+      if (!loaded) throw new Error('The connections could not be checked.');
+      if (!probeRes) return void toast.success('Connections checked.');
       setKelemeProbe(probeRes);
       toast.success(`Connections checked. Keleme: ${readable(probeRes.status)} (${probeRes.detail})`);
     } catch (err: any) {
@@ -66,7 +68,7 @@ export default function ApiIntegrationsPage() {
       healthy: Boolean(kelemeProbe?.healthy ?? telemetry?.kelemeAiConfigured),
       statusLabel: kelemeProbe?.status || (telemetry?.kelemeAiConfigured ? 'CONNECTED' : 'UNCONFIGURED'),
       detail: kelemeProbe?.detail || telemetry?.kelemeStatus?.detail || 'Press Check connections to verify.',
-      manageHref: '/admin/super/keleme',
+      manageHref: isSuperAdmin ? '/admin/super/keleme' : null,
     },
     {
       id: 'INT-SMTP',
@@ -101,7 +103,7 @@ export default function ApiIntegrationsPage() {
       detail: (telemetry as any)?.chapaConfigured
         ? 'Ready to take payments.'
         : 'Not set up.',
-      manageHref: '/finance/payments',
+      manageHref: null,
     },
     {
       id: 'INT-PG',
@@ -162,14 +164,16 @@ export default function ApiIntegrationsPage() {
             </div>
 
             <div className="mt-4 pt-3 border-t border-slate-100 flex justify-between items-center">
-              <Link
-                href={c.manageHref}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-stitch-primary hover:underline"
-              >
-                <span>Open</span>
-                <ExternalLink className="w-3.5 h-3.5" />
-              </Link>
-              {c.id === 'INT-KELEME' && (
+              {c.manageHref && (
+                <Link
+                  href={c.manageHref}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-stitch-primary hover:underline"
+                >
+                  <span>Open</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </Link>
+              )}
+              {c.id === 'INT-KELEME' && isSuperAdmin && (
                 <button
                   type="button"
                   disabled={probing}

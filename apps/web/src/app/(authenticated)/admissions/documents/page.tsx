@@ -27,6 +27,19 @@ export default function AdmissionsDocumentsPage() {
   const [viewerDoc, setViewerDoc] = useState<NormalizedApplicationDocument | null>(null);
   const [correctionAppNumber, setCorrectionAppNumber] = useState<string | null>(null);
   const [correctionNotes, setCorrectionNotes] = useState('');
+  const [busy, setBusy] = useState(false);
+  /** One save at a time: a second click never sends a second email. */
+  const once = async (work: () => Promise<void>) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await work();
+    } catch {
+      toast.error('The change could not be saved. Check the connection and try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const docRows = applications.flatMap((app) =>
     app.documents.filter((doc) => !documentCheck || documentState(doc) === documentCheck).map((doc) => ({ app, doc })),
@@ -110,8 +123,8 @@ export default function AdmissionsDocumentsPage() {
           />
           <div className="flex justify-end">
             <Button
-              disabled={correctionNotes.trim().length < 5}
-              onClick={() => void handleRequestCorrection(correctionAppNumber)}
+              disabled={busy || correctionNotes.trim().length < 5}
+              onClick={() => void once(() => handleRequestCorrection(correctionAppNumber))}
               className="bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold"
             >
               Send Correction Request to Applicant
@@ -174,7 +187,8 @@ export default function AdmissionsDocumentsPage() {
                     <>
                       <Button
                         size="sm"
-                        onClick={() => void handleVerifyDocument(app.applicationNumber, doc.id, doc.fileName)}
+                        disabled={busy}
+                        onClick={() => void once(() => handleVerifyDocument(app.applicationNumber, doc.id, doc.fileName))}
                         className="bg-[#0B1843] text-white hover:bg-[#07102E] text-xs font-bold"
                       >
                         <FileCheck className="w-3.5 h-3.5 mr-1" /> {documentState(doc) === 'VerificationFailed' ? 'Accept anyway' : 'Accept'}

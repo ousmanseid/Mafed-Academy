@@ -29,6 +29,7 @@ export default function SchoolBoardConsolePage() {
     expulsions,
     projects,
     accreditation,
+    enrollment,
     feedbackNotice,
     feedbackIsError,
     setFeedbackNotice,
@@ -142,10 +143,16 @@ export default function SchoolBoardConsolePage() {
         <Card className="p-5 bg-white border-stitch-border hover:shadow-md transition-shadow">
           <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Capacity Utilization</span>
           <div className="flex items-baseline justify-between mt-2">
-            <span className="text-2xl font-extrabold text-slate-900 font-heading">—</span>
-            <span className="text-xs font-bold text-sky-600 bg-sky-50 px-2 py-0.5 rounded">No enrollment data yet</span>
+            <span className="text-2xl font-extrabold text-slate-900 font-heading">
+              {enrollment?.seats ? `${Math.round((enrollment.seatsTaken / enrollment.seats) * 100)}%` : '—'}
+            </span>
           </div>
           <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between">
+            <span>
+              {enrollment?.seats
+                ? `${enrollment.seatsTaken.toLocaleString()} of ${enrollment.seats.toLocaleString()} seats`
+                : 'No sections on record'}
+            </span>
             <Link href="/board/strategic" className="text-stitch-primary hover:underline font-bold flex items-center gap-0.5">
               <span>Expansion</span>
               <ArrowRight className="w-3 h-3" />
@@ -243,7 +250,7 @@ export default function SchoolBoardConsolePage() {
             <div>
               <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                 <Award className="w-4 h-4 text-stitch-gold-700" />
-                Academic streams
+                Students by grade{enrollment ? ` (${enrollment.total.toLocaleString()})` : ''}
               </h3>
             </div>
             <Link href="/board/academics" className="text-xs font-bold text-stitch-primary hover:underline">
@@ -252,26 +259,15 @@ export default function SchoolBoardConsolePage() {
           </div>
 
           <div className="space-y-3 text-xs">
-            <div className="flex items-center justify-between p-3 rounded-lg bg-slate-50">
-              <div>
-                <span className="font-bold text-slate-800">Natural Sciences STEM Stream</span>
+            {(enrollment?.byGrade ?? []).map((g) => (
+              <div key={g.gradeName} className="flex items-center justify-between p-3 rounded-lg bg-slate-50">
+                <span className="font-bold text-slate-800">{g.gradeName}</span>
+                <span className="font-bold text-slate-900 font-mono">{g.count.toLocaleString()}</span>
               </div>
-              <span className="font-bold text-slate-400 font-mono">No enrollment data yet</span>
-            </div>
-
-            <div className="flex items-center justify-between p-3 rounded-lg bg-slate-50">
-              <div>
-                <span className="font-bold text-slate-800">Social Sciences Stream</span>
-              </div>
-              <span className="font-bold text-slate-400 font-mono">No enrollment data yet</span>
-            </div>
-
-            <div className="flex items-center justify-between p-3 rounded-lg bg-slate-50">
-              <div>
-                <span className="font-bold text-slate-800">Foundation Secondary (Grades 9 & 10)</span>
-              </div>
-              <span className="font-bold text-slate-400 font-mono">No enrollment data yet</span>
-            </div>
+            ))}
+            {enrollment && enrollment.byGrade.length === 0 && (
+              <p className="p-3 rounded-lg bg-slate-50 text-slate-500">No students are enrolled this year.</p>
+            )}
 
             <div className="p-3 rounded-lg bg-stitch-surface border border-stitch-border flex items-center gap-2 text-slate-700">
               <Shield className="w-4 h-4 text-stitch-gold shrink-0" />

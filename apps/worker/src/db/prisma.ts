@@ -30,11 +30,11 @@ export interface WorkerDbClient {
   };
   appointment: {
     findMany(args: any): Promise<any[]>;
-    update(args: any): Promise<any>;
+    updateMany(args: any): Promise<{ count: number }>;
   };
   offer: {
     findMany(args: any): Promise<any[]>;
-    update(args: any): Promise<any>;
+    updateMany(args: any): Promise<{ count: number }>;
   };
   seatReservation: {
     update(args: any): Promise<any>;
@@ -92,6 +92,7 @@ export interface WorkerDbClient {
   };
   application?: {
     findUnique(args: any): Promise<any | null>;
+    updateMany?(args: any): Promise<{ count: number }>;
   };
   notificationPreference?: {
     findMany(args: any): Promise<Array<{ userId: string; sms?: boolean | null; inApp?: boolean; email?: boolean }>>;

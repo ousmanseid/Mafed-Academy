@@ -40,6 +40,7 @@ export default function StudentDashboardPage() {
     announcements,
     notifications,
     attendanceRate,
+    attendanceSummary,
     outstandingBalanceEtb,
     totalPaidEtb,
     feeTotalsLoaded,
@@ -238,7 +239,7 @@ export default function StudentDashboardPage() {
             </span>
           </div>
           <div className="mt-3 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between">
-            <span>{attendance.filter((a) => a.status === 'Present').length} / {attendance.length} sessions present</span>
+            <span>{attendanceSummary.present + attendanceSummary.late} / {attendanceSummary.total} sessions attended</span>
             <Link href="/student/attendance" className="text-stitch-primary font-bold hover:underline flex items-center gap-0.5">
               <span>View Log</span>
               <ArrowRight className="w-3 h-3" />

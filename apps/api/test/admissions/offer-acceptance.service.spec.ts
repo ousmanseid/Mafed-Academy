@@ -24,7 +24,7 @@ describe('OfferAcceptanceService (UC-10, UC-11, BR-009, WF-01)', () => {
       offer: { findUnique: vi.fn() },
       $transaction: vi.fn(async (cb) => {
         const fakeTx = {
-          offer: { update: vi.fn() },
+          offer: { update: vi.fn(), updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
           application: { update: vi.fn() },
           seatReservation: { update: vi.fn() },
         };

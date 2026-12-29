@@ -16,6 +16,8 @@ import {
   X,
 } from 'lucide-react';
 import { toast } from '@/lib/toast';
+import { ActorCode } from '@mafed/shared';
+import { useAuthenticatedUser } from '@/components/layout/authenticated-user-context';
 import { readable } from '@/lib/display-text';
 import { showThenRefresh } from '@/lib/client-cache';
 import { Card } from '@/components/ui/card';
@@ -132,6 +134,8 @@ function resultLabel(row: LogRow): { text: string; style: string } {
 }
 
 export default function EmailDeliveryPage() {
+  // Administrators see the list of sent emails only; settings, checks and the queue belong to the Super Admin.
+  const isSuperAdmin = useAuthenticatedUser()?.actorCode === ActorCode.ACT_01;
   const [tab, setTab] = useState<'outgoing' | 'outbox'>('outgoing');
   const [settings, setSettings] = useState<SettingsPayload | null>(null);
   const [settingsError, setSettingsError] = useState<string | null>(null);
@@ -164,6 +168,7 @@ export default function EmailDeliveryPage() {
   const [imapCheck, setImapCheck] = useState<CheckResult | null>(null);
 
   const loadSettings = useCallback(async () => {
+    if (!isSuperAdmin) return;
     try {
       const res = await showThenRefresh<any>(
         '/api/v1/superadmin/email-settings',
@@ -179,7 +184,7 @@ export default function EmailDeliveryPage() {
     } catch (err) {
       setSettingsError((err as Error).message);
     }
-  }, []);
+  }, [isSuperAdmin]);
 
   const outgoingSeq = useRef(0);
   const loadOutgoing = useCallback(async () => {
@@ -193,6 +198,22 @@ export default function EmailDeliveryPage() {
         ...(templateType.trim() ? { templateType: templateType.trim() } : {}),
         ...(search.trim() ? { search: search.trim() } : {}),
       });
+      if (!isSuperAdmin) {
+        const params = new URLSearchParams({
+          limit: '50',
+          ...(status && status !== 'RETRYING' ? { status } : {}),
+          ...(search.trim() ? { search: search.trim() } : {}),
+        });
+        const list = await fetch(`/api/v1/superadmin/emails?${params}`, { cache: 'no-store', credentials: 'include' });
+        const body = await list.json().catch(() => null);
+        if (!list.ok) throw new Error(body?.error?.message || 'Could not load the sent emails.');
+        if (mine !== outgoingSeq.current) return;
+        const logs = (body?.data ?? body)?.logs ?? [];
+        setOutItems(logs);
+        setOutTotal(logs.length);
+        setOutTotalPages(1);
+        return;
+      }
       const res = await showThenRefresh<any>(
         `/api/v1/superadmin/email-settings/deliveries?${q.toString()}`,
         (body) => {
@@ -206,27 +227,13 @@ export default function EmailDeliveryPage() {
         { fresh: true, fallbackError: 'Could not load outgoing emails.' },
       );
       if (mine !== outgoingSeq.current) return;
-      if (!res.ok && res.status === 403) {
-        // Fallback read-only view for Administrator if Super Admin settings endpoint is restricted.
-        const fallback = await fetch(
-          `/api/v1/superadmin/emails?${new URLSearchParams({ limit: '50', ...(status && status !== 'RETRYING' ? { status } : {}), ...(search.trim() ? { search: search.trim() } : {}) }).toString()}`,
-          { cache: 'no-store', credentials: 'include' },
-        );
-        const fbBody = await fallback.json().catch(() => null);
-        if (!fallback.ok) throw new Error(fbBody?.error?.message || 'Could not load email delivery log.');
-        const fbData = fbBody?.data ?? fbBody;
-        setOutItems(fbData?.logs ?? []);
-        setOutTotal((fbData?.logs ?? []).length);
-        setOutTotalPages(1);
-        return;
-      }
       if (!res.ok) throw new Error(res.error);
     } catch (err) {
       if (mine === outgoingSeq.current) toast.error((err as Error).message, { id: 'superadmin-email-log-load' });
     } finally {
       if (mine === outgoingSeq.current) setOutLoading(false);
     }
-  }, [outPage, status, templateType, search]);
+  }, [isSuperAdmin, outPage, status, templateType, search]);
 
   const loadOutbox = useCallback(async () => {
     setObLoading(true);
@@ -434,6 +441,7 @@ export default function EmailDeliveryPage() {
           </div>
         </div>
 
+        {isSuperAdmin && (<>
         <div className="flex flex-wrap items-center gap-2 pt-1">
           <Button variant="outline" disabled={checking !== null} onClick={() => void verify()} className="h-8 text-xs font-bold">
             {checking === 'verify' ? <Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" /> : <PlugZap className="w-3.5 h-3.5 mr-1" />} Check sending
@@ -474,6 +482,7 @@ export default function EmailDeliveryPage() {
             </span>
           )}
         </div>
+        </>)}
       </div>
 
       {settingsError && (
@@ -568,13 +577,13 @@ export default function EmailDeliveryPage() {
         >
           Outgoing ({outTotal})
         </button>
-        <button
+        {isSuperAdmin && <button
           type="button"
           onClick={() => setTab('outbox')}
           className={`px-4 py-2 text-xs font-bold border-b-2 transition-colors ${tab === 'outbox' ? 'border-[#0B1843] text-[#0B1843]' : 'border-transparent text-slate-500 hover:text-slate-800'}`}
         >
           Queue ({(settings?.worker?.outbox?.pending ?? 0) + (settings?.worker?.outbox?.failed ?? 0) + (settings?.worker?.outbox?.deadLetter ?? 0)} open)
-        </button>
+        </button>}
       </div>
 
       {tab === 'outgoing' ? (
@@ -646,9 +655,9 @@ export default function EmailDeliveryPage() {
                           )}
                         </td>
                         <td className="py-1.5 px-2 whitespace-nowrap flex items-center gap-1.5">
-                          <Button variant="outline" onClick={() => void openDetail(row)} className="h-7 text-[10px] font-bold">
+                          {isSuperAdmin && <Button variant="outline" onClick={() => void openDetail(row)} className="h-7 text-[10px] font-bold">
                             <Eye className="w-3 h-3 mr-1" /> Details
-                          </Button>
+                          </Button>}
                           {row.deliveryStatus !== 'SENT' && row.retryable && (
                             <Button variant="outline" disabled={busyId === row.id} onClick={() => void retry(row)} className="h-7 text-[10px] font-bold">
                               {busyId === row.id ? <Loader2 className="w-3 h-3 mr-1 animate-spin" /> : <RotateCcw className="w-3 h-3 mr-1" />} Retry

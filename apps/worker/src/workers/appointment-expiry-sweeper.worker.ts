@@ -100,8 +100,10 @@ export class AppointmentExpirySweeperWorker {
       expiredAppointmentIds: [],
     };
 
+    // The end date is the last day of the term, so a term is over from the next day on (Addis Ababa, UTC+3).
+    const today = new Date(`${new Date(asOfDate.getTime() + 3 * 3_600_000).toISOString().slice(0, 10)}T00:00:00.000Z`);
     const activeRows = await prisma.appointment.findMany({
-      where: { status: 'Active' },
+      where: { status: 'Active', endDate: { lt: today } },
       include: {
         employee: {
           include: {
@@ -114,7 +116,7 @@ export class AppointmentExpirySweeperWorker {
     });
 
     result.scannedCount = activeRows.length;
-    const expiredRows = activeRows.filter((a: any) => new Date(a.endDate).getTime() <= asOfDate.getTime());
+    const expiredRows = activeRows.filter((a: any) => new Date(a.endDate).getTime() < today.getTime());
     if (expiredRows.length === 0) {
       return result;
     }
@@ -137,14 +139,14 @@ export class AppointmentExpirySweeperWorker {
       const staffName = staffPerson
         ? `${staffPerson.firstName || ''} ${staffPerson.lastName || ''}`.trim()
         : appt.employeeId;
-      const staffUserId = staffPerson?.userAccount?.id;
-      const staffEmail = staffPerson?.userAccount?.email || staffPerson?.primaryEmail;
 
-      await prisma.$transaction(async (tx) => {
-        await tx.appointment.update({
-          where: { id: appt.id },
+      const ended = await prisma.$transaction(async (tx) => {
+        // Someone may have extended or ended it since the list was read.
+        const claimed = await tx.appointment.updateMany({
+          where: { id: appt.id, status: 'Active', endDate: { lt: today } },
           data: { status: 'Ended' },
         });
+        if (claimed.count === 0) return false;
 
         await tx.outboxEvent.create({
           data: {
@@ -155,6 +157,8 @@ export class AppointmentExpirySweeperWorker {
               appointmentId: appt.id,
               employeeId: appt.employeeId,
               appointmentType: appt.appointmentType,
+              previousStatus: 'Active',
+              newStatus: 'Ended',
               endedAt: asOfDate.toISOString(),
             },
             status: 'Pending',
@@ -171,23 +175,15 @@ export class AppointmentExpirySweeperWorker {
             afterRedacted: { status: 'Ended', endDate: appt.endDate },
           },
         });
+        return true;
       });
+      if (!ended) continue;
 
       result.expiredCount += 1;
       result.rolesRevertedToTeacher += 1;
       result.expiredAppointmentIds.push(appt.id);
 
-      if (staffUserId || staffEmail) {
-        await this.queueService.add('notification-queue', 'send-email-sms', {
-          type: 'LEADERSHIP_ROTATION_EXPIRED',
-          recipientUserId: staffUserId,
-          recipientEmail: staffEmail,
-          category: 'Announcement',
-          title: 'Leadership Appointment Term Concluded',
-          message: `MAFED Academy: Your temporary leadership appointment (${appt.appointmentType}) has reached its end date (IC-11). Your active authority has reverted to Teacher.`,
-        });
-      }
-
+      // The person themself is told by the saved event above, which survives a restart; HR and the Director here.
       for (const leader of hrAndDirectorUsers) {
         await this.queueService.add('notification-queue', 'send-email-sms', {
           type: 'LEADERSHIP_ROTATION_EXPIRED',

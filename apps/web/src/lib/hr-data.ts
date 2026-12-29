@@ -30,14 +30,14 @@ export interface EmployeeRecord {
   departmentId?: string | null;
   roleTitle: string;
   employmentStatus?: string;
-  employmentType: 'FULL_TIME' | 'CONTRACT' | 'PART_TIME';
+  employmentType: 'FULL_TIME' | 'CONTRACT' | 'PROBATION';
   registrationSource?: string;
   teachingMajor?: string | null;
   qualifiedSubjectIds?: string[];
   hireDate: string;
   tenureYears: number;
   salaryMonthlyEtb: number;
-  contractStatus: 'Active' | 'Under Review' | 'Terminated';
+  contractStatus: 'Active' | 'On Leave' | 'Suspended' | 'Terminated';
   credentialStatus: 'Verified' | 'Pending Document';
   campusAllocation: string;
   accountStatus?: string | null;

@@ -14,7 +14,9 @@ import {
 import { FilterBar, optionsFrom, useFilters } from '@/components/ui/filter-bar';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { unexplainedAbsences } from '@/lib/absences';
 import { useParentStore } from '@/lib/use-parent-store';
+import { STUDENT_UPLOAD_ACCEPT, STUDENT_UPLOAD_HINT } from '@/lib/use-student-store';
 
 export default function ParentAttendancePage() {
   const {
@@ -30,9 +32,10 @@ export default function ParentAttendancePage() {
 
   // Submit explanation modal state
   const [explanationModalOpen, setExplanationModalOpen] = useState(false);
-  const [selectedDate, setSelectedDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [selectedDate, setSelectedDate] = useState('');
   const [explanationReason, setExplanationReason] = useState('');
-  const [evidenceFileName, setEvidenceFileName] = useState('');
+  const [evidenceFile, setEvidenceFile] = useState<File | null>(null);
+  const [sending, setSending] = useState(false);
   const [explanationSuccess, setExplanationSuccess] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -53,32 +56,35 @@ export default function ParentAttendancePage() {
     );
   });
 
+  const unexplained = unexplainedAbsences(activeAttendance);
+  const absenceDay = unexplained.has(selectedDate) ? selectedDate : ([...unexplained.keys()][0] ?? '');
+
   const handleExplanationSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedDate || !explanationReason || !activeWard.studentCode) return;
+    const recordIds = unexplained.get(absenceDay);
+    if (!recordIds || !explanationReason.trim() || sending) return;
+    setSending(true);
     setActionError(null);
     try {
-      await submitAbsenceExplanation(
-        activeWard.studentCode,
-        selectedDate,
-        explanationReason,
-        evidenceFileName || undefined
-      );
+      await submitAbsenceExplanation(recordIds, explanationReason.trim(), evidenceFile);
       setExplanationSuccess(true);
       setTimeout(() => {
         setExplanationSuccess(false);
         setExplanationModalOpen(false);
         setExplanationReason('');
-        setEvidenceFileName('');
+        setEvidenceFile(null);
       }, 1800);
     } catch (err: any) {
       setActionError(err?.message || 'Unable to submit absence explanation.');
+    } finally {
+      setSending(false);
     }
   };
 
   const handleDiscrepancySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!discrepancyDate || !discrepancyNotes || !activeWard.studentCode) return;
+    if (!discrepancyDate || !discrepancyNotes || !activeWard.studentCode || sending) return;
+    setSending(true);
     setActionError(null);
     try {
       const ticketNo = await createParentRequest(
@@ -97,6 +103,8 @@ export default function ParentAttendancePage() {
       }, 2000);
     } catch (err: any) {
       setActionError(err?.message || 'Unable to log attendance discrepancy.');
+    } finally {
+      setSending(false);
     }
   };
 
@@ -281,7 +289,7 @@ export default function ParentAttendancePage() {
                     {rec.explanationSubmitted ? (
                       <div className="space-y-0.5">
                         <span className="text-[10px] font-bold bg-indigo-50 text-indigo-700 px-2 py-0.5 rounded border border-indigo-200">
-                          {rec.explanationStatus || 'Submitted'}
+                          {readable(rec.explanationStatus || 'Submitted')}
                         </span>
                         {rec.explanationText && (
                           <p className="text-[11px] text-slate-500 italic max-w-sm truncate">
@@ -335,16 +343,24 @@ export default function ParentAttendancePage() {
                   </div>
                 )}
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                  <label htmlFor="absence-day" className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
                     Date of Absence
                   </label>
-                  <input
-                    type="date"
-                    value={selectedDate}
+                  <select
+                    id="absence-day"
+                    value={absenceDay}
                     onChange={(e) => setSelectedDate(e.target.value)}
-                    required
+                    disabled={unexplained.size === 0}
                     className="w-full text-xs p-2.5 rounded-lg border border-slate-300 bg-white font-medium focus:ring-2 focus:ring-stitch-primary outline-hidden"
-                  />
+                  >
+                    {unexplained.size === 0 && <option value="">No absence to explain</option>}
+                    {[...unexplained].map(([day, ids]) => (
+                      <option key={day} value={day}>
+                        {new Date(`${day}T12:00:00`).toLocaleDateString()}
+                        {ids.length > 1 ? ` (${ids.length} lessons)` : ''}
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
                 <div>
@@ -362,19 +378,19 @@ export default function ParentAttendancePage() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                    Supporting Medical / Hospital Certificate
+                  <label htmlFor="absence-evidence" className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                    Medical certificate (optional)
                   </label>
                   <div className="p-3 border-2 border-dashed border-slate-300 rounded-xl bg-slate-50 text-center">
                     <FileText className="w-6 h-6 text-stitch-primary mx-auto mb-1" />
                     <input
-                      type="text"
-                      value={evidenceFileName}
-                      onChange={(e) => setEvidenceFileName(e.target.value)}
-                      placeholder="Doctor_Note_Hayat_Clinic.pdf"
-                      className="w-full text-xs font-mono text-center p-1 border border-slate-200 rounded bg-white mt-1"
+                      id="absence-evidence"
+                      type="file"
+                      accept={STUDENT_UPLOAD_ACCEPT}
+                      onChange={(e) => setEvidenceFile(e.target.files?.[0] ?? null)}
+                      className="w-full text-xs mt-1"
                     />
-                    <p className="text-[10px] text-slate-400 mt-1">Official physician note or clinic stamp</p>
+                    <p className="text-[10px] text-slate-500 mt-1">{STUDENT_UPLOAD_HINT}</p>
                   </div>
                 </div>
 
@@ -389,9 +405,10 @@ export default function ParentAttendancePage() {
                   </Button>
                   <Button
                     type="submit"
+                    disabled={sending || !absenceDay}
                     className="bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-700"
                   >
-                    Submit Explanation
+                    {sending ? 'Sending…' : 'Submit Explanation'}
                   </Button>
                 </div>
               </form>

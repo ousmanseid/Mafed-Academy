@@ -12,6 +12,10 @@ import pg from 'pg';
  *
  * Sessions, one-time codes and everything the worker writes are always read from the database.
  *
+ * With the database on this computer (`local`) a read takes a few milliseconds, so waiting would cost more than it
+ * saves: a slow read there is a busy one, and asking it again would only add to the load; and after a quiet period
+ * the data is read straight away while the comparison runs beside it.
+ *
  * Exact for ONE running API process, which is how this system is started. With several API processes set
  * DATABASE_READ_CACHE=off, because a process would see the writes of another only after some seconds.
  */
@@ -21,6 +25,7 @@ const NEVER_REUSED = new Set([
   'session', 'activation_token',
   'outbox_event', 'notification', 'notification_delivery', 'sms_message',
   'appointment',
+  'offer', 'seat_reservation', 'seat_capacity', 'audit_log',
 ]);
 /** Settings rows that change by themselves every few seconds; they are read live and do not count as a change. */
 const VOLATILE_SETTINGS = ['email.worker.heartbeat', 'email.imap_sync.state'];
@@ -182,6 +187,7 @@ export class ReadPool extends pg.Pool {
   readonly versions: TableVersions;
   private readonly reuse: boolean;
   private readonly repeat: boolean;
+  private readonly local: boolean;
 
   private readonly plans = new Map<string, Plan>();
   private readonly entries = new Map<string, Entry>();
@@ -202,11 +208,12 @@ export class ReadPool extends pg.Pool {
 
   readonly stats = { reused: 0, shared: 0, fetched: 0, repeated: 0, repeatWon: 0 };
 
-  constructor(config: pg.PoolConfig, versions: TableVersions, options: { reuse: boolean; repeat: boolean }) {
+  constructor(config: pg.PoolConfig, versions: TableVersions, options: { reuse: boolean; repeat: boolean; local?: boolean }) {
     super(config);
     this.versions = versions;
     this.reuse = options.reuse;
     this.repeat = options.repeat;
+    this.local = options.local ?? false;
   }
 
   /**
@@ -320,7 +327,10 @@ export class ReadPool extends pg.Pool {
   }
 
   private async reused(key: string, text: string, tables: string[], direct: () => Promise<pg.QueryResult>): Promise<pg.QueryResult> {
-    if (this.entries.has(key) && !this.isChecked()) await this.waitForCheck();
+    if (this.entries.has(key) && !this.isChecked()) {
+      if (this.local) void this.check();
+      else await this.waitForCheck();
+    }
     const version = this.versions.of(tables);
     const entry = this.entries.get(key);
     if (entry) {
@@ -330,7 +340,7 @@ export class ReadPool extends pg.Pool {
         this.stats.reused += 1;
         return copyOf(entry.result);
       }
-      if (entry.version !== version) this.forget(key);
+      if (entry.version !== version || this.local) this.forget(key);
     }
 
     const same = this.running.get(key);

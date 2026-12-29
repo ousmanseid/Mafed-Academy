@@ -472,7 +472,8 @@ export class FinanceController {
         },
         paymentEvents: { orderBy: { createdAt: 'desc' }, take: 5 },
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      skip,
       take,
     });
     if (payments.length === 0) return payments;

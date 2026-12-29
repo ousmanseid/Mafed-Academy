@@ -26,6 +26,7 @@ describe('AttendanceCorrectionService (MOD-07, BR-008, FR-011, TC-030)', () => {
         create: vi.fn(),
       },
       absenceExplanation: {
+        findFirst: vi.fn().mockResolvedValue(null),
         findUnique: vi.fn(),
         create: vi.fn(),
         update: vi.fn(),
@@ -124,7 +125,7 @@ describe('AttendanceCorrectionService (MOD-07, BR-008, FR-011, TC-030)', () => {
 
   describe('submitAbsenceExplanation (UC-22)', () => {
     it('should submit absence explanation with explanation text', async () => {
-      mockPrisma.attendanceRecord.findUnique.mockResolvedValue({ id: recordId });
+      mockPrisma.attendanceRecord.findUnique.mockResolvedValue({ id: recordId, status: 'AbsentUnexcused' });
       mockPrisma.absenceExplanation.create.mockResolvedValue({
         id: 'exp-1',
         attendanceRecordId: recordId,

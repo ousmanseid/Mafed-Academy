@@ -128,6 +128,17 @@ export interface ReadOptions {
   reuse: boolean;
   /** Ask a second time on another connection when an answer is overdue. */
   repeat: boolean;
+  /** The database runs on this computer: never wait or ask twice (see read-pool.ts). */
+  local?: boolean;
+}
+
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
+export function isLocalDatabase(databaseUrl: string): boolean {
+  try {
+    return LOCAL_HOSTS.has(new URL(databaseUrl).hostname);
+  } catch {
+    return false;
+  }
 }
 
 export function createReadPool(databaseUrl: string, options: ReadOptions): { pool: ReadPool; schema?: string } {

@@ -22,6 +22,7 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { getCachedSnapshot, invalidateClientCache, showThenRefresh, expireClientCache } from '@/lib/client-cache';
+import { announceDataLoad, onDataRetry } from '@/lib/section-loader';
 import { usePagedRows } from '@/lib/use-paged-rows';
 import { SchoolStamp } from '@/components/signatures/school-stamp';
 import { SCHOOL_STAMP_ALT, SCHOOL_STAMP_OPACITY, schoolStampDataUrl } from '@/lib/school-stamp';
@@ -118,7 +119,7 @@ export default function RegistrarIdCardsPage() {
       const url = `/api/v1/registrar/id-cards?${qs.toString()}`;
       if (force) expireClientCache('/api/v1/registrar/id-cards');
       if (!silent) setIsLoading(force || !getCachedSnapshot(url));
-      await showThenRefresh<any>(url, (json) => {
+      const result = await showThenRefresh<any>(url, (json) => {
         if (mine !== requestSeq.current || !json?.success) return; // a later search or filter has priority
         const rows: IdCardRegistryItem[] = json.items || [];
         setItems(rows);
@@ -130,6 +131,7 @@ export default function RegistrarIdCardsPage() {
           prev && rows.some((r) => r.enrollmentId === prev) ? prev : rows[0]?.enrollmentId || '',
         );
       }, { ttlMs: 15_000, force });
+      if (mine === requestSeq.current) announceDataLoad({ source: 'id-cards', failedSections: result.ok ? [] : ['Student ID cards'] });
     } finally {
       if (mine === requestSeq.current) setIsLoading(false);
     }
@@ -137,6 +139,7 @@ export default function RegistrarIdCardsPage() {
 
   useEffect(() => {
     void loadCards();
+    return onDataRetry('id-cards', () => void loadCards(false, true));
   }, [loadCards]);
 
   useRealtimeSync(['registrar', 'students'], () => void loadCards(true, true));

@@ -42,7 +42,7 @@ export default function TeacherGradeAttendancePage() {
                   <span className="text-sm font-bold text-slate-900">{sec.sectionName}</span>
                   <ClipboardCheck className="w-4 h-4 text-[#0B1843]" />
                 </div>
-                <p className="text-2xl font-serif font-black text-[#0B1843]">{sec.attendanceRatePercent}%</p>
+                <p className="text-2xl font-serif font-black text-[#0B1843]">{sec.attendanceRatePercent === null ? '—' : `${sec.attendanceRatePercent}%`}</p>
                 <p className="text-[11px] text-slate-500">
                   {sec.totalRecords} records · Unexcused: {sec.unexcusedAbsences} · Excused: {sec.excusedAbsences}
                 </p>

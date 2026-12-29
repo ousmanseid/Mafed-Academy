@@ -71,6 +71,7 @@ import {
   PanelLeftOpen,
   PenLine,
 } from 'lucide-react';
+import { AcademicBackground } from './academic-background';
 import { ConsoleHeader } from './console-header';
 import { AuthenticatedUserProvider, describeUserRole } from './authenticated-user-context';
 import { performServerLogoutAndCleanup } from '@/lib/logout-cleanup';
@@ -142,7 +143,7 @@ export const WORKSPACE_HOME_BY_ACTOR: Record<ActorCode, { label: string; href: s
 export const CONSOLE_NAV_ITEMS: NavItem[] = [
   { label: 'User Accounts', href: '/admin/super', icon: ShieldCheck, allowedActors: [ActorCode.ACT_01] },
   { label: 'Roles & Permissions', href: '/roles', icon: KeyRound, allowedActors: [ActorCode.ACT_01] },
-  { label: 'Sign-ins and Locked Accounts', href: '/sessions', icon: Activity, allowedActors: [ActorCode.ACT_01, ActorCode.ACT_14] },
+  { label: 'Sign-ins and Locked Accounts', href: '/sessions', icon: Activity, allowedActors: [ActorCode.ACT_01] },
   { label: 'Audit Trail', href: '/audit', icon: FileSearch, allowedActors: [ActorCode.ACT_01] },
   { label: 'Administration', href: '/admin', icon: Building, allowedActors: [ActorCode.ACT_02] },
   { label: 'Campus Facilities', href: '/admin/facilities', icon: Building, allowedActors: [ActorCode.ACT_02, ActorCode.ACT_03] },
@@ -663,7 +664,8 @@ export function AuthenticatedLayout({
 
   return (
     <AuthenticatedUserProvider user={user}>
-    <div data-print-shell className="min-h-screen bg-stitch-bg flex text-slate-900 font-sans">
+    <div data-print-shell className="isolate min-h-screen bg-stitch-bg flex text-slate-900 font-sans">
+      <AcademicBackground className={collapsed ? 'lg:left-[76px]' : 'lg:left-72'} />
       {sidebarOpen && (
         <div
           data-print-hide

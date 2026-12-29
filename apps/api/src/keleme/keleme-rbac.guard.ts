@@ -112,6 +112,9 @@ export class KelemeRbacGuard implements CanActivate {
       if (session.accountStatus && session.accountStatus !== 'Active') {
         throw new ForbiddenException('User account is not in an active state.');
       }
+      if (session.restricted) {
+        throw new ForbiddenException('Your account is restricted by a decision of the school.');
+      }
       if (session.mustChangePassword) {
         throw new ForbiddenException('Mandatory password change required before accessing Keleme AI.');
       }

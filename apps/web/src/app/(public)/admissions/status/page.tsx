@@ -87,7 +87,7 @@ export default function AdmissionStatusPage() {
           setErrorMessage(
             res.status === 404
               ? 'No application matches this Application Number and email address. Check both and try again.'
-              : json.message || json.error || 'No matching application found.',
+              : json.message || json.error?.message || json.error || 'No matching application found.',
           );
         }
       }
@@ -171,7 +171,7 @@ export default function AdmissionStatusPage() {
         setCorrectionNotes('');
         await fetchStatus(result.applicationNumber, applicantEmail);
       } else {
-        setErrorMessage(data.message || data.error || 'Failed to resubmit correction.');
+        setErrorMessage(data.message || data.error?.message || data.error || 'Failed to resubmit correction.');
       }
     } catch (err: any) {
       setErrorMessage(err?.message || 'Error submitting corrections.');

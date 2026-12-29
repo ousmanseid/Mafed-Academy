@@ -115,6 +115,9 @@ export class ParentPortalController {
     @CurrentSession() session: SmisSession,
   ) {
     const validated = ParentLinkRequestSchema.parse(body);
+    // Only a file the guardian uploaded: another person's file id must not become readable through this request.
+    const fileIds = [validated.legalDocumentFileId, validated.verificationDocumentFileId].filter((id): id is string => Boolean(id));
+    if (fileIds.length > 0) await this.linkService.assertOwnUploads(fileIds, session.userId);
     const guardian = await this.profileService.getOrCreateGuardianForPerson(session.personId);
     return await this.linkService.requestLink({
       guardianId: guardian.id,

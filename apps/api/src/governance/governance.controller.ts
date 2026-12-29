@@ -175,33 +175,35 @@ export class GovernanceController {
     @CurrentSession() session?: SmisSession,
   ) {
     const found: any = await this.disciplinaryService.getCaseById(id);
-    const held = new Set<string>([session?.actorCode ?? '', ...(session?.roles ?? [])]);
-    const isStaff = [ActorCode.ACT_01, ActorCode.ACT_03, ActorCode.ACT_04, ActorCode.ACT_09, ActorCode.ACT_10].some((a) =>
-      held.has(a),
-    );
-    if (!isStaff) {
-      // Students see only their own case; parents only a verified, academically-linked child's.
-      if (!this.prisma || !session) throw Errors.notFound(`Disciplinary case ${id} not found.`);
-      const studentId = found?.studentId;
-      const owns =
-        !!studentId &&
-        ((held.has(ActorCode.ACT_11) &&
-          (await this.prisma.student.count({
-            where: { id: studentId, person: { userAccount: { is: { id: session.userId } } } },
-          })) > 0) ||
-          (held.has(ActorCode.ACT_12) &&
-            (await this.prisma.parentStudentLink.count({
-              where: {
-                studentId,
-                verificationStatus: 'Verified',
-                academicAccess: true,
-                isActive: true,
-                guardian: { person: { userAccount: { is: { id: session.userId } } } },
-              },
-            })) > 0));
-      if (!owns) throw Errors.notFound(`Disciplinary case ${id} not found.`);
+    if (!(await this.mayReadCasesOf(found?.studentId, session))) {
+      throw Errors.notFound(`Disciplinary case ${id} not found.`);
     }
     return found;
+  }
+
+  /** Staff read every case; students only their own, parents only a verified, academically-linked child's. */
+  private async mayReadCasesOf(studentId: string | undefined, session?: SmisSession): Promise<boolean> {
+    const held = new Set<string>([session?.actorCode ?? '', ...(session?.roles ?? [])]);
+    const staff = [ActorCode.ACT_01, ActorCode.ACT_03, ActorCode.ACT_04, ActorCode.ACT_09, ActorCode.ACT_10];
+    if (staff.some((a) => held.has(a))) return true;
+    if (!this.prisma || !session || !studentId) return false;
+    if (held.has(ActorCode.ACT_11)) {
+      const own = await this.prisma.student.count({
+        where: { id: studentId, person: { userAccount: { is: { id: session.userId } } } },
+      });
+      if (own > 0) return true;
+    }
+    if (!held.has(ActorCode.ACT_12)) return false;
+    const links = await this.prisma.parentStudentLink.count({
+      where: {
+        studentId,
+        verificationStatus: 'Verified',
+        academicAccess: true,
+        isActive: true,
+        guardian: { person: { userAccount: { is: { id: session.userId } } } },
+      },
+    });
+    return links > 0;
   }
 
   @Get('disciplinary-cases')
@@ -237,7 +239,9 @@ export class GovernanceController {
   )
   async listStudentDisciplinaryCases(
     @Param('studentId', ParseUUIDPipe) studentId: string,
+    @CurrentSession() session?: SmisSession,
   ) {
+    if (!(await this.mayReadCasesOf(studentId, session))) throw Errors.notFound('The requested resource was not found.');
     return await this.disciplinaryService.listStudentCases(studentId);
   }
 
@@ -254,8 +258,8 @@ export class GovernanceController {
     return await this.restrictionService.applyRestriction(dto, session.userId);
   }
 
+  /** Any account can be restricted, so any account may appeal; the service accepts only the caller's own restriction. */
   @Post('restrictions/appeal')
-  @RequireActor(ActorCode.ACT_11, ActorCode.ACT_12, ActorCode.ACT_08, ActorCode.ACT_01)
   async submitAppeal(
     @Body() dto: SubmitAppealDto,
     @CurrentSession() session: SmisSession,

@@ -384,6 +384,7 @@ export class AnnouncementService {
     const rows = ids.length
       ? await this.prisma.announcement.findMany({
           where: { id: { in: ids }, status: 'Published', audienceScope: 'Public' },
+          take: ids.length,
         })
       : [];
     const byId = new Map(rows.map((row) => [row.id, row]));

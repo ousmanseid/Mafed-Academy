@@ -160,6 +160,13 @@ export class AccountController {
       user.status === AccountStatus.ACTIVE &&
       Boolean((tokenRecord?.user as any)?.mustChangePassword);
     if (!isPendingPasswordActivation) {
+      // A link sent before the account was suspended or restricted must not switch it on again.
+      if (user.status === AccountStatus.SUSPENDED || user.status === AccountStatus.RESTRICTED) {
+        throw Errors.illegalState(
+          'This account has been stopped by the school. Contact the school office.',
+          'ACCOUNT_NOT_WAITING_FOR_ACTIVATION',
+        );
+      }
       this.accountService.assertCanTransition(user.status as AccountStatus, AccountStatus.ACTIVE);
     }
 

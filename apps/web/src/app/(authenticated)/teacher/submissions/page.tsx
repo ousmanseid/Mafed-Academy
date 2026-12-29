@@ -66,8 +66,13 @@ export default function TeacherSubmissionsPage() {
       return;
     }
 
-    const score = Number(scores[subId]);
-    if (isNaN(score)) return;
+    // Nothing typed: keep the score already given (the teacher changed the comment only). An emptied box is not a zero.
+    const typed = scores[subId] ?? submissions.find((s) => s.id === subId)?.score;
+    const score = typed === null || typed === undefined || String(typed).trim() === '' ? NaN : Number(typed);
+    if (Number.isNaN(score)) {
+      toast.error('Enter the score first.');
+      return;
+    }
     setSubmittingId(subId);
     try {
       const res = await gradeSubmission(subId, {

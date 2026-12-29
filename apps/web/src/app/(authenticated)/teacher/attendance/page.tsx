@@ -20,6 +20,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { extractApiError } from '@/lib/api-error';
 import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
+import { announceDataLoad, onDataRetry } from '@/lib/section-loader';
 
 type AttendanceStatus =
   | 'Present'
@@ -150,13 +151,17 @@ export default function PeriodAttendancePage() {
 
   const selectedAssignment = assignments.find((a) => assignmentKey(a) === selectedKey);
 
+  useEffect(() => onDataRetry('teacher-explanations', () => setReloadTick((t) => t + 1)), []);
+
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
         // The class list opens as soon as the classes are known; the explanations fill in on their own.
         void cachedJsonFetch<AbsenceExplanationInboxItem[]>('/api/v1/teacher/attendance/explanations', { ttlMs: 15_000 }).then((res) => {
-          if (!cancelled) setExplanations(res.ok && Array.isArray(res.data) ? res.data : []);
+          if (cancelled) return;
+          if (res.ok && Array.isArray(res.data)) setExplanations(res.data);
+          announceDataLoad({ source: 'teacher-explanations', failedSections: res.ok ? [] : ['Absence explanations'] });
         });
         const asgFetch = await cachedJsonFetch<TeachingAssignment[]>('/api/v1/teacher/attendance/assignments', {
           ttlMs: 45_000,

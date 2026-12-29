@@ -176,7 +176,7 @@ function useGradeHeadStoreState(enabled = true) {
       sectionId: string;
       sectionName: string;
       totalRecords: number;
-      attendanceRatePercent: number;
+      attendanceRatePercent: number | null; // null: no attendance recorded yet
       unexcusedAbsences: number;
       excusedAbsences: number;
       alertStudentsCount: number;

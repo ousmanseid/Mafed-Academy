@@ -7,6 +7,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { fetchAuthMe } from './auth-me';
 import { expireClientCache } from './client-cache';
 import { cachedSectionJson, useOptionalPathname } from './route-scope';
+import { announceDataLoad, onDataRetry } from './section-loader';
 import { createSharedRoleStore } from './shared-role-store';
 import { extractApiError } from './api-error';
 import {
@@ -339,6 +340,11 @@ function useAdminStoreState(enabled = true) {
         await Promise.all(jobs);
       } finally {
         if (!prefetchPath) setLoadError(failures.length ? failures.join(' ') : null);
+        // This page shows no message of its own, so a zero there could be taken for a real figure.
+        if (!prefetchPath) {
+          const quiet = pathname === '/admin';
+          announceDataLoad({ source: 'admin', failedSections: quiet ? failures.map((f) => f.replace(/\.$/, '')) : [] });
+        }
         if (!prefetchPath) setSettledPages((prev) => (prev.has(pathname ?? '') ? prev : new Set(prev).add(pathname ?? '')));
       }
     },
@@ -348,6 +354,7 @@ function useAdminStoreState(enabled = true) {
   useEffect(() => {
     if (!enabled) return;
     void refresh(false);
+    return onDataRetry('admin', () => void refresh(true));
   }, [refresh, enabled]);
 
   /**

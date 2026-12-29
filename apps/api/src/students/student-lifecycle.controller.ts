@@ -85,9 +85,9 @@ export class StudentLifecycleController {
    */
   @Post('stream-preference')
   @RequireActor(ActorCode.ACT_11, ActorCode.ACT_12, ActorCode.ACT_04, ActorCode.ACT_03)
-  async recordStreamPreference(@Body() body: any) {
+  async recordStreamPreference(@Body() body: any, @CurrentSession() session?: SmisSession) {
     const validated = StreamPreferenceSchema.parse(body);
-    return await this.streamService.recordPreferences(validated);
+    return await this.streamService.recordPreferences(validated, session?.userId);
   }
 
   /**

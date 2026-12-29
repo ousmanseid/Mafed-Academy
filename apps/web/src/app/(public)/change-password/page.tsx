@@ -55,7 +55,7 @@ export default function MandatoryChangePasswordPage() {
       });
       const data = await res.json();
       if (!res.ok) {
-        setErrorMsg(data.message || data.error || 'Could not update password.');
+        setErrorMsg(data.message || data.error?.message || data.error || 'Could not update password.');
         return;
       }
       clearAuthMeCache();

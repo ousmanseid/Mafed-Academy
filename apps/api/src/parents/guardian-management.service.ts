@@ -7,6 +7,7 @@ import * as crypto from 'node:crypto';
 import * as argon2 from 'argon2';
 import { Prisma } from '@prisma/client';
 import { ATTENDANCE_INSTRUCTOR_JOINS } from '../attendance/attendance-course.sql.js';
+import { countByStatus, summarizeAttendance } from '../attendance/attendance-summary.js';
 import {
   ActorCode,
   ETHIOPIAN_PHONE_FORMAT_MESSAGE,
@@ -2271,10 +2272,6 @@ export class GuardianManagementService {
         const cumulativeAverage = standing.average;
         const cohortRankLabel = standing.rankLabel;
 
-        const presentCount = attendance.filter((a: any) => a.status === 'Present').length;
-        const attendancePct =
-          attendance.length > 0 ? Math.round((presentCount / attendance.length) * 1000) / 10 : 0;
-
         return {
           linkId: link.id,
           studentId: st.id,
@@ -2306,14 +2303,7 @@ export class GuardianManagementService {
           averageLabel: standing.label,
           cohortRankLabel,
           attendance,
-          attendanceSummary: {
-            total: attendance.length,
-            present: presentCount,
-            late: attendance.filter((a: any) => a.status === 'Late').length,
-            absent: attendance.filter((a: any) => a.status === 'Absent').length,
-            excused: attendance.filter((a: any) => a.status === 'Excused').length,
-            rate: attendancePct,
-          },
+          attendanceSummary: summarizeAttendance(countByStatus(attendance as Array<{ status: string }>)),
           finance: {
             invoices,
             payments,
@@ -2549,7 +2539,12 @@ export class GuardianManagementService {
                   FROM (
                     SELECT ar.id, ar.attendance_date AS "attendanceDate", ar.period_no AS "periodNo", ar.status,
                            sj.name AS "subjectName", sj.code AS "subjectCode",
-                           ins.full_name AS "instructorName", rb.full_name AS "recordedByName"
+                           ins.full_name AS "instructorName", rb.full_name AS "recordedByName",
+                           (SELECT json_build_object('status', ae.status, 'text', ae.explanation_text)
+                              FROM absence_explanation ae
+                             WHERE ae.attendance_record_id = ar.id
+                             ORDER BY ae.created_at DESC
+                             LIMIT 1) AS explanation
                       FROM attendance_record ar
                       JOIN student_enrollment se ON se.id = ar.student_enrollment_id
                       LEFT JOIN subject sj ON sj.id = ar.subject_id
@@ -2561,6 +2556,22 @@ export class GuardianManagementService {
                 ), '[]'::json)
               ELSE '[]'::json
             END AS attendance_rows,
+            CASE
+              WHEN psl.verification_status = 'Verified' AND psl.is_active = TRUE AND psl.academic_access = TRUE THEN
+                (SELECT json_object_agg(t.status, t.n)
+                   FROM (
+                     SELECT ar.status, COUNT(*)::int AS n
+                       FROM attendance_record ar
+                      WHERE ar.student_enrollment_id = (
+                        SELECT se2.id FROM student_enrollment se2
+                         WHERE se2.student_id = s.id
+                         ORDER BY (CASE WHEN se2.status = 'Active' THEN 0 ELSE 1 END), se2.enrolled_at DESC
+                         LIMIT 1
+                      )
+                      GROUP BY ar.status
+                   ) t)
+              ELSE NULL
+            END AS attendance_totals,
             CASE
               WHEN psl.verification_status = 'Verified' AND psl.is_active = TRUE AND psl.academic_access = TRUE THEN
                 (
@@ -2664,7 +2675,7 @@ export class GuardianManagementService {
               SELECT id, action, after_redacted AS "afterRedacted", created_at AS "createdAt"
                 FROM audit_log
                WHERE actor_user_id = ${session.userId}::uuid
-                 AND action IN ('GUARDIAN_ABSENCE_NOTE', 'GUARDIAN_INQUIRY', 'GUARDIAN_PAYMENT_SLIP')
+                 AND action IN ('GUARDIAN_ABSENCE_NOTE', 'GUARDIAN_PAYMENT_SLIP')
                ORDER BY created_at DESC
                LIMIT 30
             ) al_row
@@ -2672,7 +2683,11 @@ export class GuardianManagementService {
           COALESCE((
             SELECT json_agg(dr_row)
             FROM (
-              SELECT dr.id, dr.student_id AS "studentId", dr.doc_type AS "docType", dr.status, dr.created_at AS "createdAt"
+              SELECT dr.id, dr.student_id AS "studentId", dr.doc_type AS "docType", dr.status, dr.created_at AS "createdAt",
+                     dr.updated_at AS "updatedAt",
+                     -- The text and the answer belong to the person who asked.
+                     CASE WHEN dr.requested_by_user_id = ${session.userId}::uuid THEN dr.purpose END AS "message",
+                     CASE WHEN dr.requested_by_user_id = ${session.userId}::uuid THEN dr.decision_note END AS "answer"
                 FROM document_request dr
                WHERE dr.student_id IN (
                  SELECT l.student_id FROM links l WHERE l.verification_status = 'Verified'
@@ -2800,6 +2815,9 @@ export class GuardianManagementService {
             subjectCode: a.subjectCode ?? null,
             instructorName: a.instructorName ?? null,
             recordedByName: a.recordedByName ?? null,
+            explanationSubmitted: Boolean(a.explanation),
+            explanationStatus: a.explanation?.status ?? null,
+            explanationText: a.explanation?.text ?? null,
           }))
           : [];
         const digitalIdCard = canViewAcademic ? withVerifyUrl(link.digital_id_card) : null;
@@ -2842,10 +2860,6 @@ export class GuardianManagementService {
         const cumulativeAverage = standing.average;
         const cohortRankLabel = standing.rankLabel;
 
-        const presentCount = attendance.filter((a: any) => a.status === 'Present').length;
-        const attendancePct =
-          attendance.length > 0 ? Math.round((presentCount / attendance.length) * 1000) / 10 : 0;
-
         return {
           linkId: link.link_id,
           studentId: link.student_id,
@@ -2881,14 +2895,8 @@ export class GuardianManagementService {
           averageLabel: standing.label,
           cohortRankLabel,
           attendance,
-          attendanceSummary: {
-            total: attendance.length,
-            present: presentCount,
-            late: attendance.filter((a: any) => a.status === 'Late').length,
-            absent: attendance.filter((a: any) => a.status === 'Absent').length,
-            excused: attendance.filter((a: any) => a.status === 'Excused').length,
-            rate: attendancePct,
-          },
+          // The whole year; the list above holds the newest 60 sessions.
+          attendanceSummary: summarizeAttendance(canViewAcademic ? link.attendance_totals : null),
           finance: {
             invoices,
             payments,
@@ -2950,8 +2958,11 @@ export class GuardianManagementService {
           ticketNumber: String(d.id).slice(0, 8).toUpperCase(),
           studentId: d.studentId,
           category: d.docType,
+          details: d.message ? { subject: d.docType, message: d.message } : undefined,
+          answer: d.answer ?? null,
           status: d.status,
           createdAt: d.createdAt,
+          updatedAt: d.updatedAt ?? d.createdAt,
         })),
         ...guardianAuditActions.map((a) => ({
           id: a.id,

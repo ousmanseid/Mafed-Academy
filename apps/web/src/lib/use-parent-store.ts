@@ -7,6 +7,8 @@ import { extractApiError } from './api-error';
 import { useState, useEffect, useCallback } from 'react';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { cachedJsonFetch } from './client-cache';
+import { announceDataLoad, onDataRetry } from './section-loader';
+import { uploadStudentFile } from './use-student-store';
 import { createSharedRoleStore } from './shared-role-store';
 
 export interface GuardianPortalProfile {
@@ -211,6 +213,7 @@ function useParentStoreState(enabled = true) {
     try {
       const res = await cachedJsonFetch<any>('/api/v1/parents/portal', { force: true });
       const json = res.ok ? res.data : null;
+      announceDataLoad({ source: 'parent', failedSections: json?.success ? [] : ['Your children and their records'] });
       if (!json?.success) return;
 
       const g = json.guardian || {};
@@ -320,22 +323,35 @@ function useParentStoreState(enabled = true) {
           category: req.category || 'Academic Inquiry',
           priority: 'MEDIUM',
           subject: req.details?.subject || req.category || 'Service Request',
-          description: req.details?.message || req.category || 'Recorded in PostgreSQL.',
+          description: req.details?.message || '',
           status: req.status || 'Submitted',
-          assignedStaff: 'MAFED Academy Registrar / Faculty',
+          assignedStaff: 'Registrar',
           submittedAt: req.createdAt || new Date().toISOString(),
-          updatedAt: req.createdAt || new Date().toISOString(),
-          comments: req.details?.message
-            ? [
-              {
-                id: `${req.id}-init`,
-                authorName: g.fullName || 'Guardian',
-                authorRole: 'Parent',
-                body: req.details.message,
-                createdAt: req.createdAt || new Date().toISOString(),
-              },
-            ]
-            : [],
+          updatedAt: req.updatedAt || req.createdAt || new Date().toISOString(),
+          comments: [
+            ...(req.details?.message
+              ? [
+                {
+                  id: `${req.id}-init`,
+                  authorName: g.fullName || 'Guardian',
+                  authorRole: 'Parent',
+                  body: req.details.message,
+                  createdAt: req.createdAt || new Date().toISOString(),
+                },
+              ]
+              : []),
+            ...(req.answer
+              ? [
+                {
+                  id: `${req.id}-answer`,
+                  authorName: 'Registrar',
+                  authorRole: 'School',
+                  body: req.answer,
+                  createdAt: req.updatedAt || req.createdAt || new Date().toISOString(),
+                },
+              ]
+              : []),
+          ],
         })),
       );
     } finally {
@@ -346,6 +362,7 @@ function useParentStoreState(enabled = true) {
   useEffect(() => {
     if (!enabled) return;
     void loadPortal();
+    return onDataRetry('parent', () => void loadPortal());
   }, [loadPortal, enabled]);
 
   // Realtime subscription is registered once on sharedParentStore below (avoids double reloads).
@@ -458,29 +475,24 @@ function useParentStoreState(enabled = true) {
   );
 
   const submitAbsenceExplanation = useCallback(
-    async (
-      _studentCode: string,
-      attendanceDate: string,
-      reason: string,
-      evidenceFileId?: string,
-    ) => {
-      if (!activeWard.studentId) throw new Error('Select a linked child first.');
-      const res = await fetch('/api/v1/parents/portal-actions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({
-          actionType: 'ABSENCE_NOTE',
-          studentId: activeWard.studentId,
-          attendanceDate,
-          message: reason,
-          documentFileId: evidenceFileId,
-        }),
-      });
-      if (!res.ok) throw new Error(await extractApiError(res, 'Unable to submit the absence note.'));
-      await loadPortal(true);
+    /** One explanation per absence of that day; the teacher of each lesson reviews their own. */
+    async (attendanceRecordIds: string[], reason: string, evidence?: File | null) => {
+      const evidenceFileId = evidence ? (await uploadStudentFile(evidence)).id : undefined;
+      try {
+        for (const attendanceRecordId of attendanceRecordIds) {
+          const res = await fetch('/api/v1/attendance/explanations', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
+            body: JSON.stringify({ attendanceRecordId, explanationText: reason, evidenceFileId }),
+          });
+          if (!res.ok) throw new Error(await extractApiError(res, 'Unable to submit the absence note.'));
+        }
+      } finally {
+        await loadPortal(true); // also after a failure: the absences that were sent are marked
+      }
     },
-    [activeWard.studentId, loadPortal],
+    [loadPortal],
   );
 
   const submitTuitionPaymentSlip = useCallback(
@@ -513,20 +525,21 @@ function useParentStoreState(enabled = true) {
 
   const createParentRequest = useCallback(
     async (
-      _studentCode: string,
+      studentCode: string,
       category: string,
       _priority: string,
       subject: string,
       description: string,
     ) => {
-      if (!activeWard.studentId) throw new Error('Select a linked child first.');
+      const studentId = wards.find((w) => w.studentCode === studentCode)?.studentId;
+      if (!studentId) throw new Error('Select a linked child first.');
       const res = await fetch('/api/v1/parents/portal-actions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
         body: JSON.stringify({
           actionType: 'INQUIRY',
-          studentId: activeWard.studentId,
+          studentId,
           subject: `${category}: ${subject}`,
           message: description,
         }),
@@ -536,7 +549,7 @@ function useParentStoreState(enabled = true) {
       await loadPortal(true);
       return json?.referenceId || 'SUBMITTED';
     },
-    [activeWard.studentId, loadPortal],
+    [wards, loadPortal],
   );
 
   /**
@@ -544,16 +557,17 @@ function useParentStoreState(enabled = true) {
    * so a reply is saved as a follow-up inquiry that references the original ticket.
    */
   const addParentRequestComment = useCallback(
-    async (ticketId: string, body: string) => {
-      if (!activeWard.studentId) throw new Error('Select a linked child first.');
+    async (ticket: { id: string; ticketNumber: string; studentId?: string }, body: string) => {
+      const studentId = ticket.studentId || activeWard.studentId;
+      if (!studentId) throw new Error('Select a linked child first.');
       const res = await fetch('/api/v1/parents/portal-actions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
         body: JSON.stringify({
           actionType: 'INQUIRY',
-          studentId: activeWard.studentId,
-          subject: `Follow-up to ${ticketId}`,
+          studentId,
+          subject: `Follow-up to ${ticket.ticketNumber}`,
           message: body,
         }),
       });

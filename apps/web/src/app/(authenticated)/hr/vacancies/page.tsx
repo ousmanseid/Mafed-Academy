@@ -17,6 +17,7 @@ import {
   Eye,
   X,
 } from 'lucide-react';
+import { dateInputValue, daysFromNow } from '@/lib/local-date';
 import { toast } from '@/lib/toast';
 import { FilterBar, matchesSearch, optionsFrom, useFilters } from '@/components/ui/filter-bar';
 import { Card } from '@/components/ui/card';
@@ -52,8 +53,8 @@ export default function HrVacanciesPage() {
     'CV / Resume, Academic Degree Certificate, Teaching License / PGDT',
   );
   const [eligibilityRequirements, setEligibilityRequirements] = useState('');
-  const [openDate, setOpenDate] = useState(new Date().toISOString().split('T')[0]!);
-  const [deadline, setDeadline] = useState('2026-12-31');
+  const [openDate, setOpenDate] = useState(dateInputValue());
+  const [deadline, setDeadline] = useState(() => dateInputValue(daysFromNow(30)));
 
   const [applicantsModal, setApplicantsModal] = useState<{
     vacancyTitle: string;
@@ -78,8 +79,8 @@ export default function HrVacanciesPage() {
     setExperienceRequired('');
     setRequiredDocuments('CV / Resume, Academic Degree Certificate, Teaching License / PGDT');
     setEligibilityRequirements('');
-    setOpenDate(new Date().toISOString().split('T')[0]!);
-    setDeadline('2026-12-31');
+    setOpenDate(dateInputValue());
+    setDeadline(dateInputValue(daysFromNow(30)));
     setEditingVacancy(null);
   };
 

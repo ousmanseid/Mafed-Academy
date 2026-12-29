@@ -159,6 +159,19 @@ export const envSchema = z.object({
   // A separate, empty database for restore tests. Never the live one.
   BACKUP_RECOVERY_DATABASE_URL: z.string().optional().default(''),
 
+  // Switches read straight from the environment. A setting that is not listed here is dropped, so writing one of these
+  // in the .env file had no effect.
+  DATABASE_DRIVER: z.string().optional(),
+  DATABASE_READ_CACHE: z.string().optional(),
+  DATABASE_READ_REPEAT: z.string().optional(),
+  DATABASE_READ_TRACE: z.string().optional(),
+  PRISMA_LOG_QUERIES: z.string().optional(),
+  SKIP_SCHEMA_DRIFT_CHECK: z.string().optional(),
+  FEE_REMINDER_SWEEP: z.string().optional(),
+  FEE_DISTRIBUTION_SWEEP: z.string().optional(),
+  FEE_DISTRIBUTION_SWEEP_MS: z.string().optional(),
+  CHAPA_RECONCILE_SWEEP: z.string().optional(),
+
   // Signs the code in the QR of student ID cards.
   ID_CARD_SIGNING_SECRET: z.string().optional().default(''),
 }).superRefine((env, ctx) => {

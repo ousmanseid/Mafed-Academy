@@ -4,6 +4,9 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service.js';
 import { getSyncEpoch } from '../common/sync-epoch.js';
 
+/** Counted as enrolled in a year: not the students who withdrew, transferred out or are not registered yet. */
+const IN_SCHOOL = ['Active', 'Repeating', 'Completed'];
+
 export interface ExecutiveOverviewMetrics {
   students: {
     totalEnrolled: number;
@@ -167,6 +170,7 @@ export class InstitutionalMetricsService {
             JOIN student s ON s.id = se.student_id
             JOIN person p ON p.id = s.person_id
             WHERE ((SELECT id FROM resolved_ay) IS NULL OR se.academic_year_id = (SELECT id FROM resolved_ay))
+              AND se.status IN (${Prisma.join(IN_SCHOOL)})
           ) AS "enrollmentStats",
           COALESCE(
             (
@@ -177,6 +181,7 @@ export class InstitutionalMetricsService {
                     FROM student_enrollment se
                     LEFT JOIN grade g ON g.id = se.grade_id
                    WHERE ((SELECT id FROM resolved_ay) IS NULL OR se.academic_year_id = (SELECT id FROM resolved_ay))
+                     AND se.status IN (${Prisma.join(IN_SCHOOL)})
                    GROUP BY se.grade_id, g.name, g.grade_number
                    ORDER BY MIN(g.grade_number) ASC NULLS LAST
                 ) gd
@@ -444,7 +449,7 @@ export class InstitutionalMetricsService {
       historicalRecordsResult,
     ] = await Promise.all([
       this.prisma.studentEnrollment.findMany({
-        where: yearId ? { academicYearId: yearId } : undefined,
+        where: { ...(yearId ? { academicYearId: yearId } : {}), status: { in: IN_SCHOOL } },
         select: {
           status: true,
           gradeId: true,

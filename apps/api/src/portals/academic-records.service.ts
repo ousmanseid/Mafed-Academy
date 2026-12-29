@@ -1,4 +1,4 @@
-import { isAssignmentScopedActor, resolveOwnEmployeeId } from '../auth/teacher-assignment-scope.js';
+import { assertMayReadStudentRecord } from '../auth/enrollment-access.js';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import * as crypto from 'node:crypto';
 import * as argon2 from 'argon2';
@@ -1042,40 +1042,12 @@ export class AcademicRecordsService {
       throw Errors.notFound(`Student '${studentIdentifier}' not found.`);
     }
 
-    if (!prefetched?.authorized) {
-      if (session?.actorCode === ActorCode.ACT_11 && student.person.userAccount?.id !== session.userId) {
-        throw Errors.forbidden('Students may only inspect their own academic history.');
-      }
-
-      if (session && isAssignmentScopedActor(session)) {
-        // Teachers and department heads see only students they teach (BR-017); a wrong id answers
-        // like any other out-of-scope record.
-        const sectionIds = [...new Set((student.enrollments ?? []).map((e: any) => e.sectionId).filter(Boolean))];
-        const employeeId = await resolveOwnEmployeeId(this.prisma, session);
-        const teaches =
-          sectionIds.length > 0 &&
-          (await this.prisma.teacherAssignment.findFirst({
-            where: { employeeId, sectionId: { in: sectionIds as string[] }, isActive: true },
-            select: { id: true },
-          }));
-        if (!teaches) {
-          throw Errors.forbidden('Teachers may only view academic history for students they teach (BR-017).');
-        }
-      }
-
-      if (session?.actorCode === ActorCode.ACT_12) {
-        const link = await this.prisma.parentStudentLink.findFirst({
-          where: {
-            studentId: student.id,
-            verificationStatus: 'Verified',
-            academicAccess: true,
-            guardian: { person: { userAccount: { id: session.userId } } },
-          },
-        });
-        if (!link) {
-          throw Errors.forbidden('Parents may only view academic history for verified linked children.');
-        }
-      }
+    if (session && !prefetched?.authorized) {
+      await assertMayReadStudentRecord(this.prisma, session, {
+        id: student.id,
+        userId: student.person.userAccount?.id,
+        sectionIds: (student.enrollments ?? []).map((e: any) => e.sectionId),
+      });
     }
 
     const [rawRecords, years, grades, sections, streams] = await historyRead;

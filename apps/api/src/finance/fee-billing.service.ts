@@ -721,7 +721,7 @@ export class FeeBillingService {
     if (!statusFilter || statusFilter === 'Cancelled') {
       const [total, page] = await Promise.all([
         this.prisma.invoice.count({ where }),
-        this.prisma.invoice.findMany({ where, select: this.invoiceSelect(), orderBy, take, skip }),
+        this.prisma.invoice.findMany({ where, select: this.invoiceSelect(), orderBy, take: take, skip }),
       ]);
       return { total, rows: await this.mapInvoices(page) };
     }

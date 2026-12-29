@@ -73,7 +73,9 @@ export class PublicCommunicationsController {
     }
 
     const clientIp = req?.ip || 'unknown';
-    const limit = this.rateLimiter?.checkLimit(`contact:${clientIp}:${cleanEmail}`, 5, 300);
+    // Per address as well: the e-mail address is typed by the sender, so it alone limits nothing.
+    const perIp = this.rateLimiter?.checkLimit(`contact-ip:${clientIp}`, 20, 3600);
+    const limit = perIp && !perIp.isAllowed ? perIp : this.rateLimiter?.checkLimit(`contact:${clientIp}:${cleanEmail}`, 5, 300);
     if (limit && !limit.isAllowed) {
       throw Errors.forbidden(
         'Too many inquiries submitted recently. Please wait a few minutes and try again.',

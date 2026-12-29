@@ -83,7 +83,7 @@ export default function RolesAndPbacMatrixPage() {
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
-        toast.error(data.message || data.error || 'Could not save permissions.');
+        toast.error(data.message || data.error?.message || data.error || 'Could not save permissions.');
         return;
       }
       invalidateClientCache('/api/v1/superadmin/roles');

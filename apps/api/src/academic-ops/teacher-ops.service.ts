@@ -1364,6 +1364,14 @@ export class TeacherOpsService {
     };
   }
 
+  /** The term that is running today; before or between terms, the first one. */
+  private async termForNewWork(academicYearId: string) {
+    const terms = await this.prisma.term.findMany({ where: { academicYearId }, orderBy: { sequenceNo: 'asc' } });
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Addis_Ababa' });
+    const day = (d: Date) => d.toISOString().slice(0, 10);
+    return terms.find((t) => day(t.startDate) <= today && today <= day(t.endDate)) ?? terms[0] ?? null;
+  }
+
   async createAssignment(
     dto: {
       teacherAssignmentId: string;
@@ -1394,7 +1402,8 @@ export class TeacherOpsService {
     if (isNaN(maxScore) || maxScore <= 0) {
       throw Errors.validation('Maximum score must be greater than zero.');
     }
-    const dueAt = new Date(dto.dueAt);
+    // A date without a time means the whole day in Addis Ababa. As midnight UTC it closed at 03:00 that morning.
+    const dueAt = new Date(/^\d{4}-\d{2}-\d{2}$/.test(String(dto.dueAt)) ? `${dto.dueAt}T23:59:59+03:00` : dto.dueAt);
     if (isNaN(dueAt.getTime())) {
       throw Errors.validation('Valid assignment due date is required.');
     }
@@ -1410,7 +1419,7 @@ export class TeacherOpsService {
     const term$ = eager(() =>
       dto.termId
         ? this.prisma.term.findFirst({ where: { id: dto.termId, academicYearId: ta.academicYearId } })
-        : this.prisma.term.findFirst({ where: { academicYearId: ta.academicYearId }, orderBy: { sequenceNo: 'asc' } }),
+        : this.termForNewWork(ta.academicYearId),
     );
     const checksCurriculum =
       typeof (this.prisma as any).section?.findUnique === 'function' &&

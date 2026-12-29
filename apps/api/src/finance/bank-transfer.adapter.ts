@@ -156,6 +156,14 @@ export class BankDirectTransferAdapter {
     }
 
     return await this.prisma.$transaction(async (tx) => {
+      // Two officers may press Verify at the same moment: only the first one still finds the payment pending.
+      if (typeof tx.payment.updateMany === 'function') {
+        const claimed = await tx.payment.updateMany({
+          where: { id: dto.paymentId, status: 'Pending' },
+          data: { status: 'Verified' },
+        });
+        if (claimed?.count === 0) throw Errors.conflict('This payment has already been checked by someone else.');
+      }
       const updatedPayment = await tx.payment.update({
         where: { id: dto.paymentId },
         data: {

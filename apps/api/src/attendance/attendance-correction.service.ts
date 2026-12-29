@@ -129,6 +129,27 @@ export class AttendanceCorrectionService {
     if (!record) {
       throw Errors.notFound(`Attendance record ${dto.attendanceRecordId} not found.`);
     }
+    if (!['AbsentUnexcused', 'AbsentExcused'].includes(record.status)) {
+      throw Errors.validation('Only an absence can be explained.');
+    }
+    // One explanation per absence is with the school at a time; after a rejection a new one may be sent.
+    const existing = await this.prisma.absenceExplanation.findFirst({
+      where: { attendanceRecordId: dto.attendanceRecordId, status: { in: ['Submitted', 'Approved'] } },
+      select: { status: true },
+    });
+    if (existing) {
+      throw Errors.conflict(
+        existing.status === 'Approved' ? 'This absence is already excused.' : 'An explanation for this absence is already with the school.',
+        'EXPLANATION_ALREADY_SENT',
+      );
+    }
+    if (dto.evidenceFileId) {
+      const file = await this.prisma.documentFile.findFirst({
+        where: { id: dto.evidenceFileId, uploadedByUserId: submittedByUserId },
+        select: { id: true },
+      });
+      if (!file) throw Errors.notFound('The uploaded document was not found. Please upload it again.');
+    }
 
     return await this.prisma.absenceExplanation.create({
       data: {

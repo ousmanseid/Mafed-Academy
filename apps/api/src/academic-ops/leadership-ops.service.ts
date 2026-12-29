@@ -3420,7 +3420,7 @@ export class LeadershipOpsService {
         sectionId: sec.id,
         sectionName: `${sec.grade.name}-${sec.name}`,
         totalRecords: total,
-        attendanceRatePercent: total > 0 ? Math.round((present / total) * 100) : 100,
+        attendanceRatePercent: total > 0 ? Math.round((present / total) * 100) : null,
         unexcusedAbsences: unexcused,
         excusedAbsences: excused,
         alertStudentsCount: thresholdRows.length,

@@ -23,6 +23,7 @@ import { Button } from '@/components/ui/button';
 import { StreamChoiceCard } from '@/components/academics/stream-choice-card';
 import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
 import { StudentProgressionSummaryWidget } from '@/components/academics/year-results-table';
+import { unexplainedAbsences } from '@/lib/absences';
 import { useParentStore } from '@/lib/use-parent-store';
 
 export default function ParentPortalPage() {
@@ -43,7 +44,7 @@ export default function ParentPortalPage() {
   } = useParentStore();
 
   const [absenceModalOpen, setAbsenceModalOpen] = useState(false);
-  const [absenceDate, setAbsenceDate] = useState(new Date().toISOString().slice(0, 10));
+  const [absenceDate, setAbsenceDate] = useState('');
   const [absenceReason, setAbsenceReason] = useState('');
   const [absenceSuccess, setAbsenceSuccess] = useState(false);
   const [submittingAbsence, setSubmittingAbsence] = useState(false);
@@ -54,12 +55,16 @@ export default function ParentPortalPage() {
   const [conferenceSuccess, setConferenceSuccess] = useState<string | null>(null);
   const [submittingConference, setSubmittingConference] = useState(false);
 
+  const unexplained = unexplainedAbsences(activeAttendance);
+  const absenceDay = unexplained.has(absenceDate) ? absenceDate : ([...unexplained.keys()][0] ?? '');
+
   const handleAbsenceSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!absenceReason.trim() || submittingAbsence) return;
+    const recordIds = unexplained.get(absenceDay);
+    if (!recordIds || !absenceReason.trim() || submittingAbsence) return;
     setSubmittingAbsence(true);
     try {
-      await submitAbsenceExplanation(activeWard.studentCode, absenceDate, absenceReason.trim());
+      await submitAbsenceExplanation(recordIds, absenceReason.trim());
       setAbsenceSuccess(true);
       setTimeout(() => {
         setAbsenceSuccess(false);
@@ -477,11 +482,16 @@ export default function ParentPortalPage() {
               <div className="py-6 text-center text-emerald-700 font-bold">Absence explanation sent.</div>
             ) : (
               <form onSubmit={handleAbsenceSubmit} className="space-y-3">
-                <input type="date" required value={absenceDate} onChange={(e) => setAbsenceDate(e.target.value)} className="w-full p-2 border rounded-lg" />
+                <select aria-label="Date of absence" value={absenceDay} onChange={(e) => setAbsenceDate(e.target.value)} disabled={unexplained.size === 0} className="w-full p-2 border rounded-lg bg-white">
+                  {unexplained.size === 0 && <option value="">No absence to explain</option>}
+                  {[...unexplained.keys()].map((day) => (
+                    <option key={day} value={day}>{new Date(`${day}T12:00:00`).toLocaleDateString()}</option>
+                  ))}
+                </select>
                 <textarea rows={3} required value={absenceReason} onChange={(e) => setAbsenceReason(e.target.value)} placeholder="Provide reason for absence..." className="w-full p-2 border rounded-lg" />
                 <div className="flex justify-end gap-2">
                   <Button type="button" variant="outline" onClick={() => setAbsenceModalOpen(false)}>Cancel</Button>
-                  <Button type="submit" disabled={submittingAbsence} className="bg-[#0B1843] text-white font-bold">
+                  <Button type="submit" disabled={submittingAbsence || !absenceDay} className="bg-[#0B1843] text-white font-bold">
                     {submittingAbsence ? 'Submitting...' : 'Submit Note'}
                   </Button>
                 </div>

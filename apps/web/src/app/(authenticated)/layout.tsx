@@ -38,7 +38,7 @@ const ROUTE_ACCESS_RULES: RouteAccessRule[] = [
   { pathPrefix: '/admin/super/profile', allowedActors: [ActorCode.ACT_01], title: 'Profile' },
   { pathPrefix: '/admin/super', allowedActors: [ActorCode.ACT_01, ActorCode.ACT_02], title: 'Super Admin' },
   { pathPrefix: '/roles', allowedActors: [ActorCode.ACT_01], title: 'Roles and Permissions' },
-  { pathPrefix: '/sessions', allowedActors: [ActorCode.ACT_01, ActorCode.ACT_14], title: 'Sign-ins and Locked Accounts' },
+  { pathPrefix: '/sessions', allowedActors: [ActorCode.ACT_01], title: 'Sign-ins and Locked Accounts' },
   { pathPrefix: '/audit', allowedActors: [ActorCode.ACT_01], title: 'Activity History' },
   { pathPrefix: '/admin/facilities', allowedActors: [ActorCode.ACT_02, ActorCode.ACT_03], title: 'Facilities Scheduling' },
   { pathPrefix: '/admin', allowedActors: [ActorCode.ACT_02, ActorCode.ACT_03], title: 'Administration' },

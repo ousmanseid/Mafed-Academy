@@ -486,6 +486,8 @@ export class OutboxPollerWorker {
       case OutboxEventType.EV_02_ADMISSION_DECISION_OR_OFFER:
       case 'offer.extended':
         if (await addAdmissionSms()) break;
+        // An expired offer is announced by the sweeper that expired it, never as a new offer.
+        if (payload.status === 'OfferExpired') break;
         if (recipientEmail || recipientUserId) {
           await this.deliverOrEnqueue(
             'send-email-sms',

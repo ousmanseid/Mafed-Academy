@@ -36,6 +36,7 @@ import { Badge } from '@/components/ui/badge';
 import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { cachedJsonFetch, getCachedSnapshot, expireClientCache } from '@/lib/client-cache';
+import { announceDataLoad, onDataRetry } from '@/lib/section-loader';
 import {
   AcademicYearDto,
   GradeDto,
@@ -142,6 +143,10 @@ export default function RegistrarConsolePage() {
       ]);
       const regRes = regOut?.ok ? regOut.data : null;
       const deptRes = deptOut?.ok ? deptOut.data : null;
+      announceDataLoad({
+        source: 'registrar-desk',
+        failedSections: [...(regRes?.success ? [] : ['Registration desk and student counts']), ...(deptRes ? [] : ['Departments'])],
+      });
 
       if (regRes?.success) {
         if (Array.isArray(regRes.academicYears)) setYears(regRes.academicYears);
@@ -162,6 +167,7 @@ export default function RegistrarConsolePage() {
 
   useEffect(() => {
     void loadRegistrarData();
+    return onDataRetry('registrar-desk', () => void loadRegistrarData(false, true));
   }, [loadRegistrarData]);
 
   const rosterUrl = useMemo(() => {

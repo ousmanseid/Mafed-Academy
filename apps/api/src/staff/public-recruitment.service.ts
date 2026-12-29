@@ -261,17 +261,19 @@ export class PublicRecruitmentService {
       nextApplicationCode(this.prisma),
     ]);
 
+    // Anyone can type any e-mail address here, so this form never changes a person who already exists (their phone
+    // number also receives password codes). A different name or phone is noted on the application for HR.
+    const known = existingCandidate?.person;
+    const typedName = [firstName, dto.middleName?.trim(), lastName].filter(Boolean).join(' ');
+    const knownName = [known?.firstName, known?.middleName, known?.lastName].filter(Boolean).join(' ');
+    const contactNote =
+      known && (knownName.toLowerCase() !== typedName.toLowerCase() || known.primaryPhone !== phone)
+        ? `Written on this application: ${typedName}, ${phone}. The record already on file was not changed.`
+        : null;
+
     const created = await this.prisma.$transaction(async (tx) => {
-      const person = existingCandidate?.person
-        ? await tx.person.update({
-            where: { id: existingCandidate.person.id },
-            data: {
-              firstName,
-              middleName: dto.middleName?.trim() ?? existingCandidate.person.middleName,
-              lastName,
-              primaryPhone: phone,
-            },
-          })
+      const person = known
+        ? known
         : await tx.person.create({
             data: {
               firstName,
@@ -335,6 +337,7 @@ export class PublicRecruitmentService {
           experienceYears,
           teachingMajor,
           personalSummary: dto.personalSummary?.trim() || null,
+          ...(contactNote ? { internalNotes: contactNote } : {}),
           attachmentsJson: attachmentsMeta,
           trackingTokenHash: tokenHash,
         },

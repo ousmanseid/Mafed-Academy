@@ -3,7 +3,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { ConfigService } from '@nestjs/config';
 import { PrismaClient } from '@prisma/client';
 import type { ReadPool } from './read-pool.js';
-import { createPgAdapter, createReadPool, isDriverConnectionLoss, isDriverPoolTimeout } from './pg-driver.js';
+import { createPgAdapter, createReadPool, isLocalDatabase, isDriverConnectionLoss, isDriverPoolTimeout } from './pg-driver.js';
 
 /**
  * Genuine connectivity loss: the database could not be reached or a socket was dropped. Retrying is
@@ -143,9 +143,10 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     const logQueries = config.get<string>('PRISMA_LOG_QUERIES') === 'true';
 
     const on = (name: string) => config.get<string>(name) !== 'off';
+    const local = Boolean(resolvedUrl && isLocalDatabase(resolvedUrl));
     const source =
       resolvedUrl && config.get<string>('DATABASE_DRIVER') !== 'engine'
-        ? createReadPool(resolvedUrl, { reuse: on('DATABASE_READ_CACHE'), repeat: on('DATABASE_READ_REPEAT') })
+        ? createReadPool(resolvedUrl, { reuse: on('DATABASE_READ_CACHE'), repeat: !local && on('DATABASE_READ_REPEAT'), local })
         : null;
 
     super({

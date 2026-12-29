@@ -35,7 +35,7 @@ export class StreamPlacementService {
   /**
    * Submit student stream preferences (WF-04, BR-011)
    */
-  async recordPreferences(dto: StreamPreferenceDto) {
+  async recordPreferences(dto: StreamPreferenceDto, recordedByUserId?: string) {
     if (dto.firstChoiceStreamId === dto.secondChoiceStreamId) {
       throw Errors.validation('First choice and second choice streams must be distinct (BR-011).');
     }
@@ -57,6 +57,13 @@ export class StreamPlacementService {
       throw Errors.validation('One or more selected stream IDs are invalid.');
     }
 
+    await this.audit.log({
+      actorUserId: recordedByUserId,
+      action: 'STREAM_PREFERENCE_RECORDED',
+      entityType: 'Student',
+      entityId: dto.studentId,
+      details: { firstChoiceStreamId: dto.firstChoiceStreamId, secondChoiceStreamId: dto.secondChoiceStreamId },
+    });
     this.logger.log(`Stream preferences recorded for student ${student.studentCode}`);
     return {
       studentId: dto.studentId,

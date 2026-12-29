@@ -1,5 +1,6 @@
 'use client';
 
+import { GuardianPicker } from './guardian-picker';
 import { StudentPicker } from './student-picker';
 import { GradeCoursePickerCell } from './history-course-picker';
 import React, { useState, useMemo } from 'react';
@@ -188,8 +189,7 @@ export function EnrollmentRegistrationModal({
   // Account and Guardian Relationship (Self | Guardian)
   const [accountManagementMode, setAccountManagementMode] = useState<'' | 'Self' | 'Guardian'>('');
   const [guardianMode, setGuardianMode] = useState<'NEW' | 'EXISTING'>('NEW');
-  const [availableGuardians, setAvailableGuardians] = useState<GuardianDirectoryRow[]>([]);
-  const [selectedGuardianId, setSelectedGuardianId] = useState('');
+  const [selectedGuardian, setSelectedGuardian] = useState<GuardianDirectoryRow | null>(null);
   const [guardianFullName, setGuardianFullName] = useState(applicant?.parentContact?.guardianFullName || '');
   const [guardianEmail, setGuardianEmail] = useState(applicant?.parentContact?.guardianEmail || '');
   const [guardianPhone, setGuardianPhone] = useState(applicant?.parentContact?.guardianPhone || '');
@@ -206,19 +206,6 @@ export function EnrollmentRegistrationModal({
   const [guardianDocFileId, setGuardianDocFileId] = useState('');
   const [guardianDocName, setGuardianDocName] = useState('');
   const [uploadingGuardianDoc, setUploadingGuardianDoc] = useState(false);
-
-  React.useEffect(() => {
-    if (accountManagementMode !== 'Guardian' || availableGuardians.length > 0) return;
-    // Picker of existing guardians: newest 1,000 (the API caps lists; the guardians page has full search).
-    fetch('/api/v1/registrar/guardians?limit=100', { credentials: 'include' })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j) => {
-        if (j?.success && Array.isArray(j.guardians)) {
-          setAvailableGuardians(j.guardians);
-        }
-      })
-      .catch(() => { });
-  }, [accountManagementMode, availableGuardians.length]);
 
   const handleGuardianDocUpload = async (file: File) => {
     setUploadingGuardianDoc(true);
@@ -302,7 +289,7 @@ export function EnrollmentRegistrationModal({
     let guardianPayload: Record<string, any> | undefined;
     if (accountManagementMode === 'Guardian') {
       if (guardianMode === 'EXISTING') {
-        const picked = availableGuardians.find((g) => g.id === selectedGuardianId);
+        const picked = selectedGuardian;
         if (!picked) {
           setErrorMsg('Please select an existing guardian or switch to Create New Guardian.');
           return;
@@ -921,7 +908,7 @@ export function EnrollmentRegistrationModal({
                       className={`px-2.5 py-1 rounded-lg font-bold text-[11px] ${guardianMode === 'EXISTING' ? 'bg-[#0B1843] text-white' : 'bg-slate-100 text-slate-700'
                         }`}
                     >
-                      Existing Guardian ({availableGuardians.length})
+                      Existing Guardian
                     </button>
                   </div>
                 </div>
@@ -929,19 +916,8 @@ export function EnrollmentRegistrationModal({
                 {guardianMode === 'EXISTING' ? (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="sm:col-span-2">
-                      <label className="font-bold block mb-1">Existing guardian account</label>
-                      <select
-                        value={selectedGuardianId}
-                        onChange={(e) => setSelectedGuardianId(e.target.value)}
-                        className="w-full p-2 rounded-lg border border-slate-300 bg-white"
-                      >
-                        <option value="">-- Pick Existing Guardian --</option>
-                        {availableGuardians.map((g) => (
-                          <option key={g.id} value={g.id}>
-                            {g.fullName} — {g.email} ({g.phone})
-                          </option>
-                        ))}
-                      </select>
+                      <p className="font-bold block mb-1">Existing guardian account</p>
+                      <GuardianPicker label="Find the existing guardian" value={selectedGuardian} onPick={setSelectedGuardian} />
                     </div>
                     <div>
                       <label className="font-bold block mb-1">Relationship to Student *</label>
