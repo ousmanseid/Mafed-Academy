@@ -15,12 +15,13 @@ jobs:
     env:
       TZ: Africa/Addis_Ababa
       CI: 'true'
-      DATABASE_URL: postgresql://127.0.0.1:9/none
-      SESSION_SECRET: ci-only-session-secret-0123456789abcdef
+      # Made up: the settings check wants them. There is no database here; tests that need one are skipped.
+      DATABASE_URL: postgresql://nobody:nothing@127.0.0.1:9/none
+      SESSION_SECRET: only-for-the-tests-on-github-0123456789abcdef
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22 }
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, package-manager-cache: false }
       - run: npm install -g pnpm@12.21.0
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @mafed/shared build
