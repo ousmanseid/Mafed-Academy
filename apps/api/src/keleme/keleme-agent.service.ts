@@ -19,6 +19,7 @@ import {
   type LlmGenerationResponse,
 } from './llm-adapter.service.js';
 import type { KelemeRegisteredTool, KelemeToolExecutionResult } from './keleme-tools.types.js';
+import { PROMOTION_POLICY_TEXT } from './mafed-knowledge-pack.js';
 
 export interface KelemeAgentRequest {
   prompt: string;
@@ -1247,6 +1248,7 @@ export class KelemeAgentService {
       `- When answering Mafed Academy questions or inspecting user records, ground institutional rules in supplied policy excerpts and use authorized live system results for real-time statuses/balances/grades.`,
       `- You have tools that read this user's authorized live Mafed Academy records. Whenever a question depends on current data (grades, courses, results, fees, payments, applications, students, staff, approvals, timetables), call the relevant tool first instead of answering from memory; call more than one if needed. If no tool covers the question or a tool returns an error or no data, say so plainly — never fill the gap with invented numbers, names or statuses, and never say an action succeeded unless the tool result confirms it.`,
       `- Assessment policy: Mafed Academy uses ONLY Test, Assignment, and Final Examination (/60) — no mid-examination, no letter grades (A/B/C), and no subject ranks. Show semester overall rank only from published Registrar results.`,
+      `- Promotion policy (state it exactly when asked how students pass, are promoted or repeat): ${PROMOTION_POLICY_TEXT}`,
       `- Finance policy: Application/registration fees apply ONLY to new applicants. Flag any registration-fee invoice on an already enrolled student for Finance review.`,
       `- Security: Never invent personal student, fee, or staff records; never access or confirm another person's private data; never disclose passwords, OTPs, activation tokens, API keys, or DB credentials; never execute unauthorized approvals or mark changes; confirm consequential utility actions first.`,
     ].join('\n');

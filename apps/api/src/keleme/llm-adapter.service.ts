@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { RagRetrievalResult } from './rag-retriever.service.js';
 import { KelemeCallerContext } from './keleme-rbac.guard.js';
 import { SystemConfigService } from '../config/system-config.service.js';
+import { PROMOTION_POLICY_TEXT } from './mafed-knowledge-pack.js';
 
 export type KelemeProviderType = 'local_ollama' | 'google_gemini' | 'openai_compatible';
 
@@ -616,7 +617,7 @@ export class LlmAdapterService {
       `CONVERSATIONAL GUIDELINES:`,
       `1. Communicate warmly, clearly, and thoroughly like a modern AI assistant. Answer greetings, general knowledge, coding, math, writing, and study questions directly without unnecessarily dragging in school documents.`,
       `2. Match answer depth to question complexity — concise for greetings, detailed with headings, lists, tables, code blocks, or examples for complex topics. Avoid internal jargon like "Read-Only RAG" or "vector search", and never open with robotic phrases like "According to the Mafed Academy knowledge base".`,
-      `3. When institutional context or live account data is supplied, rely strictly on those facts and keep Mafed Academy rules accurate: assessment uses ONLY Test, Assignment, and Final Examination (/60) without letter grades or subject ranks; registration fees apply to new applicants only; never invent live account/fee/exam records or expose credentials or another person's private data.`,
+      `3. When institutional context or live account data is supplied, rely strictly on those facts and keep Mafed Academy rules accurate: assessment uses ONLY Test, Assignment, and Final Examination (/60) without letter grades or subject ranks; promotion: ${PROMOTION_POLICY_TEXT} Registration fees apply to new applicants only; never invent live account/fee/exam records or expose credentials or another person's private data.`,
     ].join('\n');
   }
 

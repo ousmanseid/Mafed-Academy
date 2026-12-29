@@ -1,5 +1,12 @@
 import { ActorCode } from '@mafed/shared';
+import { PROMOTION_THRESHOLD } from '../examinations/academic-calculation.js';
 import type { ParsedSectionBlock } from './pdf-extractor.service.js';
+
+/** The official promotion rule in words, with the number the calculation itself uses. */
+export const PROMOTION_POLICY_TEXT =
+  `A student moves to the next grade only when BOTH annual averages are above ${PROMOTION_THRESHOLD}: the Mathematics annual average and the overall annual average of all courses. ` +
+  `Exactly ${PROMOTION_THRESHOLD} is not enough. No other single subject decides promotion. The annual average uses both semesters; for a student who joined in Semester 2 it includes the Semester 1 marks of the previous school. ` +
+  `While an official mark is missing, the decision stays pending; a missing mark never counts as zero.`;
 
 export type MafedKnowledgeCollection =
   | 'mafed_core_overview'
@@ -300,6 +307,8 @@ export const MAFED_BASELINE_KNOWLEDGE_UNITS: PartitionedKnowledgeUnit[] = [
       '• No mid-examination component is part of the current specified calculation.',
       '• Assessment components are ONLY: Test, Assignment, and Final Examination.',
       '• The Final Examination component is out of 60 marks (Test + Assignment share the remaining 40 marks out of 100 in the current examination configuration, or exact configured component max/weights must be read from the active examination configuration; do not invent missing component weights if unconfigured).',
+      '## 8. Assessment, marks, approvals and semester ranking > Promotion to the next grade',
+      PROMOTION_POLICY_TEXT,
       '## 8. Assessment, marks, approvals and semester ranking > Approval chain',
       'Teacher (enters/submits marks for assigned courses) -> Department Head (reviews department subject marks; cannot self-approve own submitted marks per IC-05) -> Head of Grade (reviews grade package and semester ranking) -> Registrar (final verification and official publication). Unapproved marks must never be shown to students or guardians.',
     ].join('\n\n'),
