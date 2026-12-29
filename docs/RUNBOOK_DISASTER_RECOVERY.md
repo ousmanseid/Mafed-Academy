@@ -1,5 +1,7 @@
 # MAFED Academy SMIS — Disaster Recovery & Business Continuity Runbook
 
+> **For the server, follow [DEPLOYMENT.md, section 11](DEPLOYMENT.md#11-backups).** This page describes the older setup.
+
 > **Document Code:** `RUNBOOK-DR-01`  
 > **Classification:** Confidential — Institutional Operations  
 > **Applies to:** MAFED Academy Bole Campus (HQ) & Branch Facilities  

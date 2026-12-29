@@ -7,8 +7,12 @@ const __dirname = path.dirname(__filename);
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   ...(process.env.NEXT_DIST_DIR ? { distDir: process.env.NEXT_DIST_DIR } : {}),
+  // Container image (see Dockerfile): only the files that run, and no image converter. That part of this Next.js
+  // version has known security holes, so on a public server it is off here and closed in deploy/Caddyfile.
+  ...(process.env.MAFED_CONTAINER_BUILD ? { output: 'standalone', images: { unoptimized: true } } : {}),
   transpilePackages: ['@mafed/shared'],
   experimental: {
+    ...(process.env.MAFED_CONTAINER_BUILD ? { outputFileTracingRoot: path.resolve(__dirname, '../..') } : {}),
     optimizePackageImports: ['lucide-react', '@mafed/shared'],
   },
   async headers() {

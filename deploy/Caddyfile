@@ -1,0 +1,73 @@
+# The only part of Mafed that the internet can reach. SITE_ADDRESS is the server's public IP address or, later, the
+# school's domain; nothing else has to change when it changes.
+{
+	admin off
+	acme_ca {$ACME_CA}
+	# Browsers do not name the site when it is opened by IP address.
+	default_sni {$SITE_ADDRESS}
+}
+
+# http:// is redirected to https:// by Caddy itself.
+https://{$SITE_ADDRESS} {
+	tls {
+		issuer acme {
+			# "shortlived" is required for an IP address (6 days, renewed automatically); "classic" for a domain.
+			profile {$ACME_PROFILE}
+		}
+	}
+
+	log {
+		output stdout
+		format filter {
+			wrap json
+			# Links in e-mails carry one-time codes, and headers carry the sign-in cookie.
+			request>uri regexp \?.* ?[removed]
+			request>headers delete
+			resp_headers delete
+		}
+	}
+
+	encode zstd gzip
+	request_body {
+		max_size 25MB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		X-Frame-Options SAMEORIGIN
+		Referrer-Policy strict-origin-when-cross-origin
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+		-X-Powered-By
+	}
+
+	# Closed to the internet: the image converter (security holes in this Next.js version), the measurements and the
+	# detailed health report.
+	@closed path /_next/image* /api/v1/metrics* /api/v1/health/ready*
+	handle @closed {
+		respond 404
+	}
+	# Pages are only read. Mafed has no "server actions", and closing them removes a whole group of known attacks.
+	@writeToPage {
+		not method GET HEAD
+		not path /api/*
+	}
+	handle @writeToPage {
+		respond 405
+	}
+	@websocket header Upgrade *
+	handle @websocket {
+		respond 400
+	}
+
+	# Pages and API both go through the web server, exactly as they do at school. The API itself has no public port.
+	handle {
+		reverse_proxy web:3000
+	}
+}
+
+# For the container's own health check; not reachable from outside.
+http://127.0.0.1:8081 {
+	respond "ok"
+}

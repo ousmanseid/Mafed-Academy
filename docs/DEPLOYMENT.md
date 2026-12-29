@@ -1,0 +1,396 @@
+# Mafed Academy on a server
+
+How to put Mafed on an Oracle Cloud server, update it, go back, back it up and repair it.
+What has been tested and what has not is in [deployment-readiness-report-2026-12-29.md](deployment-readiness-report-2026-12-29.md).
+
+Commands in boxes marked **server** are typed on the server. Those marked **school computer** are typed in PowerShell.
+
+## 1. How it fits together
+
+```
+Internet ──443──> Caddy (HTTPS) ──> web (Next.js) ──> api (NestJS) ──> hosted PostgreSQL (Neon)
+                                                       │    └──> clamav (virus check of uploads)
+                                                       └──> /opt/mafed/data/uploads (uploaded files)
+                                    worker (e-mail, SMS) ──> the same database
+```
+
+- Only Caddy can be reached from the internet. The API has no public port.
+- **Uploaded files are on the server's disk.** Mafed does not use Supabase; there is no Supabase code in the project.
+- Redis is not needed: nothing important uses it.
+- Run only **one** API. Parts of it remember data in memory, so two of them would show different data.
+
+| File | What it is |
+|---|---|
+| `Dockerfile` | builds the images `api`, `worker`, `web` and `migrate` |
+| `deploy/compose.yml` | the services of the server |
+| `deploy/Caddyfile` | HTTPS and the closed paths |
+| `deploy/mafed.sh` | the command `mafed` for everything below |
+| `deploy/setup-server.sh` | prepares a new Ubuntu server |
+| `.env.production.example` | every setting, with an explanation and without values |
+
+On the server:
+
+| Folder | Content |
+|---|---|
+| `/opt/mafed/app` | the code from Git |
+| `/opt/mafed/config/production.env` | the settings and secrets (only root can read it) |
+| `/opt/mafed/data/uploads` | uploaded files |
+| `/opt/mafed/data/backups` | backups |
+| `/opt/mafed/state` | which version runs, and the list of deployments |
+
+## 2. Decide first
+
+1. **Database.** Since 2026-12-29, 13:30 the real data is in the Neon database **`mafed_academy`** (region us-east-2,
+   Ohio). The server uses this same database, so nothing has to be copied. Two others exist and must not be used:
+   `neondb` on Neon (older data) and the local copy on the school computer (frozen safety copy).
+2. **Region.** The server should be close to the database, because one page asks it many questions. For the present
+   database that is Oracle's **US East (Ashburn)**. From the school one question takes about 185 ms; from a near server
+   it takes only a few. If you prefer a server in Europe, the database should move there too (section 14).
+   Oracle's home region cannot be changed later, so decide this first.
+3. **Neon plan.** The worker looks for new messages every 10 seconds, so the database never sleeps while Mafed runs.
+   That uses about 180 computing hours a month, and the free plan includes 100. This counts from now on, also while
+   Mafed still runs at school.
+4. **Payments.** Leave the Chapa keys empty. Mafed accepts only test keys, and a test payment marks a fee as paid
+   without real money.
+
+## 3. Make the server at Oracle
+
+1. Create the account and choose the home region.
+2. **Compute > Instances > Create instance**
+   - Image: **Ubuntu 24.04**
+   - Shape: **VM.Standard.A1.Flex** (ARM), 2 OCPU and 12 GB memory
+   - Boot volume: 100 GB
+   - Networking: give it a public IPv4 address
+   - SSH keys: save the private key in a safe place
+3. "Out of capacity" means that Oracle has no free machine at that moment. Try another availability domain or try later.
+   Free capacity is not guaranteed.
+4. Make the address permanent: **Networking > Reserved public IPs**, then assign it to the server.
+5. **Networking > Virtual cloud network > Security list**, ingress rules:
+
+   | Source | Protocol | Port |
+   |---|---|---|
+   | your own address `/32` | TCP | 22 |
+   | `0.0.0.0/0` | TCP | 80 |
+   | `0.0.0.0/0` | TCP | 443 |
+   | `0.0.0.0/0` | UDP | 443 |
+
+   Change the existing rule for port 22, which is open to everyone.
+6. Mafed needs about 1.5 GB of memory when it is quiet, and more while a new version is built. A server with 8 GB is
+   enough; 1 GB (the small free AMD machine) is not.
+7. Oracle may take back a free server that is almost unused for 7 days. A paid account ("Pay As You Go") that stays
+   inside the free limits is not affected in the same way; check Oracle's present rules.
+
+## 4. Prepare the server
+
+**Server** (sign in with `ssh -i YOUR_KEY ubuntu@SERVER_ADDRESS`):
+
+The code is in a private GitHub repository. Make a key that can only read it:
+
+```bash
+sudo ssh-keygen -t ed25519 -N "" -f /root/.ssh/id_ed25519
+sudo cat /root/.ssh/id_ed25519.pub
+```
+
+Add the printed line in GitHub: **repository > Settings > Deploy keys**, without write access. Then:
+
+```bash
+sudo mkdir -p /opt/mafed
+sudo git clone -b develop git@github.com:ousmanseid/Mafed-Academy.git /opt/mafed/app
+sudo bash /opt/mafed/app/deploy/setup-server.sh
+sudo mafed init
+```
+
+`setup-server.sh` installs Docker, opens ports 80 and 443, allows SSH only with keys, installs security updates
+automatically, and starts the daily backup (01:30) and the checks (every 5 minutes). It can be run again.
+Before you close the window, open a second one and check that you can still sign in.
+
+**Copy `BACKUP_ENCRYPTION_KEY` to a safe place away from the server.** Without it no backup can ever be opened.
+
+```bash
+sudo grep ^BACKUP_ENCRYPTION_KEY= /opt/mafed/config/production.env
+```
+
+## 5. A practice database
+
+**Never practise with the real database:** test entries would become real, and waiting messages would really be sent.
+
+1. In Neon, open the project and make a **branch**, for example `rehearsal`. It is a separate copy; changes in it never
+   reach the real data.
+2. Copy its two addresses for the database `mafed_academy`: the **pooled** one (with `-pooler`) and the **direct** one.
+3. Delete the branch after the move.
+
+## 6. Fill in the settings
+
+**Server:**
+
+```bash
+sudo nano /opt/mafed/config/production.env
+```
+
+| Setting | Value |
+|---|---|
+| `SITE_ADDRESS` | the server's public IP address, without `https://` |
+| `DATABASE_URL` | pooled address of the **practice branch** first (section 8 changes it), ending in `?sslmode=require&connection_limit=10` |
+| `DIRECT_URL` | direct address of the same branch, ending in `?sslmode=require` |
+| `BACKUP_ENCRYPTION_PREVIOUS_KEYS` | the `BACKUP_ENCRYPTION_KEY` from `apps/api/.env` on the school computer |
+| `SMTP_USER`, `SMTP_PASS` | the school's Gmail address and its app password. **For the rehearsal a wrong password** |
+| `SMS_API_KEY` | the SMS Ethiopia key. **Leave it empty until section 8** |
+| `KELEME_AI_API_KEY` | the Gemini key |
+| `BACKUP_REMOTE` | see section 11 |
+
+Type addresses, passwords and keys only into this file, never into a chat or an e-mail.
+No quotes and no spaces around `=`. The other secrets are random and already filled in. New secrets are fine: people
+only have to sign in again. Then:
+
+```bash
+sudo mafed check
+```
+
+It prints the name and the server of the database it will open. Compare them with Neon before you go on.
+
+### All settings
+
+- **Public (reach the browser): none.** `NEXT_PUBLIC_API_URL` must not be set on the server.
+- **Web:** `API_BASE_URL`, `WEB_TRUSTED_PROXY_HOPS`. Set in `compose.yml`.
+- **Set automatically from `SITE_ADDRESS`:** `API_BASE_URL`, `WEB_BASE_URL`, `PUBLIC_WEB_BASE_URL`, `CORS_ALLOWED_ORIGINS`.
+- **Set in `compose.yml`:** storage and backup folders, virus scanner, `TRUST_PROXY`, `NODE_ENV`, time zone.
+- **Private, in `production.env`:** everything else. The template explains each one.
+
+## 7. Rehearsal
+
+The school keeps working on the old system. The server uses the practice branch.
+
+> **Before you start:** `SMTP_PASS` holds a wrong password and `SMS_API_KEY` is empty. The branch can contain waiting
+> messages, and the server would send them a second time.
+
+**School computer:** send the uploaded files. They are not in the database.
+
+```powershell
+tar -czf "$env:TEMP\uploads.tgz" -C apps/api/storage/private_uploads .
+```
+
+```powershell
+scp -i YOUR_KEY "$env:TEMP\uploads.tgz" ubuntu@SERVER_ADDRESS:uploads.tgz
+```
+
+**Server:**
+
+```bash
+sudo tar -xzf ~/uploads.tgz -C /opt/mafed/data/uploads
+sudo chown -R 1000:1000 /opt/mafed/data/uploads
+sudo mafed deploy develop
+sudo mafed status
+```
+
+- The first deployment builds the images, so it takes longest. Later ones reuse most of the work.
+- `develop` is right while the work is on that branch. When it is merged into `main`, plain `sudo mafed deploy` uses `main`.
+- Uploads are refused for some minutes after the first start, until the virus lists are downloaded.
+
+Check at `https://SERVER_ADDRESS`:
+
+- [ ] the browser shows no certificate warning
+- [ ] Director, Registrar, Finance, a teacher, a student and a guardian can sign in
+- [ ] numbers of students and payments are the same as at school
+- [ ] an existing document opens, and a new one can be uploaded
+- [ ] a transcript PDF looks right
+- [ ] `sudo mafed backup` and `sudo mafed verify-backup` succeed
+
+Then `sudo mafed stop`.
+
+## 8. Moving day
+
+Choose a quiet evening. The order matters: **only one Mafed may work on the real database at a time.** Two workers could
+send a message twice, and two APIs would show old data.
+
+1. Tell everyone that Mafed is closed.
+2. **School computer:** stop Mafed with Ctrl+C in its window (web, API and worker). Check that nothing answers:
+
+   ```powershell
+   Get-NetTCPConnection -LocalPort 3000,4000 -State Listen -ErrorAction SilentlyContinue
+   ```
+
+   It must print nothing.
+3. **School computer:** make a last backup. It must end with `OK`.
+
+   ```powershell
+   node scripts/backup-database.mjs
+   ```
+
+4. **School computer: make sure the old Mafed cannot start again.** In **both** `.env` and `apps/api/.env`, put `#` in
+   front of the lines that begin with `DATABASE_URL`, `DIRECT_URL`, `MIGRATION_DATABASE_URL`,
+   `AI_READONLY_DATABASE_URL`, `SMTP_PASS` and `SMS_API_KEY`. `pnpm start` then stops with "DATABASE_URL is not set",
+   and a worker started alone has no database and no way to send. Keep the files; the backup key in them is still needed.
+5. **School computer:** switch off its daily backup, which would only report errors. The server makes backups from now on.
+
+   ```powershell
+   Disable-ScheduledTask -TaskName "Mafed Academy daily backup"
+   ```
+
+6. Send the uploaded files again, as in section 7. New ones may have been added since the rehearsal.
+7. **Server:** in `production.env`, put the two addresses of the **real** database `mafed_academy` (Neon's main branch),
+   the real `SMTP_PASS` and the real `SMS_API_KEY`.
+8. **Server:**
+
+   ```bash
+   sudo mafed check
+   sudo mafed backup
+   sudo mafed deploy develop
+   ```
+
+   `check` must show `mafed_academy` and the address of the main branch, not of the practice branch.
+9. Do the checks of section 7 again. Then `sudo mafed test-warning`, and one real SMS to yourself.
+10. Tell everyone the new address. Delete the practice branch.
+
+The local database on the school computer stays as a safety copy of 2026-12-29. Do not delete it. It gets no new data.
+
+**Going back to the school computer:** first `sudo mafed stop` on the server, then remove the `#` signs of step 4 and
+start Mafed there. The data is the same database, so nothing is lost. Copy back files uploaded on the server:
+they are in `/opt/mafed/data/uploads`.
+
+**Working on the program after the move:** use the test copy ([TEST_COPY.md](TEST_COPY.md)). It has made-up people and
+its own database, and it does not need the lines from step 4.
+
+## 9. Update Mafed
+
+1. Change the program on the school computer and try it in the [test copy](TEST_COPY.md), never on the real database.
+2. Commit, and push to GitHub.
+3. **Server:** `sudo mafed deploy develop`
+
+That one command:
+
+1. checks the settings
+2. gets the new version and builds it while the old one keeps running
+3. shows waiting database changes
+4. **stops if a change would remove something**
+5. makes a backup before any database change
+6. applies the changes
+7. starts the new version and waits until every part answers
+8. **goes back to the old version by itself** if one does not answer
+
+People notice a short interruption during step 7. Every version keeps the name of its Git commit. The last three stay on
+the server. `mafed deploy 1a2b3c4` deploys one exact version.
+
+### Go back
+
+```bash
+sudo mafed rollback
+```
+
+This starts the version that ran before. The **database is not changed back**, and no record is lost. That works as long as
+database changes only add things. So in a new version only add tables and columns; remove old ones in a later version,
+when no running version uses them.
+
+## 10. Database changes
+
+- On the server only `mafed deploy` changes the database, with `prisma migrate deploy`. It never resets anything.
+- `sudo mafed migrations` shows what is waiting.
+- A change with DROP TABLE, DROP COLUMN, TRUNCATE or DELETE is refused. Read it, make a backup, and only then use
+  `sudo ALLOW_DATA_REMOVAL=yes mafed deploy develop`.
+- **Never run on the live database:** `prisma migrate dev`, `prisma migrate reset`, `prisma db push`. At present
+  `migrate dev` would also remove 7 search indexes, because names in `schema.prisma` differ from the database.
+- If a change fails halfway, the old version keeps running. Read the message, then ask for help before trying again.
+
+## 11. Backups
+
+| What | When | Kept |
+|---|---|---|
+| Database (encrypted) | daily 01:30, and before database changes | last 30 on the server; away from it, all |
+| Uploaded files and settings (encrypted) | the same | last 30 on the server; away from it, all |
+| Neon's own history | always | depends on the Neon plan |
+| Code | every push | GitHub |
+
+**A backup that stays on the server is lost together with the server.** Set up another place, for example Google Drive:
+
+```bash
+sudo rclone config
+```
+
+Make a destination called `mafed-backup`, put `BACKUP_REMOTE=mafed-backup:mafed-backups` in `production.env`, and run:
+
+```bash
+sudo mafed backup
+sudo mafed verify-backup
+```
+
+Old copies there are never deleted automatically. Look at the space from time to time.
+
+Once a month, open the newest backup with `verify-backup`. Every three months, restore it into an empty database.
+
+### Get everything back on a new server
+
+You need: the backup files, `BACKUP_ENCRYPTION_KEY`, and access to GitHub.
+
+1. Prepare a new server (sections 3 and 4) and a new, empty database in Neon.
+2. Get the newest `daily/*.mafedbak` and `files/*.gpg`.
+3. Bring back files and settings, and type the key when asked:
+   `gpg --decrypt files-DATE.tar.gz.gpg | sudo tar -xz -C /opt/mafed`
+4. In `production.env`, put the new `SITE_ADDRESS`, `DATABASE_URL` and `DIRECT_URL`.
+5. `sudo rm -f /opt/mafed/state/current /opt/mafed/state/previous`
+6. `sudo mafed restore-database FILE.mafedbak`, then `sudo mafed deploy develop`
+
+If only the database is damaged: do steps 4 to 6 with a new empty database. Do not empty the damaged one; it may
+still hold something you need.
+
+## 12. Address and domain
+
+Without a domain, Mafed uses a certificate for the IP address. It is valid for 6 days and renews itself, so port 80
+must stay open.
+
+When the school has a domain:
+
+1. At the domain company, make an **A record** that points to the server's address. Wait until it works.
+2. Put the name in `SITE_ADDRESS` (without `https://`).
+3. `sudo mafed check`, then `sudo mafed stop && sudo mafed start`
+4. If Chapa is in use, change its callback address to `https://NAME/api/v1/finance/webhooks/chapa`.
+
+No code changes. Links in e-mails sent earlier still show the old address.
+
+## 13. Watch and repair
+
+Every 5 minutes the server checks each service, the database, the website, disk (85 %), memory, processor, and whether
+the last backup is older than 30 hours. It restarts a service that hangs, and sends an e-mail to `SUPER_ADMIN_ALERT_EMAIL`.
+Test it once with `sudo mafed test-warning`.
+
+These checks run on the server itself. If the whole server is off, no e-mail comes. A free outside service that opens
+`https://ADDRESS/api/v1/health/live` every few minutes closes this gap.
+
+| See | Command |
+|---|---|
+| everything at a glance | `sudo mafed status` |
+| messages of a service | `sudo mafed logs api` (or `web`, `worker`, `caddy`, `clamav`) |
+| results of the checks | `sudo journalctl -u mafed-monitor --since today` |
+| the last backup | `sudo journalctl -u mafed-backup -n 30` |
+| list of deployments | `cat /opt/mafed/state/deployments.log` |
+
+| Problem | What to do |
+|---|---|
+| The site does not open at all | `sudo mafed status`. All healthy? Then check the ports in Oracle's security list. |
+| Certificate warning | `sudo mafed logs caddy`. Port 80 must be open and `SITE_ADDRESS` correct. |
+| Pages open, but no data | `sudo mafed logs api`. Usually the database: check in Neon that it is running. |
+| No e-mails or SMS | `sudo mafed logs worker`. Check `SMTP_PASS` and `SMS_API_KEY`. |
+| "Antivirus scanner is temporarily unavailable" | Wait 5 minutes, then `sudo mafed logs clamav`. |
+| Disk is full | `sudo docker system df`, then `sudo docker builder prune`. **Never** `docker system prune --volumes`. |
+| Everything is strange | `sudo mafed restart`, then `sudo reboot`. All parts start again by themselves. |
+
+## 14. Move the database to another region
+
+Only needed if the server is not near Ohio, for example in Frankfurt. Do it on moving day, between steps 3 and 7.
+
+1. In Neon, make a **new project** in the region of the server, with PostgreSQL 18 and an empty database.
+2. Mafed is stopped everywhere, and the backup of step 3 is fresh. Send it to the server:
+
+   ```powershell
+   scp -i YOUR_KEY (Get-ChildItem "D:\Mafed Backups\*.mafedbak" | Sort-Object LastWriteTime | Select-Object -Last 1).FullName ubuntu@SERVER_ADDRESS:mafed.mafedbak
+   ```
+
+3. Put the new addresses in `production.env`, then:
+
+   ```bash
+   sudo mafed check
+   sudo mafed restore-database ~/mafed.mafedbak
+   ```
+
+   It refuses a database that already has tables, and it compares every row and the structure afterwards.
+4. Keep `mafed_academy` in Ohio untouched until everything has worked for some weeks.
+
+This uses Mafed's own backup program, not `pg_dump`, so the different PostgreSQL versions (16 and 18) are no problem.
