@@ -425,7 +425,7 @@ export const Step4DocumentUpload: React.FC<Step4DocumentUploadProps> = ({
         <CardHeader className="border-b border-slate-100 bg-[#FAF9F6]/60 pb-5">
           <div className="flex items-center justify-between">
             <div>
-              <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#B07D4F]">
+              <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#8A5F38]">
                 Step 4 of 5
               </span>
               <CardTitle className="text-xl sm:text-2xl font-serif font-bold text-[#0B1843] mt-1">
@@ -507,7 +507,7 @@ export const Step4DocumentUpload: React.FC<Step4DocumentUploadProps> = ({
 
       {/* DOCUMENT PREVIEW MODAL */}
       {previewDoc && (
-        <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4" data-dialog role="dialog" aria-modal="true" aria-label="Document preview">
           <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden">
             {/* Modal Header */}
             <div className="p-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
@@ -567,10 +567,10 @@ export const Step4DocumentUpload: React.FC<Step4DocumentUploadProps> = ({
                 )}
 
                 {/* Close Button */}
-                <button
+                <button aria-label="Close"
                   type="button"
                   onClick={() => setPreviewDoc(null)}
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer ml-2"
+                  className="p-1.5 rounded-lg text-slate-500 hover:text-slate-600 hover:bg-slate-100 cursor-pointer ml-2"
                 >
                   <X className="w-5 h-5" />
                 </button>

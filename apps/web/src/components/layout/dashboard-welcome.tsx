@@ -39,14 +39,14 @@ export function DashboardWelcome({ actions, meta, className, icon: Icon, accent 
 
   return (
     <div className={cn('flex flex-col sm:flex-row sm:flex-wrap sm:items-end sm:justify-between gap-4', className)}>
-      <div className="flex min-w-0 items-center gap-4">
+      <div className="flex min-w-0 items-center gap-4 sm:flex-1 sm:basis-80">
         {Icon && (
           <span className={cn('hidden h-14 w-14 shrink-0 items-center justify-center rounded-xl sm:flex', ACCENT[accent])} aria-hidden="true">
             <Icon className="h-7 w-7" />
           </span>
         )}
         <div className="min-w-0">
-          <WelcomeMessage className="text-2xl sm:text-3xl font-extrabold text-slate-900 font-heading tracking-tight" />
+          <WelcomeMessage className="text-[22px] leading-tight sm:text-3xl font-extrabold break-words text-slate-900 font-heading tracking-tight" />
           {(roleLabel || meta) && (
             <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-slate-500">
               {roleLabel && (
@@ -59,7 +59,7 @@ export function DashboardWelcome({ actions, meta, className, icon: Icon, accent 
           )}
         </div>
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2 shrink-0">{actions}</div>}
+      {actions && <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">{actions}</div>}
     </div>
   );
 }

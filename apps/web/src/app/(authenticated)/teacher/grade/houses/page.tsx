@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { readable } from '@/lib/display-text';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { useGradeHeadStore } from '@/lib/use-gradehead-store';
 import { Award, Plus, ArrowLeft, AlertTriangle, Loader2 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
@@ -60,7 +60,7 @@ export default function TeacherGradeHousesPage() {
           onClick={() => setIsAdding((prev) => !prev)}
           className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl text-xs font-bold cursor-pointer"
         >
-          <Plus className="w-4 h-4 mr-1.5 text-[#B07D4F]" />
+          <Plus className="w-4 h-4 mr-1.5 text-[#8A5F38]" />
           {isAdding ? 'Cancel' : 'Award House Points'}
         </Button>
       </div>
@@ -77,11 +77,12 @@ export default function TeacherGradeHousesPage() {
           <form onSubmit={handleAward} className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">House</label>
-              <Input value={houseName} onChange={(e) => setHouseName(e.target.value)} required />
+              <Input aria-label="House" value={houseName} onChange={(e) => setHouseName(e.target.value)} required />
             </div>
             <div>
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Category</label>
               <select
+                aria-label="Category"
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
                 className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs bg-white"
@@ -95,15 +96,15 @@ export default function TeacherGradeHousesPage() {
             </div>
             <div>
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Points</label>
-              <Input type="number" value={points} onChange={(e) => setPoints(Number(e.target.value))} required />
+              <Input aria-label="Points" type="number" value={points} onChange={(e) => setPoints(Number(e.target.value))} required />
             </div>
             <div>
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Prefect Title (Optional)</label>
-              <Input value={prefectTitle} onChange={(e) => setPrefectTitle(e.target.value)} placeholder="e.g., Grade House Captain" />
+              <Input aria-label="Prefect Title (Optional)" value={prefectTitle} onChange={(e) => setPrefectTitle(e.target.value)} placeholder="e.g., Grade House Captain" />
             </div>
             <div className="md:col-span-2">
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Reason</label>
-              <Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Achievement or leadership service details..." required />
+              <Input aria-label="Reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Achievement or leadership service details..." required />
             </div>
             <div className="md:col-span-3 flex justify-end">
               <Button type="submit" disabled={submitting} className="bg-[#0B1843] text-white text-xs font-bold px-6 cursor-pointer">
@@ -126,7 +127,7 @@ export default function TeacherGradeHousesPage() {
               {houses.leaderboard.map((item) => (
                 <Card key={item.houseName} className="p-5 bg-white border-slate-200 shadow-sm">
                   <p className="text-xs font-bold text-slate-600 flex items-center gap-1.5">
-                    <Award className="w-4 h-4 text-[#B07D4F]" />
+                    <Award className="w-4 h-4 text-[#8A5F38]" />
                     <span>{item.houseName}</span>
                   </p>
                   <p className="text-2xl font-serif font-black text-[#0B1843] mt-1">{item.totalPoints} pts</p>

@@ -220,6 +220,7 @@ export function AcademicStructurePanel({
                 <div>
                   <label className="font-semibold text-slate-600 block mb-1">Year Code</label>
                   <input
+                    aria-label="Year Code"
                     type="text"
                     value={yearCode}
                     onChange={(e) => setYearCode(e.target.value)}
@@ -230,6 +231,7 @@ export function AcademicStructurePanel({
                 <div>
                   <label className="font-semibold text-slate-600 block mb-1">Display Name</label>
                   <input
+                    aria-label="Display Name"
                     type="text"
                     value={yearName}
                     onChange={(e) => setYearName(e.target.value)}
@@ -242,6 +244,7 @@ export function AcademicStructurePanel({
                 <div>
                   <label className="font-semibold text-slate-600 block mb-1">Start Date</label>
                   <input
+                    aria-label="Start Date"
                     type="date"
                     value={yearStart}
                     onChange={(e) => setYearStart(e.target.value)}
@@ -251,6 +254,7 @@ export function AcademicStructurePanel({
                 <div>
                   <label className="font-semibold text-slate-600 block mb-1">End Date</label>
                   <input
+                    aria-label="End Date"
                     type="date"
                     value={yearEnd}
                     onChange={(e) => setYearEnd(e.target.value)}
@@ -415,6 +419,7 @@ export function AcademicStructurePanel({
                 <div>
                   <label className="font-semibold text-slate-600 block mb-1">Grade Number (9–12)</label>
                   <input
+                    aria-label="Grade Number (9–12)"
                     type="number"
                     min={9}
                     max={12}
@@ -431,6 +436,7 @@ export function AcademicStructurePanel({
                 <div>
                   <label className="font-semibold text-slate-600 block mb-1">Grade Name</label>
                   <input
+                    aria-label="Grade Name"
                     type="text"
                     value={gradeName}
                     onChange={(e) => setGradeName(e.target.value)}
@@ -469,6 +475,7 @@ export function AcademicStructurePanel({
                 <div>
                   <label className="font-semibold text-slate-600 block mb-1">Academic Year</label>
                   <select
+                    aria-label="Academic Year"
                     value={secYearId}
                     onChange={(e) => setSecYearId(e.target.value)}
                     className="w-full p-2 rounded-lg border border-slate-300 bg-white"
@@ -481,6 +488,7 @@ export function AcademicStructurePanel({
                 <div>
                   <label className="font-semibold text-slate-600 block mb-1">Grade</label>
                   <select
+                    aria-label="Grade"
                     value={secGradeId}
                     onChange={(e) => setSecGradeId(e.target.value)}
                     className="w-full p-2 rounded-lg border border-slate-300 bg-white"
@@ -493,6 +501,7 @@ export function AcademicStructurePanel({
                 <div>
                   <label className="font-semibold text-slate-600 block mb-1">Section Name</label>
                   <input
+                    aria-label="Section Name"
                     type="text"
                     value={secName}
                     onChange={(e) => setSecName(e.target.value)}
@@ -503,6 +512,7 @@ export function AcademicStructurePanel({
                 <div>
                   <label className="font-semibold text-slate-600 block mb-1">Seat Capacity</label>
                   <input
+                    aria-label="Seat Capacity"
                     type="number"
                     min={5}
                     max={150}
@@ -516,6 +526,7 @@ export function AcademicStructurePanel({
                 <div>
                   <label className="font-semibold text-slate-600 block mb-1">Required Stream</label>
                   <select
+                    aria-label="Required Stream"
                     value={secStreamId}
                     onChange={(e) => setSecStreamId(e.target.value)}
                     className="w-full p-2 rounded-lg border border-slate-300 bg-white"

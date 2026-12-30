@@ -3,7 +3,7 @@
 import { readable } from '@/lib/display-text';
 import React, { useState, useEffect, useMemo } from 'react';
 import { confirmDialog } from '@/components/ui/confirm-dialog';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import {
   useDeptHeadStore,
   type DeptAssignmentRow,
@@ -992,7 +992,7 @@ export default function TeacherDepartmentFacultyPage() {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
             <div className="relative sm:col-span-2">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={searchQuery}
@@ -1072,12 +1072,12 @@ export default function TeacherDepartmentFacultyPage() {
                   </option>
                 ))}
             </select>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <select
                 aria-label="Filter table by teacher"
                 value={filterTeacherId}
                 onChange={(e) => setFilterTeacherId(e.target.value)}
-                className="flex-1 min-w-0 h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs"
+                className="min-w-[7rem] flex-1 h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs"
               >
                 <option value="">All Teachers</option>
                 {effectiveFaculty.map((t) => (
@@ -1090,7 +1090,7 @@ export default function TeacherDepartmentFacultyPage() {
                 aria-label="Filter table by status"
                 value={filterStatus}
                 onChange={(e) => setFilterStatus(e.target.value as 'Active' | 'All' | 'Inactive')}
-                className="h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold shrink-0"
+                className="h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold min-w-[6rem]"
               >
                 <option value="Active">Active</option>
                 <option value="All">All</option>
@@ -1100,7 +1100,7 @@ export default function TeacherDepartmentFacultyPage() {
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
           {loading && allAssignments.length === 0 ? (
             <div className="p-8 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
               <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
@@ -1147,7 +1147,7 @@ export default function TeacherDepartmentFacultyPage() {
                             {row.streamName}
                           </span>
                         ) : (
-                          <span className="text-slate-400">—</span>
+                          <span className="text-slate-500">—</span>
                         )}
                       </td>
                       <td className="py-3 px-3 text-slate-700 font-medium">{row.sectionName || row.sectionLabel}</td>
@@ -1308,7 +1308,7 @@ export default function TeacherDepartmentFacultyPage() {
 
       {/* Edit / Reassign Modal */}
       {editingRow && (
-        <div className="fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4" data-dialog role="dialog" aria-modal="true" aria-label="Edit / Reassign Teaching Assignment">
           <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-xl border border-slate-200 space-y-4">
             <div className="flex items-start justify-between border-b border-slate-100 pb-3">
               <div>
@@ -1321,7 +1321,7 @@ export default function TeacherDepartmentFacultyPage() {
                 type="button"
                 aria-label="Close modal"
                 onClick={() => setEditingRow(null)}
-                className="text-slate-400 hover:text-slate-700 cursor-pointer"
+                className="text-slate-500 hover:text-slate-700 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1331,6 +1331,7 @@ export default function TeacherDepartmentFacultyPage() {
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Academic Year</label>
                 <select
+                  aria-label="Academic Year"
                   value={editAcademicYearId}
                   onChange={(e) => {
                     setEditAcademicYearId(e.target.value);
@@ -1352,6 +1353,7 @@ export default function TeacherDepartmentFacultyPage() {
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Department</label>
                 <select
+                  aria-label="Department"
                   value={editDepartmentId}
                   onChange={(e) => {
                     setEditDepartmentId(e.target.value);
@@ -1371,6 +1373,7 @@ export default function TeacherDepartmentFacultyPage() {
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Grade (9–12)</label>
                 <select
+                  aria-label="Grade (9–12)"
                   value={editGradeId}
                   onChange={(e) => {
                     setEditGradeId(e.target.value);
@@ -1393,6 +1396,7 @@ export default function TeacherDepartmentFacultyPage() {
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Academic Stream (Grades 11–12)</label>
                   <select
+                    aria-label="Academic Stream (Grades 11–12)"
                     value={editStreamId}
                     onChange={(e) => {
                       setEditStreamId(e.target.value);
@@ -1415,6 +1419,7 @@ export default function TeacherDepartmentFacultyPage() {
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Section</label>
                 <select
+                  aria-label="Section"
                   value={editSectionId}
                   onChange={(e) => setEditSectionId(e.target.value)}
                   className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white"
@@ -1432,6 +1437,7 @@ export default function TeacherDepartmentFacultyPage() {
               <div className="sm:col-span-2">
                 <label className="block font-bold text-slate-700 mb-1">Subject / Course</label>
                 <select
+                  aria-label="Subject / Course"
                   value={editSubjectId}
                   onChange={(e) => setEditSubjectId(e.target.value)}
                   className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white"
@@ -1449,6 +1455,7 @@ export default function TeacherDepartmentFacultyPage() {
               <div className="sm:col-span-2">
                 <label className="block font-bold text-slate-700 mb-1">Teacher</label>
                 <select
+                  aria-label="Teacher"
                   value={editEmployeeId}
                   onChange={(e) => setEditEmployeeId(e.target.value)}
                   className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white"
@@ -1478,6 +1485,7 @@ export default function TeacherDepartmentFacultyPage() {
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Assignment Role</label>
                 <select
+                  aria-label="Assignment Role"
                   value={editRole}
                   onChange={(e) => setEditRole(e.target.value as 'Primary' | 'CoTeacher')}
                   className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white"
@@ -1490,6 +1498,7 @@ export default function TeacherDepartmentFacultyPage() {
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Assignment Status</label>
                 <select
+                  aria-label="Assignment Status"
                   value={editActive ? 'Active' : 'Inactive'}
                   onChange={(e) => setEditActive(e.target.value === 'Active')}
                   className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white"

@@ -1,3 +1,4 @@
+import { SoonAfter, WhenReady } from '@/components/dashboards/parts';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -63,6 +64,8 @@ describe('academic background', () => {
     const layer = (await show(<AcademicBackground />)).querySelector('[data-testid="academic-background"]')!;
     expect(layer.getAttribute('aria-hidden')).toBe('true');
     expect(layer.hasAttribute('data-print-hide')).toBe(true);
+    // The drawings come after the page itself, when the browser is idle.
+    await act(async () => void (await new Promise((r) => setTimeout(r, 700))));
     expect(layer.querySelectorAll('svg').length).toBeGreaterThan(15);
     expect(layer.querySelector('a,button,input,[tabindex]')).toBeNull();
     const css = readFileSync('src/app/globals.css', 'utf8');
@@ -79,5 +82,33 @@ describe('small helpers', () => {
   it('fills date boxes with the local day', () => {
     expect(dateInputValue(new Date(2026, 0, 5, 0, 30))).toBe('2026-01-05');
     expect(nextSchoolYearEnd(new Date(2026, 11, 29))).toBe('2027-07-15');
+  });
+});
+
+describe('dashboard placeholder', () => {
+  it('shows the page at once when its answer arrives, and after four seconds when none does', async () => {
+    vi.useFakeTimers();
+    const el = await show(<WhenReady ready={false}><p>The cards</p></WhenReady>);
+    expect(el.textContent).not.toContain('The cards');
+    expect(el.querySelector('[role="status"]')).not.toBeNull();
+    await act(async () => void vi.advanceTimersByTime(4000));
+    expect(el.textContent).toContain('The cards');
+    const second = await show(<WhenReady ready><p>The cards</p></WhenReady>);
+    expect(second.textContent).toContain('The cards');
+    expect(second.querySelector('[role="status"]')).toBeNull();
+  });
+});
+
+describe('the lower part of a dashboard', () => {
+  it('follows by itself after the top, and at once when a link points into the page', async () => {
+    const el = await show(<SoonAfter><p>The table</p></SoonAfter>);
+    expect(el.textContent).toBe('');
+    await act(async () => { await new Promise((done) => setTimeout(done, 1000)); });
+    expect(el.textContent).toBe('The table');
+    act(() => root?.unmount());
+    window.location.hash = '#admission-fees';
+    const second = await show(<SoonAfter><p>The table</p></SoonAfter>);
+    expect(second.textContent).toBe('The table');
+    window.location.hash = '';
   });
 });

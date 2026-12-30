@@ -13,9 +13,9 @@ export const metadata: Metadata = {
   description:
     'MAFED Academy delivers world-class accredited secondary education (Grades 9-12) in Addis Ababa, Ethiopia.',
   icons: {
-    icon: '/images/mafed-crest.png',
+    icon: '/icon.png',
     shortcut: '/favicon.ico',
-    apple: '/images/mafed-crest.png',
+    apple: '/icon.png',
   },
   keywords: [
     'MAFED Academy',

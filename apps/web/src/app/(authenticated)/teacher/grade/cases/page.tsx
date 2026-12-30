@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { readable } from '@/lib/display-text';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { useGradeHeadStore } from '@/lib/use-gradehead-store';
 import { ShieldCheck, Plus, ArrowLeft, AlertTriangle, Loader2 } from 'lucide-react';
 import { FilterBar, matchesSearch, optionsFrom, useFilters } from '@/components/ui/filter-bar';
@@ -87,7 +87,7 @@ export default function TeacherGradeCasesPage() {
           onClick={() => setIsAdding((prev) => !prev)}
           className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl text-xs font-bold cursor-pointer"
         >
-          <Plus className="w-4 h-4 mr-1.5 text-[#B07D4F]" />
+          <Plus className="w-4 h-4 mr-1.5 text-[#8A5F38]" />
           {isAdding ? 'Cancel' : 'Log Incident Case'}
         </Button>
       </div>
@@ -105,6 +105,7 @@ export default function TeacherGradeCasesPage() {
             <div>
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Student</label>
               <select
+                aria-label="Student"
                 value={studentId}
                 onChange={(e) => setStudentId(e.target.value)}
                 className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs bg-white"
@@ -119,6 +120,7 @@ export default function TeacherGradeCasesPage() {
             <div>
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Severity</label>
               <select
+                aria-label="Severity"
                 value={severity}
                 onChange={(e) => setSeverity(e.target.value)}
                 className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs bg-white"
@@ -133,7 +135,7 @@ export default function TeacherGradeCasesPage() {
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
                 Incident Summary (min 10 chars)
               </label>
-              <Input
+              <Input aria-label="Incident Summary (min 10 chars)"
                 value={summary}
                 onChange={(e) => setSummary(e.target.value)}
                 placeholder="Objective summary of reported conduct incident..."
@@ -180,10 +182,10 @@ export default function TeacherGradeCasesPage() {
                   <div>
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-mono text-xs font-bold text-slate-500">{c.studentCode}</span>
-                      <h3 className="text-base font-bold text-slate-900 flex items-center gap-1.5">
+                      <h2 className="text-base font-bold text-slate-900 flex items-center gap-1.5">
                         <ShieldCheck className="w-4 h-4 text-[#0B1843]" />
                         <span>{c.studentName}</span>
-                      </h3>
+                      </h2>
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
                         {c.severity}
                       </span>
@@ -192,7 +194,7 @@ export default function TeacherGradeCasesPage() {
                       </span>
                     </div>
                     <p className="text-xs text-slate-700 mt-2">{c.summary}</p>
-                    <p className="text-[11px] font-mono text-slate-400 mt-1">
+                    <p className="text-[11px] font-mono text-slate-500 mt-1">
                       Recorded {new Date(c.createdAt).toLocaleDateString()}
                     </p>
                   </div>

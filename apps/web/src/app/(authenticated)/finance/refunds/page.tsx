@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { ArrowLeft } from 'lucide-react';
 import { RefundsBoard } from '@/components/finance/refunds-board';
 import { AdjustmentsBoard } from '@/components/finance/adjustments-board';
@@ -29,7 +29,7 @@ export default function RefundsAdjustmentsPage() {
         </div>
           <p className="text-sm text-slate-500 mt-1">Approval by the Director reverses the payment and reopens the invoice balance.</p>
       </div>
-      <div role="tablist" aria-label="Refunds and adjustments" className="flex gap-1 border-b border-slate-200">
+      <div role="tablist" aria-label="Refunds and adjustments" className="flex gap-1 overflow-x-auto border-b border-slate-200 [&>*]:shrink-0">
         {TABS.map((t) => (
           <button
             key={t.key}

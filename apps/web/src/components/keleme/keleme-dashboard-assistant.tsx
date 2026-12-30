@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { ActorCode } from '@mafed/shared';
 import { ArrowUpRight, Maximize2, MessageSquare, Sparkles, X } from 'lucide-react';
@@ -120,7 +120,7 @@ const KelemeMessageRow = React.memo(function KelemeMessageRow({
             ))}
           </div>
         )}
-        <div className={cn('mt-1 text-[10px]', isUser ? 'text-slate-300' : 'text-slate-400')}>{msg.timestamp}</div>
+        <div className={cn('mt-1 text-[10px]', isUser ? 'text-slate-300' : 'text-slate-500')}>{msg.timestamp}</div>
       </div>
     </div>
   );
@@ -133,13 +133,15 @@ export interface KelemeDashboardAssistantProps {
   fullPageHref?: string;
   focus?: string;
   navigableLabels?: Record<string, string>;
+  /** Mounted by the launcher at the moment somebody opens the chat (keleme-launcher.tsx). */
+  startOpen?: boolean;
 }
 
-export function KelemeDashboardAssistant({ user, guest = false, fullPageHref, focus, navigableLabels = {} }: KelemeDashboardAssistantProps) {
+export function KelemeDashboardAssistant({ user, guest = false, fullPageHref, focus, navigableLabels = {}, startOpen = false }: KelemeDashboardAssistantProps) {
   const pathname = usePathname() || '';
   const router = useRouter();
-  const [isOpen, setIsOpen] = useState(false);
-  const [hasOpened, setHasOpened] = useState(false);
+  const [isOpen, setIsOpen] = useState(startOpen);
+  const [hasOpened, setHasOpened] = useState(startOpen);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const launcherRef = useRef<HTMLButtonElement>(null);
@@ -233,7 +235,7 @@ export function KelemeDashboardAssistant({ user, guest = false, fullPageHref, fo
           data-testid="keleme-floating-panel"
           className={cn(
             'fixed z-[55] flex flex-col overflow-hidden bg-white border border-slate-200 shadow-2xl origin-bottom-right transition-all duration-200 ease-out',
-            'inset-x-2 bottom-2 top-16 rounded-2xl sm:inset-auto sm:bottom-6 sm:right-6 sm:w-[440px] sm:h-[min(660px,calc(100vh-5rem))]',
+            'inset-x-2 bottom-2 top-16 rounded-2xl sm:inset-auto sm:bottom-6 sm:right-6 sm:w-[440px] sm:h-[min(660px,calc(100dvh-5rem))]',
             isOpen ? 'opacity-100 scale-100 translate-y-0' : 'pointer-events-none opacity-0 scale-95 translate-y-3 invisible',
           )}
         >

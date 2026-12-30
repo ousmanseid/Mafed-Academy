@@ -299,7 +299,7 @@ export const ApplicationProgressTracker: React.FC<ApplicationProgressTrackerProp
     <Card className="border-slate-200 shadow-sm overflow-hidden bg-white">
       <div className="bg-[#0B1843] text-white p-5 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <p className="text-[11px] uppercase tracking-wider text-[#B07D4F] font-bold">
+          <p className="text-[11px] uppercase tracking-wider text-[#D9A574] font-bold">
             Application progress
           </p>
           <h3 className="text-lg font-bold mt-0.5">

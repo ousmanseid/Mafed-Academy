@@ -114,7 +114,7 @@ export const SuperAdminAuditLogViewer: React.FC<AuditLogViewerProps> = ({
       {/* Filter and Search Bar */}
       <div className="mt-4 flex flex-col sm:flex-row items-center gap-3">
         <div className="relative flex-1 w-full">
-          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
           <input
             type="text"
             placeholder="Filter by action code, actor, entity ID, or IP address..."
@@ -125,8 +125,9 @@ export const SuperAdminAuditLogViewer: React.FC<AuditLogViewerProps> = ({
         </div>
 
         <div className="flex items-center gap-2 w-full sm:w-auto">
-          <Filter className="w-4 h-4 text-slate-400 shrink-0" />
+          <Filter className="w-4 h-4 text-slate-500 shrink-0" />
           <select
+            aria-label="All Categories"
             value={categoryFilter}
             onChange={(e) => setCategoryFilter(e.target.value)}
             className="px-2.5 py-2 rounded-lg border border-slate-200 text-xs text-slate-700 bg-white focus:outline-none"
@@ -141,7 +142,7 @@ export const SuperAdminAuditLogViewer: React.FC<AuditLogViewerProps> = ({
       </div>
 
       {/* Event List Table */}
-      <div className="mt-4 overflow-x-auto">
+      <div className="mt-4 overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
         <table className="w-full text-left text-xs">
           <thead>
             <tr className="border-b border-slate-100 bg-slate-50/70 text-slate-500 font-semibold uppercase tracking-wider text-[10px]">
@@ -173,7 +174,7 @@ export const SuperAdminAuditLogViewer: React.FC<AuditLogViewerProps> = ({
                 </td>
                 <td className="py-3 px-3 text-slate-600">
                   <span className="font-mono text-[11px]">{evt.entityType}</span>
-                  <span className="block text-[10px] text-slate-400 font-mono">{evt.entityId}</span>
+                  <span className="block text-[10px] text-slate-500 font-mono">{evt.entityId}</span>
                 </td>
                 <td className="py-3 px-3">
                   {evt.status === 'SUCCESS' ? (
@@ -189,7 +190,7 @@ export const SuperAdminAuditLogViewer: React.FC<AuditLogViewerProps> = ({
                   )}
                 </td>
                 <td className="py-3 px-3 font-mono text-[11px] text-slate-500">{evt.ipAddress}</td>
-                <td className="py-3 px-3 text-right font-mono text-[10px] text-slate-400">
+                <td className="py-3 px-3 text-right font-mono text-[10px] text-slate-500">
                   {evt.hashPreview}
                 </td>
               </tr>
@@ -200,7 +201,7 @@ export const SuperAdminAuditLogViewer: React.FC<AuditLogViewerProps> = ({
 
       {/* Export Confirmation Modal (REP-SEC-01 & SC-33) */}
       {showExportModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4" data-dialog role="dialog" aria-modal="true" aria-label="Audit entry">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-stitch-border">
             <div className="flex items-center gap-2 mb-2 text-slate-900 font-bold text-sm">
               <Download className="w-4 h-4 text-stitch-gold-700" />
@@ -216,6 +217,7 @@ export const SuperAdminAuditLogViewer: React.FC<AuditLogViewerProps> = ({
                   Justification / Audit Reason *
                 </label>
                 <textarea
+                  aria-label="Justification / Audit Reason"
                   required
                   rows={3}
                   value={exportReason}

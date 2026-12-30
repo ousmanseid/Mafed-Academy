@@ -97,7 +97,7 @@ export const SchoolStatsSection: React.FC = () => {
               <div className="text-4xl font-serif font-black text-[#0B1843] tracking-tight">
                 <AnimatedCounter value={stats.totalStudents} />
               </div>
-              <p className="text-xs font-bold text-[#B07D4F] mt-1 flex items-center gap-1.5">
+              <p className="text-xs font-bold text-[#8A5F38] mt-1 flex items-center gap-1.5">
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 <span>Active School Body</span>
               </p>
@@ -246,7 +246,7 @@ export const SchoolStatsSection: React.FC = () => {
 
         {/* Verification Footer Note */}
         <div className="flex items-center justify-center gap-2 text-xs text-slate-500">
-          <Award className="w-4 h-4 text-[#B07D4F]" />
+          <Award className="w-4 h-4 text-[#8A5F38]" />
           <span>
             Records certified by the Office of the Registrar under Ethiopian Ministry of Education accreditation.
           </span>

@@ -1,7 +1,5 @@
-'use client';
-
 import React from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import Image from 'next/image';
 import { ArrowRight, MapPin, Compass } from 'lucide-react';
 import { AnimatedCounter } from '../ui/animated-counter';
@@ -21,7 +19,6 @@ export const WelcomeSection: React.FC = () => {
                 fill
                 className="object-cover object-center transition-transform duration-700 group-hover:scale-105"
                 sizes="(max-width: 1024px) 100vw, 50vw"
-                priority
               />
               {/* Cinematic Gradient Overlays */}
               <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/25 to-transparent pointer-events-none" />

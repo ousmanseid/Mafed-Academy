@@ -50,10 +50,10 @@ export default function RegistrarKelemePage() {
 
         <div className="space-y-4">
           <Card className="p-5 bg-white border-stitch-border shadow-xs space-y-3">
-            <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-2">
+            <h2 className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-2">
               <Lightbulb className="w-4 h-4 text-stitch-gold-700" />
               <span>Suggested questions</span>
-            </h3>
+            </h2>
 
             <div className="space-y-2">
               {REGISTRAR_QUICK_TOPICS.map((topic, i) => (

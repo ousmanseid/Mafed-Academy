@@ -2,7 +2,7 @@
 import { readable } from '@/lib/display-text';
 
 import React, { useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { ArrowLeft, Vote, Download, Plus } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { useBoardStore, type GovernanceDecisionType } from '@/lib/use-board-store';
@@ -119,11 +119,12 @@ export default function BoardGovernancePage() {
 
       {showForm && (
         <Card className="p-6 bg-white border-stitch-border">
-          <h3 className="text-sm font-bold text-slate-900 mb-1">Record a governance decision</h3>
+          <h2 className="text-sm font-bold text-slate-900 mb-1">Record a governance decision</h2>
           <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
             <div>
               <label className="block font-bold text-slate-700 mb-1">Decision number *</label>
               <input
+                aria-label="Decision number"
                 type="text"
                 required
                 maxLength={40}
@@ -136,6 +137,7 @@ export default function BoardGovernancePage() {
             <div>
               <label className="block font-bold text-slate-700 mb-1">Decision type</label>
               <select
+                aria-label="Decision type"
                 value={decisionType}
                 onChange={(e) => setDecisionType(e.target.value as GovernanceDecisionType)}
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"
@@ -147,6 +149,7 @@ export default function BoardGovernancePage() {
             <div className="md:col-span-3">
               <label className="block font-bold text-slate-700 mb-1">Decision summary * (min. 10 characters)</label>
               <textarea
+                aria-label="Decision summary (min. 10 characters)"
                 rows={3}
                 required
                 value={summary}
@@ -180,7 +183,7 @@ export default function BoardGovernancePage() {
         <div className="flex items-center justify-between pb-4 border-b border-slate-100">
           <div className="flex items-center gap-2">
             <Vote className="w-4 h-4 text-stitch-gold-700" />
-            <h3 className="text-sm font-bold text-slate-900">Recorded Decisions ({resolutions.length})</h3>
+            <h2 className="text-sm font-bold text-slate-900">Recorded Decisions ({resolutions.length})</h2>
           </div>
         </div>
 

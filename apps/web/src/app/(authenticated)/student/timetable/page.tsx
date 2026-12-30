@@ -136,7 +136,7 @@ export default function StudentTimetablePage() {
                       className="p-3.5 bg-white border-stitch-border hover:border-stitch-primary/40 transition-all shadow-2xs"
                     >
                       <div className="flex items-center justify-between">
-                        <span className="text-[10px] font-bold font-mono text-slate-400">
+                        <span className="text-[10px] font-bold font-mono text-slate-500">
                           Period {p.periodNo} · {p.startTime}
                         </span>
                         {p.isLab && (
@@ -146,9 +146,9 @@ export default function StudentTimetablePage() {
                         )}
                       </div>
 
-                      <h4 className="text-xs font-bold text-slate-900 mt-1 line-clamp-1">
+                      <h3 className="text-xs font-bold text-slate-900 mt-1 line-clamp-1">
                         {p.subjectName}
-                      </h4>
+                      </h3>
 
                       <div className="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between text-[10px] text-slate-500">
                         <span className="truncate">{p.teacherName.split(' ')[0]}</span>
@@ -173,13 +173,13 @@ export default function StudentTimetablePage() {
             >
               <div className="flex items-start gap-4">
                 <div className="w-12 h-12 rounded-xl bg-stitch-surface border border-stitch-border flex flex-col items-center justify-center shrink-0">
-                  <span className="text-[10px] font-bold text-slate-400 uppercase">Period</span>
+                  <span className="text-[10px] font-bold text-slate-500 uppercase">Period</span>
                   <span className="text-sm font-mono font-bold text-slate-800">{p.periodNo}</span>
                 </div>
 
                 <div>
                   <div className="flex items-center gap-2" data-print-hide>
-                    <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">{p.dayOfWeek}</span>
+                    <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">{p.dayOfWeek}</span>
                     <span className="text-slate-300">·</span>
                     <span className="text-xs font-mono font-semibold text-slate-500 bg-slate-100 px-2 py-0.5 rounded">
                       {p.startTime} – {p.endTime}
@@ -192,16 +192,16 @@ export default function StudentTimetablePage() {
                     )}
                   </div>
 
-                  <h3 className="text-base font-bold text-slate-900 mt-1">{p.subjectName}</h3>
+                  <h2 className="text-base font-bold text-slate-900 mt-1">{p.subjectName}</h2>
 
                   <div className="flex flex-wrap items-center gap-3 mt-1 text-xs text-slate-600">
                     <span className="flex items-center gap-1">
-                      <User className="w-3.5 h-3.5 text-slate-400" />
+                      <User className="w-3.5 h-3.5 text-slate-500" />
                       <span>{p.teacherName}</span>
                     </span>
                     <span>·</span>
                     <span className="flex items-center gap-1 font-mono">
-                      <MapPin className="w-3.5 h-3.5 text-slate-400" />
+                      <MapPin className="w-3.5 h-3.5 text-slate-500" />
                       <span>{p.classroom}</span>
                     </span>
                   </div>
@@ -227,14 +227,14 @@ export default function StudentTimetablePage() {
       {/* Bell times of the published timetable */}
       {bellTimes.length > 0 && (
         <Card className="p-6 bg-white border-stitch-border mt-8">
-          <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 mb-3">
+          <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2 mb-3">
             <Clock className="w-4 h-4 text-stitch-gold-700" />
             Period times
-          </h3>
+          </h2>
           <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2 text-xs">
             {bellTimes.map((p) => (
               <div key={`${p.startTime}-${p.endTime}`} className="p-2.5 bg-slate-50 rounded-lg text-center border border-slate-100">
-                <span className="text-[10px] text-slate-400 font-bold block uppercase">Period {p.periodNo}</span>
+                <span className="text-[10px] text-slate-500 font-bold block uppercase">Period {p.periodNo}</span>
                 <span className="font-mono text-slate-800 font-bold text-xs">
                   {p.startTime}–{p.endTime}
                 </span>

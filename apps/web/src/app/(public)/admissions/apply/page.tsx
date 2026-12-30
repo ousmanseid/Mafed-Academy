@@ -1,7 +1,10 @@
 'use client';
 
+import { useDialogKeys } from '@/lib/use-dialog-keys';
 import React, { useState, useEffect, useRef } from 'react';
-import Link from 'next/link';
+import dynamic from 'next/dynamic';
+import Link from '@/components/ui/link';
+import { earlyReadScript } from '@/lib/early-read';
 import {
   Lock,
   ArrowLeft,
@@ -16,20 +19,36 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { ApplicantWizard } from '@/components/admission/applicant-wizard';
-import { Step1PersonalInfo, Step1Data } from '@/components/admission/step1-personal-info';
-import { Step2GuardianInfo, Step2GuardianData } from '@/components/admission/step2-guardian-info';
-import { Step3AcademicInfo, Step3AcademicData } from '@/components/admission/step3-academic-info';
-import { Step4DocumentUpload, Step4Data } from '@/components/admission/step4-document-upload';
-import { Step5ReviewSubmit, CompleteApplicationData } from '@/components/admission/step5-review-submit';
-import { ApplicationProgressTracker } from '@/components/admission/application-progress-tracker';
-import { ApplicantFeePayment, APPLICANT_PAY_EMAIL_KEY } from '@/components/admission/applicant-fee-payment';
-import { RegistrationFeeSubmit } from '@/components/admission/registration-fee-submit';
-import { GuardianInvitationPanel, type GuardianInvitationResult } from '@/components/admission/guardian-invitation-panel';
+import type { Step1Data } from '@/components/admission/step1-personal-info';
+import type { Step2GuardianData } from '@/components/admission/step2-guardian-info';
+import type { Step3AcademicData } from '@/components/admission/step3-academic-info';
+import type { Step4Data } from '@/components/admission/step4-document-upload';
+import type { CompleteApplicationData } from '@/components/admission/step5-review-submit';
+import type { GuardianInvitationResult } from '@/components/admission/guardian-invitation-panel';
 import { useAdmissionStatus } from '@/lib/admissions';
 import { clearAdmissionDraft, loadAdmissionDraft, saveAdmissionDraft } from '@/lib/admission-draft';
+import { APPLICANT_PAY_EMAIL_KEY } from '@/lib/applicant-pay-email';
 import { Button } from '@/components/ui/button';
 import { confirmDialog } from '@/components/ui/confirm-dialog';
 import { SCHOOL_EMAIL, SCHOOL_EMAIL_MAILTO } from '@/lib/school-contact';
+
+// Each part of the application is downloaded when it is needed: a visitor who only reads that admissions are closed
+// must not wait for five form steps and the payment screens. While a step is filled in, the others are fetched ahead.
+const stepWait = () => <div className="min-h-[60vh]" role="status" aria-label="Loading this step" />;
+const loadStep1 = () => import('@/components/admission/step1-personal-info').then((m) => m.Step1PersonalInfo);
+const loadStep2 = () => import('@/components/admission/step2-guardian-info').then((m) => m.Step2GuardianInfo);
+const loadStep3 = () => import('@/components/admission/step3-academic-info').then((m) => m.Step3AcademicInfo);
+const loadStep4 = () => import('@/components/admission/step4-document-upload').then((m) => m.Step4DocumentUpload);
+const loadStep5 = () => import('@/components/admission/step5-review-submit').then((m) => m.Step5ReviewSubmit);
+const Step1PersonalInfo = dynamic(loadStep1, { loading: stepWait });
+const Step2GuardianInfo = dynamic(loadStep2, { loading: stepWait });
+const Step3AcademicInfo = dynamic(loadStep3, { loading: stepWait });
+const Step4DocumentUpload = dynamic(loadStep4, { loading: stepWait });
+const Step5ReviewSubmit = dynamic(loadStep5, { loading: stepWait });
+const ApplicationProgressTracker = dynamic(() => import('@/components/admission/application-progress-tracker').then((m) => m.ApplicationProgressTracker));
+const ApplicantFeePayment = dynamic(() => import('@/components/admission/applicant-fee-payment').then((m) => m.ApplicantFeePayment));
+const RegistrationFeeSubmit = dynamic(() => import('@/components/admission/registration-fee-submit').then((m) => m.RegistrationFeeSubmit));
+const GuardianInvitationPanel = dynamic(() => import('@/components/admission/guardian-invitation-panel').then((m) => m.GuardianInvitationPanel));
 
 interface ActiveSubmittedApp {
   applicationNumber: string;
@@ -50,6 +69,7 @@ interface ActiveSubmittedApp {
 
 export default function ApplyPage() {
   const { isOpen: isAdmissionOpen, isLoading } = useAdmissionStatus();
+  useDialogKeys();
   const [currentStep, setCurrentStep] = useState(1);
   // The applicant's email proves ownership for paying online. Kept for this browser tab only (sessionStorage),
   // never in the long-lived localStorage pointer.
@@ -378,6 +398,16 @@ export default function ApplyPage() {
     };
   };
 
+  // While one step is filled in, the next ones are fetched, so going on never waits for the network.
+  const wizardShown = draftReady && !isLoadingExisting && isAdmissionOpen && !submittedApp;
+  useEffect(() => {
+    if (!wizardShown) return;
+    const timer = setTimeout(() => {
+      for (const load of [loadStep1, loadStep2, loadStep3, loadStep4, loadStep5]) void load().catch(() => {});
+    }, 2000);
+    return () => clearTimeout(timer);
+  }, [wizardShown]);
+
   // 1a. Saved but not submitted: pay the registration fee, then submit (resumable after closing the browser).
   if (submittedApp && !isLoadingExisting && submittedApp.status === 'Draft') {
     const update = (patch: Partial<ActiveSubmittedApp>) => {
@@ -388,7 +418,7 @@ export default function ApplyPage() {
     return (
       <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-6">
         <div>
-          <span className="text-xs font-bold uppercase tracking-wider text-[#B07D4F]">Last step</span>
+          <span className="text-xs font-bold uppercase tracking-wider text-[#8A5F38]">Last step</span>
           <h1 className="text-2xl font-bold text-slate-900 font-serif">Registration fee and submission</h1>
           <p className="text-sm text-slate-600">
             {submittedApp.studentFullName} · {submittedApp.targetGrade} · Application{' '}
@@ -449,7 +479,7 @@ export default function ApplyPage() {
               href={`/applicant?ref=${encodeURIComponent(submittedApp.applicationNumber)}`}
               className="px-4 py-2.5 rounded-xl bg-[#0B1843] text-white hover:bg-[#07102E] text-xs font-bold shadow-xs flex items-center gap-1.5 transition-colors"
             >
-              <Eye className="w-3.5 h-3.5 text-[#B07D4F]" />
+              <Eye className="w-3.5 h-3.5 text-[#8A5F38]" />
               View Application Status
             </Link>
           </div>
@@ -541,7 +571,8 @@ export default function ApplyPage() {
   if (!admissionStatusKnown.current && !isLoading) admissionStatusKnown.current = true;
   if (!admissionStatusKnown.current || isLoadingExisting || !draftReady) {
     return (
-      <div className="max-w-3xl mx-auto my-24 px-4 flex flex-col items-center gap-3 text-sm text-slate-500" role="status">
+      <div key="waiting" className="max-w-3xl mx-auto min-h-screen py-24 px-4 flex flex-col items-center gap-3 text-sm text-slate-600" role="status">
+        <script dangerouslySetInnerHTML={{ __html: earlyReadScript(['/api/v1/admissions/status'], false) }} />
         <RefreshCw className="w-6 h-6 animate-spin text-[#0B1843]" />
         <span>Loading the admission application…</span>
       </div>
@@ -555,7 +586,7 @@ export default function ApplyPage() {
           <div className="w-16 h-16 rounded-full bg-amber-50 text-amber-600 flex items-center justify-center mx-auto mb-5 border border-amber-200">
             <Lock className="w-8 h-8" />
           </div>
-          <span className="text-xs font-bold uppercase tracking-[0.2em] text-[#B07D4F]">
+          <span className="text-xs font-bold uppercase tracking-[0.2em] text-[#8A5F38]">
             Admissions Notice
           </span>
           <h1 className="mt-2 text-2xl sm:text-3xl font-serif font-black text-[#0B1843] tracking-tight">
@@ -571,11 +602,11 @@ export default function ApplyPage() {
               href={SCHOOL_EMAIL_MAILTO}
               className="flex items-center gap-1.5 hover:text-[#0B1843] transition-colors"
             >
-              <Mail className="w-4 h-4 text-[#B07D4F]" />
+              <Mail className="w-4 h-4 text-[#8A5F38]" />
               <span className="font-semibold text-slate-700">{SCHOOL_EMAIL}</span>
             </a>
             <div className="flex items-center gap-1.5">
-              <MapPin className="w-4 h-4 text-[#B07D4F]" />
+              <MapPin className="w-4 h-4 text-[#8A5F38]" />
               <span>Bole Bulbula, Addis Ababa, Ethiopia</span>
             </div>
           </div>

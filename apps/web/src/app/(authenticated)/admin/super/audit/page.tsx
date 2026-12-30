@@ -137,7 +137,7 @@ export default function ForensicAuditTrailPage() {
 
       <Card className="p-4 bg-white border-stitch-border flex flex-col lg:flex-row lg:items-center gap-3" data-print-hide>
         <div className="relative w-full lg:w-80">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+          <Search className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
           <input
             type="text"
             placeholder="Search user, action, record or reason…"
@@ -157,7 +157,7 @@ export default function ForensicAuditTrailPage() {
       </Card>
 
       <Card className="bg-white border-stitch-border overflow-hidden">
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase text-[10px] tracking-wider">
@@ -172,7 +172,7 @@ export default function ForensicAuditTrailPage() {
             <tbody className="divide-y divide-slate-100">
               {rows.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="p-8 text-center text-slate-400">{loading ? 'Loading…' : 'No audit rows match these filters.'}</td>
+                  <td colSpan={6} className="p-8 text-center text-slate-500">{loading ? 'Loading…' : 'No audit rows match these filters.'}</td>
                 </tr>
               ) : (
                 rows.map((log) => (
@@ -216,7 +216,7 @@ export default function ForensicAuditTrailPage() {
       </Card>
 
       {detail && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" role="dialog" aria-modal="true" onClick={() => setDetail(null)}>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" role="dialog" aria-modal="true" aria-label="Audit entry" data-dialog onClick={() => setDetail(null)}>
           <div className="w-full max-w-2xl max-h-[85vh] overflow-y-auto rounded-2xl bg-white p-5 space-y-3 text-xs" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-start justify-between gap-2">
               <div>

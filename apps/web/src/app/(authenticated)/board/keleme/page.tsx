@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { ArrowLeft } from 'lucide-react';
 import { useKelemeChat } from '@/lib/use-keleme-chat';
 import { KelemeWorkspaceChat } from '@/components/keleme/keleme-workspace-chat';
@@ -35,9 +35,9 @@ export default function KelemeBoardAdvisorPage() {
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="space-y-3">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
             Suggestions
-          </h3>
+          </h2>
 
           <div className="space-y-2">
             {BOARD_SUGGESTED_QUESTIONS.map((q) => (

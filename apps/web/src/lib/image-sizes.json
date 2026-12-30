@@ -1,0 +1,199 @@
+{
+  "/images/campus-building.jpg": {
+    "name": "campus-building-cd001f83",
+    "widths": [
+      384,
+      640,
+      828,
+      1024
+    ]
+  },
+  "/images/campus-facility-full.jpg": {
+    "name": "campus-facility-full-cd001f83",
+    "widths": [
+      384,
+      640,
+      828,
+      1024
+    ]
+  },
+  "/images/facility-classrooms.jpg": {
+    "name": "facility-classrooms-15db2618",
+    "widths": [
+      384,
+      640,
+      828,
+      1024
+    ]
+  },
+  "/images/facility-labs.jpg": {
+    "name": "facility-labs-26c95142",
+    "widths": [
+      384,
+      640,
+      828,
+      1024
+    ]
+  },
+  "/images/facility-library.jpg": {
+    "name": "facility-library-97fffdea",
+    "widths": [
+      384,
+      640,
+      828,
+      1024
+    ]
+  },
+  "/images/facility-transport.jpg": {
+    "name": "facility-transport-27ff38da",
+    "widths": [
+      384,
+      576
+    ]
+  },
+  "/images/gallery-1.jpg": {
+    "name": "gallery-1-47b56eb6",
+    "widths": [
+      384,
+      399
+    ]
+  },
+  "/images/gallery-2.jpg": {
+    "name": "gallery-2-fa8bca8b",
+    "widths": [
+      384,
+      415
+    ]
+  },
+  "/images/gallery-4.jpg": {
+    "name": "gallery-4-fc5b873c",
+    "widths": [
+      384,
+      640,
+      816
+    ]
+  },
+  "/images/gallery-5.jpg": {
+    "name": "gallery-5-183c1f74",
+    "widths": [
+      384,
+      640,
+      828,
+      1024
+    ]
+  },
+  "/images/gallery-6.jpg": {
+    "name": "gallery-6-b4d714d1",
+    "widths": [
+      384,
+      640,
+      678
+    ]
+  },
+  "/images/gallery-7.jpg": {
+    "name": "gallery-7-94b3758d",
+    "widths": [
+      384,
+      640,
+      828,
+      1024
+    ]
+  },
+  "/images/gallery-8.jpg": {
+    "name": "gallery-8-3d018944",
+    "widths": [
+      384,
+      640,
+      828,
+      1024
+    ]
+  },
+  "/images/gallery-9.jpg": {
+    "name": "gallery-9-b4d714d1",
+    "widths": [
+      384,
+      640,
+      678
+    ]
+  },
+  "/images/gallery-step-1.jpg": {
+    "name": "gallery-step-1-391bdeb8",
+    "widths": [
+      384,
+      640,
+      816
+    ]
+  },
+  "/images/gallery-step-2.jpg": {
+    "name": "gallery-step-2-ef04826c",
+    "widths": [
+      384,
+      640,
+      828,
+      1024
+    ]
+  },
+  "/images/gallery-step-3.jpg": {
+    "name": "gallery-step-3-e71f6bb6",
+    "widths": [
+      384,
+      640,
+      828,
+      1024
+    ]
+  },
+  "/images/hero-full.jpg": {
+    "name": "hero-full-b0cba95d",
+    "widths": [
+      384,
+      640,
+      828,
+      1024
+    ]
+  },
+  "/images/hero-slide-1.jpg": {
+    "name": "hero-slide-1-b0cba95d",
+    "widths": [
+      384,
+      640,
+      828,
+      1024
+    ]
+  },
+  "/images/hero-slide-2.jpg": {
+    "name": "hero-slide-2-40793fe1",
+    "widths": [
+      384,
+      640,
+      828,
+      1024
+    ]
+  },
+  "/images/hero-students.jpg": {
+    "name": "hero-students-b0cba95d",
+    "widths": [
+      384,
+      640,
+      828,
+      1024
+    ]
+  },
+  "/images/holistic-growth.jpg": {
+    "name": "holistic-growth-97fffdea",
+    "widths": [
+      384,
+      640,
+      828,
+      1024
+    ]
+  },
+  "/images/mafed-crest.png": {
+    "name": "mafed-crest-e5be23fa",
+    "widths": [
+      64,
+      96,
+      192,
+      336
+    ]
+  }
+}

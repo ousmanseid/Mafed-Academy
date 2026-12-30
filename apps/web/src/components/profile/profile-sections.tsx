@@ -11,9 +11,9 @@ export function InfoTile({ label, value, mono }: { label: string; value: React.R
   const empty = value === null || value === undefined || value === '';
   return (
     <div className="p-3 rounded-xl bg-slate-50 border border-slate-100 min-w-0">
-      <span className="text-slate-400 block uppercase text-[10px] font-bold tracking-wide">{label}</span>
+      <span className="text-slate-500 block uppercase text-[10px] font-bold tracking-wide">{label}</span>
       <span className={`block text-xs font-semibold text-slate-800 break-words ${mono ? 'font-mono' : ''}`}>
-        {empty ? <span className="text-slate-400 font-normal">Not on record</span> : value}
+        {empty ? <span className="text-slate-500 font-normal">Not on record</span> : value}
       </span>
     </div>
   );
@@ -148,7 +148,7 @@ export function TeacherSection({ teacher }: { teacher: TeacherRecord }) {
         {assignments.length === 0 ? (
           <p className="text-xs text-slate-500">No active subject or section assignments.</p>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 text-[10px] font-bold uppercase text-slate-500 border-b border-slate-200">
                 <tr>

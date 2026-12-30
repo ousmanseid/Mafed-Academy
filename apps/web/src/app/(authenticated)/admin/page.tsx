@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import {
   Calendar,
   Building,
@@ -44,7 +44,7 @@ export default function AdministratorConsolePage() {
           { href: '/admin/assets', label: 'Assets', note: 'Equipment', icon: Boxes },
         ].map(({ href, label, note, icon: Icon }) => (
           <Link key={href} href={href} className="flex items-center gap-3 rounded-xl border border-stitch-border bg-white p-4 hover:border-[#0B1843]">
-            <Icon className="h-6 w-6 shrink-0 text-[#B07D4F]" aria-hidden="true" />
+            <Icon className="h-6 w-6 shrink-0 text-[#8A5F38]" aria-hidden="true" />
             <span className="min-w-0">
               <span className="block text-sm font-bold text-slate-900">{label}</span>
               <span className="block text-xs text-slate-600">{note}</span>
@@ -59,10 +59,10 @@ export default function AdministratorConsolePage() {
         <Card className="p-6 bg-white border-stitch-border">
           <div className="flex items-center justify-between mb-4 pb-2 border-b border-slate-100">
             <div>
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+              <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                 <BellRing className="w-4 h-4 text-stitch-gold-700" />
                 Active Institutional Announcements
-              </h3>
+              </h2>
             </div>
             <Link
               href="/admin/announcements"
@@ -85,7 +85,7 @@ export default function AdministratorConsolePage() {
                   <div className="flex items-center gap-2 text-slate-500 text-[11px]">
                     <span className="font-semibold text-stitch-gold-700">{readable(item.audienceScope) || '—'}</span>
                     <span>•</span>
-                    <span className="font-mono text-slate-400">{item.publishedAt || '—'}</span>
+                    <span className="font-mono text-slate-500">{item.publishedAt || '—'}</span>
                   </div>
                 </div>
                 <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold shrink-0">

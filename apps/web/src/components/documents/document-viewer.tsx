@@ -174,13 +174,13 @@ export function DocumentViewer({ document: doc, onClose, title, inline = false }
     : 'bg-slate-900 text-white border border-slate-700 rounded-2xl shadow-2xl w-full max-w-6xl h-[90vh] flex flex-col overflow-hidden';
 
   return (
-    <div className={containerClass} role="dialog" aria-label="Document Verification Viewer">
+    <div className={containerClass} data-dialog={inline ? undefined : true} role={inline ? 'group' : 'dialog'} aria-modal={inline ? undefined : true} aria-label="Document Verification Viewer">
       <div className={cardClass}>
         {/* Header Bar */}
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 bg-slate-950 border-b border-slate-800">
           <div className="flex items-center gap-3 min-w-0">
             <div className="h-9 w-9 rounded-lg bg-[#0B1843] flex items-center justify-center shrink-0">
-              <FileText className="h-4 w-4 text-[#B07D4F]" />
+              <FileText className="h-4 w-4 text-[#D9A574]" />
             </div>
             <div className="min-w-0">
               <p className="text-sm font-bold text-white truncate">
@@ -308,7 +308,7 @@ export function DocumentViewer({ document: doc, onClose, title, inline = false }
         <div className="flex-1 overflow-auto bg-slate-800/80 flex items-center justify-center p-6">
           {loading ? (
             <div className="flex flex-col items-center gap-3 text-slate-300">
-              <Loader2 className="h-8 w-8 animate-spin text-[#B07D4F]" />
+              <Loader2 className="h-8 w-8 animate-spin text-[#8A5F38]" />
               <p className="text-sm font-medium">Loading...</p>
             </div>
           ) : error ? (

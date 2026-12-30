@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { cn } from '@/lib/utils';
 import type { DeptHeadOverviewData, DeptModerationBatch } from '@/lib/use-depthead-store';
 import type { GradeHeadOverviewData } from '@/lib/use-gradehead-store';
@@ -143,7 +143,7 @@ export function GradeSections({ rows, loading }: { rows: GradeSectionRow[]; load
       {rows.length === 0 ? (
         loading ? <LoadingLines rows={4} /> : <EmptyNote>This grade has no section yet.</EmptyNote>
       ) : (
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
           <table className="w-full min-w-[34rem] text-left text-sm">
             <thead>
               <tr className="border-b border-slate-200 text-xs text-slate-500">

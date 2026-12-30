@@ -3,7 +3,7 @@
 import { readable } from '@/lib/display-text';
 import React, { useState, useEffect, useCallback } from 'react';
 import { toast } from '@/lib/toast';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import {
   CheckCircle,
   Key,
@@ -123,11 +123,11 @@ export default function RegistrarAdmissionsPage() {
 
 
       <Card className="p-6 bg-white border-stitch-border space-y-4 text-xs">
-        <h3 className="text-sm font-bold text-slate-900">
+        <h2 className="text-sm font-bold text-slate-900">
           Awaiting registration ({awaiting.length})
-        </h3>
+        </h2>
         {awaiting.length === 0 ? (
-          <p className="text-slate-400 italic py-4">No applications are waiting.</p>
+          <p className="text-slate-500 italic py-4">No applications are waiting.</p>
         ) : (
           <div className="space-y-2.5">
             {awaiting.map((app) => (
@@ -165,7 +165,7 @@ export default function RegistrarAdmissionsPage() {
 
       {enrolled.length > 0 && (
         <Card className="p-6 bg-white border-stitch-border space-y-3 text-xs">
-          <h3 className="text-sm font-bold text-slate-900">Completed Registrations ({enrolled.length})</h3>
+          <h2 className="text-sm font-bold text-slate-900">Completed Registrations ({enrolled.length})</h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {enrolled.map((app) => (
               <div key={app.id} className="p-3 rounded-xl bg-emerald-50/60 border border-emerald-200 flex justify-between">

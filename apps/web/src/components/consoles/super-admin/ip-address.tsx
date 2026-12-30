@@ -3,7 +3,7 @@ import { describeIp } from '@/lib/ip-display';
 
 export function IpAddress({ value }: { value?: string | null }) {
   const { address, note } = describeIp(value);
-  if (!address) return <span className="font-sans text-slate-400">Not available</span>;
+  if (!address) return <span className="font-sans text-slate-500">Not available</span>;
   return (
     <span>
       <span className="font-mono">{address}</span>

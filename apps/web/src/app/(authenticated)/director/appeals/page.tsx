@@ -119,7 +119,7 @@ export default function DirectorAppealsPage() {
                   <div>
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-mono text-xs font-bold text-[#0B1843]">{item.applicationCode}</span>
-                      <h3 className="text-base font-bold text-slate-900">{item.candidateName}</h3>
+                      <h2 className="text-base font-bold text-slate-900">{item.candidateName}</h2>
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
                         {readable(item.status)}
                       </span>
@@ -181,9 +181,9 @@ export default function DirectorAppealsPage() {
 
       {activeTab === 'hiring' && (appeals.hiringDecided?.length ?? 0) > 0 && (
         <div className="space-y-2">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
             Recently decided
-          </h3>
+          </h2>
           <Card className="bg-white border-slate-200 shadow-sm divide-y divide-slate-100">
             {appeals.hiringDecided!.map((item) => (
               <div key={item.id} className="px-5 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -216,9 +216,9 @@ export default function DirectorAppealsPage() {
                   <div>
                     <div className="flex items-center gap-2">
                       <ClipboardCheck className="w-4 h-4 text-[#0B1843]" />
-                      <h3 className="text-base font-bold text-slate-900">
+                      <h2 className="text-base font-bold text-slate-900">
                         {c.studentName} ({c.studentCode}) — {c.subjectName}
-                      </h3>
+                      </h2>
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
                         {readable(c.status)}
                       </span>
@@ -310,9 +310,9 @@ export default function DirectorAppealsPage() {
                   <div>
                     <div className="flex items-center gap-2">
                       <Shield className="w-4 h-4 text-[#0B1843]" />
-                      <h3 className="text-base font-bold text-slate-900">
+                      <h2 className="text-base font-bold text-slate-900">
                         {r.fullName} (@{r.username})
-                      </h3>
+                      </h2>
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
                         {readable(r.outcome)}
                       </span>
@@ -386,9 +386,9 @@ export default function DirectorAppealsPage() {
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                   <div>
                     <div className="flex items-center gap-2">
-                      <h3 className="text-base font-bold text-slate-900">
+                      <h2 className="text-base font-bold text-slate-900">
                         {d.studentName} ({d.studentCode})
-                      </h3>
+                      </h2>
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-red-50 text-red-700 border border-red-200">
                         {readable(d.severity)}
                       </span>

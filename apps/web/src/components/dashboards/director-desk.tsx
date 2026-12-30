@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { recordsApi } from '@/components/student-records/api';
 import { billingGet, ETB, type BillingSummary, type FinanceReport } from '@/components/finance/billing-client';

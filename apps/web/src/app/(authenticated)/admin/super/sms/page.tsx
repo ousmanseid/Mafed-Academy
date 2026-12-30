@@ -189,7 +189,7 @@ export default function SmsPage() {
       )}
 
       <Card className="p-6 bg-white border-stitch-border space-y-4">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-sm font-bold text-slate-900">History</h2>
           <select
             aria-label="Filter by status"
@@ -209,7 +209,7 @@ export default function SmsPage() {
             {loading ? <Loader2 className="w-5 h-5 animate-spin mx-auto text-stitch-primary" /> : 'No SMS messages.'}
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
             <table className="w-full text-left text-xs">
               <thead className="text-[10px] font-bold uppercase text-slate-500 border-b border-slate-200">
                 <tr>

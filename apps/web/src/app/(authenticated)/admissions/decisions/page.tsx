@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { readable } from '@/lib/display-text';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import {
   AlertTriangle,
   FolderOpen,
@@ -74,15 +74,15 @@ export default function AdmissionsDecisionsPage() {
       {rejectingAppNumber && (
         <Card className="p-6 bg-white border border-red-200 rounded-3xl shadow-lg space-y-4">
           <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-            <h3 className="text-sm font-bold text-red-900 flex items-center gap-2">
+            <h2 className="text-sm font-bold text-red-900 flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 text-red-600" />
               Rejection reason ({rejectingAppNumber})
-            </h3>
+            </h2>
             <button
               onClick={() => {
                 setRejectingAppNumber(null);
               }}
-              className="text-xs text-slate-400 hover:text-slate-600 font-bold"
+              className="text-xs text-slate-500 hover:text-slate-600 font-bold"
             >
               Cancel
             </button>
@@ -119,7 +119,7 @@ export default function AdmissionsDecisionsPage() {
       <ApplicationFilterBar list={list} />
 
       <Card className="bg-white border border-slate-200/80 rounded-3xl overflow-hidden shadow-xs">
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 border-b border-slate-100 text-slate-500 font-bold uppercase text-[10px]">
               <tr>
@@ -133,7 +133,7 @@ export default function AdmissionsDecisionsPage() {
             <tbody className="divide-y divide-slate-100 font-sans">
               {applicants.length === 0 && (
                 <tr>
-                  <td colSpan={5} className="py-10 text-center text-slate-400">
+                  <td colSpan={5} className="py-10 text-center text-slate-500">
                     {isLoading ? 'Loading applications...' : list.filters.active ? 'No applications match these filters.' : 'No applications yet.'}
                   </td>
                 </tr>

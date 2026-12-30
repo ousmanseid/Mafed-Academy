@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import Image from 'next/image';
 import { MapPin, Mail } from 'lucide-react';
 import { SCHOOL_EMAIL } from '@/lib/school-contact';
@@ -60,42 +60,42 @@ export const PublicFooter: React.FC = () => {
 
           {/* Column 2: Quick Links */}
           <div className="space-y-4">
-            <h4 className="text-xs font-bold uppercase tracking-[0.2em] text-[#DFB478]">
+            <h2 className="text-xs font-bold uppercase tracking-[0.2em] text-[#DFB478]">
               Quick Links
-            </h4>
-            <ul className="space-y-2 text-xs">
+            </h2>
+            <ul className="space-y-1 text-[13px]">
               <li>
-                <Link href="/" className="hover:text-white transition-colors">
+                <Link href="/" className="inline-block py-1 hover:text-white transition-colors">
                   Home
                 </Link>
               </li>
               <li>
-                <Link href="/#about" className="hover:text-white transition-colors">
+                <Link href="/#about" className="inline-block py-1 hover:text-white transition-colors">
                   About Us
                 </Link>
               </li>
               <li>
-                <Link href="/#academics" className="hover:text-white transition-colors">
+                <Link href="/#academics" className="inline-block py-1 hover:text-white transition-colors">
                   Academics
                 </Link>
               </li>
               <li>
-                <Link href="/#facilities" className="hover:text-white transition-colors">
+                <Link href="/#facilities" className="inline-block py-1 hover:text-white transition-colors">
                   Facilities
                 </Link>
               </li>
               <li>
-                <Link href="/admissions/apply" className="hover:text-white transition-colors">
+                <Link href="/admissions/apply" className="inline-block py-1 hover:text-white transition-colors">
                   Admissions
                 </Link>
               </li>
               <li>
-                <Link href="/news" className="hover:text-white transition-colors">
+                <Link href="/news" className="inline-block py-1 hover:text-white transition-colors">
                   News &amp; Events
                 </Link>
               </li>
               <li>
-                <Link href="/contact" className="hover:text-white transition-colors">
+                <Link href="/contact" className="inline-block py-1 hover:text-white transition-colors">
                   Contact Us
                 </Link>
               </li>
@@ -104,32 +104,32 @@ export const PublicFooter: React.FC = () => {
 
           {/* Column 3: Information */}
           <div className="space-y-4">
-            <h4 className="text-xs font-bold uppercase tracking-[0.2em] text-[#DFB478]">
+            <h2 className="text-xs font-bold uppercase tracking-[0.2em] text-[#DFB478]">
               Information
-            </h4>
-            <ul className="space-y-2 text-xs">
+            </h2>
+            <ul className="space-y-1 text-[13px]">
               <li>
-                <Link href="/#about" className="hover:text-white transition-colors">
+                <Link href="/#about" className="inline-block py-1 hover:text-white transition-colors">
                   Our Campus
                 </Link>
               </li>
               <li>
-                <Link href="/admissions/status" className="hover:text-white transition-colors">
+                <Link href="/admissions/status" className="inline-block py-1 hover:text-white transition-colors">
                   Application Status
                 </Link>
               </li>
               <li>
-                <Link href="/gallery" className="hover:text-white transition-colors">
+                <Link href="/gallery" className="inline-block py-1 hover:text-white transition-colors">
                   Photo Gallery
                 </Link>
               </li>
               <li>
-                <Link href="/vacancies/track" className="hover:text-white transition-colors">
+                <Link href="/vacancies/track" className="inline-block py-1 hover:text-white transition-colors">
                   Career Opportunities
                 </Link>
               </li>
               <li>
-                <Link href="/login" className="hover:text-white transition-colors">
+                <Link href="/login" className="inline-block py-1 hover:text-white transition-colors">
                   SMIS Portal Login
                 </Link>
               </li>
@@ -138,9 +138,9 @@ export const PublicFooter: React.FC = () => {
 
           {/* Column 4: Contact Us */}
           <div className="space-y-4">
-            <h4 className="text-xs font-bold uppercase tracking-[0.2em] text-[#DFB478]">
+            <h2 className="text-xs font-bold uppercase tracking-[0.2em] text-[#DFB478]">
               Contact Us
-            </h4>
+            </h2>
             <div className="space-y-3 text-xs text-slate-300">
               <div className="flex items-start gap-2.5">
                 <MapPin className="w-4 h-4 text-[#DFB478] shrink-0 mt-0.5" />
@@ -177,9 +177,9 @@ export const PublicFooter: React.FC = () => {
 
           {/* Column 5: Newsletter */}
           <div className="space-y-4">
-            <h4 className="text-xs font-bold uppercase tracking-[0.2em] text-[#DFB478]">
+            <h2 className="text-xs font-bold uppercase tracking-[0.2em] text-[#DFB478]">
               Newsletter
-            </h4>
+            </h2>
             <p className="text-xs text-slate-400 leading-relaxed">
               School news, admissions updates and official announcements by email.
             </p>
@@ -197,7 +197,7 @@ export const PublicFooter: React.FC = () => {
               href="/privacy"
               aria-haspopup="dialog"
               onClick={(e) => openLegal(e, 'privacy')}
-              className="hover:text-white transition-colors"
+              className="inline-block py-1 hover:text-white transition-colors"
             >
               Privacy Policy
             </Link>
@@ -206,7 +206,7 @@ export const PublicFooter: React.FC = () => {
               href="/terms"
               aria-haspopup="dialog"
               onClick={(e) => openLegal(e, 'terms')}
-              className="hover:text-white transition-colors"
+              className="inline-block py-1 hover:text-white transition-colors"
             >
               Terms &amp; Conditions
             </Link>

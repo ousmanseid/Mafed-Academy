@@ -38,6 +38,11 @@ export function prefetchSection(href: string): void {
   if (!handled) prefetchPageReads(href);
 }
 
+/** The first reads of a page, for the script that starts them with the HTML. */
+export function firstPageReads(href: string): string[] {
+  return PAGE_READS[href] ?? [];
+}
+
 /** Starts the first reads of a page without its store (the page is not mounted yet, e.g. on a reload). */
 export function prefetchPageReads(href: string): void {
   for (const url of PAGE_READS[href] ?? []) {

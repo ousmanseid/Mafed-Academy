@@ -258,7 +258,7 @@ export default function HrHiringDocketPage() {
             <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Awaiting Director</p>
             <p className="text-2xl font-serif font-black text-slate-900 mt-1">{pendingCount}</p>
           </div>
-          <Clock className="w-6 h-6 text-[#B07D4F]" />
+          <Clock className="w-6 h-6 text-[#8A5F38]" />
         </Card>
         <Card className="p-5 bg-white border-slate-200 shadow-sm flex items-center justify-between">
           <div>
@@ -416,10 +416,10 @@ export default function HrHiringDocketPage() {
                         </p>
                         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-500 mt-1">
                           <span className="flex items-center gap-1">
-                            <Building className="w-3.5 h-3.5 text-slate-400" /> {item.department || 'Academic Department'}
+                            <Building className="w-3.5 h-3.5 text-slate-500" /> {item.department || 'Academic Department'}
                           </span>
                           <span className="flex items-center gap-1">
-                            <Mail className="w-3.5 h-3.5 text-slate-400" /> {item.email || '—'}
+                            <Mail className="w-3.5 h-3.5 text-slate-500" /> {item.email || '—'}
                           </span>
                           <span>
                             Teacher Account: <strong className={item.hiredAccountStatus === 'Active' ? 'text-emerald-700' : 'text-slate-700'}>{accountStatusLabel}</strong>
@@ -450,7 +450,7 @@ export default function HrHiringDocketPage() {
                           onClick={() => openForm(item)}
                           className="bg-[#0B1843] text-white text-xs font-bold rounded-xl"
                         >
-                          <FileSignature className="w-3.5 h-3.5 mr-1 text-[#B07D4F]" />
+                          <FileSignature className="w-3.5 h-3.5 mr-1 text-[#8A5F38]" />
                           Prepare Contract
                         </Button>
                       )}
@@ -588,7 +588,7 @@ export default function HrHiringDocketPage() {
                           onClick={() => void handleIssueContract(item.id)}
                           className="bg-[#0B1843] text-white text-xs font-bold rounded-xl"
                         >
-                          {busy ? <Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" /> : <Send className="w-3.5 h-3.5 mr-1 text-[#B07D4F]" />}
+                          {busy ? <Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" /> : <Send className="w-3.5 h-3.5 mr-1 text-[#8A5F38]" />}
                           Send contract
                         </Button>
                         <Button

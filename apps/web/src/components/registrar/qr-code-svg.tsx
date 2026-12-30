@@ -41,7 +41,7 @@ export function QrCodeSvg({
     return (
       <div
         style={{ width: size, height: size }}
-        className={`bg-slate-100 rounded flex items-center justify-center text-[10px] text-slate-400 font-mono ${className}`}
+        className={`bg-slate-100 rounded flex items-center justify-center text-[10px] text-slate-500 font-mono ${className}`}
       >
         QR
       </div>

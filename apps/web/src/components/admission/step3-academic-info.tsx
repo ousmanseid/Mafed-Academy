@@ -199,7 +199,7 @@ export const Step3AcademicInfo: React.FC<Step3AcademicInfoProps> = ({
             <label className="text-xs font-bold text-slate-700 uppercase tracking-wider">
               Previous School City / Subcity
             </label>
-            <Input
+            <Input aria-label="Previous School City / Subcity"
               value={state.previousSchoolCity || ''}
               onChange={(e) => setState((prev) => ({ ...prev, previousSchoolCity: e.target.value }))}
               placeholder="e.g., Bole, Addis Ababa"

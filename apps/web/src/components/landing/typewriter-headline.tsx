@@ -1,6 +1,8 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+
+const useBeforePaint = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
 export interface TypewriterLine {
   text: string;
@@ -19,6 +21,8 @@ export interface TypewriterHeadlineProps {
   clearDuration?: number;
   /** Pause on the empty headline before typing starts again (ms). */
   restartDelay?: number;
+  /** Show the first headline complete at once and keep it this long (ms), instead of starting with an empty one. */
+  firstHold?: number;
   /** Called each time a full cycle (type, hold, clear, pause) ends, e.g. to move to the next slide. */
   onCycleComplete?: () => void;
 }
@@ -50,6 +54,9 @@ type Phase = 'typing' | 'holding' | 'clearing' | 'waiting';
  * pauses and starts again. Every letter is laid out from the first frame and only its opacity changes,
  * so the headline never shifts the layout or causes horizontal scrolling. Screen readers get the full
  * text once (aria-label); users who prefer reduced motion see the complete, static headline.
+ *
+ * The letters are written straight to the page, without rendering the component again, and nothing runs
+ * while the headline is scrolled out of view: typing must not keep a phone's processor busy.
  */
 export function TypewriterHeadline({
   lines,
@@ -58,82 +65,138 @@ export function TypewriterHeadline({
   holdDuration = 2200,
   clearDuration = 450,
   restartDelay = 500,
+  firstHold,
   onCycleComplete,
 }: TypewriterHeadlineProps) {
   const reducedMotion = usePrefersReducedMotion();
   const split = useMemo(() => lines.map((line) => splitCharacters(line.text)), [lines]);
   const total = useMemo(() => split.reduce((sum, chars) => sum + chars.length, 0), [split]);
   const fullText = useMemo(() => lines.map((l) => l.text).join(' '), [lines]);
-
-  const [shown, setShown] = useState(0);
-  const [phase, setPhase] = useState<Phase>('typing');
+  const heading = useRef<HTMLHeadingElement>(null);
+  const body = useRef<HTMLSpanElement>(null);
   const onCycleRef = useRef(onCycleComplete);
   onCycleRef.current = onCycleComplete;
+  // Only the very first headline is there complete from the start; every later one is typed.
+  const [firstText] = useState(fullText);
+  const startsComplete = firstHold !== undefined && fullText === firstText;
+  const opened = useRef(false);
 
-  // Restart from the first letter whenever the text changes (next slide, language switch).
-  useEffect(() => {
-    setShown(0);
-    setPhase('typing');
-  }, [fullText]);
+  useBeforePaint(() => {
+    const h1 = heading.current;
+    const text = body.current;
+    if (!h1 || !text) return;
+    const letters = Array.from(text.querySelectorAll<HTMLElement>('[data-letter]'));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let shown = 0;
+    let next: (() => void) | null = null;
+    let inView = true;
 
-  useEffect(() => {
-    if (reducedMotion) return;
-    let timer: ReturnType<typeof setTimeout>;
-    if (phase === 'typing') {
-      if (shown < total) timer = setTimeout(() => setShown((n) => n + 1), shown === 0 ? restartDelay / 2 : letterDelay);
-      else timer = setTimeout(() => setPhase('holding'), 0);
-    } else if (phase === 'holding') {
-      timer = setTimeout(() => setPhase('clearing'), holdDuration);
-    } else if (phase === 'clearing') {
-      timer = setTimeout(() => setPhase('waiting'), clearDuration);
-    } else {
-      timer = setTimeout(() => {
-        setShown(0);
-        setPhase('typing');
-        onCycleRef.current?.();
-      }, restartDelay);
+    const show = (count: number) => {
+      letters.forEach((el, i) => {
+        el.style.opacity = i < count ? '1' : '0';
+        delete el.dataset.heroCaret;
+      });
+      shown = count;
+      h1.dataset.shown = String(count);
+    };
+    const phase = (name: Phase | 'static') => {
+      h1.dataset.phase = name;
+      text.style.opacity = name === 'clearing' || name === 'waiting' ? '0' : '1';
+    };
+    const later = (run: () => void, ms: number) => {
+      next = run;
+      if (inView) timer = setTimeout(run, ms);
+    };
+
+    const typeLetter = () => {
+      if (shown > 0) delete letters[shown - 1]!.dataset.heroCaret;
+      const el = letters[shown];
+      if (el) {
+        el.style.opacity = '1';
+        el.dataset.heroCaret = '';
+        shown += 1;
+        h1.dataset.shown = String(shown);
+      }
+      if (shown < letters.length) later(typeLetter, letterDelay);
+      else later(() => hold(holdDuration), 0);
+    };
+    const type = () => {
+      show(0);
+      phase('typing');
+      later(typeLetter, restartDelay / 2);
+    };
+    const hold = (ms: number) => {
+      phase('holding');
+      later(() => {
+        phase('clearing');
+        later(() => {
+          show(0);
+          phase('waiting');
+          later(() => {
+            opened.current = true;
+            type();
+            onCycleRef.current?.();
+          }, restartDelay);
+        }, clearDuration);
+      }, ms);
+    };
+
+    if (reducedMotion) {
+      show(letters.length);
+      phase('static');
+      return;
     }
-    return () => clearTimeout(timer);
-  }, [phase, shown, total, reducedMotion, letterDelay, holdDuration, clearDuration, restartDelay]);
+    if (firstHold !== undefined && fullText === firstText && !opened.current) {
+      show(letters.length);
+      hold(firstHold);
+    } else type();
 
-  const visibleCount = reducedMotion ? total : phase === 'waiting' ? 0 : shown;
-  const fading = !reducedMotion && (phase === 'clearing' || phase === 'waiting');
-  const showCaret = !reducedMotion && phase !== 'clearing' && phase !== 'waiting';
+    const watcher =
+      typeof IntersectionObserver === 'undefined'
+        ? null
+        : new IntersectionObserver(([entry]) => {
+            const visible = Boolean(entry?.isIntersecting);
+            if (visible === inView) return;
+            inView = visible;
+            clearTimeout(timer);
+            if (visible && next) timer = setTimeout(next, letterDelay);
+          });
+    watcher?.observe(h1);
+    return () => {
+      clearTimeout(timer);
+      watcher?.disconnect();
+    };
+  }, [fullText, firstText, firstHold, reducedMotion, letterDelay, holdDuration, clearDuration, restartDelay]);
 
-  let index = 0;
   return (
-    <h1 className={className} aria-label={fullText} data-testid="hero-typewriter" data-phase={reducedMotion ? 'static' : phase} data-shown={visibleCount} data-total={total}>
+    <h1
+      ref={heading}
+      className={className}
+      aria-label={fullText}
+      data-testid="hero-typewriter"
+      data-phase={startsComplete ? 'holding' : 'typing'}
+      data-total={total}
+    >
       <span
+        ref={body}
+        key={fullText}
         aria-hidden="true"
         className="block transition-opacity ease-out motion-reduce:transition-none"
-        style={{ opacity: fading ? 0 : 1, transitionDuration: `${clearDuration}ms` }}
+        style={{ transitionDuration: `${clearDuration}ms` }}
       >
         {split.map((chars, lineIndex) => (
           <React.Fragment key={lineIndex}>
             {lineIndex > 0 && <br />}
             <span className={lines[lineIndex]?.className}>
-              {chars.map((char) => {
-                const position = index++;
-                const visible = position < visibleCount;
-                const caretHere = showCaret && position === visibleCount - 1;
-                return (
-                  <span key={position} className="relative">
-                    <span className="transition-opacity duration-150 ease-out" style={{ opacity: visible ? 1 : 0 }}>
-                      {char}
-                    </span>
-                    {caretHere && <Caret />}
-                  </span>
-                );
-              })}
+              {chars.map((char, i) => (
+                <span key={i} data-letter="" className="relative" style={startsComplete ? undefined : { opacity: 0 }}>
+                  {char}
+                </span>
+              ))}
             </span>
           </React.Fragment>
         ))}
       </span>
     </h1>
   );
-}
-
-/** Blinking caret drawn after the last typed letter; absolutely placed so it never moves or wraps the text. */
-function Caret() {
-  return <span className="absolute left-full top-[0.12em] ml-[2px] w-[3px] h-[0.95em] bg-[#DFB478] animate-pulse" aria-hidden="true" />;
 }

@@ -309,7 +309,7 @@ export function PreviousRecordsEditor({
           </p>
         </div>
         {editing && onCancelEdit && (
-          <button type="button" onClick={onCancelEdit} className="text-slate-400 hover:text-slate-700 p-1" aria-label="Cancel editing">
+          <button type="button" onClick={onCancelEdit} className="text-slate-500 hover:text-slate-700 p-1" aria-label="Cancel editing">
             <X className="w-4 h-4" />
           </button>
         )}
@@ -424,7 +424,7 @@ export function PreviousRecordsEditor({
                   {gradeCourses.loading ? 'Loading courses…' : gradeCourses.error ?? `${gradeCourses.courses.length} courses available`}
                 </span>
               </div>
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
                 <table className="register-table">
                   <thead>
                     <tr>
@@ -436,7 +436,7 @@ export function PreviousRecordsEditor({
                         <th className="num" title="Calculated automatically from the two semester marks">Yearly avg. (auto)</th>
                       )}
                       <th className="num">Out of</th>
-                      <th />
+                      <th><span className="sr-only">Actions</span></th>
                     </tr>
                   </thead>
                   <tbody>
@@ -468,7 +468,7 @@ export function PreviousRecordsEditor({
                           <td className="num text-slate-700" data-testid={`yearly-auto-${idx}`}>
                             {courseYearly(r, semesters) ?? '—'}
                             {r.yearlyAverage && toNum(r.yearlyAverage) !== courseYearly(r, semesters) && (
-                              <span className="block text-[9px] text-slate-400" title="As printed on the source report card (kept as source data)">
+                              <span className="block text-[9px] text-slate-500" title="As printed on the source report card (kept as source data)">
                                 printed {r.yearlyAverage}
                               </span>
                             )}
@@ -476,7 +476,7 @@ export function PreviousRecordsEditor({
                         )}
                         <td className="num text-slate-700">
                           <div className="inline-flex items-center justify-end gap-1">
-                            <span className="text-slate-400">/</span>
+                            <span className="text-slate-500">/</span>
                             <input
                               type="number"
                               step="0.01"
@@ -522,7 +522,7 @@ export function PreviousRecordsEditor({
                     </strong>
                   </span>
                 )}
-                <span className="text-slate-400">Copy ranks from the report card.</span>
+                <span className="text-slate-500">Copy ranks from the report card.</span>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
                 {semesters.includes('Semester 1') && (

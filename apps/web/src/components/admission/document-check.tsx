@@ -42,7 +42,7 @@ const OUTCOME = {
   passed: <CheckCircle2 className="h-4 w-4 text-emerald-600" aria-label="Passed" />,
   failed: <XCircle className="h-4 w-4 text-rose-600" aria-label="Failed" />,
   review: <AlertTriangle className="h-4 w-4 text-amber-600" aria-label="Needs review" />,
-  skipped: <MinusCircle className="h-4 w-4 text-slate-400" aria-label="Not performed" />,
+  skipped: <MinusCircle className="h-4 w-4 text-slate-500" aria-label="Not performed" />,
 };
 
 /** Everything the automatic check found for one document. */
@@ -81,7 +81,7 @@ export function DocumentCheckResult({
         <>
           <p className="text-slate-700">{check.summary}</p>
           {check.extracted.length > 0 && (
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
               <table className="register-table">
                 <thead>
                   <tr>

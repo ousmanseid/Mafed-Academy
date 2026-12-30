@@ -154,7 +154,7 @@ export default function DirectorCircularsPage() {
           onClick={() => setIsCreating((prev) => !prev)}
           className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl text-xs font-bold cursor-pointer"
         >
-          <Plus className="w-4 h-4 mr-1.5 text-[#B07D4F]" />
+          <Plus className="w-4 h-4 mr-1.5 text-[#8A5F38]" />
           {isCreating ? 'Cancel' : 'New circular'}
         </Button>
       </div>
@@ -172,7 +172,7 @@ export default function DirectorCircularsPage() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Circular Title</label>
-                <Input
+                <Input aria-label="Circular Title"
                   placeholder="e.g., Term 2 Examination Readiness Directive"
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
@@ -210,6 +210,7 @@ export default function DirectorCircularsPage() {
             <div>
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Message</label>
               <textarea
+                aria-label="Message"
                 rows={4}
                 value={body}
                 onChange={(e) => setBody(e.target.value)}
@@ -315,7 +316,7 @@ export default function DirectorCircularsPage() {
                       {readable(c.status)}
                     </span>
                   </div>
-                  <h3 className="text-base font-bold text-slate-900 mt-2">{c.title}</h3>
+                  <h2 className="text-base font-bold text-slate-900 mt-2">{c.title}</h2>
                   <p className="text-xs text-slate-600 mt-1">{c.bodySanitized}</p>
                 </div>
 

@@ -85,7 +85,7 @@ export function AdmissionFeeScheduleTable({
         ) : null}{' '}
         · published tariff <strong className="text-slate-800">{schedule.tariff.name}</strong> (v{schedule.tariff.versionNo})
       </p>
-      <div className="overflow-x-auto rounded-xl border border-slate-200">
+      <div className="overflow-x-auto rounded-xl border border-slate-200" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
         <table className="w-full text-xs">
           <thead className="bg-slate-50 text-slate-500 text-[11px] uppercase tracking-wide">
             <tr>

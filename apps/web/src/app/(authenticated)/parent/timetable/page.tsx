@@ -108,7 +108,7 @@ export default function ParentTimetablePage() {
       ) : periods.length === 0 ? (
         <Card className="p-6 bg-white border-slate-200 text-sm text-slate-600">No timetable has been published for this class yet.</Card>
       ) : (
-        <div className="overflow-x-auto bg-white border border-slate-200 rounded-xl">
+        <div className="overflow-x-auto bg-white border border-slate-200 rounded-xl" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
           <table className="w-full text-xs" data-testid="parent-timetable">
             <thead className="bg-slate-50 text-[10px] uppercase text-slate-500">
               <tr>

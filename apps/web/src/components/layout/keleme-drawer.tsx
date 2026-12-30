@@ -91,7 +91,7 @@ export const KelemeDrawer: React.FC<KelemeDrawerProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-hidden bg-black/50 backdrop-blur-xs flex justify-end">
+    <div className="fixed inset-0 z-50 overflow-hidden bg-black/50 backdrop-blur-xs flex justify-end" data-dialog role="dialog" aria-modal="true" aria-label="Keleme AI Assistant">
       <div className="w-full max-w-xl bg-white h-full shadow-2xl flex flex-col border-l border-slate-200">
         {/* Clean Modern Header */}
         <div className="px-5 py-4 bg-[#0B1843] text-white border-b border-white/10 flex items-center justify-between">
@@ -198,7 +198,7 @@ export const KelemeDrawer: React.FC<KelemeDrawerProps> = ({
                       onRate={isAuthenticatedUser ? rateMessage : undefined}
                     />
                   )}
-                  <div className={cn('mt-1.5 text-[10px]', isUser ? 'text-slate-300' : 'text-slate-400')}>
+                  <div className={cn('mt-1.5 text-[10px]', isUser ? 'text-slate-300' : 'text-slate-500')}>
                     {msg.timestamp}
                   </div>
                 </div>
@@ -240,7 +240,7 @@ export const KelemeDrawer: React.FC<KelemeDrawerProps> = ({
             isLoading={isLoading}
             placeholder="Message Keleme..."
           />
-          <p className="mt-1.5 text-center text-[10px] text-slate-400">
+          <p className="mt-1.5 text-center text-[10px] text-slate-500">
             Mafed Academy AI Assistant · Shift+Enter for new line
           </p>
         </div>

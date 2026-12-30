@@ -42,7 +42,7 @@ function Toggle({
       aria-label={label}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-stitch-primary/40 ${
+      className={`relative inline-flex h-5 min-h-0 w-9 shrink-0 after:absolute after:-inset-2 after:content-[''] items-center rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-stitch-primary/40 ${
         checked ? 'bg-stitch-primary' : 'bg-slate-300'
       } ${disabled ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}
     >
@@ -148,7 +148,7 @@ export function NotificationPreferencesPanel() {
               {!smsActive && ' The school is not sending SMS at the moment. Your choice is saved for when it does.'}
             </p>
           )}
-          {updatedAt && <p className="text-[11px] text-slate-400 mt-1">Last changed {formatDateTime(updatedAt)}</p>}
+          {updatedAt && <p className="text-[11px] text-slate-500 mt-1">Last changed {formatDateTime(updatedAt)}</p>}
         </div>
         <Button
           type="button"
@@ -179,7 +179,7 @@ export function NotificationPreferencesPanel() {
           <Loader2 className="w-5 h-5 animate-spin text-stitch-primary" />
         </div>
       ) : draft.length > 0 ? (
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
           <table className="w-full text-left text-xs">
             <thead className="text-[10px] font-bold uppercase text-slate-500 border-b border-slate-200">
               <tr>

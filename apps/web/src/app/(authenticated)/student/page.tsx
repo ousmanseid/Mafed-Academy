@@ -1,10 +1,10 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { readable } from '@/lib/display-text';
 import { StudentAcademicRecordsView } from '@/components/academics/academic-record-views';
 import { useStudentYearResults } from '@/components/academics/year-results-table';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import {
   GraduationCap,
   QrCode,
@@ -21,7 +21,7 @@ import { Button } from '@/components/ui/button';
 import { StreamChoiceCard } from '@/components/academics/stream-choice-card';
 import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
 import { StudentDay, StudentDueWork, StudentStanding } from '@/components/dashboards/student-day';
-import { EmptyNote, LoadingLines, Panel, PanelLink, QuickLinks } from '@/components/dashboards/parts';
+import { EmptyNote, LoadingLines, Panel, PanelLink, QuickLinks, SoonAfter, WhenReady } from '@/components/dashboards/parts';
 import { useStudentStore, STUDENT_UPLOAD_ACCEPT, STUDENT_UPLOAD_HINT } from '@/lib/use-student-store';
 
 export default function StudentDashboardPage() {
@@ -51,6 +51,10 @@ export default function StudentDashboardPage() {
   const latestRankText = semesterSummary?.gradeRank
     ? `${semesterSummary.semester} rank ${semesterSummary.gradeRank}${semesterSummary.rankedGradeCount ? ` / ${semesterSummary.rankedGradeCount}` : ''}`
     : 'Rank appears when results are published';
+
+  const [streamKnown, setStreamKnown] = useState(false);
+  const streamAnswered = useCallback(() => setStreamKnown(true), []);
+  const ready = !isLoading && streamKnown && !yearResults.loading;
 
   const [quickUploadModalOpen, setQuickUploadModalOpen] = useState(false);
   const [selectedAssignmentId, setSelectedAssignmentId] = useState('');
@@ -122,7 +126,7 @@ export default function StudentDashboardPage() {
           )}
           {profile.campus && (
             <span className="flex items-center gap-1 text-slate-500">
-              <MapPin className="w-3 h-3 text-slate-400" />
+              <MapPin className="w-3 h-3 text-slate-500" />
               {profile.campus}
             </span>
           )}
@@ -149,8 +153,11 @@ export default function StudentDashboardPage() {
         }
       />
 
-      <StreamChoiceCard />
+      <div hidden={!ready} className="empty:hidden">
+        <StreamChoiceCard onAnswered={streamAnswered} />
+      </div>
 
+      <WhenReady ready={ready}>
       {/* Password Change Advisory Banner */}
       {mustChangePassword && (
         <div className="p-4 rounded-xl bg-amber-50 border border-amber-300 text-xs text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -228,22 +235,26 @@ export default function StudentDashboardPage() {
       </div>
 
       {/* Registered Courses (with Registrar-approved marks) & Academic History */}
-      <Card className="p-6 bg-white border-stitch-border">
-        <StudentAcademicRecordsView results={yearResults} />
-      </Card>
+      <SoonAfter>
+        <Card className="below-fold p-6 bg-white border-stitch-border">
+          <StudentAcademicRecordsView results={yearResults} />
+        </Card>
+      </SoonAfter>
+
+      </WhenReady>
 
       {/* Quick Assignment Upload Modal */}
       {quickUploadModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4" data-dialog role="dialog" aria-modal="true" aria-label="Upload Coursework Deliverable">
           <Card className="max-w-lg w-full bg-white p-6 rounded-2xl shadow-2xl border border-stitch-border animate-in fade-in zoom-in-95">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <FileText className="w-5 h-5 text-stitch-primary" />
-                <h3 className="text-base font-bold text-slate-900">Upload Coursework Deliverable</h3>
+                <h2 className="text-base font-bold text-slate-900">Upload Coursework Deliverable</h2>
               </div>
               <button
                 onClick={closeQuickUpload}
-                className="text-slate-400 hover:text-slate-600 text-lg font-bold"
+                className="text-slate-500 hover:text-slate-600 text-lg font-bold"
               >
                 ✕
               </button>
@@ -252,7 +263,7 @@ export default function StudentDashboardPage() {
             {submittedVersion !== null ? (
               <div className="py-8 text-center space-y-2">
                 <CheckCircle className="w-12 h-12 text-emerald-600 mx-auto" />
-                <h4 className="text-sm font-bold text-slate-900">Assignment submitted</h4>
+                <h3 className="text-sm font-bold text-slate-900">Assignment submitted</h3>
                 <p className="text-xs text-slate-500">
                   Version {submittedVersion} was recorded and is now visible to your subject teacher.
                 </p>
@@ -267,6 +278,7 @@ export default function StudentDashboardPage() {
                     Select Target Assignment
                   </label>
                   <select
+                    aria-label="Select Target Assignment"
                     value={effectiveAssignmentId}
                     onChange={(e) => setSelectedAssignmentId(e.target.value)}
                     required
@@ -292,6 +304,7 @@ export default function StudentDashboardPage() {
                   <div className="p-4 border-2 border-dashed border-slate-300 rounded-xl bg-slate-50 text-center">
                     <FileText className="w-8 h-8 text-stitch-primary mx-auto mb-1" />
                     <input
+                      aria-label="File Attachment"
                       type="file"
                       accept={STUDENT_UPLOAD_ACCEPT}
                       onChange={(e) => setUploadFile(e.target.files?.[0] || null)}
@@ -299,7 +312,7 @@ export default function StudentDashboardPage() {
                       required
                       disabled={uploading}
                     />
-                    <p className="text-[10px] text-slate-400 mt-1">Accepted formats: {STUDENT_UPLOAD_HINT}</p>
+                    <p className="text-[10px] text-slate-500 mt-1">Accepted formats: {STUDENT_UPLOAD_HINT}</p>
                   </div>
                 </div>
 
@@ -308,6 +321,7 @@ export default function StudentDashboardPage() {
                     Submission Notes (Optional)
                   </label>
                   <textarea
+                    aria-label="Submission Notes (Optional)"
                     rows={2}
                     value={uploadNote}
                     onChange={(e) => setUploadNote(e.target.value)}

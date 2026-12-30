@@ -48,10 +48,12 @@ function Overview() {
       <Card className="space-y-3 border-stitch-border bg-white p-4">
         <h2 className="text-sm font-bold text-slate-900">By academic year</h2>
         {s.byYear.length === 0 ? <p className="text-xs text-slate-600">No student has left yet.</p> : (
+          <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
           <table className="w-full text-left text-xs">
             <thead><tr className="border-b border-slate-200 text-slate-600">{['Academic year', 'Graduated', 'Transferred', 'Withdrawn'].map((h) => <th key={h} scope="col" className="px-2 py-2">{h}</th>)}</tr></thead>
             <tbody className="divide-y divide-slate-100">{s.byYear.map((y) => <tr key={y.year}><th scope="row" className="px-2 py-2 font-semibold">{yearLabel(y.year)}</th><td className="px-2 py-2">{y.graduated}</td><td className="px-2 py-2">{y.transferred}</td><td className="px-2 py-2">{y.withdrawn}</td></tr>)}</tbody>
           </table>
+          </div>
         )}
       </Card>
     </div>

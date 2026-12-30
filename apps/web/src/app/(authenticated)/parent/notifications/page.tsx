@@ -5,7 +5,7 @@ import { readable } from '@/lib/display-text';
 import { showThenRefresh } from '@/lib/client-cache';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { notifyNotificationsChanged } from '@/lib/notification-badge';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import {
   Bell,
   Clock,
@@ -223,7 +223,7 @@ export default function ParentNotificationsPage() {
         ) : filtered.length === 0 ? (
           <Card className="p-12 text-center bg-white border-stitch-border">
             <Bell className="w-10 h-10 text-slate-300 mx-auto mb-2" />
-            <h3 className="text-sm font-bold text-slate-800">No notifications</h3>
+            <h2 className="text-sm font-bold text-slate-800">No notifications</h2>
             <p className="text-xs text-slate-500 mt-1">{filters.active ? 'No notifications match these filters.' : 'You have no notifications yet.'}</p>
           </Card>
         ) : (
@@ -249,7 +249,7 @@ export default function ParentNotificationsPage() {
                     </div>
                     <p className="text-xs text-slate-600 mt-1 leading-relaxed">{n.message}</p>
                     {n.createdAt && (
-                      <div className="flex items-center gap-1 mt-2 text-[11px] text-slate-400 font-mono">
+                      <div className="flex items-center gap-1 mt-2 text-[11px] text-slate-500 font-mono">
                         <Clock className="w-3 h-3" />
                         {new Date(n.createdAt).toLocaleString()}
                       </div>

@@ -43,7 +43,7 @@ export default function DirectorAnalyticsPage() {
           disabled={!analytics}
           className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl text-xs font-bold cursor-pointer"
         >
-          <Download className="w-4 h-4 mr-1.5 text-[#B07D4F]" />
+          <Download className="w-4 h-4 mr-1.5 text-[#8A5F38]" />
           Export Summary CSV
         </Button>
       </div>
@@ -93,7 +93,7 @@ export default function DirectorAnalyticsPage() {
               </Card>
               <Card className="p-5 bg-white border-slate-200 shadow-sm">
                 <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Year Collection Rate</p>
-                <p className="text-2xl font-serif font-black text-[#B07D4F] mt-1">
+                <p className="text-2xl font-serif font-black text-[#8A5F38] mt-1">
                   {analytics.overview.finance?.collectionRatePercent ?? 0}%
                 </p>
                 <p className="text-[11px] text-slate-500 mt-1">
@@ -125,7 +125,7 @@ export default function DirectorAnalyticsPage() {
 
             <Card className="p-6 bg-white border-slate-200 shadow-sm space-y-4">
               <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <Activity className="w-4 h-4 text-[#B07D4F]" />
+                <Activity className="w-4 h-4 text-[#8A5F38]" />
                 <span>Department Subjects &amp; Faculty Coverage</span>
               </h2>
               <div className="space-y-2.5">

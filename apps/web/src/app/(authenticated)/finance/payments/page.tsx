@@ -6,7 +6,7 @@ import { readable } from '@/lib/display-text';
 import { FilterBar, useFilters } from '@/components/ui/filter-bar';
 import { Pager } from '@/components/ui/pager';
 import { promptDialog } from '@/components/ui/confirm-dialog';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { ArrowLeft, Receipt, RefreshCw, Eye } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { Card } from '@/components/ui/card';
@@ -243,7 +243,7 @@ export default function PaymentVerificationDeskPage() {
           <Card key={k} className="p-3 border-slate-200 bg-white">
             <p className="text-[11px] text-slate-500 font-semibold">{k}</p>
             <p className="text-base font-bold font-mono text-slate-900">{v}</p>
-            <p className="text-[10px] text-slate-400">{sub}</p>
+            <p className="text-[10px] text-slate-500">{sub}</p>
           </Card>
         ))}
       </div>
@@ -264,7 +264,7 @@ export default function PaymentVerificationDeskPage() {
           ]}
         />
 
-        <div className="overflow-x-auto mt-4">
+        <div className="overflow-x-auto mt-4" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
           <table className="w-full text-left text-xs text-slate-600">
             <thead className="bg-slate-50 text-slate-700 font-semibold uppercase tracking-wider text-[10px] border-b border-slate-200">
               <tr>
@@ -282,7 +282,7 @@ export default function PaymentVerificationDeskPage() {
             <tbody className="divide-y divide-slate-100">
               {payments.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-10 text-center text-slate-400">
+                  <td colSpan={9} className="py-10 text-center text-slate-500">
                     {isLoading ? 'Loading payments…' : 'No payments match.'}
                   </td>
                 </tr>
@@ -296,13 +296,13 @@ export default function PaymentVerificationDeskPage() {
                     <tr key={t.id} className="hover:bg-slate-50/70 align-top">
                       <td className="py-3 px-3">
                         <div className="font-semibold text-slate-800">{t.studentName || t.applicantName || t.receipt?.issuedToName || '—'}</div>
-                        <div className="text-[10px] text-slate-400">{t.applicationId && !t.studentId ? 'Applicant' : t.studentId ? 'Student' : ''}</div>
+                        <div className="text-[10px] text-slate-500">{t.applicationId && !t.studentId ? 'Applicant' : t.studentId ? 'Student' : ''}</div>
                       </td>
                       <td className="py-3 px-3 font-mono text-[11px]">
                         {t.studentCode && <div>{t.studentCode}</div>}
                         {t.applicationNumber && <div>{t.applicationNumber}</div>}
                         {!t.studentCode && !t.applicationNumber && '—'}
-                        {t.invoiceNumber && <div className="text-[10px] text-slate-400">{t.invoiceNumber}</div>}
+                        {t.invoiceNumber && <div className="text-[10px] text-slate-500">{t.invoiceNumber}</div>}
                       </td>
                       <td className="py-3 px-3">{t.feeCategory || '—'}</td>
                       <td className="py-3 px-3 text-right font-mono font-bold text-slate-900 whitespace-nowrap">{etb(Number(t.amount || 0))}</td>
@@ -340,7 +340,7 @@ export default function PaymentVerificationDeskPage() {
                         )}
                         {v?.gatewayReference && <div className="text-[10px] text-slate-500 font-mono">Chapa ref {v.gatewayReference}</div>}
                         {v?.lastCheckAt && (
-                          <div className="text-[10px] text-slate-400">
+                          <div className="text-[10px] text-slate-500">
                             Last check {fmt(v.lastCheckAt)}
                             {v.lastCheckTrigger ? ` (${TRIGGER_LABEL[v.lastCheckTrigger] ?? v.lastCheckTrigger})` : ''}
                             {v.gatewayStatus ? ` · Chapa: ${v.gatewayStatus}` : ''}
@@ -400,7 +400,7 @@ export default function PaymentVerificationDeskPage() {
                             <Receipt className="w-3 h-3" /> Receipt
                           </Link>
                         ) : (
-                          <span className="text-[10px] text-slate-400">—</span>
+                          <span className="text-[10px] text-slate-500">—</span>
                         )}
                       </td>
                     </tr>

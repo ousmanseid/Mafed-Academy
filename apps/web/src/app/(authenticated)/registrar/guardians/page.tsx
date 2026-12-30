@@ -4,7 +4,7 @@ import { readable } from '@/lib/display-text';
 import { promptDialog } from '@/components/ui/confirm-dialog';
 import React, { useState, useEffect, useCallback } from 'react';
 import { toast } from '@/lib/toast';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import {
   ShieldCheck,
   FileText,
@@ -529,7 +529,7 @@ export default function RegistrarGuardiansPage() {
         </div>
 
         <div className="relative w-full sm:w-80 text-xs">
-          <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
           <input
             type="text"
             value={searchQuery}
@@ -544,13 +544,13 @@ export default function RegistrarGuardiansPage() {
       {activeTab === 'VERIFICATION' && (
         <div className="space-y-6">
           <Card className="p-6 bg-white border-stitch-border shadow-xs space-y-4">
-            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 pb-3 border-b border-slate-100">
+            <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2 pb-3 border-b border-slate-100">
               <Clock className="w-4 h-4 text-amber-600" />
               <span>Pending verifications ({pendingLinks.length})</span>
-            </h3>
+            </h2>
 
             {pendingLinks.length === 0 ? (
-              <div className="py-8 text-center text-slate-400 text-xs">
+              <div className="py-8 text-center text-slate-500 text-xs">
                 No guardian requests are waiting for verification.
               </div>
             ) : (
@@ -562,7 +562,7 @@ export default function RegistrarGuardiansPage() {
                   >
                     <div className="flex justify-between items-start gap-2">
                       <div>
-                        <h4 className="font-bold text-slate-900 text-sm">{req.guardianName}</h4>
+                        <h3 className="font-bold text-slate-900 text-sm">{req.guardianName}</h3>
                         <div className="text-[11px] text-slate-600">
                           {req.guardianEmail} · {req.guardianPhone}
                         </div>
@@ -600,7 +600,7 @@ export default function RegistrarGuardiansPage() {
                             <Eye className="w-3.5 h-3.5" /> {req.legalDocument.fileName}
                           </button>
                         ) : (
-                          <span className="text-slate-400 italic">No file attached</span>
+                          <span className="text-slate-500 italic">No file attached</span>
                         )}
                       </div>
                     </div>
@@ -621,12 +621,12 @@ export default function RegistrarGuardiansPage() {
           </Card>
 
           <Card className="p-6 bg-white border-stitch-border shadow-xs space-y-4 text-xs">
-            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 pb-3 border-b border-slate-100">
+            <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2 pb-3 border-b border-slate-100">
               <ShieldCheck className="w-4 h-4 text-emerald-600" />
               <span>Verification history ({historyLinks.length < (totals.historyLinks ?? 0) ? `${historyLinks.length} of ${totals.historyLinks}` : historyLinks.length})</span>
-            </h3>
+            </h2>
 
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
               <table className="register-table">
                 <thead>
                   <tr className="border-b border-slate-100 bg-slate-50 text-slate-500 font-semibold uppercase tracking-wider text-[10px]">
@@ -641,7 +641,7 @@ export default function RegistrarGuardiansPage() {
                 <tbody>
                   {historyLinks.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="mid text-slate-400">
+                      <td colSpan={6} className="mid text-slate-500">
                         No verification decisions logged yet.
                       </td>
                     </tr>
@@ -674,7 +674,7 @@ export default function RegistrarGuardiansPage() {
                         </td>
                         <td className="text-slate-600">
                           <div>{h.verifiedByName || 'Registrar'}</div>
-                          <div className="text-[10px] text-slate-400">
+                          <div className="text-[10px] text-slate-500">
                             {h.verifiedAt ? new Date(h.verifiedAt).toLocaleString() : '—'}
                           </div>
                         </td>
@@ -707,14 +707,14 @@ export default function RegistrarGuardiansPage() {
         <Card className="p-6 bg-white border-stitch-border shadow-xs space-y-4 text-xs">
           <div className="flex items-center justify-between pb-3 border-b border-slate-100">
             <div>
-              <h3 className="text-sm font-bold text-slate-900">Guardian accounts</h3>
+              <h2 className="text-sm font-bold text-slate-900">Guardian accounts</h2>
             </div>
             <Button size="sm" onClick={openNewGuardianModal} className="bg-[#0B1843] text-white font-bold">
               <PlusCircle className="w-3.5 h-3.5 mr-1" /> Add Guardian
             </Button>
           </div>
 
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
             <table className="register-table">
               <thead>
                 <tr className="border-b border-slate-100 bg-slate-50 text-slate-500 font-semibold uppercase tracking-wider text-[10px]">
@@ -728,7 +728,7 @@ export default function RegistrarGuardiansPage() {
               <tbody>
                 {guardians.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="mid text-slate-400">
+                    <td colSpan={5} className="mid text-slate-500">
                       No guardians registered yet.
                     </td>
                   </tr>
@@ -764,7 +764,7 @@ export default function RegistrarGuardiansPage() {
                       </td>
                       <td>
                         {g.links.length === 0 ? (
-                          <span className="text-slate-400 italic">No students linked</span>
+                          <span className="text-slate-500 italic">No students linked</span>
                         ) : (
                           <div className="space-y-1">
                             {g.links.map((l) => (
@@ -825,10 +825,10 @@ export default function RegistrarGuardiansPage() {
       {activeTab === 'LINK_BUILDER' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 text-xs">
           <Card className="lg:col-span-5 p-6 bg-white border-stitch-border space-y-4">
-            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 border-b pb-3">
+            <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2 border-b pb-3">
               <Link2 className="w-4 h-4 text-[#0B1843]" />
               <span>Attach Guardian to Student</span>
-            </h3>
+            </h2>
 
             <form onSubmit={handleLinkGuardianToStudent} className="space-y-3">
               <div>
@@ -845,6 +845,7 @@ export default function RegistrarGuardiansPage() {
                 <div>
                   <label className="font-bold block mb-1">Relationship</label>
                   <select
+                    aria-label="Relationship"
                     value={linkRelationship}
                     onChange={(e) => setLinkRelationship(e.target.value)}
                     className="w-full p-2 rounded-lg border border-slate-300 bg-white"
@@ -858,6 +859,7 @@ export default function RegistrarGuardiansPage() {
                 <div>
                   <label className="font-bold block mb-1">Effective Date</label>
                   <input
+                    aria-label="Effective Date"
                     type="date"
                     value={linkEffectiveDate}
                     onChange={(e) => setLinkEffectiveDate(e.target.value)}
@@ -891,6 +893,7 @@ export default function RegistrarGuardiansPage() {
               <div>
                 <label className="font-bold block mb-1">Notes / Remarks</label>
                 <input
+                  aria-label="Notes / Remarks"
                   type="text"
                   value={linkRemarks}
                   onChange={(e) => setLinkRemarks(e.target.value)}
@@ -929,9 +932,9 @@ export default function RegistrarGuardiansPage() {
           </Card>
 
           <Card className="lg:col-span-7 p-6 bg-white border-stitch-border space-y-4">
-            <h3 className="text-sm font-bold text-slate-900 border-b pb-3">
+            <h2 className="text-sm font-bold text-slate-900 border-b pb-3">
               All Guardian-Student Relationships ({allLinks.length < (totals.allLinks ?? 0) ? `${allLinks.length} of ${totals.allLinks}` : allLinks.length})
-            </h3>
+            </h2>
             <div className="space-y-2.5 max-h-[600px] overflow-y-auto">
               {allLinks.map((l) => (
                 <div
@@ -943,7 +946,7 @@ export default function RegistrarGuardiansPage() {
                   <div className="space-y-0.5">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-bold text-slate-900">{l.guardianName}</span>
-                      <span className="text-slate-400">↔</span>
+                      <span className="text-slate-500">↔</span>
                       <span className="font-bold text-[#0B1843] font-mono">{l.studentCode}</span>
                       <span className="font-semibold text-slate-800">{l.studentName}</span>
                       {l.isPrimary && (
@@ -1001,14 +1004,14 @@ export default function RegistrarGuardiansPage() {
 
       {/* Inspection & Decision Modal */}
       {selectedLink && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4" data-dialog role="dialog" aria-modal="true" aria-label="Guardian Relationship &amp; Legal Document Inspection">
           <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[92vh] overflow-y-auto p-6 shadow-2xl border border-slate-200 space-y-4 text-xs">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <h3 className="font-bold text-slate-900 text-base flex items-center gap-2">
+              <h2 className="font-bold text-slate-900 text-base flex items-center gap-2">
                 <FileText className="w-5 h-5 text-[#0B1843]" />
                 <span>Guardian Relationship &amp; Legal Document Inspection</span>
-              </h3>
-              <button onClick={() => setSelectedLink(null)} className="text-slate-400 hover:text-slate-700 font-bold">
+              </h2>
+              <button onClick={() => setSelectedLink(null)} className="text-slate-500 hover:text-slate-700 font-bold">
                 ✕
               </button>
             </div>
@@ -1066,6 +1069,7 @@ export default function RegistrarGuardiansPage() {
                 Officer Remarks / Rejection or Document Request Reason
               </label>
               <textarea
+                aria-label="Officer Remarks / Rejection or Document Request Reason"
                 rows={3}
                 value={decisionRemarks}
                 onChange={(e) => setDecisionRemarks(e.target.value)}
@@ -1107,16 +1111,16 @@ export default function RegistrarGuardiansPage() {
 
       {/* Create / Edit Guardian Modal */}
       {createGuardianOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4" data-dialog role="dialog" aria-modal="true" aria-label="Guardian details">
           <form
             onSubmit={handleCreateOrEditGuardian}
             className="bg-white rounded-2xl max-w-xl w-full max-h-[92vh] overflow-y-auto p-6 shadow-2xl border border-slate-200 space-y-4 text-xs"
           >
             <div className="flex items-center justify-between border-b pb-3">
-              <h3 className="text-base font-bold text-slate-900 font-serif">
+              <h2 className="text-base font-bold text-slate-900 font-serif">
                 {editingGuardian ? `Edit Guardian: ${editingGuardian.fullName}` : 'Create guardian'}
-              </h3>
-              <button type="button" onClick={() => setCreateGuardianOpen(false)} className="font-bold text-slate-400">
+              </h2>
+              <button type="button" onClick={() => setCreateGuardianOpen(false)} className="font-bold text-slate-500">
                 ✕
               </button>
             </div>
@@ -1124,11 +1128,11 @@ export default function RegistrarGuardiansPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="font-bold block mb-1">Full Name *</label>
-                <input type="text" required value={gName} onChange={(e) => setGName(e.target.value)} className="w-full p-2 rounded-lg border" />
+                <input aria-label="Full Name" type="text" required value={gName} onChange={(e) => setGName(e.target.value)} className="w-full p-2 rounded-lg border" />
               </div>
               <div>
                 <label className="font-bold block mb-1">Email Address *</label>
-                <input type="email" required value={gEmail} onChange={(e) => setGEmail(e.target.value)} className="w-full p-2 rounded-lg border" />
+                <input aria-label="Email Address" type="email" required value={gEmail} onChange={(e) => setGEmail(e.target.value)} className="w-full p-2 rounded-lg border" />
               </div>
               <div>
                 <label className="font-bold block mb-1">Phone Number *</label>
@@ -1136,7 +1140,7 @@ export default function RegistrarGuardiansPage() {
               </div>
               <div>
                 <label className="font-bold block mb-1">Default Relationship</label>
-                <select value={gRelationship} onChange={(e) => setGRelationship(e.target.value)} className="w-full p-2 rounded-lg border bg-white">
+                <select aria-label="Default Relationship" value={gRelationship} onChange={(e) => setGRelationship(e.target.value)} className="w-full p-2 rounded-lg border bg-white">
                   <option value="Father">Father</option>
                   <option value="Mother">Mother</option>
                   <option value="LegalGuardian">Legal Guardian</option>
@@ -1145,11 +1149,11 @@ export default function RegistrarGuardiansPage() {
               </div>
               <div>
                 <label className="font-bold block mb-1">National ID</label>
-                <input type="text" value={gNationalId} onChange={(e) => setGNationalId(e.target.value)} className="w-full p-2 rounded-lg border" />
+                <input aria-label="National ID" type="text" value={gNationalId} onChange={(e) => setGNationalId(e.target.value)} className="w-full p-2 rounded-lg border" />
               </div>
               <div>
                 <label className="font-bold block mb-1">Preferred Channel</label>
-                <select value={gChannel} onChange={(e) => setGChannel(e.target.value as any)} className="w-full p-2 rounded-lg border bg-white">
+                <select aria-label="Preferred Channel" value={gChannel} onChange={(e) => setGChannel(e.target.value as any)} className="w-full p-2 rounded-lg border bg-white">
                   <option value="EMAIL">Email</option>
                   <option value="SMS">SMS</option>
                   <option value="PORTAL">Portal</option>
@@ -1159,7 +1163,7 @@ export default function RegistrarGuardiansPage() {
 
             <div>
               <label className="font-bold block mb-1">Address</label>
-              <input type="text" value={gAddress} onChange={(e) => setGAddress(e.target.value)} className="w-full p-2 rounded-lg border" />
+              <input aria-label="Address" type="text" value={gAddress} onChange={(e) => setGAddress(e.target.value)} className="w-full p-2 rounded-lg border" />
             </div>
 
             {!editingGuardian && (

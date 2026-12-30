@@ -22,6 +22,7 @@ import {
   Mail,
   Sparkles,
 } from 'lucide-react';
+import { SoonAfter } from '@/components/dashboards/parts';
 import { SystemHealth } from '@/components/dashboards/system-desks';
 import { useSuperAdminStore } from '@/lib/use-superadmin-store';
 import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
@@ -610,9 +611,9 @@ export default function SuperAdminConsolePage() {
             <div className="space-y-1">
               <div className="flex items-center gap-2">
                 <Sparkles className="w-5 h-5 text-emerald-700" />
-                <h3 className="text-base font-extrabold text-emerald-950 font-heading">
+                <h2 className="text-base font-extrabold text-emerald-950 font-heading">
                   {credentialCard.isReset ? 'Password Reset' : 'User Account Created'}
-                </h3>
+                </h2>
                 {credentialCard.emailSent ? (
                   <Badge variant="verified" className="bg-[#07102E] text-white font-bold text-[10px]">
                     <Mail className="w-3 h-3 mr-1 inline" /> Email sent
@@ -683,7 +684,7 @@ export default function SuperAdminConsolePage() {
       />
 
       {/* Navigation Tabs */}
-      <div className="flex border-b border-slate-200 gap-2">
+      <div className="flex overflow-x-auto border-b border-slate-200 gap-2 [&>*]:shrink-0">
         <button
           onClick={() => setActiveTab('actors')}
           className={`pb-3 px-4 text-xs font-bold border-b-2 flex items-center gap-2 transition-colors ${activeTab === 'actors'
@@ -718,6 +719,7 @@ export default function SuperAdminConsolePage() {
         </button>
       </div>
 
+      <SoonAfter>
       {/* TAB 1: ACTOR MANAGEMENT */}
       {activeTab === 'actors' && (
         <div className="space-y-4">
@@ -740,7 +742,7 @@ export default function SuperAdminConsolePage() {
           <Card className="p-4 bg-white border-slate-200 shadow-2xs">
             <div className="flex flex-col md:flex-row items-center justify-between gap-3">
               <div className="relative w-full md:w-80">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                <Search className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
                 <input
                   type="text"
                   placeholder="Search by name, username, email, phone..."
@@ -752,6 +754,7 @@ export default function SuperAdminConsolePage() {
 
               <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
                 <select
+                  aria-label="All Roles"
                   value={selectedRoleFilter}
                   onChange={(e) => setSelectedRoleFilter(e.target.value)}
                   className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white focus:outline-hidden"
@@ -765,6 +768,7 @@ export default function SuperAdminConsolePage() {
                 </select>
 
                 <select
+                  aria-label="All Statuses"
                   value={selectedStatusFilter}
                   onChange={(e) => setSelectedStatusFilter(e.target.value)}
                   className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white focus:outline-hidden"
@@ -791,7 +795,7 @@ export default function SuperAdminConsolePage() {
 
           {/* Real Actors Table */}
           <Card className="bg-white border-slate-200 overflow-hidden shadow-2xs rounded-xl">
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
                   <tr>
@@ -806,7 +810,7 @@ export default function SuperAdminConsolePage() {
                 <tbody className="divide-y divide-slate-100">
                   {filteredActors.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="py-8 text-center text-slate-400">
+                      <td colSpan={6} className="py-8 text-center text-slate-500">
                         No user accounts found matching your filters.
                       </td>
                     </tr>
@@ -847,7 +851,7 @@ export default function SuperAdminConsolePage() {
 
                         <td className="py-3 px-4">
                           <div className="text-[11px] text-slate-700">{actor.email}</div>
-                          <div className="text-[10px] text-slate-400 font-mono">{actor.phone}</div>
+                          <div className="text-[10px] text-slate-500 font-mono">{actor.phone}</div>
                         </td>
 
                         <td className="py-3 px-4">
@@ -902,7 +906,7 @@ export default function SuperAdminConsolePage() {
                                 type="button"
                                 disabled={actor.isProtected}
                                 onClick={() => handleStatusToggle(actor, 'Suspended')}
-                                className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors disabled:opacity-30 disabled:pointer-events-none"
+                                className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors disabled:opacity-30 disabled:pointer-events-none"
                                 title="Suspend Account"
                               >
                                 <UserX className="w-3.5 h-3.5" />
@@ -947,11 +951,11 @@ export default function SuperAdminConsolePage() {
       {activeTab === 'audit' && (
         <Card className="bg-white border-slate-200 overflow-hidden shadow-2xs rounded-xl">
           <div className="p-4 border-b border-slate-100">
-            <h3 className="text-sm font-bold text-slate-900 font-heading">
+            <h2 className="text-sm font-bold text-slate-900 font-heading">
               Audit log
-            </h3>
+            </h2>
           </div>
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
                 <tr>
@@ -965,7 +969,7 @@ export default function SuperAdminConsolePage() {
               <tbody className="divide-y divide-slate-100 font-mono text-[11px]">
                 {auditLogs.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="py-8 text-center text-slate-400 font-sans">
+                    <td colSpan={5} className="py-8 text-center text-slate-500 font-sans">
                       No audit entries yet.
                     </td>
                   </tr>
@@ -1005,16 +1009,16 @@ export default function SuperAdminConsolePage() {
       {/* TAB 3: ROLE & PERMISSION MATRIX */}
       {activeTab === 'roles' && (
         <Card className="p-6 bg-white border-slate-200 shadow-2xs rounded-xl">
-          <h3 className="text-sm font-bold text-slate-900 font-heading mb-4">
+          <h2 className="text-sm font-bold text-slate-900 font-heading mb-4">
             Roles
-          </h3>
+          </h2>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
             {SYSTEM_ROLE_OPTIONS.map((role) => (
               <div key={role.code} className="p-4 rounded-xl border border-slate-200 bg-slate-50/50">
                 <div className="flex items-center justify-between mb-2">
                   <span className="font-bold text-stitch-primary text-sm">{getActorDisplayName(role.code)}</span>
                 </div>
-                <h4 className="font-bold text-slate-900 text-sm">{role.title}</h4>
+                <h3 className="font-bold text-slate-900 text-sm">{role.title}</h3>
                 <p className="text-slate-500 text-[11px] mt-1">Department: {role.dept}</p>
                 <div className="mt-3 pt-3 border-t border-slate-200/80 flex items-center justify-between">
                   <span className="text-[10px] text-slate-500">
@@ -1040,27 +1044,28 @@ export default function SuperAdminConsolePage() {
           </div>
         </Card>
       )}
+      </SoonAfter>
 
       {/* ========================================================================= */}
       {/* MODAL 1: CREATE NEW ACTOR */}
       {/* ========================================================================= */}
       {isCreateModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4" data-dialog role="dialog" aria-modal="true" aria-label="Create Admin or Office Account">
           <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto animate-fade-in-up">
             <div className="flex items-start justify-between border-b border-slate-100 pb-3 mb-4 gap-3">
               <div className="space-y-1">
                 <div className="flex items-center gap-2">
                   <UserPlus className="w-5 h-5 text-stitch-primary shrink-0" />
-                  <h3 className="text-base font-bold text-slate-900 font-heading">
+                  <h2 className="text-base font-bold text-slate-900 font-heading">
                     Create Admin or Office Account
-                  </h3>
+                  </h2>
                 </div>
                 <p className="text-[11px] text-slate-500">Teachers are hired through HR; Department Heads and Heads of Grade are appointed.</p>
               </div>
-              <button
+              <button aria-label="Close"
                 type="button"
                 onClick={() => setIsCreateModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600"
+                className="text-slate-500 hover:text-slate-600"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1070,6 +1075,7 @@ export default function SuperAdminConsolePage() {
               <div>
                 <label className="block text-slate-700 font-semibold mb-1">Select System Role</label>
                 <select
+                  aria-label="Select System Role"
                   value={createRoleCode}
                   onChange={(e) => handleRoleSelection(e.target.value)}
                   className="w-full p-2 border border-slate-300 rounded-lg bg-white font-medium focus:ring-2 focus:ring-stitch-primary focus:outline-hidden"
@@ -1085,6 +1091,7 @@ export default function SuperAdminConsolePage() {
               <div>
                 <label className="block text-slate-700 font-semibold mb-1">Full Name *</label>
                 <input
+                  aria-label="Full Name"
                   type="text"
                   required
                   placeholder="e.g. Meseret Berhanu Kassa"
@@ -1098,6 +1105,7 @@ export default function SuperAdminConsolePage() {
                 <div>
                   <label className="block text-slate-700 font-semibold mb-1">Username *</label>
                   <input
+                    aria-label="Username"
                     type="text"
                     required
                     placeholder="e.g. registrar.meseret"
@@ -1110,6 +1118,7 @@ export default function SuperAdminConsolePage() {
                 <div>
                   <label className="block text-slate-700 font-semibold mb-1">Official Email *</label>
                   <input
+                    aria-label="Official Email"
                     type="email"
                     required
                     placeholder="e.g. meseret@mafed.edu.et"
@@ -1129,6 +1138,7 @@ export default function SuperAdminConsolePage() {
                 <div>
                   <label className="block text-slate-700 font-semibold mb-1">Department</label>
                   <input
+                    aria-label="Department"
                     type="text"
                     value={createDepartment}
                     onChange={(e) => setCreateDepartment(e.target.value)}
@@ -1171,16 +1181,16 @@ export default function SuperAdminConsolePage() {
       {/* MODAL 2: EDIT ACTOR */}
       {/* ========================================================================= */}
       {isEditModalOpen && activeActor && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4" data-dialog role="dialog" aria-modal="true" aria-label="Edit User">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 animate-fade-in-up">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
-              <h3 className="text-base font-bold text-slate-900 font-heading">
+              <h2 className="text-base font-bold text-slate-900 font-heading">
                 Edit User: {activeActor.fullName}
-              </h3>
-              <button
+              </h2>
+              <button aria-label="Close"
                 type="button"
                 onClick={() => setIsEditModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600"
+                className="text-slate-500 hover:text-slate-600"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1190,6 +1200,7 @@ export default function SuperAdminConsolePage() {
               <div>
                 <label className="block text-slate-700 font-semibold mb-1">Full Name</label>
                 <input
+                  aria-label="Full Name"
                   type="text"
                   required
                   value={editFullName}
@@ -1206,6 +1217,7 @@ export default function SuperAdminConsolePage() {
               <div>
                 <label className="block text-slate-700 font-semibold mb-1">Department</label>
                 <input
+                  aria-label="Department"
                   type="text"
                   value={editDepartment}
                   onChange={(e) => setEditDepartment(e.target.value)}
@@ -1240,19 +1252,19 @@ export default function SuperAdminConsolePage() {
       {/* MODAL 3: RESET PASSWORD */}
       {/* ========================================================================= */}
       {isResetPasswordModalOpen && activeActor && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4" data-dialog role="dialog" aria-modal="true" aria-label="Reset Password">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 animate-fade-in-up">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
               <div className="flex items-center gap-2 text-amber-700">
                 <Key className="w-5 h-5" />
-                <h3 className="text-base font-bold text-slate-900 font-heading">
+                <h2 className="text-base font-bold text-slate-900 font-heading">
                   Reset Password: {activeActor.fullName}
-                </h3>
+                </h2>
               </div>
-              <button
+              <button aria-label="Close"
                 type="button"
                 onClick={() => setIsResetPasswordModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600"
+                className="text-slate-500 hover:text-slate-600"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1290,13 +1302,13 @@ export default function SuperAdminConsolePage() {
       {/* MODAL 4: DELETE CONFIRMATION */}
       {/* ========================================================================= */}
       {isDeleteModalOpen && activeActor && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4" data-dialog role="dialog" aria-modal="true" aria-label="Delete User Account?">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-red-200 animate-fade-in-up">
             <div className="flex items-center gap-3 text-red-600 mb-3">
               <AlertTriangle className="w-6 h-6" />
-              <h3 className="text-base font-bold text-slate-900 font-heading">
+              <h2 className="text-base font-bold text-slate-900 font-heading">
                 Delete User Account?
-              </h3>
+              </h2>
             </div>
 
             <p className="text-xs text-slate-600 mb-4 leading-relaxed">

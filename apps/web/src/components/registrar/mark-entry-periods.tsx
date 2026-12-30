@@ -134,7 +134,7 @@ export function MarkEntryPeriodsPanel({
         Teachers can enter or change marks of an assessment type only while its period is switched on and the current time is
         between its start and end{status === 'Active' ? '.' : ', and only after the examination is opened for mark entry.'} Times are in your local time zone.
       </p>
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
         <table className="register-table">
           <thead>
             <tr className="text-left text-[10px] uppercase tracking-wider text-slate-500">
@@ -143,7 +143,7 @@ export function MarkEntryPeriodsPanel({
               <th>Start</th>
               <th>End</th>
               <th>On</th>
-              <th  />
+              <th><span className="sr-only">Actions</span></th>
             </tr>
           </thead>
           <tbody>

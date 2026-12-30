@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import Link from '@/components/ui/link';
 import { AlertTriangle, CheckCircle, HelpCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { readable } from '@/lib/display-text';
@@ -68,9 +68,14 @@ export function SystemHealth({ telemetry, locked, isSuperAdmin, figures }: { tel
       setSecurity(null);
     }
   }, []);
+  // Read once at the start, and again with every later reading of the system. The first reading arrives a moment after
+  // the page opens and is no reason to ask twice.
+  const seen = useRef<TelemetryData | null | undefined>(undefined);
   useEffect(() => {
     setNow(Date.now());
-    if (isSuperAdmin) void load();
+    const firstReading = telemetry !== null && seen.current === null; // undefined: the page has just opened
+    seen.current = telemetry;
+    if (isSuperAdmin && !firstReading) void load();
   }, [isSuperAdmin, load, telemetry]);
 
   // The backup page and the security page are open to the Super Admin only.
@@ -94,7 +99,7 @@ export function SystemHealth({ telemetry, locked, isSuperAdmin, figures }: { tel
         {lines.map((l) => (
           <li key={l.key}>
             <Link href={l.href} className="flex h-full items-start gap-3 px-5 py-4 hover:bg-slate-50">
-              {l.ok === null ? <HelpCircle className="mt-0.5 h-5 w-5 shrink-0 text-slate-400" aria-label="Not known" /> : l.ok ? <CheckCircle className="mt-0.5 h-5 w-5 shrink-0 text-emerald-700" aria-label="Good" /> : <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" aria-label="Look at this" />}
+              {l.ok === null ? <HelpCircle className="mt-0.5 h-5 w-5 shrink-0 text-slate-500" aria-label="Not known" /> : l.ok ? <CheckCircle className="mt-0.5 h-5 w-5 shrink-0 text-emerald-700" aria-label="Good" /> : <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" aria-label="Look at this" />}
               <span className="min-w-0">
                 <span className="block text-sm font-bold text-slate-900">{l.label}</span>
                 <span className={cn('block text-sm', l.ok === false ? 'font-semibold text-amber-900' : 'text-slate-600')}>{l.detail}</span>

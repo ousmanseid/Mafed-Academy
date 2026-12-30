@@ -90,7 +90,7 @@ export default function AnnouncementsManagementPage() {
       {/* Filter and Search Bar */}
       <Card className="p-4 bg-white border-stitch-border flex flex-col md:flex-row items-center justify-between gap-3">
         <div className="relative w-full md:w-80">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+          <Search className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
           <input
             type="text"
             placeholder="Search by title or message..."
@@ -100,6 +100,7 @@ export default function AnnouncementsManagementPage() {
           />
         </div>
         <select
+          aria-label="All audiences"
           value={audienceFilter}
           onChange={(e) => setAudienceFilter(e.target.value)}
           className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white focus:outline-hidden"
@@ -120,11 +121,11 @@ export default function AnnouncementsManagementPage() {
           <Card key={item.id} className="p-5 bg-white border-stitch-border">
             <div className="space-y-1.5">
               <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="text-base font-bold text-slate-900">{item.title}</h3>
+                <h2 className="text-base font-bold text-slate-900">{item.title}</h2>
                 <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">{readable(item.status)}</span>
               </div>
               <p className="text-slate-600 text-xs leading-relaxed">{item.content}</p>
-              <div className="flex items-center gap-3 text-[11px] text-slate-400 pt-2 flex-wrap">
+              <div className="flex items-center gap-3 text-[11px] text-slate-500 pt-2 flex-wrap">
                 <span>
                   Audience: <strong className="text-slate-700">{AUDIENCE_LABELS[item.audienceScope] || item.audienceScope || '—'}</strong>
                 </span>
@@ -140,14 +141,14 @@ export default function AnnouncementsManagementPage() {
 
       {/* Modal: Draft Notice */}
       {showAddModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4" data-dialog role="dialog" aria-modal="true" aria-label="Draft an Announcement">
           <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <h3 className="text-base font-bold text-slate-900">Draft an Announcement</h3>
+              <h2 className="text-base font-bold text-slate-900">Draft an Announcement</h2>
               <button
                 type="button"
                 onClick={() => setShowAddModal(false)}
-                className="text-slate-400 hover:text-slate-600 font-bold text-lg"
+                className="text-slate-500 hover:text-slate-600 font-bold text-lg"
               >
                 ✕
               </button>
@@ -156,6 +157,7 @@ export default function AnnouncementsManagementPage() {
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Title * (min. 5 characters)</label>
                 <input
+                  aria-label="Title (min. 5 characters)"
                   type="text"
                   required
                   maxLength={200}
@@ -167,6 +169,7 @@ export default function AnnouncementsManagementPage() {
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Audience</label>
                 <select
+                  aria-label="Audience"
                   value={audience}
                   onChange={(e) => setAudience(e.target.value as AnnouncementAudience)}
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"
@@ -178,6 +181,7 @@ export default function AnnouncementsManagementPage() {
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Notice body * (min. 10 characters)</label>
                 <textarea
+                  aria-label="Notice body (min. 10 characters)"
                   rows={4}
                   required
                   value={content}

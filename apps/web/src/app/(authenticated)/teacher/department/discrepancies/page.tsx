@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { readable } from '@/lib/display-text';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { useDeptHeadStore } from '@/lib/use-depthead-store';
 import { Shield, ArrowLeft, AlertTriangle, Loader2 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
@@ -59,7 +59,7 @@ export default function TeacherDepartmentDiscrepanciesPage() {
 
           <Card className="p-6 bg-white border-slate-200 shadow-sm space-y-4">
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 text-[#B07D4F]" />
+              <AlertTriangle className="w-4 h-4 text-[#8A5F38]" />
               <span>Correction requests</span>
             </h2>
             {discrepancies.corrections.length === 0 ? (

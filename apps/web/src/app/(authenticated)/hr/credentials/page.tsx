@@ -106,7 +106,7 @@ export default function HrCredentialsPage() {
           onClick={() => setIsAdding((prev) => !prev)}
           className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl px-4 py-2 text-xs font-bold flex items-center gap-2 cursor-pointer shadow-sm"
         >
-          <Plus className="w-4 h-4 text-[#B07D4F]" />
+          <Plus className="w-4 h-4 text-[#8A5F38]" />
           <span>{isAdding ? 'Cancel' : 'Register Credential'}</span>
         </Button>
       </div>
@@ -129,6 +129,7 @@ export default function HrCredentialsPage() {
             <div>
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Staff Member</label>
               <select
+                aria-label="Staff Member"
                 value={employeeId}
                 onChange={(e) => setEmployeeId(e.target.value)}
                 className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs font-medium bg-white"
@@ -142,7 +143,7 @@ export default function HrCredentialsPage() {
             </div>
             <div>
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Qualification / Degree</label>
-              <Input
+              <Input aria-label="Qualification / Degree"
                 placeholder="e.g., M.Sc. in Applied Mathematics"
                 value={qualificationName}
                 onChange={(e) => setQualificationName(e.target.value)}
@@ -151,7 +152,7 @@ export default function HrCredentialsPage() {
             </div>
             <div>
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Awarding Institution</label>
-              <Input
+              <Input aria-label="Awarding Institution"
                 placeholder="e.g., Addis Ababa University"
                 value={institutionName}
                 onChange={(e) => setInstitutionName(e.target.value)}
@@ -160,7 +161,7 @@ export default function HrCredentialsPage() {
             </div>
             <div>
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Graduation Year</label>
-              <Input
+              <Input aria-label="Graduation Year"
                 type="number"
                 min={1960}
                 max={2035}
@@ -171,7 +172,7 @@ export default function HrCredentialsPage() {
             </div>
             <div>
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Certificate Document (PDF/JPG/PNG)</label>
-              <Input
+              <Input aria-label="Certificate Document (PDF/JPG/PNG)"
                 type="file"
                 accept=".pdf,.png,.jpg,.jpeg"
                 onChange={(e) => setCertificateFile(e.target.files?.[0] ?? null)}
@@ -215,7 +216,7 @@ export default function HrCredentialsPage() {
       )}
 
       {/* Credentials Table */}
-      <Card className="bg-white border-slate-200 shadow-sm overflow-x-auto">
+      <Card className="bg-white border-slate-200 shadow-sm overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
         {loading && credentials.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
             <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
@@ -241,11 +242,11 @@ export default function HrCredentialsPage() {
                 <tr key={cred.id} className="hover:bg-slate-50/70 transition-colors">
                   <td className="py-4 px-5 font-bold text-slate-900">
                     <div>{cred.employeeName}</div>
-                    <div className="text-[11px] font-mono text-slate-400">{cred.employeeCode}</div>
+                    <div className="text-[11px] font-mono text-slate-500">{cred.employeeCode}</div>
                   </td>
                   <td className="py-4 px-4 font-bold text-[#0B1843]">
                     <div className="flex items-center gap-1.5">
-                      <Award className="w-4 h-4 text-[#B07D4F]" />
+                      <Award className="w-4 h-4 text-[#8A5F38]" />
                       <span>{cred.qualificationName}</span>
                     </div>
                   </td>

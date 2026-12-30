@@ -68,7 +68,7 @@ export default function ItSupportWorkstationsPage() {
           onClick={() => setIsAdding((prev) => !prev)}
           className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl text-xs font-bold cursor-pointer"
         >
-          <Plus className="w-4 h-4 mr-1.5 text-[#B07D4F]" />
+          <Plus className="w-4 h-4 mr-1.5 text-[#8A5F38]" />
           {isAdding ? 'Cancel' : 'Register Workstation'}
         </Button>
       </div>
@@ -107,7 +107,7 @@ export default function ItSupportWorkstationsPage() {
         />
       )}
 
-      <Card className="bg-white border-slate-200 shadow-sm overflow-x-auto">
+      <Card className="bg-white border-slate-200 shadow-sm overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
         {loading && workstations.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
             <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />

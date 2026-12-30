@@ -112,7 +112,7 @@ export function ResultComplaintsPanel({ onMarksChanged }: { onMarksChanged?: () 
         <label className="ml-auto flex items-center gap-1.5 text-[11px] text-slate-600">
           <input type="checkbox" checked={showClosed} onChange={(e) => setShowClosed(e.target.checked)} /> Show answered
         </label>
-        <Button size="sm" variant="ghost" className="h-7 text-[11px]" onClick={() => void load()}>
+        <Button aria-label="Refresh" size="sm" variant="ghost" className="h-7 text-[11px]" onClick={() => void load()}>
           <RefreshCw className="w-3.5 h-3.5" />
         </Button>
       </div>
@@ -127,7 +127,7 @@ export function ResultComplaintsPanel({ onMarksChanged }: { onMarksChanged?: () 
             <li key={c.id} className="rounded-xl border border-slate-200 bg-white p-3 text-xs space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
                 <strong className="text-slate-900">{c.studentName}</strong>
-                <span className="font-mono text-[10px] text-slate-400">{c.studentCode}</span>
+                <span className="font-mono text-[10px] text-slate-500">{c.studentCode}</span>
                 <span className="text-slate-500">
                   {c.subjectName} · {c.sectionName} · {c.examinationName}
                 </span>

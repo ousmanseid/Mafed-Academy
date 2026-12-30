@@ -260,7 +260,7 @@ export default function AdmissionsCampaignsPage() {
             : 'bg-[#0B1843] hover:bg-[#0B1843]/90 text-white'
             }`}
         >
-          <Power className="w-4 h-4 text-[#B07D4F]" />
+          <Power className="w-4 h-4 text-[#8A5F38]" />
           <span>
             {isSubmitting
               ? 'Updating...'
@@ -275,13 +275,14 @@ export default function AdmissionsCampaignsPage() {
       {showCreateForm && (
         <Card className="p-6 bg-white border border-slate-200 rounded-3xl shadow-xs">
           <h2 className="text-sm font-bold text-[#0B1843] mb-4 flex items-center gap-2">
-            <Calendar className="w-4 h-4 text-[#B07D4F]" />
+            <Calendar className="w-4 h-4 text-[#8A5F38]" />
             <span>Create New Admission Campaign</span>
           </h2>
           <form onSubmit={(e) => void handleCreateCampaign(e)} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
             <div className="space-y-1">
               <label className="font-bold text-slate-700">Campaign Name</label>
               <input
+                aria-label="Campaign Name"
                 type="text"
                 required
                 value={newName}
@@ -294,6 +295,7 @@ export default function AdmissionsCampaignsPage() {
             <div className="space-y-1">
               <label className="font-bold text-slate-700">Academic Year</label>
               <select
+                aria-label="Academic Year"
                 value={newYearId}
                 onChange={(e) => setNewYearId(e.target.value)}
                 className="w-full p-2 rounded-lg border border-slate-300 bg-white"
@@ -313,6 +315,7 @@ export default function AdmissionsCampaignsPage() {
             <div className="space-y-1">
               <label className="font-bold text-slate-700">Opens At</label>
               <input
+                aria-label="Opens At"
                 type="date"
                 required
                 value={newOpensAt}
@@ -324,6 +327,7 @@ export default function AdmissionsCampaignsPage() {
             <div className="space-y-1">
               <label className="font-bold text-slate-700">Closes At</label>
               <input
+                aria-label="Closes At"
                 type="date"
                 required
                 value={newClosesAt}
@@ -426,12 +430,12 @@ export default function AdmissionsCampaignsPage() {
                   >
                     {camp.status === 'Active' ? (
                       <>
-                        <Lock className="w-3.5 h-3.5 text-[#B07D4F]" />
+                        <Lock className="w-3.5 h-3.5 text-[#8A5F38]" />
                         <span>Turn OFF (Close Campaign)</span>
                       </>
                     ) : (
                       <>
-                        <Unlock className="w-3.5 h-3.5 text-[#B07D4F]" />
+                        <Unlock className="w-3.5 h-3.5 text-[#8A5F38]" />
                         <span>Turn ON (Open Campaign)</span>
                       </>
                     )}
@@ -440,7 +444,7 @@ export default function AdmissionsCampaignsPage() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-100">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
                       Seat quota
                     </span>
                     <span className="text-xl font-bold font-serif text-slate-900 mt-1 block">
@@ -448,7 +452,7 @@ export default function AdmissionsCampaignsPage() {
                     </span>
                   </div>
                   <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-100">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
                       Applications Received
                     </span>
                     <span className="text-xl font-bold font-serif text-slate-900 mt-1 block">
@@ -456,7 +460,7 @@ export default function AdmissionsCampaignsPage() {
                     </span>
                   </div>
                   <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-100">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
                       Approved / Verified / Enrolled
                     </span>
                     <span className="text-xl font-bold font-serif text-emerald-700 mt-1 block">

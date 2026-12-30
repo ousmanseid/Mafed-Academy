@@ -54,7 +54,7 @@ export const PaymentReconciliationModal: React.FC<PaymentReconciliationModalProp
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs" data-dialog role="dialog" aria-modal="true" aria-label="Bank Deposit Slip Reconciliation">
       <div
         className={cn(
           'w-full max-w-lg bg-white rounded-2xl shadow-2xl border border-stitch-border overflow-hidden',
@@ -69,10 +69,10 @@ export const PaymentReconciliationModal: React.FC<PaymentReconciliationModalProp
               Bank Deposit Slip Reconciliation
             </h3>
           </div>
-          <button
+          <button aria-label="Close"
             type="button"
             onClick={onClose}
-            className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-200"
+            className="p-1 rounded-lg text-slate-500 hover:text-slate-600 hover:bg-slate-200"
           >
             <X className="w-5 h-5" />
           </button>
@@ -102,6 +102,7 @@ export const PaymentReconciliationModal: React.FC<PaymentReconciliationModalProp
               Deposit Bank & Branch *
             </label>
             <select
+              aria-label="Deposit Bank & Branch"
               value={bankName}
               onChange={(e) => setBankName(e.target.value)}
               className="w-full p-2.5 rounded-xl border border-slate-200 text-xs bg-white text-slate-700 focus:ring-1 focus:ring-stitch-primary focus:outline-none"
@@ -119,6 +120,7 @@ export const PaymentReconciliationModal: React.FC<PaymentReconciliationModalProp
                 Bank Slip Reference *
               </label>
               <input
+                aria-label="Bank Slip Reference"
                 type="text"
                 required
                 value={slipNumber}
@@ -133,6 +135,7 @@ export const PaymentReconciliationModal: React.FC<PaymentReconciliationModalProp
                 Verified Amount (ETB) *
               </label>
               <input
+                aria-label="Verified Amount (ETB)"
                 type="number"
                 min={1}
                 step={0.01}

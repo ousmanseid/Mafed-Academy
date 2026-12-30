@@ -110,7 +110,7 @@ export const SuperAdminKpiGrid: React.FC<SuperAdminKpiGridProps> = ({
   if (uiState === 'empty') {
     return (
       <Card className="p-6 bg-slate-50 border-stitch-border text-center">
-        <Database className="w-8 h-8 text-slate-400 mx-auto mb-2" />
+        <Database className="w-8 h-8 text-slate-500 mx-auto mb-2" />
         <h4 className="text-sm font-bold text-slate-800">No Telemetry Recorded</h4>
         <p className="text-xs text-slate-500 mt-1">Initial system setup in progress; metrics will populate on first user activity.</p>
       </Card>

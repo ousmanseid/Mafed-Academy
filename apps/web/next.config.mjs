@@ -7,9 +7,16 @@ const __dirname = path.dirname(__filename);
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   ...(process.env.NEXT_DIST_DIR ? { distDir: process.env.NEXT_DIST_DIR } : {}),
-  // Container image (see Dockerfile): only the files that run, and no image converter. That part of this Next.js
-  // version has known security holes, so on a public server it is off here and closed in deploy/Caddyfile.
-  ...(process.env.MAFED_CONTAINER_BUILD ? { output: 'standalone', images: { unoptimized: true } } : {}),
+  // Container image (see Dockerfile): only the files that run.
+  ...(process.env.MAFED_CONTAINER_BUILD ? { output: 'standalone' } : {}),
+  // No image converter anywhere: that part of this Next.js version has known security holes, so it is off here and
+  // closed in deploy/Caddyfile. Pages choose ready-made small copies instead (scripts/optimize-images.mjs).
+  images: {
+    loader: 'custom',
+    loaderFile: './src/lib/image-loader.ts',
+    deviceSizes: [384, 640, 828, 1080],
+    imageSizes: [64, 96, 192, 336],
+  },
   transpilePackages: ['@mafed/shared'],
   experimental: {
     ...(process.env.MAFED_CONTAINER_BUILD ? { outputFileTracingRoot: path.resolve(__dirname, '../..') } : {}),
@@ -39,10 +46,11 @@ const nextConfig = {
       '/sessions',
       '/audit',
     ];
-    return protectedPrefixes.map((source) => ({
-      source,
-      headers: noStoreHeaders,
-    }));
+    return [
+      // The file name changes with the picture, so browsers may keep it.
+      { source: '/images/opt/:file*', headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }] },
+      ...protectedPrefixes.map((source) => ({ source, headers: noStoreHeaders })),
+    ];
   },
   async rewrites() {
     const rawTarget =

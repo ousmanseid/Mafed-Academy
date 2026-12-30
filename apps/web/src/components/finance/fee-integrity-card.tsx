@@ -89,11 +89,11 @@ export function FeeIntegrityCard({ onResolved }: { onResolved?: () => void | Pro
       )}
 
       {issues.length > 0 && (
-        <div className="mt-3 overflow-x-auto">
+        <div className="mt-3 overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
           <table className="w-full text-xs">
             <thead>
               <tr className="text-left text-[10px] uppercase tracking-wider text-slate-500 border-b border-amber-200">
-                <th className="py-1.5 pr-2" />
+                <th className="py-1.5 pr-2"><span className="sr-only">Actions</span></th>
                 <th className="py-1.5 pr-3">Invoice</th>
                 <th className="py-1.5 pr-3">Payer</th>
                 <th className="py-1.5 pr-3">Problem</th>
@@ -111,7 +111,7 @@ export function FeeIntegrityCard({ onResolved }: { onResolved?: () => void | Pro
                       <input type="checkbox" aria-label={`Select ${i.invoiceNumber}`} checked={picked.has(i.invoiceId)} onChange={() => toggle(i.invoiceId)} />
                     )}
                   </td>
-                  <td className="py-1.5 pr-3 font-mono text-[11px]">{i.invoiceNumber}</td>
+                  <td className="py-1.5 pr-3 whitespace-nowrap font-mono text-[11px]">{i.invoiceNumber}</td>
                   <td className="py-1.5 pr-3">{i.payer}</td>
                   <td className="py-1.5 pr-3">
                     {i.kind === 'DuplicateFeeLine' ? 'Same fee billed twice' : 'Registration fee on an enrolled student'}

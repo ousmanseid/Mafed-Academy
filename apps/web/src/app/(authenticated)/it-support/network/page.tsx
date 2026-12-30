@@ -68,7 +68,7 @@ export default function ItSupportNetworkPage() {
           onClick={() => setIsAdding((prev) => !prev)}
           className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl text-xs font-bold cursor-pointer"
         >
-          <Plus className="w-4 h-4 mr-1.5 text-[#B07D4F]" />
+          <Plus className="w-4 h-4 mr-1.5 text-[#8A5F38]" />
           {isAdding ? 'Cancel' : 'Add or update access point'}
         </Button>
       </div>
@@ -89,6 +89,7 @@ export default function ItSupportNetworkPage() {
             <Input placeholder="VLAN Tag" value={vlanTag} onChange={(e) => setVlanTag(e.target.value)} />
             <Input placeholder="Management IP" value={ipAddress} onChange={(e) => setIpAddress(e.target.value)} />
             <select
+              aria-label="Operational"
               value={status}
               onChange={(e) => setStatus(e.target.value)}
               className="h-10 px-3 rounded-lg border border-slate-200 text-xs bg-white"
@@ -140,7 +141,7 @@ export default function ItSupportNetworkPage() {
                   {readable(ap.status)}
                 </span>
               </div>
-              <h3 className="text-sm font-bold text-slate-900">{ap.location}</h3>
+              <h2 className="text-sm font-bold text-slate-900">{ap.location}</h2>
               <p className="text-xs text-slate-600">
                 SSID: {ap.ssid} {ap.vlanTag ? `· ${ap.vlanTag}` : ''}
               </p>

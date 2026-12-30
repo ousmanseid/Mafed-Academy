@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { readable } from '@/lib/display-text';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import {
   XCircle,
   AlertTriangle,
@@ -106,11 +106,11 @@ export default function AdmissionsDocumentsPage() {
       {correctionAppNumber && (
         <Card className="p-6 bg-white border border-amber-300 rounded-3xl shadow-lg space-y-4">
           <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-            <h3 className="text-sm font-bold text-amber-900 flex items-center gap-2">
+            <h2 className="text-sm font-bold text-amber-900 flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 text-amber-600" />
               Request Replacement Document ({correctionAppNumber})
-            </h3>
-            <button onClick={() => setCorrectionAppNumber(null)} className="text-xs text-slate-400 font-bold">
+            </h2>
+            <button onClick={() => setCorrectionAppNumber(null)} className="text-xs text-slate-500 font-bold">
               Cancel
             </button>
           </div>

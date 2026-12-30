@@ -133,7 +133,7 @@ export function GradeRankReview({ examinations }: { examinations: Array<{ examin
             aria-label="Search ranking"
             className="max-w-xs h-8 text-xs"
           />
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
             <table className="register-table">
               <thead>
                 <tr>

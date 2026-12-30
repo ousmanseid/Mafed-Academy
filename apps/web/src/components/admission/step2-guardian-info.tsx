@@ -191,7 +191,7 @@ export const Step2GuardianInfo: React.FC<Step2GuardianInfoProps> = ({
         <CardHeader className="border-b border-slate-100 bg-[#FAF9F6]/60 pb-5">
           <div className="flex items-center justify-between">
             <div>
-              <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#B07D4F]">
+              <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#8A5F38]">
                 Step 2 of 5
               </span>
               <CardTitle className="text-xl sm:text-2xl font-serif font-bold text-[#0B1843] mt-1">
@@ -214,7 +214,7 @@ export const Step2GuardianInfo: React.FC<Step2GuardianInfoProps> = ({
               value={formData.guardianFullName}
               onChange={(e) => setFormData({ ...formData, guardianFullName: e.target.value })}
               errorMessage={errors.guardianFullName}
-              leftIcon={<User className="w-4 h-4 text-slate-400" />}
+              leftIcon={<User className="w-4 h-4 text-slate-500" />}
               helperText="Enter legal name matching national or kebele identification."
             />
 
@@ -252,7 +252,7 @@ export const Step2GuardianInfo: React.FC<Step2GuardianInfoProps> = ({
               value={formData.guardianEmail}
               onChange={(e) => setFormData({ ...formData, guardianEmail: e.target.value })}
               errorMessage={errors.guardianEmail}
-              leftIcon={<Mail className="w-4 h-4 text-slate-400" />}
+              leftIcon={<Mail className="w-4 h-4 text-slate-500" />}
               helperText="The guardian's own email: their parent portal invitation is sent here."
             />
           </div>
@@ -335,7 +335,7 @@ export const Step2GuardianInfo: React.FC<Step2GuardianInfoProps> = ({
               value={formData.residentialAddress}
               onChange={(e) => setFormData({ ...formData, residentialAddress: e.target.value })}
               errorMessage={errors.residentialAddress}
-              leftIcon={<MapPin className="w-4 h-4 text-slate-400" />}
+              leftIcon={<MapPin className="w-4 h-4 text-slate-500" />}
               helperText="Current physical residential residence."
             />
           </div>
@@ -351,7 +351,7 @@ export const Step2GuardianInfo: React.FC<Step2GuardianInfoProps> = ({
                 placeholder="e.g. Almaz Tadesse"
                 value={formData.emergencyContactName || ''}
                 onChange={(e) => setFormData({ ...formData, emergencyContactName: e.target.value })}
-                leftIcon={<User className="w-4 h-4 text-slate-400" />}
+                leftIcon={<User className="w-4 h-4 text-slate-500" />}
                 helperText="Alternative relative or adult to contact if primary is unreachable."
               />
 

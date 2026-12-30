@@ -89,16 +89,16 @@ export default function StudentAnnouncementsPage() {
                 </span>
               </div>
 
-              <div className="flex items-center gap-1.5 text-xs text-slate-400 font-mono">
+              <div className="flex items-center gap-1.5 text-xs text-slate-500 font-mono">
                 <Calendar className="w-3.5 h-3.5" />
                 <span>{item.publishedDate}</span>
               </div>
             </div>
 
             <div>
-              <h3 className="text-lg font-bold text-slate-900 font-heading">
+              <h2 className="text-lg font-bold text-slate-900 font-heading">
                 {showAmharic && item.titleAmharic ? item.titleAmharic : item.title}
-              </h3>
+              </h2>
               <p className="text-xs text-slate-600 leading-relaxed mt-1.5 whitespace-pre-line">
                 {showAmharic && item.contentAmharic ? item.contentAmharic : item.content}
               </p>
@@ -106,7 +106,7 @@ export default function StudentAnnouncementsPage() {
 
             <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
               <div className="flex items-center gap-2">
-                <User className="w-3.5 h-3.5 text-slate-400" />
+                <User className="w-3.5 h-3.5 text-slate-500" />
                 <span>Published by: <strong className="text-slate-800">{item.authorName}</strong> ({item.authorRole})</span>
               </div>
             </div>

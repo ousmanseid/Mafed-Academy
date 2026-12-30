@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Loader2, ShieldAlert, WifiOff, RefreshCw } from 'lucide-react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { fetchAuthMe } from '@/lib/auth-me';
 
 /**

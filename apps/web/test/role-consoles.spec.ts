@@ -39,6 +39,13 @@ import { MarkReviewModal } from '../src/components/consoles/academic/mark-review
 import { DisciplinaryCaseModal } from '../src/components/consoles/governance/disciplinary-case-modal';
 import { PaymentReconciliationModal } from '../src/components/consoles/finance/payment-reconciliation-modal';
 
+// These checks are about the finished page, not about the placeholder that stands there while its data is on the way.
+vi.mock('@/components/dashboards/parts', async (original) => ({
+  ...(await original<typeof import('@/components/dashboards/parts')>()),
+  WhenReady: ({ children }: { children: React.ReactNode }) => children,
+  SoonAfter: ({ children }: { children: React.ReactNode }) => children,
+}));
+
 describe('C266 - Institutional Role Consoles & Interactive Modals Suite (ACT-01..16)', () => {
   describe('Executive Leadership & Operations Consoles', () => {
     it('renders Super Admin Console with telemetry KPIs and audit log viewer', () => {

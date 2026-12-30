@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { useItSupportStore } from '@/lib/use-itsupport-store';
 import {
   Monitor,
@@ -29,7 +29,7 @@ export default function ItSupportOverviewPage() {
           <div className="flex flex-wrap gap-2">
             <Link href="/it-support/tickets">
               <Button className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl text-xs font-bold cursor-pointer">
-                <ClipboardCheck className="w-4 h-4 mr-1.5 text-[#B07D4F]" />
+                <ClipboardCheck className="w-4 h-4 mr-1.5 text-[#D9A574]" />
                 Helpdesk Tickets ({metrics?.openTicketsCount ?? '…'})
               </Button>
             </Link>

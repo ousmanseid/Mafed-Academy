@@ -2,7 +2,7 @@
 
 import { readable } from '@/lib/display-text';
 import React, { useMemo, useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { useDeptHeadStore } from '@/lib/use-depthead-store';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import {
@@ -274,7 +274,7 @@ export default function TeacherDepartmentModerationPage() {
                       {isExpanded && (
                         <div className="pt-3 border-t border-slate-100 space-y-3 text-xs">
                           {lines.length > 0 ? (
-                            <div className="overflow-x-auto">
+                            <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
                               <table className="register-table">
                                 <thead>
                                   <tr>

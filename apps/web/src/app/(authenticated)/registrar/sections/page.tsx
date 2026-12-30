@@ -124,9 +124,9 @@ export default function RegistrarSectionsPage() {
       </div>
 
 
-      <div className="flex items-center gap-2 text-xs">
+      <div className="flex flex-wrap items-center gap-2 text-xs">
         <span className="font-bold text-slate-700">Filter Section:</span>
-        <select
+        <select aria-label="Section"
           value={selectedSectionId}
           onChange={(e) => setSelectedSectionId(e.target.value)}
           className="p-2 rounded-lg border border-slate-300 bg-white"
@@ -147,7 +147,7 @@ export default function RegistrarSectionsPage() {
             <Card key={sec.id} className="p-5 bg-white border-slate-200 space-y-3 text-xs">
               <div className="flex justify-between items-start">
                 <div>
-                  <h3 className="text-base font-bold text-slate-900">{sec.name}</h3>
+                  <h2 className="text-base font-bold text-slate-900">{sec.name}</h2>
                   <span className="text-slate-500">
                     {sec.grade?.name} {sec.stream ? `· ${sec.stream.name}` : ''} · {sec.academicYear?.code}
                   </span>
@@ -165,12 +165,12 @@ export default function RegistrarSectionsPage() {
       </div>
 
       {transferModalOpen && (
-        <div className="fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4" data-dialog role="dialog" aria-modal="true" aria-label="Assign / Transfer Student Section">
           <form
             onSubmit={handleAssign}
             className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl border border-slate-200 text-xs"
           >
-            <h3 className="text-base font-bold text-slate-900">Assign / Transfer Student Section</h3>
+            <h2 className="text-base font-bold text-slate-900">Assign / Transfer Student Section</h2>
             <div>
               <span className="font-bold block mb-1">Student</span>
               <StudentPicker
@@ -186,6 +186,7 @@ export default function RegistrarSectionsPage() {
             <div>
               <label className="font-bold block mb-1">Target Section</label>
               <select
+                aria-label="Target Section"
                 required
                 value={targetSectionId}
                 onChange={(e) => setTargetSectionId(e.target.value)}

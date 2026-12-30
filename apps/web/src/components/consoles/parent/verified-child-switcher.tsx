@@ -63,7 +63,7 @@ export function VerifiedChildSwitcher({
   if (children.length === 0) {
     return (
       <Card className="p-4 bg-white border-stitch-border flex items-center gap-3 text-xs text-slate-600">
-        <Lock className="w-4 h-4 text-slate-400 shrink-0" />
+        <Lock className="w-4 h-4 text-slate-500 shrink-0" />
         <span>No verified parent-student links exist yet. Submit a guardian verification request below.</span>
       </Card>
     );

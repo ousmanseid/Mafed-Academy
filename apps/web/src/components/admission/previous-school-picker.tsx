@@ -76,7 +76,7 @@ export function PreviousSchoolPicker({ level, value, onChange, required, errorMe
     return (
       <div className="space-y-1.5">
         <div className="relative">
-          <Building className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Building className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             value={value.name}
             onChange={(e) => onChange({ referenceId: null, name: e.target.value, unlisted: true })}
@@ -123,7 +123,7 @@ export function PreviousSchoolPicker({ level, value, onChange, required, errorMe
         </div>
       ) : (
         <div className="relative">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             role="combobox"
             aria-expanded={open}
@@ -139,7 +139,7 @@ export function PreviousSchoolPicker({ level, value, onChange, required, errorMe
               errorMessage ? 'border-red-500' : 'border-slate-300'
             }`}
           />
-          {loading && <Loader2 className="w-4 h-4 text-slate-400 animate-spin absolute right-3 top-1/2 -translate-y-1/2" />}
+          {loading && <Loader2 className="w-4 h-4 text-slate-500 animate-spin absolute right-3 top-1/2 -translate-y-1/2" />}
           {open && (
             <div className="absolute z-20 mt-1 w-full max-h-64 overflow-auto rounded-lg border border-slate-200 bg-white shadow-lg">
               {options.map((o) => (
@@ -174,7 +174,7 @@ export function PreviousSchoolPicker({ level, value, onChange, required, errorMe
               >
                 My school is not listed
               </button>
-              <p className="px-3 py-1.5 text-[10px] text-slate-400 border-t border-slate-100">
+              <p className="px-3 py-1.5 text-[10px] text-slate-500 border-t border-slate-100">
                 School list includes data ©{' '}
                 <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer" className="underline">
                   OpenStreetMap contributors

@@ -165,13 +165,13 @@ export function HistoryCoursePicker({
           {selected ? (
             <>
               <span className="font-semibold text-slate-800">{selected.name}</span>
-              <span className="ml-1 font-mono text-[10px] text-slate-400">{selected.code}</span>
+              <span className="ml-1 font-mono text-[10px] text-slate-500">{selected.code}</span>
             </>
           ) : (
             'Select a course…'
           )}
         </span>
-        <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+        <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-500" />
       </button>
       {open && pos && createPortal(
         <div
@@ -187,7 +187,7 @@ export function HistoryCoursePicker({
           className="z-[130] rounded-lg border border-slate-200 bg-white shadow-xl"
         >
           <div className="flex items-center gap-1.5 border-b border-slate-100 px-2 py-1.5">
-            <Search className="h-3.5 w-3.5 text-slate-400" />
+            <Search className="h-3.5 w-3.5 text-slate-500" />
             <input
               autoFocus
               value={q}
@@ -197,7 +197,7 @@ export function HistoryCoursePicker({
               aria-label="Search courses"
             />
             {q && (
-              <button type="button" onClick={() => setQ('')} aria-label="Clear search" className="text-slate-400">
+              <button type="button" onClick={() => setQ('')} aria-label="Clear search" className="text-slate-500">
                 <X className="h-3.5 w-3.5" />
               </button>
             )}
@@ -221,7 +221,7 @@ export function HistoryCoursePicker({
                 >
                   <span className="min-w-0">
                     <span className="block truncate" title={c.name}>{c.name}</span>
-                    {c.departmentName && <span className="block truncate text-[10px] font-normal text-slate-400">{c.departmentName}</span>}
+                    {c.departmentName && <span className="block truncate text-[10px] font-normal text-slate-500">{c.departmentName}</span>}
                   </span>
                   <span className="shrink-0 font-mono text-[10px] text-slate-500">{c.code}</span>
                 </button>

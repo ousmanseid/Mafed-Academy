@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { ArrowLeft } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { useBoardStore } from '@/lib/use-board-store';

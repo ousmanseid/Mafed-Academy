@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { useRouter } from 'next/navigation';
 import { ArrowRightLeft, CalendarPlus, Edit3, Eye, FileText, Mail, Printer, QrCode, RefreshCw, ShieldCheck, UserX } from 'lucide-react';
 import { Card } from '@/components/ui/card';
@@ -212,7 +212,7 @@ export default function RegistrarStudentsPage() {
       {error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{error}</p>}
 
       <Card className="bg-white border-slate-200 overflow-hidden">
-        <div className={`overflow-x-auto transition-opacity ${loading && data ? 'opacity-60' : ''}`} aria-busy={loading}>
+        <div className={`overflow-x-auto transition-opacity ${loading && data ? 'opacity-60' : ''}`} aria-busy={loading} tabIndex={0} role="group" aria-label="Table, scrolls sideways">
           <table className="register-table" data-testid="student-roster">
             <thead>
               <tr>

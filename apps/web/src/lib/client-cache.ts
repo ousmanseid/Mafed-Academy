@@ -1,5 +1,6 @@
 'use client';
 
+import { dropEarlyReads, takeEarlyRead } from './early-read';
 import { plainMessage } from './display-text';
 
 export type CachedJsonResult<T> =
@@ -170,7 +171,8 @@ export async function cachedJsonFetch<T>(
       let response: Response;
       try {
         response = await Promise.race([
-          fetch(url, { credentials: 'include', signal: controller.signal }),
+          // A forced read never uses an answer that was asked for earlier.
+          (options.force ? undefined : takeEarlyRead(url)) ?? fetch(url, { credentials: 'include', signal: controller.signal }),
           new Promise<Response>((_, reject) => {
             timer = setTimeout(() => {
               timedOut = true;
@@ -289,6 +291,7 @@ export function isCachedAnswerFresh(url: string): boolean {
 }
 
 export function invalidateClientCache(urlPrefix: string): void {
+  dropEarlyReads();
   const { path: prefix } = normalizeUrl(urlPrefix);
   invalidationVersion += 1;
   removals.push(prefix);

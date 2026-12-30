@@ -61,14 +61,14 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
                 : undefined
             }
             className={cn(
-              'block w-full rounded-lg border bg-white px-3.5 py-2.5 text-sm text-stitch-slate-dark placeholder:text-slate-400 transition-colors',
+              'block w-full rounded-lg border bg-white px-3.5 py-2.5 text-sm text-stitch-slate-dark placeholder:text-slate-500 transition-colors',
               'focus:outline-none focus:ring-2 focus:ring-offset-1',
               leftIcon && 'pl-10',
               rightIcon && 'pr-10',
               hasError
                 ? 'border-red-500 focus:border-red-500 focus:ring-red-400 bg-red-50/20'
                 : 'border-stitch-border hover:border-stitch-border-strong focus:border-stitch-primary focus:ring-stitch-gold',
-              disabled && 'bg-slate-100 text-slate-400 cursor-not-allowed border-slate-200',
+              disabled && 'bg-slate-100 text-slate-500 cursor-not-allowed border-slate-200',
               className
             )}
             {...props}
@@ -156,7 +156,7 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
             hasError
               ? 'border-red-500 focus:border-red-500 focus:ring-red-400 bg-red-50/20'
               : 'border-stitch-border hover:border-stitch-border-strong focus:border-stitch-primary focus:ring-stitch-gold',
-            disabled && 'bg-slate-100 text-slate-400 cursor-not-allowed border-slate-200',
+            disabled && 'bg-slate-100 text-slate-500 cursor-not-allowed border-slate-200',
             className
           )}
           {...props}
@@ -228,12 +228,12 @@ export const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(
           disabled={disabled}
           aria-invalid={hasError}
           className={cn(
-            'block w-full rounded-lg border bg-white px-3.5 py-2.5 text-sm text-stitch-slate-dark placeholder:text-slate-400 transition-colors',
+            'block w-full rounded-lg border bg-white px-3.5 py-2.5 text-sm text-stitch-slate-dark placeholder:text-slate-500 transition-colors',
             'focus:outline-none focus:ring-2 focus:ring-offset-1',
             hasError
               ? 'border-red-500 focus:border-red-500 focus:ring-red-400 bg-red-50/20'
               : 'border-stitch-border hover:border-stitch-border-strong focus:border-stitch-primary focus:ring-stitch-gold',
-            disabled && 'bg-slate-100 text-slate-400 cursor-not-allowed border-slate-200',
+            disabled && 'bg-slate-100 text-slate-500 cursor-not-allowed border-slate-200',
             className
           )}
           {...props}

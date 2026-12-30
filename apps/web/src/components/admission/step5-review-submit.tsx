@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { ChapaLogo } from '@/components/finance/payment-provider-logos';
 import {
   ShieldCheck,
@@ -221,7 +221,7 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
 
           <div className="space-y-1.5">
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-slate-200 text-xs font-bold uppercase tracking-wider">
-              <Sparkles className="w-3.5 h-3.5 text-[#B07D4F]" />
+              <Sparkles className="w-3.5 h-3.5 text-[#D9A574]" />
               Application Successfully Registered &amp; Verified
             </span>
             <h2 className="text-2xl sm:text-3xl font-serif font-black text-white tracking-tight">
@@ -233,7 +233,7 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
         <CardContent className="p-6 sm:p-10 space-y-8">
           {/* Official Tracking Number Box */}
           <div className="p-6 rounded-2xl bg-[#FAF9F6] border-2 border-[#B07D4F]/40 text-center space-y-3">
-            <span className="text-xs font-bold uppercase tracking-[0.25em] text-[#B07D4F] block">
+            <span className="text-xs font-bold uppercase tracking-[0.25em] text-[#8A5F38] block">
               Application number
             </span>
             <div className="inline-flex items-center gap-3 px-5 py-3 rounded-xl bg-white border border-slate-200 shadow-xs">
@@ -296,7 +296,7 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
             </h4>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-left">
               <div className="p-3.5 rounded-xl border border-slate-200 bg-white space-y-1">
-                <span className="text-[10px] font-bold uppercase text-[#B07D4F] block">Step 01</span>
+                <span className="text-[10px] font-bold uppercase text-[#8A5F38] block">Step 01</span>
                 <span className="text-xs font-bold text-[#0B1843] block">Admission Review</span>
                 <p className="text-[11px] text-slate-500 leading-relaxed">
                   Your results are reviewed.
@@ -304,7 +304,7 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
               </div>
 
               <div className="p-3.5 rounded-xl border border-slate-200 bg-white space-y-1">
-                <span className="text-[10px] font-bold uppercase text-[#B07D4F] block">Step 02</span>
+                <span className="text-[10px] font-bold uppercase text-[#8A5F38] block">Step 02</span>
                 <span className="text-xs font-bold text-[#0B1843] block">Online fee payment</span>
                 <p className="text-[11px] text-slate-500 leading-relaxed">
                   Pay the application and registration fees with Chapa.
@@ -312,7 +312,7 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
               </div>
 
               <div className="p-3.5 rounded-xl border border-slate-200 bg-white space-y-1">
-                <span className="text-[10px] font-bold uppercase text-[#B07D4F] block">Step 03</span>
+                <span className="text-[10px] font-bold uppercase text-[#8A5F38] block">Step 03</span>
                 <span className="text-xs font-bold text-[#0B1843] block">Registration</span>
                 <p className="text-[11px] text-slate-500 leading-relaxed">
                   You receive your student ID and portal sign-in.
@@ -330,7 +330,7 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
               className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-[#0B1843] text-white text-xs font-bold hover:bg-[#07102E] transition-all shadow-sm"
             >
               <span>Track Application Status</span>
-              <ExternalLink className="w-4 h-4 text-[#B07D4F]" />
+              <ExternalLink className="w-4 h-4 text-[#8A5F38]" />
             </Link>
 
             <button
@@ -361,7 +361,7 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
         <CardHeader className="border-b border-slate-100 bg-[#FAF9F6]/60 pb-5">
           <div className="flex items-center justify-between">
             <div>
-              <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#B07D4F]">
+              <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#8A5F38]">
                 Step 5 of 5
               </span>
               <CardTitle className="text-xl sm:text-2xl font-serif font-bold text-[#0B1843] mt-1">
@@ -393,7 +393,7 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
           <div className="border border-slate-200 rounded-2xl p-5 bg-white space-y-3 shadow-xs">
             <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
               <div className="flex items-center gap-2 text-sm font-bold text-[#0B1843]">
-                <User className="w-4 h-4 text-[#B07D4F]" />
+                <User className="w-4 h-4 text-[#8A5F38]" />
                 <span>1. Student Profile</span>
               </div>
               {onEditStep && (
@@ -410,28 +410,28 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
               <div>
-                <span className="text-slate-400 block font-medium">Candidate Name</span>
+                <span className="text-slate-500 block font-medium">Candidate Name</span>
                 <span className="font-bold text-slate-800 text-sm">
                   {formData.step1?.studentFullName || '—'}
                 </span>
               </div>
 
               <div>
-                <span className="text-slate-400 block font-medium">Date of Birth &amp; Gender</span>
+                <span className="text-slate-500 block font-medium">Date of Birth &amp; Gender</span>
                 <span className="font-semibold text-slate-800">
                   {formData.step1?.dateOfBirth || '—'} • {formData.step1?.gender || '—'}
                 </span>
               </div>
 
               <div>
-                <span className="text-slate-400 block font-medium">Requested Grade</span>
+                <span className="text-slate-500 block font-medium">Requested Grade</span>
                 <span className="font-bold text-[#0B1843]">
                   {(formData.step1?.targetGrade || (formData as any).step2?.targetGrade || 'GRADE_9').replace('GRADE_', 'Grade ')}
                 </span>
               </div>
 
               <div>
-                <span className="text-slate-400 block font-medium">Academic Year</span>
+                <span className="text-slate-500 block font-medium">Academic Year</span>
                 <span className="font-semibold text-slate-800">
                   {formData.step1?.academicYear || (formData as any).step2?.academicYear || '2026/2027'}
                 </span>
@@ -443,7 +443,7 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
           <div className="border border-slate-200 rounded-2xl p-5 bg-white space-y-3 shadow-xs">
             <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
               <div className="flex items-center gap-2 text-sm font-bold text-[#0B1843]">
-                <Users className="w-4 h-4 text-[#B07D4F]" />
+                <Users className="w-4 h-4 text-[#8A5F38]" />
                 <span>2. Parent / Guardian Information</span>
               </div>
               {onEditStep && (
@@ -460,7 +460,7 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
               <div>
-                <span className="text-slate-400 block font-medium">Guardian Name</span>
+                <span className="text-slate-500 block font-medium">Guardian Name</span>
                 <span className="font-bold text-slate-800 text-sm">
                   {formData.step2?.guardianFullName || formData.step1?.guardianFullName || '—'}
                 </span>
@@ -470,21 +470,21 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
               </div>
 
               <div>
-                <span className="text-slate-400 block font-medium">Phone Number</span>
+                <span className="text-slate-500 block font-medium">Phone Number</span>
                 <span className="font-semibold text-slate-800">
                   {formData.step2?.guardianPhone || formData.step1?.guardianPhone || '—'}
                 </span>
               </div>
 
               <div>
-                <span className="text-slate-400 block font-medium">Email Address</span>
+                <span className="text-slate-500 block font-medium">Email Address</span>
                 <span className="font-semibold text-slate-800 truncate block">
                   {formData.step2?.guardianEmail || formData.step1?.guardianEmail || '—'}
                 </span>
               </div>
 
               <div>
-                <span className="text-slate-400 block font-medium">Guardian ID Document</span>
+                <span className="text-slate-500 block font-medium">Guardian ID Document</span>
                 <span className="font-semibold text-slate-800">
                   {formData.step2?.guardianIdDocument?.fileName || '—'}
                 </span>
@@ -496,7 +496,7 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
           <div className="border border-slate-200 rounded-2xl p-5 bg-white space-y-3 shadow-xs">
             <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
               <div className="flex items-center gap-2 text-sm font-bold text-[#0B1843]">
-                <GraduationCap className="w-4 h-4 text-[#B07D4F]" />
+                <GraduationCap className="w-4 h-4 text-[#8A5F38]" />
                 <span>3. Academic History &amp; Standing</span>
               </div>
               {onEditStep && (
@@ -513,7 +513,7 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
               <div>
-                <span className="text-slate-400 block font-medium">Previous School</span>
+                <span className="text-slate-500 block font-medium">Previous School</span>
                 <span className="font-bold text-slate-800 text-sm">
                   {formData.step3?.previousSchoolName || (formData as any).step2?.previousSchoolName || '—'}
                 </span>
@@ -523,14 +523,14 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
               </div>
 
               <div>
-                <span className="text-slate-400 block font-medium">Grade Completed</span>
+                <span className="text-slate-500 block font-medium">Grade Completed</span>
                 <span className="font-semibold text-slate-800">
                   {formData.step3?.previousGradeCompleted || (formData as any).step2?.previousGradeCompleted || 'Grade 8'}
                 </span>
               </div>
 
               <div>
-                <span className="text-slate-400 block font-medium">Academic Average</span>
+                <span className="text-slate-500 block font-medium">Academic Average</span>
                 <span className="font-bold text-[#0B1843]">
                   {formData.step3?.previousGradeAverage || (formData as any).step2?.previousGradeAverage
                     ? `${formData.step3?.previousGradeAverage || (formData as any).step2?.previousGradeAverage}%`
@@ -539,7 +539,7 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
               </div>
 
               <div>
-                <span className="text-slate-400 block font-medium">Stream Preference</span>
+                <span className="text-slate-500 block font-medium">Stream Preference</span>
                 <span className="font-semibold text-slate-800">
                   {(formData.step3?.streamPreference || (formData as any).step2?.streamPreference) === 'NATURAL_SCIENCE'
                     ? 'Natural Science (STEM)'
@@ -555,7 +555,7 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
           <div className="border border-slate-200 rounded-2xl p-5 bg-white space-y-3 shadow-xs">
             <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
               <div className="flex items-center gap-2 text-sm font-bold text-[#0B1843]">
-                <FileCheck className="w-4 h-4 text-[#B07D4F]" />
+                <FileCheck className="w-4 h-4 text-[#8A5F38]" />
                 <span>4. Required Document Verification</span>
               </div>
               {onEditStep && (
@@ -598,7 +598,7 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
                 .map((doc) => (
                   <div key={doc.fileName} className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between">
                     <div className="flex items-center gap-3 min-w-0">
-                      <FileText className="w-5 h-5 text-slate-400 shrink-0" />
+                      <FileText className="w-5 h-5 text-slate-500 shrink-0" />
                       <div className="min-w-0">
                         <span className="text-xs font-semibold text-slate-800 block truncate">
                           {doc.fileName}
@@ -620,7 +620,7 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
           <div className="border border-slate-200 rounded-2xl p-5 bg-white space-y-4 shadow-xs">
             <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
               <div className="flex items-center gap-2 text-sm font-bold text-[#0B1843]">
-                <Receipt className="w-4 h-4 text-[#B07D4F]" />
+                <Receipt className="w-4 h-4 text-[#8A5F38]" />
                 <span>5. Admission &amp; Registration Fee Payment</span>
               </div>
               <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 text-xs font-bold font-mono border border-emerald-200">
@@ -686,7 +686,7 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
                 required
                 value={signature}
                 onChange={(e) => setSignature(e.target.value)}
-                leftIcon={<Edit3 className="w-4 h-4 text-slate-400" />}
+                leftIcon={<Edit3 className="w-4 h-4 text-slate-500" />}
                 helperText="Typing your full legal name constitutes an electronic legal signature under Ethiopian law."
               />
             </div>

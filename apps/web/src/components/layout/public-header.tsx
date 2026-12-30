@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import Image from 'next/image';
 import {
   Mail,
@@ -17,7 +17,7 @@ import {
   LogOut,
 } from 'lucide-react';
 import { useAdmissionStatus } from '@/lib/admissions';
-import { fetchAuthMe } from '@/lib/auth-me';
+import { fetchAuthMe, mayBeSignedIn } from '@/lib/auth-me';
 import { performServerLogoutAndCleanup } from '@/lib/logout-cleanup';
 import { SCHOOL_EMAIL, SCHOOL_PHONE, SCHOOL_PHONE_TEL } from '@/lib/school-contact';
 
@@ -225,6 +225,8 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
       // Ignore malformed local state and verify with backend session below
     }
 
+    if (!mayBeSignedIn()) return;
+
     let cancelled = false;
     fetchAuthMe()
       .then((res) => (res.ok ? res.data : null))
@@ -411,14 +413,14 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
           <div className="flex items-center space-x-4 lg:space-x-5 text-[12px] font-medium whitespace-nowrap">
             <Link
               href="/news"
-              className="text-white/90 hover:text-[#DFB478] transition-colors"
+              className="py-1 text-white/90 hover:text-[#DFB478] transition-colors"
             >
               News &amp; Events
             </Link>
             <span className="text-white/30 select-none" aria-hidden="true">|</span>
             <Link
               href="/vacancies/track"
-              className="text-white/90 hover:text-[#DFB478] transition-colors"
+              className="py-1 text-white/90 hover:text-[#DFB478] transition-colors"
             >
               Career
             </Link>
@@ -505,7 +507,7 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
 
       {/* 2. MAIN NAVBAR - Pure White */}
       <div className="w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 border-b border-slate-100">
-        <div className="flex items-center justify-between h-[72px] sm:h-[84px] gap-6">
+        <div className="flex items-center justify-between h-[72px] sm:h-[84px] gap-2 sm:gap-6">
           {/* FAR LEFT: Official School Crest & Wordmark */}
           <Link
             href="/"
@@ -513,20 +515,19 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
               setActiveNavId('home');
               updateIndicatorPosition('home');
             }}
-            className="flex items-center gap-3 sm:gap-3.5 shrink-0 min-w-0 rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-[#DFB478]/70 focus-visible:ring-offset-2"
+            className="flex items-center gap-2 sm:gap-3.5 xl:shrink-0 min-w-0 rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-[#DFB478]/70 focus-visible:ring-offset-2"
             aria-label="MAFED Academy Home"
           >
             {/* Official crest (336x414): height fixed, width follows its aspect ratio */}
             <Image
               src="/images/mafed-crest.png"
               alt="MAFED Academy Crest"
-              width={336}
-              height={414}
-              sizes="56px"
+              width={48}
+              height={59}
               className="h-12 sm:h-[58px] w-auto shrink-0 object-contain"
               priority
             />
-            <span className="font-serif font-bold uppercase leading-none whitespace-nowrap tracking-[0.06em] text-[18px] sm:text-[21px] xl:text-[23px]">
+            <span className="font-serif font-bold uppercase leading-none whitespace-nowrap tracking-[0.02em] min-[360px]:tracking-[0.06em] text-[16px] min-[360px]:text-[18px] sm:text-[21px] xl:text-[23px]">
               <span className="text-[#0B1843]">Mafed</span>{' '}
               <span className="text-[#540518]">Academy</span>
             </span>
@@ -590,7 +591,7 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
                         <ChevronDown
                           className={`w-3.5 h-3.5 transition-transform duration-200 ${isDropdownOpen
                             ? 'rotate-180 text-[#0B1843]'
-                            : 'text-slate-400 group-hover:text-[#0B1843]'
+                            : 'text-slate-500 group-hover:text-[#0B1843]'
                             }`}
                         />
                       </button>
@@ -674,20 +675,22 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
           </div>
 
           {/* Mobile Right Controls: Search & Hamburger Menu */}
-          <div className="flex xl:hidden items-center space-x-1 shrink-0">
+          <div className="flex xl:hidden items-center gap-0.5 sm:gap-1 shrink-0 -mr-2">
             <button
               type="button"
               onClick={() => setSearchOpen(!searchOpen)}
-              className="p-2 text-slate-600 hover:text-[#0B1843] focus:outline-none"
+              className="flex h-11 w-11 items-center justify-center rounded-lg text-slate-600 hover:text-[#0B1843] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B1843]"
               aria-label="Search"
+              aria-expanded={searchOpen}
             >
               <Search className="w-5 h-5" />
             </button>
             <button
               type="button"
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="p-2 text-slate-700 hover:text-[#0B1843] focus:outline-none"
+              className="flex h-11 w-11 items-center justify-center rounded-lg text-slate-700 hover:text-[#0B1843] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B1843]"
               aria-label="Toggle navigation menu"
+              aria-expanded={mobileMenuOpen}
             >
               {mobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
             </button>
@@ -706,7 +709,7 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search admissions, academic streams, facilities, gallery, or contact..."
-                className="w-full bg-transparent border-none text-xs sm:text-sm focus:ring-0 focus:outline-none text-slate-800 placeholder:text-slate-400"
+                className="w-full bg-transparent border-none text-xs sm:text-sm focus:ring-0 focus:outline-none text-slate-800 placeholder:text-slate-500"
                 autoFocus
               />
               <button
@@ -759,7 +762,7 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
                         setActiveNavId(item.id);
                         setMobileMenuOpen(false);
                       }}
-                      className={`block py-1.5 transition-colors ${isSelected ? 'text-[#0B1843] font-bold' : 'hover:text-[#0B1843]'
+                      className={`block py-2.5 transition-colors ${isSelected ? 'text-[#0B1843] font-bold' : 'hover:text-[#0B1843]'
                         }`}
                     >
                       {label}
@@ -771,7 +774,7 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
                         setActiveNavId(item.id);
                         setMobileMenuOpen(false);
                       }}
-                      className={`block py-1.5 transition-colors uppercase ${isSelected ? 'text-[#0B1843] font-bold' : 'hover:text-[#0B1843]'
+                      className={`block py-2.5 transition-colors uppercase ${isSelected ? 'text-[#0B1843] font-bold' : 'hover:text-[#0B1843]'
                         }`}
                     >
                       {label}

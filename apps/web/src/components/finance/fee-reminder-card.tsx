@@ -109,7 +109,7 @@ export function FeeReminderCard() {
             {showList ? 'Hide the list' : 'Show the list'}
           </button>
           {showList && (
-            <div className="mt-2 overflow-x-auto">
+            <div className="mt-2 overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
               <table className="w-full">
                 <thead>
                   <tr className="text-left text-slate-500 border-b border-slate-200">

@@ -118,7 +118,7 @@ export function AddAcademicYearModal({
   };
 
   return (
-    <div className="fixed inset-0 bg-slate-900/65 z-50 flex items-center justify-center p-4 backdrop-blur-xs">
+    <div className="fixed inset-0 bg-slate-900/65 z-50 flex items-center justify-center p-4 backdrop-blur-xs" data-dialog role="dialog" aria-modal="true" aria-label="Add to an academic year">
       <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-5 shadow-2xl border border-slate-200 text-xs">
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
           <div>
@@ -130,7 +130,7 @@ export function AddAcademicYearModal({
               Register {student.fullName} ({student.studentCode})
             </h3>
           </div>
-          <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-700">
+          <button aria-label="Close" type="button" onClick={onClose} className="text-slate-500 hover:text-slate-700">
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -169,6 +169,7 @@ export function AddAcademicYearModal({
             <div>
               <label className="font-bold text-slate-700 block mb-1">New Academic Year</label>
               <select
+                aria-label="New Academic Year"
                 required
                 value={academicYearId}
                 onChange={(e) => setAcademicYearId(e.target.value)}
@@ -186,6 +187,7 @@ export function AddAcademicYearModal({
             <div>
               <label className="font-bold text-slate-700 block mb-1">Target Grade</label>
               <select
+                aria-label="Target Grade"
                 required
                 value={gradeId}
                 onChange={(e) => {
@@ -203,6 +205,7 @@ export function AddAcademicYearModal({
             <div>
               <label className="font-bold text-slate-700 block mb-1">Assign Section</label>
               <select
+                aria-label="Assign Section"
                 value={sectionId || filteredSections[0]?.id || ''}
                 onChange={(e) => setSectionId(e.target.value)}
                 className="w-full p-2.5 rounded-lg border border-slate-300 bg-white"
@@ -222,6 +225,7 @@ export function AddAcademicYearModal({
             <div>
               <label className="font-bold text-slate-700 block mb-1">Registration Pathway</label>
               <select
+                aria-label="Registration Pathway"
                 value={pathway}
                 onChange={(e) => setPathway(e.target.value)}
                 className="w-full p-2.5 rounded-lg border border-slate-300 bg-white"
@@ -237,6 +241,7 @@ export function AddAcademicYearModal({
             <div>
               <label className="font-bold text-slate-700 block mb-1">Academic Stream (G11/G12)</label>
               <select
+                aria-label="Academic Stream (G11/G12)"
                 value={streamId}
                 onChange={(e) => setStreamId(e.target.value)}
                 className="w-full p-2.5 rounded-lg border border-slate-300 bg-white"
@@ -336,7 +341,7 @@ export function EditStudentModal({
   };
 
   return (
-    <div className="fixed inset-0 bg-slate-900/65 z-50 flex items-center justify-center p-4 backdrop-blur-xs">
+    <div className="fixed inset-0 bg-slate-900/65 z-50 flex items-center justify-center p-4 backdrop-blur-xs" data-dialog role="dialog" aria-modal="true" aria-label={`Edit student record: ${student.fullName}`}>
       <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[92vh] overflow-y-auto p-6 space-y-6 shadow-2xl border border-slate-200 text-xs">
       <form onSubmit={handleSave} className="space-y-4">
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -346,7 +351,7 @@ export function EditStudentModal({
             </span>
             <h3 className="text-base font-bold text-slate-900 font-serif">{student.fullName}</h3>
           </div>
-          <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-700">
+          <button aria-label="Close" type="button" onClick={onClose} className="text-slate-500 hover:text-slate-700">
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -361,6 +366,7 @@ export function EditStudentModal({
           <div>
             <label className="font-bold block mb-1">Full Legal Name</label>
             <input
+              aria-label="Full Legal Name"
               type="text"
               required
               value={fullName}
@@ -371,6 +377,7 @@ export function EditStudentModal({
           <div>
             <label className="font-bold block mb-1">Email</label>
             <input
+              aria-label="Email"
               type="email"
               required
               value={email}
@@ -385,6 +392,7 @@ export function EditStudentModal({
           <div>
             <label className="font-bold block mb-1">Gender</label>
             <select
+              aria-label="Gender"
               value={gender}
               onChange={(e) => setGender(e.target.value)}
               className="w-full p-2 rounded-lg border border-slate-300 bg-white"
@@ -396,6 +404,7 @@ export function EditStudentModal({
           <div>
             <label className="font-bold block mb-1">Date of Birth</label>
             <input
+              aria-label="Date of Birth"
               type="date"
               value={dateOfBirth}
               onChange={(e) => setDateOfBirth(e.target.value)}
@@ -405,6 +414,7 @@ export function EditStudentModal({
           <div>
             <label className="font-bold block mb-1">Account Management Mode</label>
             <select
+              aria-label="Account Management Mode"
               value={accountManagementMode}
               onChange={(e) => setAccountManagementMode(e.target.value as 'Self' | 'Guardian')}
               className="w-full p-2 rounded-lg border border-slate-300 bg-white"
@@ -417,6 +427,7 @@ export function EditStudentModal({
         <div>
           <label className="font-bold block mb-1">Residential Address</label>
           <input
+            aria-label="Residential Address"
             type="text"
             value={address}
             onChange={(e) => setAddress(e.target.value)}
@@ -455,7 +466,7 @@ export function StudentProfileModal({
   onOpenEdit: () => void;
 }) {
   return (
-    <div className="fixed inset-0 bg-slate-900/65 z-50 flex items-center justify-center p-4 backdrop-blur-xs">
+    <div className="fixed inset-0 bg-slate-900/65 z-50 flex items-center justify-center p-4 backdrop-blur-xs" data-dialog role="dialog" aria-modal="true" aria-label={`Student details: ${student.fullName}`}>
       <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[92vh] overflow-y-auto p-6 space-y-5 shadow-2xl border border-slate-200 text-xs">
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
           <div>
@@ -466,7 +477,7 @@ export function StudentProfileModal({
               <strong>{readable(student.lifecycleStatus)}</strong>
             </p>
           </div>
-          <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-700">
+          <button aria-label="Close" type="button" onClick={onClose} className="text-slate-500 hover:text-slate-700">
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -501,7 +512,7 @@ export function StudentProfileModal({
             Multi-Year Enrollments ({student.enrollments?.length || 0})
           </h4>
           {(student.enrollments || []).length === 0 ? (
-            <p className="text-slate-400 italic">No enrollments recorded.</p>
+            <p className="text-slate-500 italic">No enrollments recorded.</p>
           ) : (
             <div className="space-y-1.5">
               {(student.enrollments || []).map((enr) => (
@@ -529,7 +540,7 @@ export function StudentProfileModal({
             Linked Guardians ({student.guardians?.length || 0})
           </h4>
           {(student.guardians || []).length === 0 ? (
-            <p className="text-slate-400 italic">No guardian accounts linked (Self-managed student).</p>
+            <p className="text-slate-500 italic">No guardian accounts linked (Self-managed student).</p>
           ) : (
             <div className="space-y-1.5">
               {(student.guardians || []).map((g) => (

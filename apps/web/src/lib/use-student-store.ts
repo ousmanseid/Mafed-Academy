@@ -417,8 +417,15 @@ function useStudentStoreState(enabled = true) {
       announceDataLoad({ source: 'student', failedSections: [...failed] });
     };
 
+    // The first read takes the answer that was asked for while the page was opening; every later one asks again.
+    let firstProfileRead = true;
+    const readProfile = () => {
+      const force = !firstProfileRead;
+      firstProfileRead = false;
+      return cachedJsonFetch<any>('/api/v1/students/me', { force });
+    };
     const fetchMyStudentProfile = () =>
-      cachedJsonFetch<any>('/api/v1/students/me', { force: true })
+      readProfile()
         .then((res) => (res.ok ? res.data : null))
         .then((json) => {
           settle('Your school record', Boolean(json?.success));

@@ -4,7 +4,7 @@ import { extractApiError } from './api-error';
 
 // ZERO-MOCK: Guardian portal state is hydrated strictly from PostgreSQL via /api/v1/parents/portal.
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { cachedJsonFetch } from './client-cache';
 import { announceDataLoad, onDataRetry } from './section-loader';
@@ -208,10 +208,14 @@ function useParentStoreState(enabled = true) {
   const [readIds, setReadIds] = useState<Set<string>>(new Set());
   const [pendingApplications, setPendingApplications] = useState<GuardianPendingApplication[]>([]);
 
+  // The first read takes the answer that was asked for while the page was opening; every later one asks again.
+  const opened = useRef(false);
   const loadPortal = useCallback(async (silent = false) => {
     if (!silent) setIsLoading(true);
     try {
-      const res = await cachedJsonFetch<any>('/api/v1/parents/portal', { force: true });
+      const force = opened.current;
+      opened.current = true;
+      const res = await cachedJsonFetch<any>('/api/v1/parents/portal', { force });
       const json = res.ok ? res.data : null;
       announceDataLoad({ source: 'parent', failedSections: json?.success ? [] : ['Your children and their records'] });
       if (!json?.success) return;

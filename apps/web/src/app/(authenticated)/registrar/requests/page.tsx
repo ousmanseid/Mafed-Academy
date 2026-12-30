@@ -355,13 +355,13 @@ export default function RegistrarRequestsPage() {
                   : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
               }`}
             >
-              {t.label} <span className="opacity-70">({tabCount(t.key)})</span>
+              {t.label} <span>({tabCount(t.key)})</span>
             </button>
           ))}
         </div>
         <div className="flex flex-col md:flex-row gap-2">
           <div className="relative flex-1">
-            <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+            <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500" />
             <input
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
@@ -373,13 +373,13 @@ export default function RegistrarRequestsPage() {
                 type="button"
                 aria-label="Clear search"
                 onClick={() => setSearchInput('')}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-600"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
             )}
           </div>
-          <select
+          <select aria-label="Kind of request"
             value={docType}
             onChange={(e) => {
               setDocType(e.target.value);
@@ -395,6 +395,7 @@ export default function RegistrarRequestsPage() {
             ))}
           </select>
           <select
+            aria-label="Documents and inquiries"
             value={category}
             onChange={(e) => {
               setCategory(e.target.value);
@@ -416,11 +417,11 @@ export default function RegistrarRequestsPage() {
 
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
         <Card className={`p-4 bg-white border-stitch-border shadow-xs ${selectedId ? 'lg:col-span-3' : 'lg:col-span-5'}`}>
-          <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 pb-3 border-b border-slate-100">
+          <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2 pb-3 border-b border-slate-100">
             <FileText className="w-4 h-4 text-stitch-gold-700" />
             <span>Requests ({list?.total ?? 0})</span>
-          </h3>
-          <div className="overflow-x-auto">
+          </h2>
+          <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
             <table className="w-full text-left text-xs">
               <thead>
                 <tr className="border-b border-slate-100 bg-slate-50 text-slate-500 font-semibold uppercase tracking-wider text-[10px]">
@@ -436,7 +437,7 @@ export default function RegistrarRequestsPage() {
               <tbody className="divide-y divide-slate-100">
                 {items.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="py-8 text-center text-slate-400">
+                    <td colSpan={7} className="py-8 text-center text-slate-500">
                       {isLoading ? 'Loading requests…' : 'No requests match these filters.'}
                     </td>
                   </tr>
@@ -480,10 +481,10 @@ export default function RegistrarRequestsPage() {
                 Page {page} of {totalPages}
               </span>
               <div className="flex gap-1">
-                <Button variant="outline" size="sm" disabled={page <= 1 || isLoading} onClick={() => setPage((p) => Math.max(1, p - 1))}>
+                <Button aria-label="Previous page" variant="outline" size="sm" disabled={page <= 1 || isLoading} onClick={() => setPage((p) => Math.max(1, p - 1))}>
                   <ChevronLeft className="w-3.5 h-3.5" />
                 </Button>
-                <Button variant="outline" size="sm" disabled={page >= totalPages || isLoading} onClick={() => setPage((p) => p + 1)}>
+                <Button aria-label="Next page" variant="outline" size="sm" disabled={page >= totalPages || isLoading} onClick={() => setPage((p) => p + 1)}>
                   <ChevronRight className="w-3.5 h-3.5" />
                 </Button>
               </div>
@@ -498,13 +499,13 @@ export default function RegistrarRequestsPage() {
                 <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Request detail</div>
                 <div className="font-mono font-bold text-[#0B1843]">{detail?.reference ?? '…'}</div>
               </div>
-              <button type="button" aria-label="Close detail" onClick={() => setSelectedId(null)} className="text-slate-400 hover:text-slate-600">
+              <button type="button" aria-label="Close detail" onClick={() => setSelectedId(null)} className="text-slate-500 hover:text-slate-600">
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             {detailLoading && !detail ? (
-              <div className="text-xs text-slate-400 py-6 text-center">Loading request…</div>
+              <div className="text-xs text-slate-500 py-6 text-center">Loading request…</div>
             ) : detail ? (
               <>
                 <dl className="grid grid-cols-3 gap-x-3 gap-y-2 text-xs">
@@ -659,12 +660,12 @@ export default function RegistrarRequestsPage() {
                 <div className="border-t border-slate-100 pt-3">
                   <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-2">History</div>
                   {detail.history.length === 0 ? (
-                    <div className="text-xs text-slate-400">No recorded events.</div>
+                    <div className="text-xs text-slate-500">No recorded events.</div>
                   ) : (
                     <ol className="space-y-2">
                       {detail.history.map((h) => (
                         <li key={h.id} className="flex gap-2 text-xs">
-                          <Clock className="w-3.5 h-3.5 mt-0.5 text-slate-400 shrink-0" />
+                          <Clock className="w-3.5 h-3.5 mt-0.5 text-slate-500 shrink-0" />
                           <div>
                             <div className="text-slate-800">
                               {h.action === 'DOCUMENT_REQUESTED'
@@ -673,7 +674,7 @@ export default function RegistrarRequestsPage() {
                               <span className="text-slate-500"> · {h.actorName ?? 'System'}</span>
                             </div>
                             {h.reason && <div className="text-slate-600 whitespace-pre-wrap">{h.reason}</div>}
-                            <div className="text-[10px] text-slate-400">{fmt(h.createdAt)}</div>
+                            <div className="text-[10px] text-slate-500">{fmt(h.createdAt)}</div>
                           </div>
                         </li>
                       ))}
@@ -682,7 +683,7 @@ export default function RegistrarRequestsPage() {
                 </div>
               </>
             ) : (
-              <div className="text-xs text-slate-400 py-6 text-center">The request could not be loaded.</div>
+              <div className="text-xs text-slate-500 py-6 text-center">The request could not be loaded.</div>
             )}
           </Card>
         )}

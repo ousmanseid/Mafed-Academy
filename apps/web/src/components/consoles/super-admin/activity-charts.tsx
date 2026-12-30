@@ -164,7 +164,7 @@ export const SuperAdminActivityCharts: React.FC<ActivityChartsProps> = ({
                   />
 
                   {/* Day Label */}
-                  <span className="text-[10px] font-mono font-medium text-slate-400 mt-2 truncate">
+                  <span className="text-[10px] font-mono font-medium text-slate-500 mt-2 truncate">
                     {item.dayLabel}
                   </span>
                 </div>
@@ -206,7 +206,7 @@ export const SuperAdminActivityCharts: React.FC<ActivityChartsProps> = ({
                 <span className="text-xl font-extrabold text-slate-900 font-heading">
                   {activePct}%
                 </span>
-                <span className="text-[10px] uppercase font-bold text-slate-400">Active</span>
+                <span className="text-[10px] uppercase font-bold text-slate-500">Active</span>
               </div>
             </div>
           </div>

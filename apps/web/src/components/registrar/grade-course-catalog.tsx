@@ -154,7 +154,7 @@ export function GradeCourseCatalog({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-            <BookOpen className="w-4 h-4 text-[#B07D4F]" /> 4. Course settings (periods, marks, semesters)
+            <BookOpen className="w-4 h-4 text-[#8A5F38]" /> 4. Course settings (periods, marks, semesters)
           </h3>
           <p className="text-slate-500 mt-0.5">
             Courses that already have marks keep their marking scale.
@@ -206,7 +206,7 @@ export function GradeCourseCatalog({
               ))}
             </select>
           ) : (
-            <p className="p-2 rounded-lg border border-dashed border-slate-200 text-slate-400">No stream (Grades 9 and 10)</p>
+            <p className="p-2 rounded-lg border border-dashed border-slate-200 text-slate-500">No stream (Grades 9 and 10)</p>
           )}
         </label>
       </div>
@@ -222,7 +222,7 @@ export function GradeCourseCatalog({
         </button>
       </div>
 
-      <div className="overflow-x-auto rounded-lg border border-slate-200">
+      <div className="overflow-x-auto rounded-lg border border-slate-200" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
         <table className="w-full text-left" data-testid="catalog-table">
           <thead className="bg-slate-50 border-b text-[10px] uppercase text-slate-500">
             <tr>
@@ -254,9 +254,9 @@ export function GradeCourseCatalog({
                 .map((r) => {
                   const isOn = r.isActive !== false;
                   return (
-                    <tr key={r.id} className={isOn ? '' : 'bg-slate-50 text-slate-400'} data-testid="catalog-row">
+                    <tr key={r.id} className={isOn ? '' : 'bg-slate-50 text-slate-500'} data-testid="catalog-row">
                       <td className="py-2 px-3 font-bold text-slate-900">
-                        {r.subject?.name} <span className="font-mono text-slate-400">({r.subject?.code})</span>
+                        {r.subject?.name} <span className="font-mono text-slate-500">({r.subject?.code})</span>
                       </td>
                       <td className="py-2 px-3" data-testid="catalog-scope">
                         {r.sectionId ? `${sectionLabel(r.sectionName) || 'One section'} only` : 'Whole grade'}
@@ -404,7 +404,7 @@ export function GradeCourseCatalog({
         </p>
         <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto_auto] gap-2 items-center">
           <div className="relative">
-            <Search className="w-3.5 h-3.5 absolute left-2 top-2.5 text-slate-400" />
+            <Search className="w-3.5 h-3.5 absolute left-2 top-2.5 text-slate-500" />
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -413,7 +413,7 @@ export function GradeCourseCatalog({
               aria-label="Search subjects"
             />
           </div>
-          <select
+          <select aria-label="Subject to add"
             value={addSubjectId}
             onChange={(e) => setAddSubjectId(e.target.value)}
             className="p-2 rounded-lg border border-slate-300 bg-white"

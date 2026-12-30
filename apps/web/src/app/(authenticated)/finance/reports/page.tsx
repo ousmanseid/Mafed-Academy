@@ -2,7 +2,7 @@
 
 import { readable } from '@/lib/display-text';
 import React, { useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { ArrowLeft, Download, Printer, RefreshCw } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import {
@@ -69,7 +69,7 @@ function reportRows(r: FinanceReport, yearName: string) {
 
 function Table({ head, rows }: { head: string[]; rows: React.ReactNode[][] }) {
   return (
-    <div className="overflow-x-auto">
+    <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
       <table className="w-full text-left text-xs">
         <thead>
           <tr className="border-b border-slate-100 bg-slate-50/70 text-slate-500 font-semibold uppercase tracking-wider text-[10px]">
@@ -83,7 +83,7 @@ function Table({ head, rows }: { head: string[]; rows: React.ReactNode[][] }) {
         <tbody className="divide-y divide-slate-100">
           {rows.length === 0 ? (
             <tr>
-              <td colSpan={head.length} className="py-6 text-center text-slate-400">
+              <td colSpan={head.length} className="py-6 text-center text-slate-500">
                 Nothing recorded.
               </td>
             </tr>
@@ -162,7 +162,7 @@ export default function FinancialReportsPage() {
             <h1 className="text-2xl font-bold tracking-tight text-slate-900 font-serif">Financial report</h1>
           </div>
         </div>
-        <div className="flex items-center gap-2 print:hidden">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 print:hidden">
           <select
             value={yearId}
             onChange={(e) => setYearId(e.target.value)}
@@ -347,7 +347,7 @@ export default function FinancialReportsPage() {
           </div>
           <FinanceReportSignature key={yearId} academicYearId={yearId} />
           <SchoolStamp />
-          <p className="text-[11px] text-slate-400">Generated {new Date(report.generatedAt).toLocaleString()} · {yearName}</p>
+          <p className="text-[11px] text-slate-500">Generated {new Date(report.generatedAt).toLocaleString()} · {yearName}</p>
         </>
       )}
     </div>

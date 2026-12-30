@@ -294,7 +294,7 @@ export function MessagesWorkspace() {
           <div className="p-3 border-b border-slate-100">
             <label className="relative block">
               <span className="sr-only">Search conversations</span>
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
+              <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
               <input
                 type="search"
                 value={search}
@@ -335,7 +335,7 @@ export function MessagesWorkspace() {
                           <span className={`truncate text-sm ${c.unreadCount > 0 ? 'font-bold text-slate-900' : 'font-semibold text-slate-800'}`}>
                             {c.title}
                           </span>
-                          <span className="text-[10px] text-slate-400 shrink-0">{timeLabel(c.lastMessageAt)}</span>
+                          <span className="text-[10px] text-slate-500 shrink-0">{timeLabel(c.lastMessageAt)}</span>
                         </span>
                         {c.kind === 'Direct' && c.others[0]?.label && (
                           <span className="block text-[10px] text-slate-500 truncate">{c.others[0].label}</span>
@@ -492,7 +492,7 @@ function ThreadView({
                       {a.fileName} ({Math.max(1, Math.round(a.sizeBytes / 1024))} KB)
                     </a>
                   ))}
-                  <p className={`mt-1 text-[10px] flex items-center gap-1 justify-end ${m.fromMe ? 'text-white/75' : 'text-slate-400'}`}>
+                  <p className={`mt-1 text-[10px] flex items-center gap-1 justify-end ${m.fromMe ? 'text-white/75' : 'text-slate-500'}`}>
                     {timeLabel(m.createdAt)}
                     {m.fromMe && m.id === lastMine && (
                       m.seenByAll ? (
@@ -752,7 +752,7 @@ function NewConversation({ onCancel, onStarted }: { onCancel: () => void; onStar
                     {c.studentContextName && c.kind === 'staff' ? ` · about ${c.studentContextName}` : ''}
                   </span>
                   {(c.code || c.username || c.detail) && (
-                    <span className="block truncate text-[10px] text-slate-400 font-mono">
+                    <span className="block truncate text-[10px] text-slate-500 font-mono">
                       {[c.code ? `ID ${c.code}` : null, c.username ? `@${c.username}` : null, c.detail].filter(Boolean).join(' · ')}
                     </span>
                   )}
@@ -877,7 +877,7 @@ function SearchBox({ value, onChange }: { value: string; onChange: (v: string) =
   return (
     <label className="relative block">
       <span className="sr-only">Search people</span>
-      <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
+      <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
       <input
         type="search"
         value={value}

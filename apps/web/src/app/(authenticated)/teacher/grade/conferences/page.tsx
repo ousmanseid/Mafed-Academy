@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { readable } from '@/lib/display-text';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { useGradeHeadStore } from '@/lib/use-gradehead-store';
 import { HeartHandshake, Plus, ArrowLeft, AlertTriangle, Loader2 } from 'lucide-react';
 import { FilterBar, inDateRange, matchesSearch, optionsFrom, useFilters } from '@/components/ui/filter-bar';
@@ -94,7 +94,7 @@ export default function TeacherGradeConferencesPage() {
           onClick={() => setIsAdding((prev) => !prev)}
           className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl text-xs font-bold cursor-pointer"
         >
-          <Plus className="w-4 h-4 mr-1.5 text-[#B07D4F]" />
+          <Plus className="w-4 h-4 mr-1.5 text-[#8A5F38]" />
           {isAdding ? 'Cancel' : 'Schedule Conference'}
         </Button>
       </div>
@@ -112,6 +112,7 @@ export default function TeacherGradeConferencesPage() {
             <div>
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Student</label>
               <select
+                aria-label="Student"
                 value={studentId}
                 onChange={(e) => setStudentId(e.target.value)}
                 className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs bg-white"
@@ -125,7 +126,7 @@ export default function TeacherGradeConferencesPage() {
             </div>
             <div>
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Proposed Date &amp; Time</label>
-              <Input type="datetime-local" value={proposedSlot} onChange={(e) => setProposedSlot(e.target.value)} required />
+              <Input aria-label="Proposed Date &amp; Time" type="datetime-local" value={proposedSlot} onChange={(e) => setProposedSlot(e.target.value)} required />
             </div>
             <div className="flex items-end">
               <Button type="submit" disabled={submitting || !studentId} className="w-full h-10 bg-[#0B1843] text-white text-xs font-bold cursor-pointer">
@@ -165,9 +166,9 @@ export default function TeacherGradeConferencesPage() {
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
                   <HeartHandshake className="w-4 h-4 text-[#0B1843]" />
-                  <h3 className="text-base font-bold text-slate-900">
+                  <h2 className="text-base font-bold text-slate-900">
                     {conf.studentName} ({conf.studentCode})
-                  </h3>
+                  </h2>
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#F2F4FA] text-[#0B1843] border border-[#D4DCF0]">
                     {readable(conf.status)}
                   </span>

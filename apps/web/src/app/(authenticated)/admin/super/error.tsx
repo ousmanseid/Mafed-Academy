@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect } from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { RefreshCw, Home, ShieldAlert } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -33,7 +33,7 @@ export default function SuperAdminErrorBoundary({
               'This page could not be shown. No records were changed by this error.'}
           </p>
           {error?.digest && (
-            <details className="text-[10px] font-mono text-slate-400">
+            <details className="text-[10px] font-mono text-slate-500">
               <summary className="cursor-pointer">Support reference</summary>
               {error.digest}
             </details>

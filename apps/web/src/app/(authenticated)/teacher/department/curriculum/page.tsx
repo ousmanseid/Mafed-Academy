@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { useDeptHeadStore } from '@/lib/use-depthead-store';
 import { BookOpen, Plus, ArrowLeft, AlertTriangle, Loader2 } from 'lucide-react';
 import { toast } from '@/lib/toast';
@@ -102,7 +102,7 @@ export default function TeacherDepartmentCurriculumPage() {
           onClick={() => setIsAdding((prev) => !prev)}
           className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl text-xs font-bold cursor-pointer"
         >
-          <Plus className="w-4 h-4 mr-1.5 text-[#B07D4F]" />
+          <Plus className="w-4 h-4 mr-1.5 text-[#8A5F38]" />
           {isAdding ? 'Cancel' : 'Add subject to grade'}
         </Button>
       </div>
@@ -120,6 +120,7 @@ export default function TeacherDepartmentCurriculumPage() {
             <div>
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Academic Year</label>
               <select
+                aria-label="Academic Year"
                 value={academicYearId}
                 onChange={(e) => setAcademicYearId(e.target.value)}
                 className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs bg-white"
@@ -134,6 +135,7 @@ export default function TeacherDepartmentCurriculumPage() {
             <div>
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Grade Level</label>
               <select
+                aria-label="Grade Level"
                 value={gradeId}
                 onChange={(e) => {
                   setGradeId(e.target.value);
@@ -152,6 +154,7 @@ export default function TeacherDepartmentCurriculumPage() {
               <div>
                 <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Stream (Grades 11–12)</label>
                 <select
+                  aria-label="Stream (Grades 11–12)"
                   value={streamId}
                   onChange={(e) => setStreamId(e.target.value)}
                   className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs bg-white"
@@ -169,6 +172,7 @@ export default function TeacherDepartmentCurriculumPage() {
             <div>
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Semester Scope</label>
               <select
+                aria-label="Semester Scope"
                 value={semester}
                 onChange={(e) => setSemester(e.target.value)}
                 className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs bg-white"
@@ -181,6 +185,7 @@ export default function TeacherDepartmentCurriculumPage() {
             <div>
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Subject</label>
               <select
+                aria-label="Subject"
                 value={subjectId}
                 onChange={(e) => setSubjectId(e.target.value)}
                 className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs bg-white"
@@ -195,7 +200,7 @@ export default function TeacherDepartmentCurriculumPage() {
             </div>
             <div>
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Weekly Periods</label>
-              <Input
+              <Input aria-label="Weekly Periods"
                 type="number"
                 min={1}
                 max={10}
@@ -211,7 +216,7 @@ export default function TeacherDepartmentCurriculumPage() {
 
             <div>
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Passing Mark (%)</label>
-              <Input
+              <Input aria-label="Passing Mark (%)"
                 type="number"
                 min={1}
                 max={100}
@@ -288,7 +293,7 @@ export default function TeacherDepartmentCurriculumPage() {
         </span>
       </Card>
 
-      <Card className="bg-white border-slate-200 shadow-sm overflow-x-auto">
+      <Card className="bg-white border-slate-200 shadow-sm overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
         {loading && visibleCurricula.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
             <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
@@ -332,7 +337,7 @@ export default function TeacherDepartmentCurriculumPage() {
                     <td className="py-3.5 px-4 text-slate-600">{!c.semester || c.semester === 'Both' ? 'Full year' : c.semester}</td>
                     <td className="py-3.5 px-4 font-mono font-bold text-[#0B1843]">
                       {isEditing ? (
-                        <input
+                        <input aria-label="Periods per week"
                           type="number"
                           min={1}
                           max={10}
@@ -346,7 +351,7 @@ export default function TeacherDepartmentCurriculumPage() {
                     </td>
                     <td className="py-3.5 px-4 font-mono">
                       {isEditing ? (
-                        <input
+                        <input aria-label="Passing mark"
                           type="number"
                           min={1}
                           max={100}

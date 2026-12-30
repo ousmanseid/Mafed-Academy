@@ -379,6 +379,7 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
             <div>
               <label className="text-[11px] font-bold text-slate-600 block mb-1">Provider</label>
               <select
+                aria-label="Provider"
                 value={cfgProvider}
                 onChange={(e) => setCfgProvider(e.target.value as any)}
                 className="w-full h-9 rounded-md border border-slate-200 bg-white px-2.5 text-xs"
@@ -390,15 +391,15 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
             </div>
             <div>
               <label className="text-[11px] font-bold text-slate-600 block mb-1">Model Name</label>
-              <Input value={cfgModel} onChange={(e) => setCfgModel(e.target.value)} className="bg-white text-xs h-9" />
+              <Input aria-label="Model Name" value={cfgModel} onChange={(e) => setCfgModel(e.target.value)} className="bg-white text-xs h-9" />
             </div>
             <div>
               <label className="text-[11px] font-bold text-slate-600 block mb-1">Local Endpoint (Ollama)</label>
-              <Input value={cfgEndpoint} onChange={(e) => setCfgEndpoint(e.target.value)} className="bg-white text-xs h-9" />
+              <Input aria-label="Local Endpoint (Ollama)" value={cfgEndpoint} onChange={(e) => setCfgEndpoint(e.target.value)} className="bg-white text-xs h-9" />
             </div>
             <div>
               <label className="text-[11px] font-bold text-slate-600 block mb-1">Retention (Days)</label>
-              <Input type="number" min={1} max={3650} value={cfgRetentionDays} onChange={(e) => setCfgRetentionDays(e.target.value)} className="bg-white text-xs h-9" />
+              <Input aria-label="Retention (Days)" type="number" min={1} max={3650} value={cfgRetentionDays} onChange={(e) => setCfgRetentionDays(e.target.value)} className="bg-white text-xs h-9" />
             </div>
             <div className="flex flex-col justify-between">
               <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700">
@@ -451,10 +452,11 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
         )}
 
         {/* PDF Upload & Canonical Knowledge Base Sync */}
-        <form onSubmit={handleUploadPdf} className="grid grid-cols-1 md:grid-cols-6 gap-3 bg-[#F2F4FA]/70 p-4 rounded-2xl border border-[#D4DCF0] items-center">
+        <form onSubmit={handleUploadPdf} className="grid grid-cols-1 md:grid-cols-4 xl:grid-cols-6 gap-3 bg-[#F2F4FA]/70 p-4 rounded-2xl border border-[#D4DCF0] items-center">
           <div className="md:col-span-2">
             <label className="text-[11px] font-bold text-[#0B1843] block mb-1">Policy PDF</label>
             <input
+              aria-label="Policy PDF"
               type="file"
               accept="application/pdf"
               onChange={(e) => setPdfFile(e.target.files?.[0] || null)}
@@ -464,6 +466,7 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
           <div>
             <label className="text-[11px] font-bold text-slate-600 block mb-1">Source Office</label>
             <select
+              aria-label="Source Office"
               value={pdfOffice}
               onChange={(e) => setPdfOffice(e.target.value as any)}
               className="w-full h-9 rounded-md border border-slate-200 bg-white px-2 text-xs"
@@ -716,6 +719,7 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
             className="flex-1 text-xs"
           />
           <select
+            aria-label="Simulate: All Scopes"
             value={testScope}
             onChange={(e) => setTestScope(e.target.value as any)}
             className="h-9 rounded-md border border-slate-200 bg-white px-2.5 text-xs"

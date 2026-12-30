@@ -79,10 +79,10 @@ export function ListTable<T>({ list, head, empty, searchLabel, children }: { lis
     <div className="space-y-3">
       <Input type="search" aria-label={searchLabel} placeholder={searchLabel} value={list.typed} onChange={(e) => list.setTyped(e.target.value)} className="max-w-sm" />
       {error && <p role="alert" className="text-xs text-rose-700">{error} <button type="button" className="underline" onClick={() => void list.load()}>Retry</button></p>}
-      <div className="overflow-x-auto" aria-busy={loading}>
+      <div className="overflow-x-auto" aria-busy={loading} tabIndex={0} role="group" aria-label="Table, scrolls sideways">
         <table className="w-full text-left text-xs">
           <thead>
-            <tr className="border-b border-slate-200 text-slate-600">{head.map((h) => <th key={h} scope="col" className="px-2 py-2 font-semibold">{h}</th>)}</tr>
+            <tr className="border-b border-slate-200 text-slate-600">{head.map((h) => <th key={h} scope="col" className="px-2 py-2 font-semibold">{h || <span className="sr-only">Actions</span>}</th>)}</tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {data?.items.map((row) => children(row))}

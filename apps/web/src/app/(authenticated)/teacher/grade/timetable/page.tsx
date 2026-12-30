@@ -401,7 +401,7 @@ export default function GradeTimetablePage() {
 
           {section && (
             <>
-              <div className="overflow-x-auto border border-slate-200 rounded-lg">
+              <div className="overflow-x-auto border border-slate-200 rounded-lg" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
                 <table className="w-full text-xs" data-testid="timetable-grid">
                   <thead className="bg-slate-50 text-[10px] uppercase text-slate-500">
                     <tr>
@@ -445,7 +445,7 @@ export default function GradeTimetablePage() {
                                 <button
                                   type="button"
                                   onClick={() => openForm(d.dayOfWeek, row)}
-                                  className="w-full h-12 rounded-md border border-dashed border-slate-200 text-slate-400 hover:border-indigo-300 hover:text-indigo-600 text-[10px]"
+                                  className="w-full h-12 rounded-md border border-dashed border-slate-200 text-slate-500 hover:border-indigo-300 hover:text-indigo-600 text-[10px]"
                                 >
                                   + Add
                                 </button>

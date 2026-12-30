@@ -61,6 +61,10 @@ export const StudentLifeGallery: React.FC = () => {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
   const touchStartX = useRef<number | null>(null);
+  const [furthest, setFurthest] = useState(0);
+  useEffect(() => {
+    setFurthest((f) => Math.max(f, currentIndex === 0 && f === 0 ? 0 : currentIndex + 1));
+  }, [currentIndex]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
@@ -138,13 +142,15 @@ export const StudentLifeGallery: React.FC = () => {
           return (
             <div
               key={item.imageUrl}
-              className={`absolute inset-0 transition-all duration-700 ease-out ${
+              className={`absolute inset-0 transition-[opacity,transform] duration-700 ease-out ${
                 isActive
                   ? 'opacity-100 scale-100 z-10'
                   : 'opacity-0 scale-[1.03] z-0 pointer-events-none'
               }`}
               aria-hidden={!isActive}
             >
+              {/* Only pictures already shown and the next one; the rest are not downloaded ahead of time. */}
+              {idx <= furthest && (
               <Image
                 src={item.imageUrl}
                 alt={item.title}
@@ -152,8 +158,8 @@ export const StudentLifeGallery: React.FC = () => {
                 className="object-cover"
                 style={{ objectPosition: item.objectPosition ?? 'center center' }}
                 sizes="(max-width: 768px) 100vw, (max-width: 1280px) 92vw, 1216px"
-                priority={idx === 0}
               />
+              )}
             </div>
           );
         })}
@@ -194,19 +200,22 @@ export const StudentLifeGallery: React.FC = () => {
             </p>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0 self-start sm:self-end pb-1">
+          <div className="flex items-center gap-0.5 shrink-0 self-start sm:self-end pb-1">
             {GALLERY_ITEMS.map((item, idx) => (
               <button
                 key={item.title}
                 type="button"
                 onClick={() => setCurrentIndex(idx)}
                 aria-label={`View slide ${idx + 1}: ${item.title}`}
-                className={`h-1.5 rounded-full transition-all duration-300 cursor-pointer ${
-                  idx === currentIndex
-                    ? 'w-7 bg-[#DFB478]'
-                    : 'w-2 bg-white/40 hover:bg-white/75'
-                }`}
-              />
+                aria-current={idx === currentIndex ? 'true' : undefined}
+                className="group/dot flex h-6 min-w-6 items-center justify-center cursor-pointer"
+              >
+                <span
+                  className={`h-1.5 rounded-full transition-all duration-300 ${
+                    idx === currentIndex ? 'w-7 bg-[#DFB478]' : 'w-2 bg-white/40 group-hover/dot:bg-white/75'
+                  }`}
+                />
+              </button>
             ))}
           </div>
         </div>

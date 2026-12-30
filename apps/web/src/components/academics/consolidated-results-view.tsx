@@ -477,7 +477,7 @@ export function ConsolidatedResultsView({
             <summary className="cursor-pointer px-3 py-2 text-xs font-bold text-slate-800">
               Subjects and teachers ({data.courseSheets.length})
             </summary>
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
               <table className="register-table">
                 <thead>
                   <tr>
@@ -516,7 +516,7 @@ export function ConsolidatedResultsView({
                               Return to Department Head
                             </button>
                           ) : (
-                            <span className="text-[10px] text-slate-400">—</span>
+                            <span className="text-[10px] text-slate-500">—</span>
                           )}
                         </td>
                       )}
@@ -544,7 +544,7 @@ export function ConsolidatedResultsView({
           {data.columns.length === 0 ? (
             <p className="text-xs text-slate-500">No students of this class are registered in any course for this semester.</p>
           ) : (
-            <div className="overflow-x-auto border border-slate-200 rounded-lg">
+            <div className="overflow-x-auto border border-slate-200 rounded-lg" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
               <table className="register-table" data-testid="consolidated-table">
                 <thead>
                   <tr>

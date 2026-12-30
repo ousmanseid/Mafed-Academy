@@ -169,7 +169,7 @@ export function FilterBar<T extends Record<string, string>>({
             </label>
             {field.type === 'search' ? (
               <div className="relative">
-                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" aria-hidden />
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" aria-hidden />
                 <input id={id} type="search" value={value} onChange={change} placeholder={field.placeholder} autoComplete="off" className={cn(CONTROL, 'pl-8')} />
               </div>
             ) : field.type === 'date' ? (

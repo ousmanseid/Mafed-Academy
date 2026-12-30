@@ -1,4 +1,6 @@
-import React from 'react';
+'use client';
+
+import React, { useEffect, useState } from 'react';
 
 /**
  * Slowly drifting chemistry, physics and mathematics drawings behind every signed-in page.
@@ -7,6 +9,7 @@ import React from 'react';
  * behind the content (z-index -1 inside the isolated shell), takes no clicks and is hidden from screen readers and
  * from print. The movement is CSS only (`academic-float` in globals.css): the browser moves finished pictures on the
  * graphics side, no JavaScript runs, nothing is laid out again. Reduced-motion users see it standing still.
+ * The drawings are added once the page itself is there and the browser has nothing else to do.
  */
 
 const line = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round' } as const;
@@ -268,9 +271,19 @@ const ART = ITEMS.map((item, i) => {
 
 /** `className` sets where it starts next to the sidebar. */
 export const AcademicBackground = React.memo(function AcademicBackground({ className = '' }: { className?: string }) {
+  const [drawn, setDrawn] = useState(false);
+  useEffect(() => {
+    const draw = () => setDrawn(true);
+    if (typeof window.requestIdleCallback !== 'function') {
+      const timer = setTimeout(draw, 600);
+      return () => clearTimeout(timer);
+    }
+    const id = window.requestIdleCallback(draw, { timeout: 3000 });
+    return () => window.cancelIdleCallback(id);
+  }, []);
   return (
     <div aria-hidden="true" data-print-hide data-testid="academic-background" className={`academic-background ${className}`}>
-      {ART}
+      {drawn && ART}
     </div>
   );
 });

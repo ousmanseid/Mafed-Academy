@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { readable } from '@/lib/display-text';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { useGradeHeadStore } from '@/lib/use-gradehead-store';
 import { Activity, Plus, ArrowLeft, AlertTriangle, Loader2 } from 'lucide-react';
 import { FilterBar, matchesSearch, optionsFrom, useFilters } from '@/components/ui/filter-bar';
@@ -83,7 +83,7 @@ export default function TeacherGradeProbationPage() {
           onClick={() => setIsAdding((prev) => !prev)}
           className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl text-xs font-bold cursor-pointer"
         >
-          <Plus className="w-4 h-4 mr-1.5 text-[#B07D4F]" />
+          <Plus className="w-4 h-4 mr-1.5 text-[#8A5F38]" />
           {isAdding ? 'Cancel' : 'Open Probation Plan'}
         </Button>
       </div>
@@ -101,6 +101,7 @@ export default function TeacherGradeProbationPage() {
             <div>
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Student</label>
               <select
+                aria-label="Student"
                 value={studentEnrollmentId}
                 onChange={(e) => setStudentEnrollmentId(e.target.value)}
                 className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs bg-white"
@@ -118,7 +119,7 @@ export default function TeacherGradeProbationPage() {
             </div>
             <div className="md:col-span-2">
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Trigger Reason</label>
-              <Input
+              <Input aria-label="Trigger Reason"
                 value={triggerReason}
                 onChange={(e) => setTriggerReason(e.target.value)}
                 placeholder="e.g., Term average below 50% in Mathematics and Physics"
@@ -127,7 +128,7 @@ export default function TeacherGradeProbationPage() {
             </div>
             <div className="md:col-span-2">
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Intervention Plan</label>
-              <Input
+              <Input aria-label="Intervention Plan"
                 value={interventionPlan}
                 onChange={(e) => setInterventionPlan(e.target.value)}
                 placeholder="Weekly tutoring + parent progress check-in..."
@@ -171,10 +172,10 @@ export default function TeacherGradeProbationPage() {
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-mono text-xs font-bold text-slate-500">{c.studentCode}</span>
-                    <h3 className="text-base font-bold text-slate-900 flex items-center gap-1.5">
+                    <h2 className="text-base font-bold text-slate-900 flex items-center gap-1.5">
                       <Activity className="w-4 h-4 text-[#0B1843]" />
                       <span>{c.studentName}</span>
-                    </h3>
+                    </h2>
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
                       {readable(c.status)}
                     </span>

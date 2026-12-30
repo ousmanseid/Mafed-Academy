@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { useDeptHeadStore } from '@/lib/use-depthead-store';
 import { Activity, ArrowLeft, AlertTriangle, Loader2 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
@@ -43,9 +43,9 @@ export default function TeacherDepartmentAnalyticsPage() {
             <Card key={item.subjectId} className="p-5 bg-white border-slate-200 shadow-sm space-y-2">
               <div className="flex items-center justify-between">
                 <span className="font-mono text-xs font-bold text-[#0B1843]">{item.subjectCode}</span>
-                <Activity className="w-4 h-4 text-[#B07D4F]" />
+                <Activity className="w-4 h-4 text-[#8A5F38]" />
               </div>
-              <h3 className="text-base font-bold text-slate-900">{item.subjectName}</h3>
+              <h2 className="text-base font-bold text-slate-900">{item.subjectName}</h2>
               <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-100">
                 <div>
                   <p className="text-[10px] font-bold uppercase text-slate-500">Average score</p>

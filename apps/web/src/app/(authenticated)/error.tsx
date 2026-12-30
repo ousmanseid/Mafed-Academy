@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect } from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { ShieldAlert, RefreshCw, Home } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -33,7 +33,7 @@ export default function AuthenticatedErrorBoundary({
               'A display exception occurred while rendering this view. Your session and data are secure.'}
           </p>
           {error?.digest && (
-            <p className="text-[10px] font-mono text-slate-400">
+            <p className="text-[10px] font-mono text-slate-500">
               Digest: {error.digest}
             </p>
           )}

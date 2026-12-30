@@ -2,10 +2,10 @@
 
 import React, { useState, useEffect } from 'react';
 import Image from 'next/image';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { prefetchPageReads } from '@/lib/shared-role-store';
 import { useRouter } from 'next/navigation';
-import { clearAuthMeCache, fetchAuthMe, primeAuthMeCache } from '@/lib/auth-me';
+import { clearAuthMeCache, fetchAuthMe, mayBeSignedIn, primeAuthMeCache } from '@/lib/auth-me';
 import { performClientLogoutCleanup } from '@/lib/logout-cleanup';
 import {
   Lock,
@@ -57,6 +57,8 @@ export default function PortalLoginPage() {
       })
       .catch(() => {});
 
+    // Only a browser that signed in before can already have a session: no request (and no error) for the others.
+    if (!mayBeSignedIn()) return;
     fetchAuthMe()
       .then((res) => (res.ok ? res.data : null))
       .then((data) => {
@@ -166,7 +168,7 @@ export default function PortalLoginPage() {
         </Link>
       </div>
 
-      <div className="w-full max-w-md bg-white rounded-[28px] sm:rounded-[32px] shadow-2xl p-7 sm:p-10 border border-white/20 border-t-4 border-t-[#540518] relative z-10 animate-fade-in-up">
+      <div className="w-full max-w-md bg-white rounded-[28px] sm:rounded-[32px] shadow-2xl p-5 min-[360px]:p-7 sm:p-10 border border-white/20 border-t-4 border-t-[#540518] relative z-10">
         <div className="flex justify-center mb-3">
           <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-gradient-to-b from-white to-[#F3F5F9] p-2 shadow-md border border-[#D4DCF0] flex items-center justify-center">
             <Image
@@ -174,7 +176,8 @@ export default function PortalLoginPage() {
               alt="MAFED Academy Official Logo"
               width={80}
               height={88}
-              className="object-contain drop-shadow-xs"
+              className="object-contain"
+              priority
             />
           </div>
         </div>
@@ -232,27 +235,29 @@ export default function PortalLoginPage() {
 
         <form onSubmit={handleSignIn} className="space-y-4">
           <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5 ml-1">
+            <label htmlFor="login-name" className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5 ml-1">
               Username or Email
             </label>
             <div className="relative">
-              <User className="w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 stroke-[2] pointer-events-none" />
+              <User className="w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 text-slate-500 stroke-[2] pointer-events-none" />
               <input
+                id="login-name"
                 type="text"
+                autoCapitalize="none"
                 required
                 autoFocus={!username}
                 autoComplete="username"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 placeholder="Enter your username or email"
-                className="w-full pl-11 pr-4 py-3.5 rounded-2xl bg-white border border-slate-200 shadow-[0_2px_12px_rgba(0,0,0,0.04)] text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#162A63]/30 focus:border-[#162A63] transition-all font-medium"
+                className="w-full pl-11 pr-4 py-3.5 rounded-2xl bg-white border border-slate-200 shadow-[0_2px_12px_rgba(0,0,0,0.04)] text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[#162A63]/30 focus:border-[#162A63] transition-all font-medium"
               />
             </div>
           </div>
 
           <div>
             <div className="flex items-center justify-between mb-1.5 ml-1">
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
+              <label htmlFor="login-password" className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
                 Password
               </label>
               <button
@@ -264,8 +269,9 @@ export default function PortalLoginPage() {
               </button>
             </div>
             <div className="relative">
-              <Lock className="w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 stroke-[2] pointer-events-none" />
+              <Lock className="w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 text-slate-500 stroke-[2] pointer-events-none" />
               <input
+                id="login-password"
                 type={showPassword ? 'text' : 'password'}
                 required
                 autoFocus={Boolean(username)}
@@ -273,12 +279,12 @@ export default function PortalLoginPage() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Enter your password"
-                className="w-full pl-11 pr-11 py-3.5 rounded-2xl bg-white border border-slate-200 shadow-[0_2px_12px_rgba(0,0,0,0.04)] text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#162A63]/30 focus:border-[#162A63] transition-all font-medium"
+                className="w-full pl-11 pr-11 py-3.5 rounded-2xl bg-white border border-slate-200 shadow-[0_2px_12px_rgba(0,0,0,0.04)] text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[#162A63]/30 focus:border-[#162A63] transition-all font-medium"
               />
               <button
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 transition-colors p-1"
+                className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-700 transition-colors p-1"
                 aria-label={showPassword ? 'Hide password' : 'Show password'}
               >
                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -354,7 +360,7 @@ export default function PortalLoginPage() {
             </div>
           )}
 
-          <div className="flex items-center justify-between pt-1">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 pt-1">
             <label className="flex items-center gap-2 cursor-pointer select-none text-xs font-semibold text-slate-600">
               <input
                 type="checkbox"

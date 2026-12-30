@@ -87,7 +87,7 @@ export function KelemeConversationToolbar({
         >
           <History className="w-3.5 h-3.5 text-slate-500 shrink-0" />
           <span className="truncate max-w-[190px]">{active ? active.title : 'History'}</span>
-          <span className="text-slate-400 font-normal">({historyLoading && conversations.length === 0 ? '…' : conversations.length})</span>
+          <span className="text-slate-500 font-normal">({historyLoading && conversations.length === 0 ? '…' : conversations.length})</span>
           {open ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
         </button>
         <button
@@ -187,7 +187,7 @@ export function KelemeConversationToolbar({
                       title={c.title}
                     >
                       <span className={`block truncate ${isActive ? 'font-semibold text-[#0B1843]' : 'text-slate-800'}`}>{c.title}</span>
-                      <span className="block text-[10px] text-slate-400">
+                      <span className="block text-[10px] text-slate-500">
                         {formatWhen(c.lastMessageAt)} · {c.messageCount ?? 0} messages
                       </span>
                     </button>
@@ -349,7 +349,7 @@ export function KelemeChatComposer({
         placeholder={placeholder}
         aria-label="Message Keleme"
         className={cn(
-          'flex-1 min-w-0 resize-none bg-transparent focus:outline-none text-slate-900 placeholder-slate-400 leading-relaxed',
+          'flex-1 min-w-0 resize-none bg-transparent focus:outline-none text-slate-900 placeholder:text-slate-500 leading-relaxed',
           compact ? 'text-[12.5px] py-1' : 'text-[13.5px] py-1.5',
         )}
       />

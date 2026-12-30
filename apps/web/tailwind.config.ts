@@ -87,10 +87,12 @@ const config: Config = {
           },
         },
       },
+      // Quiet text only (never borders or fills): Tailwind's slate-500 is a little too faint on the light grey panels.
+      textColor: { slate: { 500: '#576478' } },
       fontFamily: {
         sans: ['var(--font-inter)', 'var(--font-jakarta)', 'system-ui', 'sans-serif'],
         heading: ['var(--font-jakarta)', 'var(--font-inter)', 'sans-serif'],
-        serif: ['var(--font-merriweather)', 'Georgia', '"Times New Roman"', 'serif'],
+        serif: ['var(--font-merriweather)', 'var(--font-merriweather-accents)', 'Georgia', '"Times New Roman"', 'serif'],
         ethiopic: ['var(--font-ethiopic)', 'Abyssinica SIL', 'sans-serif'],
       },
       boxShadow: {

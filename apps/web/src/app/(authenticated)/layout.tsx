@@ -1,12 +1,13 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { startTransition, useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { AuthenticatedLayout, AuthenticatedUser } from '@/components/layout/authenticated-layout';
 import { ActorCode, getActorDisplayName } from '@mafed/shared';
 import { ShieldAlert, ArrowLeft, LogOut, Loader2, WifiOff, RefreshCw } from 'lucide-react';
 import { fetchAuthMe } from '@/lib/auth-me';
-import { prefetchPageReads } from '@/lib/shared-role-store';
+import { firstPageReads, prefetchPageReads } from '@/lib/shared-role-store';
+import { earlyReadScript } from '@/lib/early-read';
 import { performClientLogoutCleanup, performServerLogoutAndCleanup } from '@/lib/logout-cleanup';
 
 /**
@@ -178,9 +179,13 @@ export default function AuthenticatedGroupLayout({
         localStorage.setItem('mafed_user_session', JSON.stringify(hydratedUser));
         if (active) {
           failedAttemptsRef.current = 0;
-          setProblem(null);
-          setCurrentUser(hydratedUser);
-          setIsLoaded(true);
+          // The console is a large first render. As a transition React does it in small pieces, so a phone keeps
+          // answering touches meanwhile.
+          startTransition(() => {
+            setProblem(null);
+            setCurrentUser(hydratedUser);
+            setIsLoaded(true);
+          });
         }
       } catch {
         // Network failure (offline, proxy unreachable): recoverable, the session is kept.
@@ -228,6 +233,7 @@ export default function AuthenticatedGroupLayout({
   if (!isLoaded) {
     return (
       <div className="min-h-screen bg-stitch-bg flex items-center justify-center">
+        <script dangerouslySetInnerHTML={{ __html: earlyReadScript(['/api/v1/auth/me', ...firstPageReads(pathname)], true) }} />
         <div className="flex flex-col items-center gap-3">
           <Loader2 className="w-8 h-8 animate-spin text-stitch-primary" />
           <span className="text-xs font-semibold text-slate-500">Verifying server session...</span>

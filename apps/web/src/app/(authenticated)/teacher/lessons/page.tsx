@@ -184,7 +184,7 @@ export default function TeacherLessonsPage() {
             onClick={() => setIsCreating((prev) => !prev)}
             className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl px-4 py-2 text-xs font-bold flex items-center gap-2 cursor-pointer"
           >
-            <Plus className="w-4 h-4 text-[#B07D4F]" />
+            <Plus className="w-4 h-4 text-[#8A5F38]" />
             <span>{isCreating ? 'Cancel' : 'Author Lesson Plan'}</span>
           </Button>
         </div>
@@ -211,6 +211,7 @@ export default function TeacherLessonsPage() {
                 Subject, Grade &amp; Section
               </label>
               <select
+                aria-label="Subject, Grade &amp; Section"
                 value={matAssignmentId}
                 onChange={(e) => setMatAssignmentId(e.target.value)}
                 className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs font-medium bg-white"
@@ -226,7 +227,7 @@ export default function TeacherLessonsPage() {
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
                 Material Title
               </label>
-              <Input
+              <Input aria-label="Material Title"
                 placeholder="e.g., Chapter 4 Study Guide & Worksheets"
                 value={matTitle}
                 onChange={(e) => setMatTitle(e.target.value)}
@@ -237,7 +238,7 @@ export default function TeacherLessonsPage() {
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
                 Notes / Summary
               </label>
-              <Input
+              <Input aria-label="Notes / Summary"
                 placeholder="Topics covered or reading instructions..."
                 value={matDescription}
                 onChange={(e) => setMatDescription(e.target.value)}
@@ -278,6 +279,7 @@ export default function TeacherLessonsPage() {
             </h2>
           </div>
           <select
+            aria-label="All Assigned Subjects"
             value={matFilterSubject}
             onChange={(e) => setMatFilterSubject(e.target.value)}
             className="h-9 px-3 rounded-lg border border-slate-200 text-xs font-semibold bg-slate-50"
@@ -320,7 +322,7 @@ export default function TeacherLessonsPage() {
                       <Download className="w-3.5 h-3.5" /> {mat.originalFilename}
                     </a>
                   ) : (
-                    <span className="text-xs text-slate-400">{mat.originalFilename}</span>
+                    <span className="text-xs text-slate-500">{mat.originalFilename}</span>
                   )}
                   <button
                     type="button"
@@ -351,6 +353,7 @@ export default function TeacherLessonsPage() {
                 Class &amp; Subject
               </label>
               <select
+                aria-label="Class &amp; Subject"
                 value={teacherAssignmentId}
                 onChange={(e) => setTeacherAssignmentId(e.target.value)}
                 className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs font-medium bg-white"
@@ -366,7 +369,7 @@ export default function TeacherLessonsPage() {
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
                 Week Number
               </label>
-              <Input
+              <Input aria-label="Week Number"
                 type="number"
                 min={1}
                 max={42}
@@ -379,7 +382,7 @@ export default function TeacherLessonsPage() {
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
                 Lesson Title
               </label>
-              <Input
+              <Input aria-label="Lesson Title"
                 placeholder="e.g., Trigonometric Identities & Proofs"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
@@ -391,6 +394,7 @@ export default function TeacherLessonsPage() {
                 Learning Objectives &amp; Methodology
               </label>
               <textarea
+                aria-label="Learning Objectives &amp; Methodology"
                 value={objectives}
                 onChange={(e) => setObjectives(e.target.value)}
                 rows={3}
@@ -403,7 +407,7 @@ export default function TeacherLessonsPage() {
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
                 Teaching Aids / References
               </label>
-              <Input
+              <Input aria-label="Teaching Aids / References"
                 placeholder="Textbook chapters, lab apparatus, worksheets..."
                 value={materialsSummary}
                 onChange={(e) => setMaterialsSummary(e.target.value)}

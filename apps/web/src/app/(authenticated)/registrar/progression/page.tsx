@@ -4,7 +4,7 @@ import { readable } from '@/lib/display-text';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { showThenRefresh } from '@/lib/client-cache';
 import { usePagedRows } from '@/lib/use-paged-rows';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import {
   AlertCircle,
   AlertTriangle,
@@ -688,7 +688,7 @@ export default function RegistrarProgressionPage() {
           <div>
             <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Search Student</label>
             <div className="relative">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+              <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-2.5" />
               <Input
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
@@ -797,7 +797,7 @@ export default function RegistrarProgressionPage() {
       )}
 
       {/* Table */}
-      <Card className="bg-white border-stitch-border overflow-x-auto">
+      <Card className="bg-white border-stitch-border overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
         {loading && !workspace ? (
           <div className="p-10 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
             <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
@@ -830,7 +830,7 @@ export default function RegistrarProgressionPage() {
               <>
                 <p>No enrolled students found for the selected academic year and grade.</p>
                 {(workspace?.academicYears?.length ?? 0) > 1 && (
-                  <p className="text-[11px] text-slate-400">
+                  <p className="text-[11px] text-slate-500">
                     Switch <strong>Academic Year</strong> above (e.g., to 2026/2027) if enrollments belong to an earlier year.
                   </p>
                 )}
@@ -890,12 +890,12 @@ export default function RegistrarProgressionPage() {
                       </div>
                     </td>
                     <td className="mid font-bold">
-                      <span className={row.mathPassed === false ? 'text-rose-700' : row.mathPassed === true ? 'text-emerald-700' : 'text-slate-400'}>
+                      <span className={row.mathPassed === false ? 'text-rose-700' : row.mathPassed === true ? 'text-emerald-700' : 'text-slate-500'}>
                         {fmt(row.mathAnnualAverage)}
                       </span>
                     </td>
                     <td className="mid font-bold">
-                      <span className={row.overallPassed === false ? 'text-rose-700' : row.overallPassed === true ? 'text-emerald-700' : 'text-slate-400'}>
+                      <span className={row.overallPassed === false ? 'text-rose-700' : row.overallPassed === true ? 'text-emerald-700' : 'text-slate-500'}>
                         {fmt(row.overallAnnualAverage)}
                       </span>
                     </td>
@@ -1066,18 +1066,18 @@ export default function RegistrarProgressionPage() {
 
       {/* Annual Results Inspection Modal */}
       {detailRow && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4" data-dialog role="dialog" aria-modal="true" aria-label="Annual Results &amp; Decision Breakdown">
           <Card className="max-w-3xl w-full bg-white p-6 rounded-2xl shadow-2xl border border-stitch-border max-h-[90vh] overflow-y-auto space-y-4">
             <div className="flex items-start justify-between border-b border-slate-100 pb-3">
               <div>
-                <h3 className="text-base font-extrabold text-slate-900">
+                <h2 className="text-base font-extrabold text-slate-900">
                   Annual Results &amp; Decision Breakdown — {detailRow.studentName}
-                </h3>
+                </h2>
                 <p className="text-xs text-slate-500">
                   {detailRow.studentCode} · {detailRow.gradeName} ({detailRow.sectionName || 'N/A'}) · {detailRow.academicYearName}
                 </p>
               </div>
-              <button type="button" onClick={() => setDetailRow(null)} className="text-slate-400 hover:text-slate-700">
+              <button aria-label="Close" type="button" onClick={() => setDetailRow(null)} className="text-slate-500 hover:text-slate-700">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -1093,6 +1093,7 @@ export default function RegistrarProgressionPage() {
               </div>
             </div>
 
+            <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
             <table className="register-table">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold uppercase text-slate-500">
@@ -1119,13 +1120,14 @@ export default function RegistrarProgressionPage() {
                       ) : c.passed === false ? (
                         <span className="text-rose-700 font-bold">Not passed</span>
                       ) : (
-                        <span className="text-slate-400">Incomplete</span>
+                        <span className="text-slate-500">Incomplete</span>
                       )}
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
+            </div>
 
             <div className="flex justify-end">
               <Button variant="outline" size="sm" onClick={() => setDetailRow(null)}>Close</Button>
@@ -1136,13 +1138,13 @@ export default function RegistrarProgressionPage() {
 
       {/* Confirm Promotion Modal */}
       {promoteRow && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4" data-dialog role="dialog" aria-modal="true" aria-label="Confirm Student Promotion">
           <Card className="max-w-lg w-full bg-white p-6 rounded-2xl shadow-2xl border border-stitch-border space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="text-base font-extrabold text-slate-900">
+              <h2 className="text-base font-extrabold text-slate-900">
                 Confirm Student Promotion — {promoteRow.studentName}
-              </h3>
-              <button type="button" onClick={() => setPromoteRow(null)} className="text-slate-400 hover:text-slate-700">
+              </h2>
+              <button aria-label="Close" type="button" onClick={() => setPromoteRow(null)} className="text-slate-500 hover:text-slate-700">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -1160,6 +1162,7 @@ export default function RegistrarProgressionPage() {
                   <div>
                     <label className="block font-bold text-slate-700 mb-1">Next Academic Year</label>
                     <select
+                      aria-label="Next Academic Year"
                       required
                       value={targetYearId}
                       onChange={(e) => {
@@ -1185,7 +1188,7 @@ export default function RegistrarProgressionPage() {
                     <label className="block font-bold text-slate-700 mb-1">
                       Target Section ({workspace?.nextGrade?.name})
                     </label>
-                    <select
+                    <select aria-label="Target section"
                       required
                       value={targetSectionId}
                       onChange={(e) => setTargetSectionId(e.target.value)}
@@ -1224,7 +1227,7 @@ export default function RegistrarProgressionPage() {
               )}
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Registrar Notes (Optional)</label>
-                <Input value={actionNotes} onChange={(e) => setActionNotes(e.target.value)} placeholder="Promotion confirmation notes..." />
+                <Input aria-label="Registrar Notes (Optional)" value={actionNotes} onChange={(e) => setActionNotes(e.target.value)} placeholder="Promotion confirmation notes..." />
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <Button type="button" variant="outline" onClick={() => setPromoteRow(null)}>Cancel</Button>
@@ -1246,13 +1249,13 @@ export default function RegistrarProgressionPage() {
 
       {/* Register Repeating Modal */}
       {repeatRow && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4" data-dialog role="dialog" aria-modal="true" aria-label="Register Repeating Enrollment">
           <Card className="max-w-lg w-full bg-white p-6 rounded-2xl shadow-2xl border border-stitch-border space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="text-base font-extrabold text-slate-900">
+              <h2 className="text-base font-extrabold text-slate-900">
                 Register Repeating Enrollment — {repeatRow.studentName}
-              </h3>
-              <button type="button" onClick={() => setRepeatRow(null)} className="text-slate-400 hover:text-slate-700">
+              </h2>
+              <button aria-label="Close" type="button" onClick={() => setRepeatRow(null)} className="text-slate-500 hover:text-slate-700">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -1270,6 +1273,7 @@ export default function RegistrarProgressionPage() {
                   <div>
                     <label className="block font-bold text-slate-700 mb-1">Next Academic Year</label>
                     <select
+                      aria-label="Next Academic Year"
                       required
                       value={targetYearId}
                       onChange={(e) => {
@@ -1291,7 +1295,7 @@ export default function RegistrarProgressionPage() {
                   </div>
                   <div>
                     <label className="block font-bold text-slate-700 mb-1">Target Section ({repeatRow.gradeName})</label>
-                    <select
+                    <select aria-label="Target section"
                       required
                       value={targetSectionId}
                       onChange={(e) => setTargetSectionId(e.target.value)}
@@ -1321,7 +1325,7 @@ export default function RegistrarProgressionPage() {
               )}
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Registrar Notes (Optional)</label>
-                <Input value={actionNotes} onChange={(e) => setActionNotes(e.target.value)} placeholder="Repeating placement notes..." />
+                <Input aria-label="Registrar Notes (Optional)" value={actionNotes} onChange={(e) => setActionNotes(e.target.value)} placeholder="Repeating placement notes..." />
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <Button type="button" variant="outline" onClick={() => setRepeatRow(null)}>Cancel</Button>
@@ -1340,13 +1344,13 @@ export default function RegistrarProgressionPage() {
 
       {/* Authorize Supplementary Exam Modal */}
       {suppAuthRow && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4" data-dialog role="dialog" aria-modal="true" aria-label="Authorize Supplementary Examination">
           <Card className="max-w-lg w-full bg-white p-6 rounded-2xl shadow-2xl border border-stitch-border space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="text-base font-extrabold text-slate-900">
+              <h2 className="text-base font-extrabold text-slate-900">
                 Authorize Supplementary Examination — {suppAuthRow.studentName}
-              </h3>
-              <button type="button" onClick={() => setSuppAuthRow(null)} className="text-slate-400 hover:text-slate-700">
+              </h2>
+              <button aria-label="Close" type="button" onClick={() => setSuppAuthRow(null)} className="text-slate-500 hover:text-slate-700">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -1381,11 +1385,11 @@ export default function RegistrarProgressionPage() {
               </div>
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Scheduled Exam Date (Optional)</label>
-                <Input type="date" value={suppExamDate} onChange={(e) => setSuppExamDate(e.target.value)} />
+                <Input aria-label="Scheduled Exam Date (Optional)" type="date" value={suppExamDate} onChange={(e) => setSuppExamDate(e.target.value)} />
               </div>
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Authorization Remarks</label>
-                <Input value={suppRemarks} onChange={(e) => setSuppRemarks(e.target.value)} placeholder="Academic committee / registrar authorization..." />
+                <Input aria-label="Authorization Remarks" value={suppRemarks} onChange={(e) => setSuppRemarks(e.target.value)} placeholder="Academic committee / registrar authorization..." />
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <Button type="button" variant="outline" onClick={() => setSuppAuthRow(null)}>Cancel</Button>
@@ -1404,13 +1408,13 @@ export default function RegistrarProgressionPage() {
 
       {/* Record Supplementary Score Modal */}
       {suppScoreTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4" data-dialog role="dialog" aria-modal="true" aria-label="Record Supplementary Score">
           <Card className="max-w-md w-full bg-white p-6 rounded-2xl shadow-2xl border border-stitch-border space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="text-base font-extrabold text-slate-900">
+              <h2 className="text-base font-extrabold text-slate-900">
                 Record Supplementary Score — {suppScoreTarget.record.subjectName}
-              </h3>
-              <button type="button" onClick={() => setSuppScoreTarget(null)} className="text-slate-400 hover:text-slate-700">
+              </h2>
+              <button aria-label="Close" type="button" onClick={() => setSuppScoreTarget(null)} className="text-slate-500 hover:text-slate-700">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -1434,7 +1438,7 @@ export default function RegistrarProgressionPage() {
               </div>
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Examiner Remarks</label>
-                <Input value={suppScoreRemarks} onChange={(e) => setSuppScoreRemarks(e.target.value)} placeholder="Verified supplementary score remarks..." />
+                <Input aria-label="Examiner Remarks" value={suppScoreRemarks} onChange={(e) => setSuppScoreRemarks(e.target.value)} placeholder="Verified supplementary score remarks..." />
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <Button type="button" variant="outline" onClick={() => setSuppScoreTarget(null)}>Cancel</Button>

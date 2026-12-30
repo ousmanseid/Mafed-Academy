@@ -88,11 +88,11 @@ export function StudentRecordsModal({
           </h3>
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={() => void loadHistory()}>
+          <Button aria-label="Refresh" variant="outline" size="sm" onClick={() => void loadHistory()}>
             <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
           </Button>
           {onClose && (
-            <button onClick={onClose} className="text-slate-400 hover:text-slate-700 p-1">
+            <button aria-label="Close" onClick={onClose} className="text-slate-500 hover:text-slate-700 p-1">
               <X className="w-5 h-5" />
             </button>
           )}
@@ -115,7 +115,7 @@ export function StudentRecordsModal({
   if (!onClose) return inner;
 
   return (
-    <div className="fixed inset-0 bg-slate-900/65 z-50 flex items-center justify-center p-4 backdrop-blur-xs">
+    <div className="fixed inset-0 bg-slate-900/65 z-50 flex items-center justify-center p-4 backdrop-blur-xs" data-dialog role="dialog" aria-modal="true" aria-label="Academic results">
       <div className="bg-white rounded-2xl max-w-4xl w-full max-h-[92vh] overflow-y-auto p-6 shadow-2xl border border-slate-200">
         {inner}
       </div>
@@ -221,7 +221,7 @@ function RegistrarHistorySection({
                   Semester {n}
                 </button>
               ))}
-              {plan.admissionSemesterSource === 'Derived' && <span className="text-slate-400">(from the enrollment date)</span>}
+              {plan.admissionSemesterSource === 'Derived' && <span className="text-slate-500">(from the enrollment date)</span>}
             </div>
           )}
         </div>
@@ -355,7 +355,7 @@ export function ReturningAndWithdrawnPanel({
 
       <form onSubmit={handleSearch} className="flex gap-2">
         <div className="relative flex-1">
-          <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
           <input
             type="text"
             value={query}
@@ -371,7 +371,7 @@ export function ReturningAndWithdrawnPanel({
 
       <div className="space-y-2.5">
         {matches.length === 0 ? (
-          <p className="text-slate-400 italic py-4">No matching withdrawn or prior students found.</p>
+          <p className="text-slate-500 italic py-4">No matching withdrawn or prior students found.</p>
         ) : (
           matches.map((st) => (
             <div
@@ -422,7 +422,7 @@ export function ReturningAndWithdrawnPanel({
             <button onClick={() => setReactivatingStudent(null)} className="font-bold text-slate-500">✕</button>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-            <select
+            <select aria-label="Academic year"
               value={targetYearId}
               onChange={(e) => setTargetYearId(e.target.value)}
               className="p-2 rounded border border-slate-300 bg-white"
@@ -432,6 +432,7 @@ export function ReturningAndWithdrawnPanel({
               ))}
             </select>
             <select
+              aria-label="Auto-assign active section"
               value={targetGradeId}
               onChange={(e) => setTargetGradeId(e.target.value)}
               className="p-2 rounded border border-slate-300 bg-white"
@@ -441,6 +442,7 @@ export function ReturningAndWithdrawnPanel({
               ))}
             </select>
             <select
+              aria-label="Auto-assign active section"
               value={targetSectionId || availSections[0]?.id || ''}
               onChange={(e) => setTargetSectionId(e.target.value)}
               className="p-2 rounded border border-slate-300 bg-white"
@@ -455,6 +457,7 @@ export function ReturningAndWithdrawnPanel({
           </div>
           {targetGrade?.requiresStream && (
             <select
+              aria-label="-- Select Stream --"
               value={targetStreamId}
               onChange={(e) => setTargetStreamId(e.target.value)}
               className="w-full p-2 rounded border border-slate-300 bg-white"

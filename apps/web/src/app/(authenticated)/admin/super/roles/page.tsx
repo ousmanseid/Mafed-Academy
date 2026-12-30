@@ -31,7 +31,7 @@ export default function RbacRolesMatrixPage() {
           </h1>
         </div>
         <div className="relative w-full sm:w-64">
-          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={searchTerm}
@@ -43,7 +43,7 @@ export default function RbacRolesMatrixPage() {
       </div>
 
       <Card className="bg-white border-stitch-border overflow-hidden">
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase text-[10px] tracking-wider">
@@ -57,7 +57,7 @@ export default function RbacRolesMatrixPage() {
             <tbody className="divide-y divide-slate-100">
               {filteredRoles.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="p-8 text-center text-slate-400">
+                  <td colSpan={5} className="p-8 text-center text-slate-500">
                     No roles matched the current filter.
                   </td>
                 </tr>

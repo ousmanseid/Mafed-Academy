@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import Link from 'next/link';
+import Image from 'next/image';
+import Link from '@/components/ui/link';
 import {
   ChevronLeft,
   ChevronRight,
@@ -25,7 +26,7 @@ const HERO_SLIDES = [
   {
     id: 'empowering-education',
     image: '/images/hero-slide-2.jpg',
-    position: 'bg-cover bg-[center_top] sm:bg-[center_20%]',
+    position: 'object-top sm:object-[center_20%]',
     headlineLine1: 'Empowering',
     headlineLine2: 'Education,',
     headlineAccent: 'Building Futures',
@@ -40,7 +41,7 @@ const HERO_SLIDES = [
   {
     id: 'discover-potential',
     image: '/images/hero-slide-1.jpg',
-    position: 'bg-cover bg-center sm:bg-[center_30%]',
+    position: 'object-center sm:object-[center_30%]',
     headlineLine1: 'Discover Your',
     headlineLine2: 'Potential,',
     headlineAccent: 'Shape Your Future',
@@ -114,6 +115,24 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ currentLang = 'en' }) 
     }, 6000);
     return () => clearInterval(timer);
   }, [reducedMotion]);
+  // The first picture is all a visitor needs to see the page; the others follow once everything else has loaded.
+  const [loadAll, setLoadAll] = useState(false);
+  useEffect(() => {
+    const start = () => setLoadAll(true);
+    if (document.readyState === 'complete') {
+      const timer = setTimeout(start, 1500);
+      return () => clearTimeout(timer);
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onLoad = () => {
+      timer = setTimeout(start, 1500);
+    };
+    window.addEventListener('load', onLoad, { once: true });
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('load', onLoad);
+    };
+  }, []);
   const advanceSlide = useCallback(() => setActiveSlide((prev) => (prev + 1) % HERO_SLIDES.length), []);
 
   const handlePrev = () => {
@@ -149,16 +168,25 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ currentLang = 'en' }) 
           return (
             <div
               key={slide.id}
-              className={`absolute inset-0 ${slide.position} bg-no-repeat transition-all duration-1000 ease-out ${
+              className={`absolute inset-0 transition-[opacity,transform] duration-1000 ease-out ${
                 isActive
                   ? 'opacity-100 scale-100 z-0'
                   : 'opacity-0 scale-105 z-0 pointer-events-none'
               }`}
-              style={{
-                backgroundImage: `url('${slide.image}')`,
-              }}
               aria-hidden={!isActive}
-            />
+            >
+              {(index === 0 || loadAll || isActive) && (
+                <Image
+                  src={slide.image}
+                  alt=""
+                  fill
+                  sizes="100vw"
+                  priority={index === 0}
+                  loading={index === 0 ? undefined : 'eager'}
+                  className={`object-cover ${slide.position}`}
+                />
+              )}
+            </div>
           );
         })}
 
@@ -170,7 +198,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ currentLang = 'en' }) 
         <button
           type="button"
           onClick={handlePrev}
-          className="absolute left-3 sm:left-6 top-1/2 -translate-y-1/2 z-20 w-9 h-9 sm:w-10 sm:h-10 rounded-lg bg-[#07102E]/65 hover:bg-[#540518] border border-white/25 text-white flex items-center justify-center transition-colors shadow-md cursor-pointer focus:outline-none"
+          className="absolute left-3 sm:left-6 bottom-12 sm:bottom-16 min-[1380px]:bottom-auto min-[1380px]:top-1/2 min-[1380px]:-translate-y-1/2 z-20 w-9 h-9 sm:w-10 sm:h-10 rounded-lg bg-[#07102E]/65 hover:bg-[#540518] border border-white/25 text-white flex items-center justify-center transition-colors shadow-md cursor-pointer focus:outline-none"
           aria-label="Previous slide"
         >
           <ChevronLeft className="w-5 h-5 text-white" />
@@ -180,7 +208,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ currentLang = 'en' }) 
         <button
           type="button"
           onClick={handleNext}
-          className="absolute right-3 sm:right-6 top-1/2 -translate-y-1/2 z-20 w-9 h-9 sm:w-10 sm:h-10 rounded-lg bg-[#07102E]/65 hover:bg-[#540518] border border-white/25 text-white flex items-center justify-center transition-colors shadow-md cursor-pointer focus:outline-none"
+          className="absolute right-3 sm:right-6 bottom-12 sm:bottom-16 min-[1380px]:bottom-auto min-[1380px]:top-1/2 min-[1380px]:-translate-y-1/2 z-20 w-9 h-9 sm:w-10 sm:h-10 rounded-lg bg-[#07102E]/65 hover:bg-[#540518] border border-white/25 text-white flex items-center justify-center transition-colors shadow-md cursor-pointer focus:outline-none"
           aria-label="Next slide"
         >
           <ChevronRight className="w-5 h-5 text-white" />
@@ -196,11 +224,12 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ currentLang = 'en' }) 
             <TypewriterHeadline
               lines={headlineLines}
               onCycleComplete={advanceSlide}
-              className="font-serif text-4xl sm:text-5xl lg:text-[54px] font-bold text-white tracking-tight leading-[1.15] drop-shadow-[0_2px_12px_rgba(0,0,0,0.65)] break-words"
+              firstHold={6000}
+              className="font-serif text-4xl sm:text-5xl lg:text-[54px] font-bold text-white tracking-tight leading-[1.15] [text-shadow:0_2px_12px_rgba(0,0,0,0.65)] break-words"
             />
 
             {/* Subtitle Paragraph */}
-            <p className="text-sm sm:text-base text-slate-100 max-w-xl font-normal leading-relaxed drop-shadow-[0_1px_6px_rgba(0,0,0,0.85)] font-sans transition-all duration-700">
+            <p className="text-sm sm:text-base text-slate-100 max-w-xl font-normal leading-relaxed [text-shadow:0_1px_6px_rgba(0,0,0,0.85)] font-sans">
               {desc}
             </p>
 
@@ -233,18 +262,21 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ currentLang = 'en' }) 
         </div>
 
         {/* Slide Indicator Bars */}
-        <div className="absolute bottom-16 sm:bottom-20 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2">
+        <div className="absolute bottom-14 sm:bottom-[4.5rem] left-1/2 -translate-x-1/2 z-20 flex items-center gap-1">
           {HERO_SLIDES.map((slide, idx) => (
             <button
               key={slide.id}
               onClick={() => setActiveSlide(idx)}
-              className={`h-1.5 rounded-full transition-all duration-500 shadow-md cursor-pointer ${
-                activeSlide === idx
-                  ? 'w-7 bg-[#DFB478]'
-                  : 'w-2.5 bg-white/40 hover:bg-white/75'
-              }`}
+              className="group/dot flex h-6 min-w-6 items-center justify-center cursor-pointer"
               aria-label={`Go to slide ${idx + 1}`}
-            />
+              aria-current={activeSlide === idx ? 'true' : undefined}
+            >
+              <span
+                className={`h-1.5 rounded-full transition-all duration-500 shadow-md ${
+                  activeSlide === idx ? 'w-7 bg-[#DFB478]' : 'w-2.5 bg-white/40 group-hover/dot:bg-white/75'
+                }`}
+              />
+            </button>
           ))}
         </div>
       </section>
@@ -266,10 +298,10 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ currentLang = 'en' }) 
                     <IconComp className="w-5 h-5 text-[#0B1843]" />
                   </div>
                   <div>
-                    <h4 className="text-xs sm:text-sm font-bold text-[#0B1843] font-sans tracking-tight">
+                    <h2 className="text-[13px] sm:text-sm font-bold text-[#0B1843] font-sans tracking-tight">
                       {title}
-                    </h4>
-                    <p className="text-[11px] text-slate-600 font-sans leading-tight mt-0.5">
+                    </h2>
+                    <p className="text-xs text-slate-600 font-sans leading-tight mt-0.5">
                       {descText}
                     </p>
                   </div>

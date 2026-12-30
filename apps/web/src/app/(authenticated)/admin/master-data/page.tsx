@@ -79,7 +79,7 @@ export default function AcademicMasterDataPage() {
       {/* Filter and Search Bar */}
       <Card className="p-4 bg-white border-stitch-border flex flex-col md:flex-row items-center justify-between gap-3">
         <div className="relative w-full md:w-80">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+          <Search className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
           <input
             type="text"
             placeholder="Search by course code or title..."
@@ -89,6 +89,7 @@ export default function AcademicMasterDataPage() {
           />
         </div>
         <select
+          aria-label="All departments"
           value={departmentFilter}
           onChange={(e) => setDepartmentFilter(e.target.value)}
           className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs focus:ring-2 focus:ring-stitch-primary focus:outline-hidden"
@@ -104,7 +105,7 @@ export default function AcademicMasterDataPage() {
 
       {/* Course Catalog Table */}
       <Card className="bg-white border-stitch-border overflow-hidden">
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase text-[10px] tracking-wider">
@@ -150,14 +151,14 @@ export default function AcademicMasterDataPage() {
 
       {/* Add Course Modal */}
       {showAddModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4" data-dialog role="dialog" aria-modal="true" aria-label="Add Course to Catalog">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <h3 className="text-base font-bold text-slate-900">Add Course to Catalog</h3>
+              <h2 className="text-base font-bold text-slate-900">Add Course to Catalog</h2>
               <button
                 type="button"
                 onClick={() => setShowAddModal(false)}
-                className="text-slate-400 hover:text-slate-600 font-bold text-lg"
+                className="text-slate-500 hover:text-slate-600 font-bold text-lg"
               >
                 ✕
               </button>
@@ -167,6 +168,7 @@ export default function AcademicMasterDataPage() {
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Course code *</label>
                   <input
+                    aria-label="Course code"
                     type="text"
                     required
                     maxLength={30}
@@ -178,6 +180,7 @@ export default function AcademicMasterDataPage() {
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Department *</label>
                   <select
+                    aria-label="Department"
                     required
                     value={departmentId}
                     onChange={(e) => setDepartmentId(e.target.value)}
@@ -195,6 +198,7 @@ export default function AcademicMasterDataPage() {
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Course title *</label>
                 <input
+                  aria-label="Course title"
                   type="text"
                   required
                   maxLength={120}
@@ -206,6 +210,7 @@ export default function AcademicMasterDataPage() {
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Description</label>
                 <textarea
+                  aria-label="Description"
                   rows={2}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}

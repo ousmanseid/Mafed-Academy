@@ -47,21 +47,21 @@ export default function SectionCapacityRosterPage() {
       {/* Metric Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
         <Card className="p-4 bg-white border-stitch-border">
-          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Sections</span>
+          <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Sections</span>
           <div className="mt-1 text-2xl font-extrabold text-slate-900 font-heading">{totalSections}</div>
         </Card>
         <Card className="p-4 bg-white border-stitch-border">
-          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Enrolled / Capacity</span>
+          <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Enrolled / Capacity</span>
           <div className="mt-1 text-2xl font-extrabold text-stitch-primary font-heading">
             {totalStudents} / {totalCapacity}
           </div>
         </Card>
         <Card className="p-4 bg-white border-stitch-border">
-          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Average Class Size</span>
+          <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Average Class Size</span>
           <div className="mt-1 text-2xl font-extrabold text-emerald-600 font-heading">{avgClassSize}</div>
         </Card>
         <Card className="p-4 bg-white border-stitch-border">
-          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Rooms Assigned</span>
+          <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Rooms Assigned</span>
           <div className="mt-1 text-2xl font-extrabold text-stitch-gold-700 font-heading">
             {roomsAssigned} / {totalSections}
           </div>
@@ -71,7 +71,7 @@ export default function SectionCapacityRosterPage() {
       {/* Search and Filters */}
       <Card className="p-4 bg-white border-stitch-border flex flex-col md:flex-row items-center justify-between gap-3">
         <div className="relative w-full md:w-80">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+          <Search className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
           <input
             type="text"
             placeholder="Search by section, grade or room..."
@@ -81,6 +81,7 @@ export default function SectionCapacityRosterPage() {
           />
         </div>
         <select
+          aria-label="All grades"
           value={selectedGrade}
           onChange={(e) => setSelectedGrade(e.target.value)}
           className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white focus:outline-hidden"
@@ -96,7 +97,7 @@ export default function SectionCapacityRosterPage() {
 
       {/* Sections Table */}
       <Card className="bg-white border-stitch-border overflow-hidden">
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase text-[10px] tracking-wider">
@@ -121,7 +122,7 @@ export default function SectionCapacityRosterPage() {
                     <td className="p-3.5 text-slate-700">{s.academicYear || '—'}</td>
                     <td className="p-3.5 text-center font-mono font-bold">
                       <span className="text-stitch-primary">{s.occupied}</span> /{' '}
-                      <span className="text-slate-400">{s.capacity}</span>
+                      <span className="text-slate-500">{s.capacity}</span>
                     </td>
                     <td className="p-3.5 font-mono text-slate-700">{room || (s.classroomId ? 'Assigned' : '—')}</td>
                     <td className="p-3.5 text-right">

@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { readable } from '@/lib/display-text';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import {
   Building,
   FolderOpen,
@@ -95,7 +95,7 @@ export default function AdmissionsTransfersPage() {
                     )}
                   </div>
                   <div className="text-xs text-slate-600 pt-1 flex items-center gap-2">
-                    <Building className="w-3.5 h-3.5 text-slate-400" />
+                    <Building className="w-3.5 h-3.5 text-slate-500" />
                     <span>
                       From: <strong>{tr.previousSchoolName || 'Not Specified'}</strong> ({tr.lastGradeCompleted || 'Prior Grade'}) → Target: <strong>{tr.targetGrade}</strong>
                     </span>

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import {
   CheckCircle,
   RefreshCw,
@@ -151,7 +151,7 @@ export default function ApiIntegrationsPage() {
                 {readable(c.statusLabel)}
               </span>
             </div>
-            <h3 className="text-base font-bold text-slate-900 mt-3">{c.name}</h3>
+            <h2 className="text-base font-bold text-slate-900 mt-3">{c.name}</h2>
 
             <div className="mt-4 space-y-2 text-xs">
               <p className="text-[11px] text-slate-600">{c.detail}</p>

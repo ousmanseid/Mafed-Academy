@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { readable } from '@/lib/display-text';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { ChevronLeft, ChevronRight, Plus, RefreshCw, Search } from 'lucide-react';
 import { FilterBar, useFilters } from '@/components/ui/filter-bar';
 import { Card } from '@/components/ui/card';
@@ -137,7 +137,7 @@ export function AdjustmentsBoard({ canCreate = true }: { canCreate?: boolean }) 
       {loadFailed && !page && <p className="text-xs text-rose-600">Adjustments could not be loaded. Use refresh to try again.</p>}
       {page && rows.length === 0 && <p className="text-xs text-slate-500 py-4 text-center">No discounts or exemptions match.</p>}
       {rows.length > 0 && (
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
           <table className="w-full text-left text-xs">
             <thead>
               <tr className="border-b border-slate-100 bg-slate-50/70 text-slate-500 font-semibold uppercase tracking-wider text-[10px]">

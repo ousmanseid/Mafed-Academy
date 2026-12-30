@@ -55,7 +55,7 @@ export function DocumentReview({ requestId, refreshKey, children }: { requestId:
       {c.years.map((y) => (
         <details key={y.enrollmentId} open={c.years.length === 1}>
           <summary className="cursor-pointer font-semibold text-[#0B1843]">{y.grade}, {yearLabel(y.academicYear)}: average {v(y.annualAverage)}{y.complete ? '' : ' (not complete)'}</summary>
-          <div className="mt-2 overflow-x-auto">
+          <div className="mt-2 overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
             <table className="register-table">
               <thead><tr><th>Subject</th><th className="mid sem">Semester 1</th><th className="mid sem">Semester 2</th><th className="mid avg">Annual Average</th></tr></thead>
               <tbody>

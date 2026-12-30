@@ -1,6 +1,6 @@
 import React from 'react';
 import Image from 'next/image';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { ArrowRight } from 'lucide-react';
 import { formatNewsDate, newsPhoto, newsSummary, type NewsItem } from './news-content';
 
@@ -62,7 +62,7 @@ export const StoryCard: React.FC<{ item: NewsItem; headingLevel?: 'h2' | 'h3' }>
       <Deadline item={item} />
       <ArrowRight
         aria-hidden="true"
-        className="ml-auto h-4 w-4 text-[#B07D4F] transition-transform motion-safe:group-hover:translate-x-1"
+        className="ml-auto h-4 w-4 text-[#8A5F38] transition-transform motion-safe:group-hover:translate-x-1"
       />
     </div>
   </article>

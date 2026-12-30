@@ -58,7 +58,7 @@ export function SignatureBlock({ lines, failed, caption }: { lines: SignatureLin
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={l.image} alt={`Signature of ${l.name}`} className="max-h-[52px] max-w-full object-contain" />
               ) : (
-                !l.signed && <span className="pb-1 italic text-slate-400">Not signed yet</span>
+                !l.signed && <span className="pb-1 italic text-slate-500">Not signed yet</span>
               )}
             </div>}
             {l.name && <p className="mt-1 font-bold text-slate-900">{l.name}</p>}

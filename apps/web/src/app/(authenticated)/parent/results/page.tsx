@@ -100,11 +100,11 @@ export default function ParentResultsPage() {
       </Card>
 
       {inquiryModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4" data-dialog role="dialog" aria-modal="true" aria-label="Inquire About Marks">
           <Card className="max-w-lg w-full bg-white p-6 rounded-2xl shadow-2xl border border-stitch-border text-xs">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <h3 className="text-base font-bold text-slate-900">Inquire About Marks — {activeWard.fullName}</h3>
-              <button onClick={() => setInquiryModalOpen(false)} className="text-slate-400 font-bold">✕</button>
+              <button onClick={() => setInquiryModalOpen(false)} className="text-slate-500 font-bold">✕</button>
             </div>
             {inquirySuccess ? (
               <div className="py-6 text-center text-emerald-700 font-bold">Inquiry Submitted ({inquirySuccess})!</div>
