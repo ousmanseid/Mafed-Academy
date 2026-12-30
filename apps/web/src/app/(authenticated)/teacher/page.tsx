@@ -5,15 +5,13 @@ import Link from 'next/link';
 import { useTeacherStore } from '@/lib/use-teacher-store';
 import {
   BookOpen,
-  Calendar,
+  CalendarDays,
   ClipboardCheck,
   Award,
   FileCheck,
   Users,
   Shield,
   ArrowRight,
-  Clock,
-  Loader2,
   AlertTriangle,
   Hourglass,
   UserCircle2,
@@ -21,12 +19,13 @@ import {
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
+import { QuickLinks } from '@/components/dashboards/parts';
+import { TeacherClasses, TeacherToday, TeacherWork } from '@/components/dashboards/teacher-today';
 
 export default function TeacherOverviewPage() {
   const { overview, loading, error } = useTeacherStore();
 
   const metrics = overview?.metrics;
-  const todaysSchedule = overview?.todaysSchedule || [];
   const assignments = overview?.assignments || [];
   const deptLeadership = overview?.departmentLeadership;
   const gradeLeadership = overview?.gradeLeadership;
@@ -38,8 +37,10 @@ export default function TeacherOverviewPage() {
       : assignments.length === 0);
 
   return (
-    <div className="space-y-8 max-w-7xl mx-auto pb-12">
+    <div className="space-y-6 max-w-7xl mx-auto pb-12">
       <DashboardWelcome
+        icon={CalendarDays}
+        accent="blue"
         meta={overview?.teacher.employeeCode ? <span className="font-mono text-xs">{overview.teacher.employeeCode}</span> : undefined}
         actions={
           !awaitingAssignment ? (
@@ -142,61 +143,10 @@ export default function TeacherOverviewPage() {
 
       {!awaitingAssignment && (
       <>
-      {/* KPI Metrics */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card className="p-5 bg-white border-slate-200 shadow-sm">
-          <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Classes Today</p>
-          <p className="text-2xl font-serif font-black text-slate-900 mt-1">
-            {loading && !overview ? '...' : metrics?.classesToday ?? todaysSchedule.length}
-          </p>
-          <span className="text-[11px] text-slate-500 mt-1 inline-block">
-            {metrics?.weeklyPeriodsCount ?? 0} periods/week · {metrics?.assignedSectionsCount ?? 0} section(s)
-          </span>
-        </Card>
-        <Card className="p-5 bg-white border-slate-200 shadow-sm">
-          <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Attendance Not Recorded</p>
-          <p className="text-2xl font-serif font-black text-amber-600 mt-1">
-            {loading && !overview ? '...' : metrics?.attendanceNotRecorded ?? 0}
-          </p>
-          <span className="text-[11px] text-slate-500 mt-1 inline-block">
-            {metrics?.totalStudentsCount ?? 0} enrolled student(s)
-          </span>
-        </Card>
-        <Card className="p-5 bg-white border-slate-200 shadow-sm">
-          <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Assignments Awaiting Grading</p>
-          <p className="text-2xl font-serif font-black text-[#0B1843] mt-1">
-            {loading && !overview ? '...' : metrics?.assignmentsAwaitingGrading ?? metrics?.pendingGradingCount ?? 0}
-          </p>
-          <span className="text-[11px] text-slate-500 mt-1 inline-block">
-            {metrics?.lessonPlansCount ?? 0} lesson plan(s) authored
-          </span>
-        </Card>
-        <Card className="p-5 bg-white border-slate-200 shadow-sm">
-          <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Marks Outstanding</p>
-          <p className="text-2xl font-serif font-black text-slate-900 mt-1">
-            {loading && !overview ? '...' : metrics?.marksOutstanding ?? 0}
-          </p>
-          <span className="text-[11px] text-red-700 font-semibold mt-1 inline-block">
-            {(metrics?.returnedMarkSubmissions ?? 0) > 0
-              ? `${metrics?.returnedMarkSubmissions} returned for revision`
-              : `${metrics?.assignedSubjectsCount ?? 0} assigned subject(s)`}
-          </span>
-        </Card>
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
+        <TeacherToday overview={overview} loading={loading} />
+        <TeacherWork overview={overview} loading={loading} />
       </div>
-
-      {(overview?.timetableConflictsCount ?? 0) > 0 && (
-        <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex items-center justify-between gap-3 text-xs font-bold text-amber-900">
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 shrink-0 text-amber-700" />
-            <span>
-              {overview?.timetableConflictsCount} scheduling conflict(s) detected in your published timetable.
-            </span>
-          </div>
-          <Link href="/teacher/timetable" className="underline text-[#0B1843]">
-            Inspect Timetable
-          </Link>
-        </div>
-      )}
 
       {(deptLeadership || gradeLeadership) && (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -227,137 +177,15 @@ export default function TeacherOverviewPage() {
         </div>
       )}
 
-      {/* Main Content Split: Today's Timetable & Assigned Classes */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <Card className="p-6 bg-white border-slate-200 shadow-sm space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <Calendar className="w-4 h-4 text-[#0B1843]" />
-              <span>Today&apos;s Teaching Schedule</span>
-            </h2>
-            <Link href="/teacher/timetable" className="text-xs font-bold text-[#0B1843] hover:underline">
-              Full Timetable →
-            </Link>
-          </div>
+      <TeacherClasses overview={overview} loading={loading} />
 
-          {loading && !overview ? (
-            <div className="py-8 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
-              <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
-              <span>Loading schedule...</span>
-            </div>
-          ) : todaysSchedule.length === 0 ? (
-            <div className="py-8 text-center text-xs text-slate-500 bg-slate-50 rounded-xl border border-slate-100">
-              No scheduled teaching periods for today.
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {todaysSchedule.map((slot) => (
-                <div
-                  key={slot.id}
-                  className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 flex items-center justify-between gap-3"
-                >
-                  <div>
-                    <p className="text-xs font-bold text-slate-900">
-                      Period {slot.periodNo}: {slot.subjectName}
-                    </p>
-                    <p className="text-[11px] text-slate-600 mt-0.5">
-                      {slot.sectionName} · Room {slot.roomCode} ({slot.building})
-                    </p>
-                  </div>
-                  <span className="font-mono text-[11px] font-bold text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-lg border border-[#D4DCF0] flex items-center gap-1 shrink-0">
-                    <Clock className="w-3 h-3" /> {slot.startTime}–{slot.endTime}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </Card>
-
-        <Card className="p-6 bg-white border-slate-200 shadow-sm space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <BookOpen className="w-4 h-4 text-[#0B1843]" />
-              <span>Active Class Assignments</span>
-            </h2>
-            <Link href="/teacher/students" className="text-xs font-bold text-[#0B1843] hover:underline">
-              Student Roster →
-            </Link>
-          </div>
-
-          {loading && !overview ? (
-            <div className="py-8 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
-              <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
-              <span>Loading assigned sections...</span>
-            </div>
-          ) : assignments.length === 0 ? (
-            <div className="py-8 text-center text-xs text-slate-500 bg-slate-50 rounded-xl border border-slate-100">
-              No active class assignments have been allocated to your employee profile yet.
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {assignments.map((a) => (
-                <div
-                  key={a.id}
-                  className="p-3.5 rounded-xl border border-slate-200 flex items-center justify-between gap-3"
-                >
-                  <div>
-                    <p className="text-xs font-bold text-slate-900">
-                      {a.subjectName} · {a.sectionName}
-                    </p>
-                    <p className="text-[11px] text-slate-500 mt-0.5">
-                      {a.departmentName || 'Academic Dept'} · {a.academicYearName} ({a.assignmentRole})
-                      {a.classroom ? ` · Room ${a.classroom}` : ''}
-                    </p>
-                  </div>
-                  <span className="text-xs font-bold text-[#0B1843] bg-[#F2F4FA] border border-[#D4DCF0] px-2.5 py-1 rounded-lg shrink-0">
-                    {a.enrolledStudentsCount} Students
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </Card>
-      </div>
-
-      {/* Quick Actions Strip */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <Link href="/teacher/assignments">
-          <Card className="p-4 bg-white border-slate-200 hover:border-[#0B1843] transition-colors flex items-center justify-between cursor-pointer">
-            <div className="flex items-center gap-3">
-              <FileCheck className="w-5 h-5 text-[#0B1843]" />
-              <div>
-                <p className="text-xs font-bold text-slate-900">Assignments &amp; Tasks</p>
-                <p className="text-[11px] text-slate-500">Publish coursework to assigned classes</p>
-              </div>
-            </div>
-            <ArrowRight className="w-4 h-4 text-slate-400" />
-          </Card>
-        </Link>
-        <Link href="/teacher/submissions">
-          <Card className="p-4 bg-white border-slate-200 hover:border-[#0B1843] transition-colors flex items-center justify-between cursor-pointer">
-            <div className="flex items-center gap-3">
-              <Award className="w-5 h-5 text-[#B07D4F]" />
-              <div>
-                <p className="text-xs font-bold text-slate-900">Submissions Grading</p>
-                <p className="text-[11px] text-slate-500">Review &amp; score student uploads</p>
-              </div>
-            </div>
-            <ArrowRight className="w-4 h-4 text-slate-400" />
-          </Card>
-        </Link>
-        <Link href="/teacher/lessons">
-          <Card className="p-4 bg-white border-slate-200 hover:border-[#0B1843] transition-colors flex items-center justify-between cursor-pointer">
-            <div className="flex items-center gap-3">
-              <BookOpen className="w-5 h-5 text-[#0B1843]" />
-              <div>
-                <p className="text-xs font-bold text-slate-900">Lesson Plans &amp; Syllabus</p>
-                <p className="text-[11px] text-slate-500">Author &amp; submit weekly plans</p>
-              </div>
-            </div>
-            <ArrowRight className="w-4 h-4 text-slate-400" />
-          </Card>
-        </Link>
-      </div>
+      <QuickLinks
+        links={[
+          { href: '/teacher/assignments', label: 'Assignments and tasks', icon: FileCheck },
+          { href: '/teacher/submissions', label: 'Grade submissions', icon: Award },
+          { href: '/teacher/lessons', label: 'Lesson plans', icon: BookOpen },
+        ]}
+      />
       </>
       )}
     </div>

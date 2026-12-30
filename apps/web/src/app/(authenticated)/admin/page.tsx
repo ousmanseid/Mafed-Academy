@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React from 'react';
 import Link from 'next/link';
 import {
   Calendar,
@@ -8,124 +8,50 @@ import {
   BellRing,
   CheckCircle,
   Clock,
+  Boxes,
   Layers,
   Megaphone,
   ArrowRight,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
+import { SchoolYearLine } from '@/components/dashboards/system-desks';
 import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
 import { useAdminStore } from '@/lib/use-admin-store';
 import { readable } from '@/lib/display-text';
 
 export default function AdministratorConsolePage() {
   const {
-    facilities,
+    isLoaded,
     announcements,
     metrics,
     terms,
     profile,
   } = useAdminStore();
-  const currentTerm = terms.find((t) => t.status === 'CURRENT');
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
-      <DashboardWelcome />
+      <DashboardWelcome icon={Calendar} accent="bronze" />
 
-      {/* Quick Navigation Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-        <Link
-          href="/admin/master-data"
-          className="p-3 bg-white border border-slate-200 rounded-xl hover:border-stitch-gold hover:shadow-xs transition-all text-center group"
-        >
-          <Layers className="w-5 h-5 mx-auto text-stitch-primary group-hover:scale-110 transition-transform mb-1.5" />
-          <span className="block text-xs font-bold text-slate-900">Master Data</span>
-          <span className="block text-[10px] text-slate-500 mt-0.5">Subjects</span>
-        </Link>
-        <Link
-          href="/admin/calendar"
-          className="p-3 bg-white border border-slate-200 rounded-xl hover:border-stitch-gold hover:shadow-xs transition-all text-center group"
-        >
-          <Calendar className="w-5 h-5 mx-auto text-amber-600 group-hover:scale-110 transition-transform mb-1.5" />
-          <span className="block text-xs font-bold text-slate-900">Calendar</span>
-          <span className="block text-[10px] text-slate-500 mt-0.5">{profile.academicYear || '—'}</span>
-        </Link>
-        <Link
-          href="/admin/timetables"
-          className="p-3 bg-white border border-slate-200 rounded-xl hover:border-stitch-gold hover:shadow-xs transition-all text-center group"
-        >
-          <Clock className="w-5 h-5 mx-auto text-blue-600 group-hover:scale-110 transition-transform mb-1.5" />
-          <span className="block text-xs font-bold text-slate-900">Timetables</span>
-          <span className="block text-[10px] text-slate-500 mt-0.5">Schedules</span>
-        </Link>
-        <Link
-          href="/admin/facilities"
-          className="p-3 bg-white border border-slate-200 rounded-xl hover:border-stitch-gold hover:shadow-xs transition-all text-center group"
-        >
-          <Building className="w-5 h-5 mx-auto text-emerald-600 group-hover:scale-110 transition-transform mb-1.5" />
-          <span className="block text-xs font-bold text-slate-900">Facilities</span>
-          <span className="block text-[10px] text-slate-500 mt-0.5">{facilities.length} Venues</span>
-        </Link>
-        <Link
-          href="/admin/announcements"
-          className="p-3 bg-white border border-slate-200 rounded-xl hover:border-stitch-gold hover:shadow-xs transition-all text-center group"
-        >
-          <Megaphone className="w-5 h-5 mx-auto text-purple-600 group-hover:scale-110 transition-transform mb-1.5" />
-          <span className="block text-xs font-bold text-slate-900">Notices</span>
-          <span className="block text-[10px] text-slate-500 mt-0.5">Announcements</span>
-        </Link>
-        <Link
-          href="/admin/assets"
-          className="p-3 bg-white border border-slate-200 rounded-xl hover:border-stitch-gold hover:shadow-xs transition-all text-center group"
-        >
-          <CheckCircle className="w-5 h-5 mx-auto text-stitch-gold-700 group-hover:scale-110 transition-transform mb-1.5" />
-          <span className="block text-xs font-bold text-slate-900">Assets</span>
-          <span className="block text-[10px] text-slate-500 mt-0.5">Equipment</span>
-        </Link>
-      </div>
+      <SchoolYearLine terms={terms} yearName={terms[0]?.academicYear || profile.academicYear} week={metrics.currentTermWeek} loaded={isLoaded} />
 
-      {/* Facility & Timetable Status */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card className="p-5 bg-white border-stitch-border">
-          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Campus Facilities</span>
-          <div className="flex items-baseline justify-between mt-2">
-            <span className="text-2xl font-extrabold text-slate-900 font-heading">
-              {metrics.totalFacilities}
+      <nav aria-label="Go to" className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+        {[
+          { href: '/admin/master-data', label: 'Subjects', note: 'Master data', icon: Layers },
+          { href: '/admin/sections', label: 'Sections', note: isLoaded ? `${metrics.totalSections} active` : '…', icon: CheckCircle },
+          { href: '/admin/timetables', label: 'Timetables', note: 'Lesson schedules', icon: Clock },
+          { href: '/admin/facilities', label: 'Rooms', note: isLoaded ? `${metrics.totalFacilities} on the campus` : '…', icon: Building },
+          { href: '/admin/announcements', label: 'Notices', note: isLoaded ? `${announcements.length} published` : '…', icon: Megaphone },
+          { href: '/admin/assets', label: 'Assets', note: 'Equipment', icon: Boxes },
+        ].map(({ href, label, note, icon: Icon }) => (
+          <Link key={href} href={href} className="flex items-center gap-3 rounded-xl border border-stitch-border bg-white p-4 hover:border-[#0B1843]">
+            <Icon className="h-6 w-6 shrink-0 text-[#B07D4F]" aria-hidden="true" />
+            <span className="min-w-0">
+              <span className="block text-sm font-bold text-slate-900">{label}</span>
+              <span className="block text-xs text-slate-600">{note}</span>
             </span>
-          </div>
-        </Card>
-
-        <Card className="p-5 bg-white border-stitch-border">
-          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Academic Term</span>
-          <div className="flex items-baseline justify-between mt-2">
-            <span className="text-2xl font-extrabold text-slate-900 font-heading">
-              {metrics.currentTermWeek ? `Week ${metrics.currentTermWeek}` : '—'}
-            </span>
-            <span className="text-xs font-bold text-stitch-gold-700 bg-amber-50 px-2 py-0.5 rounded">
-              {currentTerm?.name || 'No term in session'}
-            </span>
-          </div>
-          <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center gap-1">
-            <Calendar className="w-3.5 h-3.5 text-slate-400" />
-            <span>{profile.academicYear || 'No current academic year'}</span>
-          </div>
-        </Card>
-
-        <Card className="p-5 bg-white border-stitch-border">
-          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Published Notices</span>
-          <div className="flex items-baseline justify-between mt-2">
-            <span className="text-2xl font-extrabold text-slate-900 font-heading">{announcements.length}</span>
-          </div>
-        </Card>
-
-        <Card className="p-5 bg-white border-stitch-border">
-          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Active Sections</span>
-          <div className="flex items-baseline justify-between mt-2">
-            <span className="text-2xl font-extrabold text-slate-900 font-heading">
-              {metrics.totalSections}
-            </span>
-          </div>
-        </Card>
-      </div>
+          </Link>
+        ))}
+      </nav>
 
       {/* Institutional Announcements (managed in /admin/announcements) */}
       <div>
@@ -148,6 +74,7 @@ export default function AdministratorConsolePage() {
           </div>
 
           <div className="divide-y divide-slate-100">
+            {announcements.length === 0 && <p className="py-4 text-sm text-slate-500">{isLoaded ? 'No announcement is published.' : 'Loading…'}</p>}
             {announcements.map((item) => (
               <div key={item.id} className="py-3.5 flex items-start justify-between gap-3 text-xs">
                 <div>

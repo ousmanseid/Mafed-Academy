@@ -21,8 +21,9 @@ import {
   Check,
   Mail,
   Sparkles,
-  GraduationCap,
 } from 'lucide-react';
+import { SystemHealth } from '@/components/dashboards/system-desks';
+import { useSuperAdminStore } from '@/lib/use-superadmin-store';
 import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
 import { useAuthenticatedUser } from '@/components/layout/authenticated-user-context';
 import { Card } from '@/components/ui/card';
@@ -107,6 +108,7 @@ export default function SuperAdminConsolePage() {
   // Admins (ACT-02) use this console too, but only the Super Admin creates accounts.
   const viewer = useAuthenticatedUser();
   const canCreate = viewer?.actorCode === ActorCode.ACT_01;
+  const { telemetry, lockouts, lockoutsKnown, refresh: refreshHealth } = useSuperAdminStore();
   const [activeTab, setActiveTab] = useState<'actors' | 'audit' | 'roles' | 'overview'>('actors');
   const [actors, setActors] = useState<ActorAccount[]>([]);
   const [metrics, setMetrics] = useState<SystemMetrics>({
@@ -567,6 +569,8 @@ export default function SuperAdminConsolePage() {
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-16">
       <DashboardWelcome
+        icon={Shield}
+        accent="navy"
         actions={
           <div className="flex items-center gap-2 self-start sm:self-auto">
             {canCreate && (
@@ -584,6 +588,7 @@ export default function SuperAdminConsolePage() {
               size="sm"
               onClick={() => {
                 void fetchActorsAndMetrics(true);
+                void refreshHealth(true);
                 if (activeTab === 'audit') void fetchAuditLogs(true);
               }}
               disabled={isLoading}
@@ -665,41 +670,17 @@ export default function SuperAdminConsolePage() {
         </Card>
       )}
 
-      {/* Metric cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <Card className="p-5 bg-white border-slate-200 shadow-2xs">
-          <div className="flex items-center justify-between text-slate-500 text-xs font-semibold">
-            <span>User Accounts</span>
-            <Users className="w-4 h-4 text-stitch-primary" />
-          </div>
-          <div className="text-2xl font-black text-slate-900 mt-2 font-mono">
-            {metrics.totalActors}
-          </div>
-          <p className="text-[11px] text-emerald-700 font-semibold mt-1">
-            {metrics.activeActors} active
-          </p>
-        </Card>
-
-        <Card className="p-5 bg-white border-slate-200 shadow-2xs">
-          <div className="flex items-center justify-between text-slate-500 text-xs font-semibold">
-            <span>Enrolled Students</span>
-            <GraduationCap className="w-4 h-4 text-emerald-600" />
-          </div>
-          <div className="text-2xl font-black text-slate-900 mt-2 font-mono">
-            {metrics.totalStudents}
-          </div>
-        </Card>
-
-        <Card className="p-5 bg-white border-slate-200 shadow-2xs">
-          <div className="flex items-center justify-between text-slate-500 text-xs font-semibold">
-            <span>Activity in 24 hours</span>
-            <FileText className="w-4 h-4 text-blue-600" />
-          </div>
-          <div className="text-2xl font-black text-slate-900 mt-2 font-mono">
-            {metrics.auditLogsCount}
-          </div>
-        </Card>
-      </div>
+      <SystemHealth
+        telemetry={telemetry}
+        locked={lockoutsKnown ? lockouts.length : null}
+        isSuperAdmin={canCreate}
+        figures={[
+          { label: 'Accounts', value: metrics.totalActors > 0 ? metrics.totalActors.toLocaleString() : '…' },
+          { label: 'Active', value: metrics.totalActors > 0 ? metrics.activeActors.toLocaleString() : '…' },
+          { label: 'Students', value: metrics.totalActors > 0 ? metrics.totalStudents.toLocaleString() : '…' },
+          { label: 'Activity in 24 hours', value: metrics.totalActors > 0 ? metrics.auditLogsCount.toLocaleString() : '…' },
+        ]}
+      />
 
       {/* Navigation Tabs */}
       <div className="flex border-b border-slate-200 gap-2">

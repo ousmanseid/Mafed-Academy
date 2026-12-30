@@ -2175,7 +2175,15 @@ export class TeacherMaterialsService {
         assignmentStatus: assignments.length > 0 ? 'ASSIGNED' : 'AWAITING_ASSIGNMENT',
         checkedAt: new Date().toISOString(),
         assignments,
-        todaysSchedule: todaysSlots.length > 0 ? todaysSlots : baseTodaysSchedule,
+        // Each of today's lessons says whether its attendance is saved (same rule as attendanceNotRecorded).
+        todaysSchedule: todaysSlots.length > 0
+          ? todaysSlots.map((s) => ({
+              ...s,
+              attendanceRecorded: todaysRecorded.some(
+                (r) => r.sectionId === s.sectionId && r.subjectId === s.subjectId && r.periodNo === s.periodNo,
+              ),
+            }))
+          : baseTodaysSchedule,
         timetableConflictsCount: conflicts.length,
         departmentLeadership: deptLeadership,
         gradeLeadership: gradeLeadership,
@@ -2361,7 +2369,12 @@ export class TeacherMaterialsService {
       assignments,
       todaysSchedule:
         todaysSlots.length > 0
-          ? todaysSlots
+          ? todaysSlots.map((s) => ({
+              ...s,
+              attendanceRecorded: todaysRecorded.some(
+                (r) => r.sectionId === s.sectionId && r.subjectId === s.subjectId && r.periodNo === s.periodNo,
+              ),
+            }))
           : baseOverview.todaysSchedule,
       timetableConflictsCount: timetableData.conflicts.length,
       metrics: {

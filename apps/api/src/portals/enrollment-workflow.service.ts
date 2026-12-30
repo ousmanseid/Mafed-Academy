@@ -3787,8 +3787,11 @@ export class EnrollmentWorkflowService {
           LIMIT 300`,
         this.loadRegistrarCatalogBundleRaw(),
         view === 'desk'
-          ? this.prisma.$queryRaw<Array<{ total: number; active: number }>>`
-              SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE current_lifecycle_status = 'Active')::int AS active FROM student`
+          ? this.prisma.$queryRaw<Array<{ total: number; active: number; withoutSection: number }>>`
+              SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE current_lifecycle_status = 'Active')::int AS active,
+                     (SELECT COUNT(*)::int FROM student_enrollment e JOIN academic_year y ON y.id = e.academic_year_id AND y.is_current
+                       WHERE e.section_id IS NULL AND e.status IN ('Active', 'Repeating')) AS "withoutSection"
+                FROM student`
           : [],
       ]);
 
@@ -4038,7 +4041,7 @@ export class EnrollmentWorkflowService {
         curricula: hydratedCurricula,
         readyApplications: (readyAppsRaw || []).map((a) => ({ ...this.mapApplicationRow(a), registrationFees: regFees.get(a.id) ?? null })),
         students: mappedStudents,
-        ...(view === 'desk' ? { studentCounts: deskCounts[0] ?? { total: 0, active: 0 } } : {}),
+        ...(view === 'desk' ? { studentCounts: deskCounts[0] ?? { total: 0, active: 0, withoutSection: 0 } } : {}),
       };
     }
 

@@ -34,6 +34,7 @@ import { Button } from '@/components/ui/button';
 import { LeavingDialog } from '@/components/student-records/leaving-dialog';
 import { Badge } from '@/components/ui/badge';
 import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
+import { RegistrarSteps } from '@/components/dashboards/office-desks';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { cachedJsonFetch, getCachedSnapshot, expireClientCache } from '@/lib/client-cache';
 import { announceDataLoad, onDataRetry } from '@/lib/section-loader';
@@ -91,7 +92,7 @@ export default function RegistrarConsolePage() {
   const [subjects, setSubjects] = useState<SubjectDto[]>(() => (initialRegSnap?.success && Array.isArray(initialRegSnap.subjects) ? initialRegSnap.subjects : []));
   const [curricula, setCurricula] = useState<CurriculumItemDto[]>(() => (initialRegSnap?.success && Array.isArray(initialRegSnap.curricula) ? initialRegSnap.curricula : []));
   const [readyApplications, setReadyApplications] = useState<ReadyApplicationRow[]>(() => (initialRegSnap?.success && Array.isArray(initialRegSnap.readyApplications) ? initialRegSnap.readyApplications : []));
-  const [studentCounts, setStudentCounts] = useState<{ total: number; active: number } | null>(() => initialRegSnap?.studentCounts ?? null);
+  const [studentCounts, setStudentCounts] = useState<{ total: number; active: number; withoutSection?: number } | null>(() => initialRegSnap?.studentCounts ?? null);
   // The roster tab shows one page at a time, searched and filtered in the database.
   const [roster, setRoster] = useState<{ students: RegistrarStudentRow[]; total: number } | null>(null);
   const [rosterPage, setRosterPage] = useState(1);
@@ -290,6 +291,8 @@ export default function RegistrarConsolePage() {
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
       <DashboardWelcome
+        icon={FolderOpen}
+        accent="cyan"
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -456,8 +459,17 @@ export default function RegistrarConsolePage() {
         </Card>
       )}
 
+      <RegistrarSteps
+        ready={studentCounts ? pendingVerificationQueue.length : null}
+        withoutSection={studentCounts?.withoutSection ?? null}
+        onOpenReady={() => {
+          setActiveTab('PENDING_ENROLLMENTS');
+          document.getElementById('registrar-desk')?.scrollIntoView({ block: 'start' });
+        }}
+      />
+
       {/* Navigation Tabs */}
-      <div className="flex flex-wrap gap-2">
+      <div id="registrar-desk" className="flex scroll-mt-20 flex-wrap gap-2">
         <button
           type="button"
           onClick={() => setActiveTab('PENDING_ENROLLMENTS')}
