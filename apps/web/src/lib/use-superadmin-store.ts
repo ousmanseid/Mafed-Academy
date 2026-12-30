@@ -134,6 +134,7 @@ function getSuperAdminSlices(pathname: string | null): string[] {
   if (pathname.startsWith('/admin/super/telemetry') || pathname.startsWith('/admin/super/integrations')) {
     return ['telemetry'];
   }
+  if (pathname === '/admin/super') return ['telemetry', 'lockouts'];
   return [];
 }
 
@@ -346,6 +347,8 @@ function useSuperAdminStoreState(enabled = true) {
     auditLogs,
     roles,
     lockouts,
+    /** False until the list was really read, so an empty list is never taken for "none locked". */
+    lockoutsKnown: loadedSlicesRef.current.has('lockouts'),
     recentFailures,
     sessions,
     profile,

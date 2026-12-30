@@ -150,6 +150,14 @@ async function fill() {
   psql("INSERT INTO system_config (key,value_json,category,updated_at) VALUES ('test_copy.ready','true','General',now())", DB.name);
 }
 
+/** The staff roles added later; a test copy that was filled before gets them too. */
+async function moreStaff() {
+  process.chdir(api);
+  const { seedMoreStaff } = await import('./test-copy/seed.mjs');
+  const added = await seedMoreStaff(DB_URL);
+  if (added) say(`Added ${added} made-up staff sign-ins.`);
+}
+
 /** School fees and one bill for every made-up student, made by Mafed's own billing. Done only once. */
 async function fees() {
   process.chdir(api);
@@ -223,6 +231,7 @@ try {
   if (command !== 'build') {
     await database();
     if (command === 'reset' || !isFilled()) await fill();
+    await moreStaff();
     if (command === 'chapa') await fees();
     if (command === 'start' || command === 'chapa') await start();
     else say('Reset done. Start it with: node scripts/test-copy.mjs');

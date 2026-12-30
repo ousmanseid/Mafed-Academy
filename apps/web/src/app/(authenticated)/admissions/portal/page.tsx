@@ -20,6 +20,7 @@ import {
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
+import { AdmissionBoard } from '@/components/dashboards/office-desks';
 import { useAdmissionStatus } from '@/lib/admissions';
 import { useAdmissionsStore } from '@/lib/use-admissions-store';
 import { DocumentViewer } from '@/components/documents/document-viewer';
@@ -209,21 +210,11 @@ export default function AdmissionOfficerConsolePage() {
     return `${age} yrs`;
   };
 
-  const countPending = applications.filter(
-    (a) => a.status === 'Submitted' || a.status === 'UnderReview',
-  ).length;
-  const countAwaitingFinance = applications.filter(
-    (a) => a.status === 'ApprovedByAdmissions' || a.status === 'FinancePending',
-  ).length;
-  const countWaitlist = applications.filter((a) => a.status === 'WaitingList').length;
-  const countCorrections = applications.filter((a) => a.status === 'NeedsCorrection').length;
-  const countEnrolled = applications.filter(
-    (a) => a.status === 'Enrolled' || a.status === 'PaymentVerified',
-  ).length;
-
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
       <DashboardWelcome
+        icon={School}
+        accent="blue"
         actions={
           <div className="flex items-center gap-3 bg-white p-2.5 rounded-xl border border-stitch-border shadow-2xs">
             <span className="text-xs font-semibold text-slate-700">Admissions Campaign:</span>
@@ -265,43 +256,7 @@ export default function AdmissionOfficerConsolePage() {
         </div>
       )}
 
-      {/* Metric Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-        <Card className="p-4 bg-white border-stitch-border rounded-xl shadow-2xs">
-          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
-            Pending Review
-          </span>
-          <span className="text-2xl font-black text-slate-900 mt-1 block">{countPending}</span>
-        </Card>
-
-        <Card className="p-4 bg-white border-stitch-border rounded-xl shadow-2xs">
-          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
-            With Finance
-          </span>
-          <span className="text-2xl font-black text-slate-900 mt-1 block">{countAwaitingFinance}</span>
-        </Card>
-
-        <Card className="p-4 bg-white border-stitch-border rounded-xl shadow-2xs">
-          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
-            On Waitlist
-          </span>
-          <span className="text-2xl font-black text-slate-900 mt-1 block">{countWaitlist}</span>
-        </Card>
-
-        <Card className="p-4 bg-white border-stitch-border rounded-xl shadow-2xs">
-          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
-            Needs Correction
-          </span>
-          <span className="text-2xl font-black text-slate-900 mt-1 block">{countCorrections}</span>
-        </Card>
-
-        <Card className="p-4 bg-white border-stitch-border rounded-xl shadow-2xs">
-          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
-            Verified / Enrolled
-          </span>
-          <span className="text-2xl font-black text-slate-900 mt-1 block">{countEnrolled}</span>
-        </Card>
-      </div>
+      <AdmissionBoard applications={applications} loading={isLoading} capped={list.capped} onOpen={setSelectedApp} />
 
       <div className="flex flex-col gap-2 lg:flex-row lg:items-start">
         <div className="min-w-0 flex-1">

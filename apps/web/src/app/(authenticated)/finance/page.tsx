@@ -4,15 +4,11 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { readable } from '@/lib/display-text';
 import Link from 'next/link';
 import {
-  DollarSign,
   Receipt,
   CreditCard,
   Search,
   FileSpreadsheet,
-  AlertCircle,
   Building2,
-  Smartphone,
-  ArrowUpRight,
   Send,
   UserCheck,
   RefreshCw,
@@ -20,6 +16,8 @@ import {
   FolderOpen,
   FileCheck2,
   Download,
+  RotateCcw,
+  Wallet,
 } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { Card } from '@/components/ui/card';
@@ -29,8 +27,8 @@ import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
 import { DocumentViewer, ViewableDocumentItem } from '@/components/documents/document-viewer';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { getCachedSnapshot, invalidateClientCache, showThenRefresh, expireClientCache } from '@/lib/client-cache';
-import { BillingSummaryStrip } from '@/components/finance/billing-summary-strip';
-import type { BillingSummary } from '@/components/finance/billing-client';
+import { FinanceMoney } from '@/components/dashboards/finance-money';
+import { QuickLinks } from '@/components/dashboards/parts';
 import { announceDataLoad, onDataRetry } from '@/lib/section-loader';
 import {
   normalizeApplicationRecord,
@@ -103,9 +101,10 @@ export default function FinanceOfficerConsolePage() {
   // Live Workflow & Payment Data
   const [pendingApplications, setPendingApplications] = useState<NormalizedApplicationRecord[]>([]);
   const [livePayments, setLivePayments] = useState<LivePaymentRow[]>([]);
-  const [billing, setBilling] = useState<BillingSummary | null>(null);
   const [returningCases, setReturningCases] = useState<ReturningStudentCaseItem[]>([]);
   const [isLoadingWorkflow, setIsLoadingWorkflow] = useState(false);
+  /** A queue is counted only once its answer has arrived; before that its number is not known. */
+  const [loaded, setLoaded] = useState({ applications: false, returning: false });
 
   // Verification / Review Modal State
   const [selectedAdmissionApp, setSelectedAdmissionApp] = useState<NormalizedApplicationRecord | null>(null);
@@ -131,6 +130,7 @@ export default function FinanceOfficerConsolePage() {
           (appRes) => {
             if (appRes?.success && Array.isArray(appRes.data)) {
               setPendingApplications(appRes.data.map(normalizeApplicationRecord));
+              setLoaded((l) => ({ ...l, applications: true }));
             }
             if (Array.isArray(appRes?.payments)) setLivePayments(appRes.payments);
           },
@@ -139,7 +139,10 @@ export default function FinanceOfficerConsolePage() {
         showThenRefresh<any>(
           '/api/v1/students/returning?status=Awaiting%20Payment',
           (retRes) => {
-            if (retRes?.success && Array.isArray(retRes.data)) setReturningCases(retRes.data);
+            if (retRes?.success && Array.isArray(retRes.data)) {
+              setReturningCases(retRes.data);
+              setLoaded((l) => ({ ...l, returning: true }));
+            }
           },
           { ttlMs: 15_000, force },
         ),
@@ -159,10 +162,6 @@ export default function FinanceOfficerConsolePage() {
     void fetchWorkflowQueues();
     return onDataRetry('finance-queues', () => void fetchWorkflowQueues(false, true));
   }, [fetchWorkflowQueues]);
-
-  const handleBillingSummary = useCallback((s: BillingSummary) => {
-    setBilling(s);
-  }, []);
 
   useRealtimeSync(['finance', 'admissions', 'registrar'], () => {
     expireClientCache('/api/v1/finance/');
@@ -317,13 +316,23 @@ export default function FinanceOfficerConsolePage() {
     }
   };
 
-  const { receiptedPayments, digitalGatewayTotalEtb } = useMemo(() => {
-    const receipted = livePayments.filter((p) => p.status === 'Receipted');
-    const digital = receipted
-      .filter((p) => /chapa|telebirr|cbe/i.test(`${p.provider || ''} ${p.paymentMethod || ''}`))
-      .reduce((s, p) => s + Number(p.amount || 0), 0);
-    return { receiptedPayments: receipted, digitalGatewayTotalEtb: digital };
-  }, [livePayments]);
+  /** The newest payments that did not go through, for the attention list. */
+  const failedPayments = useMemo(
+    () =>
+      livePayments
+        .filter((p) => /^(failed|reversed|duplicate|rejected|cancelled)$/i.test(p.status))
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .slice(0, 3)
+        .map((p) => ({
+          id: p.id,
+          amount: Number(p.amount || 0),
+          who: p.issuedToName || 'Applicant / Student',
+          reference: p.providerReference,
+          when: new Date(p.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Africa/Addis_Ababa' }),
+          status: readable(p.status),
+        })),
+    [livePayments],
+  );
 
   const filteredPayments = useMemo(() => {
     const q = searchFilter.trim().toLowerCase();
@@ -374,8 +383,10 @@ export default function FinanceOfficerConsolePage() {
   }, [pendingApplications, appStatusTab, appSearchFilter]);
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto p-4 md:p-6 pb-16">
+    <div className="space-y-6 max-w-7xl mx-auto pb-16">
       <DashboardWelcome
+        icon={Wallet}
+        accent="green"
         actions={
           <div className="flex items-center gap-2">
             <Button
@@ -399,10 +410,22 @@ export default function FinanceOfficerConsolePage() {
         }
       />
 
-      <BillingSummaryStrip onSummary={handleBillingSummary} />
+      <QuickLinks
+        links={[
+          { href: '/finance/invoices', label: 'Student invoices', icon: Receipt },
+          { href: '/finance/payments', label: 'Payments', icon: Building2 },
+          { href: '/finance/refunds', label: 'Refunds and adjustments', icon: RotateCcw },
+        ]}
+      />
+
+      <FinanceMoney
+        applicantsWaiting={loaded.applications ? awaitingFinanceApps.length : null}
+        returningWaiting={loaded.returning ? returningCases.length : null}
+        failedPayments={failedPayments}
+      />
 
       {/* WORKFLOW QUEUE 1: ADMISSIONS FEE TRIAGE */}
-      <Card className="p-6 bg-white border-stitch-border border-l-4 border-l-[#0C1840]">
+      <Card id="admission-fees" className="scroll-mt-24 p-6 bg-white border-stitch-border">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between pb-3 border-b border-slate-100 gap-3">
           <div>
             <div className="flex flex-wrap items-center gap-2">
@@ -588,7 +611,7 @@ export default function FinanceOfficerConsolePage() {
       </Card>
 
       {/* WORKFLOW QUEUE 2: RETURNING STUDENT 1-MONTH TUITION DESK */}
-      <Card className="p-6 bg-white border-stitch-border border-l-4 border-l-[#B07D4F]">
+      <Card id="returning-fees" className="scroll-mt-24 p-6 bg-white border-stitch-border">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-100 gap-2">
           <div>
             <div className="flex items-center gap-2">
@@ -956,55 +979,11 @@ export default function FinanceOfficerConsolePage() {
         </div>
       )}
 
-      {/* Key Financial Telemetry Cards from Live DB */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card className="p-4 border-slate-200 bg-white">
-          <div className="flex items-center justify-between text-slate-500 text-xs font-semibold mb-2">
-            <span>Collected</span>
-            <DollarSign className="w-4 h-4 text-emerald-600" />
-          </div>
-          <div className="text-xl font-bold text-slate-900 font-mono">
-            {billing ? `ETB ${billing.amounts.collectedEtb.toLocaleString()}` : '—'}
-          </div>
-        </Card>
-
-        <Card className="p-4 border-slate-200 bg-white">
-          <div className="flex items-center justify-between text-slate-500 text-xs font-semibold mb-2">
-            <span>Online (Chapa and mobile money)</span>
-            <Smartphone className="w-4 h-4 text-blue-600" />
-          </div>
-          <div className="text-xl font-bold text-slate-900 font-mono">
-            ETB {digitalGatewayTotalEtb.toLocaleString()}
-          </div>
-          <p className="text-[10px] text-slate-500 mt-1">Newest {receiptedPayments.length} receipted payments</p>
-        </Card>
-
-        <Card className="p-4 border-slate-200 bg-white">
-          <div className="flex items-center justify-between text-slate-500 text-xs font-semibold mb-2">
-            <span>Outstanding</span>
-            <AlertCircle className="w-4 h-4 text-amber-600" />
-          </div>
-          <div className="text-xl font-bold text-slate-900 font-mono">
-            {billing ? `ETB ${billing.amounts.outstandingEtb.toLocaleString()}` : '—'}
-          </div>
-        </Card>
-
-        <Card className="p-4 border-slate-200 bg-white">
-          <div className="flex items-center justify-between text-slate-500 text-xs font-semibold mb-2">
-            <span>Receipts</span>
-            <Receipt className="w-4 h-4 text-purple-600" />
-          </div>
-          <div className="text-xl font-bold text-slate-900 font-mono">
-            {billing ? billing.receipts.toLocaleString() : '—'}
-          </div>
-        </Card>
-      </div>
-
       {/* Main Payment Vouchers Table */}
       <Card className="p-5 border-slate-200 bg-white">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-100">
           <div>
-            <h2 className="text-base font-bold text-slate-900 font-serif">
+            <h2 className="text-base font-bold text-slate-900 font-heading">
               Payments
             </h2>
           </div>
@@ -1124,48 +1103,6 @@ export default function FinanceOfficerConsolePage() {
           </table>
         </div>
       </Card>
-
-      {/* Fast Navigation Quick Links */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <Link
-          href="/finance/invoices"
-          className="p-4 rounded-xl border border-slate-200 bg-white hover:border-stitch-gold/60 hover:shadow-sm transition-all group"
-        >
-          <div className="flex items-center justify-between text-slate-800 font-bold text-sm mb-1">
-            <span className="flex items-center gap-2">
-              <Receipt className="w-4 h-4 text-stitch-gold" />
-              Student invoices
-            </span>
-            <ArrowUpRight className="w-4 h-4 text-slate-400 group-hover:text-stitch-gold transition-colors" />
-          </div>
-        </Link>
-
-        <Link
-          href="/finance/refunds"
-          className="p-4 rounded-xl border border-slate-200 bg-white hover:border-stitch-gold/60 hover:shadow-sm transition-all group"
-        >
-          <div className="flex items-center justify-between text-slate-800 font-bold text-sm mb-1">
-            <span className="flex items-center gap-2">
-              <DollarSign className="w-4 h-4 text-stitch-gold" />
-              Refunds &amp; Adjustments
-            </span>
-            <ArrowUpRight className="w-4 h-4 text-slate-400 group-hover:text-stitch-gold transition-colors" />
-          </div>
-        </Link>
-
-        <Link
-          href="/finance/payments"
-          className="p-4 rounded-xl border border-slate-200 bg-white hover:border-stitch-gold/60 hover:shadow-sm transition-all group"
-        >
-          <div className="flex items-center justify-between text-slate-800 font-bold text-sm mb-1">
-            <span className="flex items-center gap-2">
-              <Building2 className="w-4 h-4 text-stitch-gold" />
-              Payments
-            </span>
-            <ArrowUpRight className="w-4 h-4 text-slate-400 group-hover:text-stitch-gold transition-colors" />
-          </div>
-        </Link>
-      </div>
 
       {reviewingAdmissionApp && (
         <div className="fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4">

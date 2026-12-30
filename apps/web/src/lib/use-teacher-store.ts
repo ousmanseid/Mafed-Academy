@@ -46,6 +46,8 @@ export interface TeacherScheduleSlot {
   termName?: string;
   academicYearName?: string;
   readOnly?: boolean;
+  /** Today's lessons only: whether attendance is already saved for this lesson. */
+  attendanceRecorded?: boolean;
 }
 
 export interface TeacherTimetableConflict {

@@ -80,7 +80,7 @@ function getGradeHeadSlices(pathname: string | null): string[] {
   if (sub.startsWith('/sections')) return ['sections'];
   if (sub.startsWith('/houses')) return ['houses'];
   if (sub.startsWith('/conferences')) return ['conferences'];
-  return ['overview'];
+  return ['overview', 'academics', 'attendance', 'sections'];
 }
 
 function useGradeHeadStoreState(enabled = true) {

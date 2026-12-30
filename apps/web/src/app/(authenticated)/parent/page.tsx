@@ -6,8 +6,8 @@ import { toast } from '@/lib/toast';
 import Link from 'next/link';
 import {
   Award,
+  HeartHandshake,
   DollarSign,
-  CheckCircle,
   MessageSquare,
   QrCode,
   ArrowRight,
@@ -22,8 +22,10 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { StreamChoiceCard } from '@/components/academics/stream-choice-card';
 import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
-import { StudentProgressionSummaryWidget } from '@/components/academics/year-results-table';
+import { StudentAcademicRecordsPanel } from '@/components/academics/academic-record-views';
 import { unexplainedAbsences } from '@/lib/absences';
+import { ChildCards } from '@/components/dashboards/parent-children';
+import { LoadingLines, QuickLinks } from '@/components/dashboards/parts';
 import { useParentStore } from '@/lib/use-parent-store';
 
 export default function ParentPortalPage() {
@@ -33,7 +35,6 @@ export default function ParentPortalPage() {
     pendingApplications,
     activeWard,
     activeAttendance,
-    activeResults,
     announcements,
     isAcademicAccessAllowed,
     isFinancialAccessAllowed,
@@ -103,12 +104,12 @@ export default function ParentPortalPage() {
     }
   };
 
-  const latestHistory = activeResults[0] || null;
-  const latestSem = latestHistory?.semester2 || latestHistory?.semester1 || null;
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
       <DashboardWelcome
+        icon={HeartHandshake}
+        accent="teal"
         meta={<span>{wards.length} linked student{wards.length === 1 ? '' : 's'}</span>}
         actions={
           <div className="flex flex-wrap items-center gap-2">
@@ -155,79 +156,23 @@ export default function ParentPortalPage() {
         </Card>
       )}
 
-      {/* Verified Child Selector */}
-      <Card className="p-5 bg-white border-stitch-border">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-100 gap-3">
-          <div>
-            <h3 className="text-sm font-bold text-slate-900 mt-0.5">
-              Your children
-            </h3>
-          </div>
-          <div className="text-[11px] text-slate-500 font-medium flex items-center gap-1">
-            <CheckCircle className="w-3.5 h-3.5 text-emerald-600" />
-          </div>
-        </div>
-
+      <section aria-label="Your children">
+        <h2 className="mb-3 text-base font-bold text-slate-900">Your children</h2>
         {wards.length === 0 ? (
-          <div className="mt-4 p-6 text-center rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 space-y-2">
-            <p>
-              {isLoading
-                ? 'Loading your children...'
-                : 'No students are linked to your guardian account yet.'}
-            </p>
-            <Link
-              href="/parent/children"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0B1843] text-white font-bold"
-            >
-              <span>Link a child</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </Link>
-          </div>
+          isLoading ? (
+            <LoadingLines rows={2} />
+          ) : (
+            <div className="space-y-3 rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-600">
+              <p>No students are linked to your guardian account yet.</p>
+              <Link href="/parent/children" className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B1843] px-3 py-1.5 text-xs font-bold text-white">
+                Link a child <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+          )
         ) : (
-          <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {wards.map((ward) => {
-              const isSelected = ward.studentCode === activeWard.studentCode;
-              const isVerified = ward.verificationStatus === 'Verified';
-              return (
-                <button
-                  key={ward.linkId || ward.studentCode}
-                  type="button"
-                  onClick={() => selectChild(ward.studentCode)}
-                  className={`p-3.5 rounded-xl border text-left transition-all flex items-center justify-between cursor-pointer ${isSelected
-                    ? 'border-stitch-primary bg-stitch-surface/70 ring-2 ring-stitch-primary/20 shadow-xs'
-                    : 'border-slate-200 bg-white hover:bg-slate-50'
-                    }`}
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div
-                      className={`w-10 h-10 rounded-full flex items-center justify-center font-bold text-xs shrink-0 ${isSelected ? 'bg-stitch-primary text-white' : 'bg-slate-100 text-slate-700'
-                        }`}
-                    >
-                      {(ward.firstName || ward.fullName)[0] || 'S'}
-                      {(ward.lastName || '')[0] || ''}
-                    </div>
-                    <div className="min-w-0">
-                      <span className="block text-xs font-bold text-slate-900 truncate">{ward.fullName}</span>
-                      <span className="block text-[11px] text-slate-500">
-                        {ward.grade} · {readable(ward.relationshipType)} {ward.isPrimary ? '· Primary' : ''}
-                      </span>
-                      <span className="font-mono text-[10px] text-[#0B1843] font-bold">{ward.studentCode}</span>
-                    </div>
-                  </div>
-                  <span
-                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 border ${isVerified
-                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                      : 'bg-amber-50 text-amber-800 border-amber-200'
-                      }`}
-                  >
-                    {readable(ward.verificationStatus)}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+          <ChildCards wards={wards} selectedCode={activeWard.studentCode} onSelect={selectChild} />
         )}
-      </Card>
+      </section>
 
       {/* IC-04 Gate */}
       {wards.length > 0 && activeWard.accessRestricted && (
@@ -260,85 +205,40 @@ export default function ParentPortalPage() {
       {/* Verified Ward Dashboard */}
       {wards.length > 0 && !activeWard.accessRestricted && (
         <>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <Card className="p-5 bg-white border-stitch-border">
-              <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">{activeWard.averageLabel}</span>
-              <div className="flex items-baseline justify-between mt-2">
-                <span className="text-3xl font-extrabold text-slate-900 font-heading">
-                  {activeWard.cumulativeAverage !== null
-                    ? `${Number(activeWard.cumulativeAverage).toFixed(2)}%`
-                    : '—'}
-                </span>
-              </div>
-              <div className="mt-3 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between">
-                <span>{activeWard.cohortRankLabel}</span>
-                <Link href="/parent/results" className="text-stitch-primary font-bold hover:underline flex items-center gap-0.5">
-                  <span>Results</span>
-                  <ArrowRight className="w-3 h-3" />
-                </Link>
-              </div>
-            </Card>
+          <section aria-label={activeWard.fullName} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-b border-slate-200 pb-4">
+            <div>
+              <h2 className="text-lg font-extrabold text-slate-900">{activeWard.fullName}</h2>
+              <p className="text-sm text-slate-600">
+                {activeWard.grade} ({activeWard.section}) · {activeWard.academicYear}
+                {isAcademicAccessAllowed && activeWard.cohortRankLabel ? ` · ${activeWard.cohortRankLabel}` : ''}
+              </p>
+              <p className="text-xs text-slate-500">
+                {isAcademicAccessAllowed && activeWard.totalSessions > 0 ? `${activeWard.presentSessions} present in ${activeWard.totalSessions} lessons · ` : ''}
+                {isFinancialAccessAllowed ? `Paid: ETB ${activeWard.totalPaidEtb.toLocaleString()} · ` : ''}
+                ID card: {activeWard.digitalIdCard?.cardSerial || 'not issued yet'}
+              </p>
+            </div>
+            <QuickLinks
+              links={[
+                { href: '/parent/results', label: 'Results', icon: Award },
+                { href: '/parent/attendance', label: 'Attendance', icon: UserCheck },
+                { href: '/parent/finance', label: 'Fees', icon: DollarSign },
+                ...(activeWard.digitalIdCard?.verifyUrl ? [{ href: activeWard.digitalIdCard.verifyUrl, label: 'Check ID card', icon: QrCode, newTab: true }] : []),
+              ]}
+            />
+          </section>
 
-            <Card className="p-5 bg-white border-stitch-border">
-              <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Attendance Rate</span>
-              <div className="flex items-baseline justify-between mt-2">
-                <span className="text-3xl font-extrabold text-slate-900 font-heading">
-                  {activeWard.attendancePct.toFixed(1)}%
-                </span>
-                <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
-                  {activeWard.presentSessions} Present
-                </span>
-              </div>
-              <div className="mt-3 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between">
-                <span>{activeWard.totalSessions} sessions</span>
-                <Link href="/parent/attendance" className="text-stitch-primary font-bold hover:underline flex items-center gap-0.5">
-                  <span>Logs</span>
-                  <ArrowRight className="w-3 h-3" />
-                </Link>
-              </div>
-            </Card>
-
-            <Card className="p-5 bg-white border-stitch-border">
-              <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Tuition Balance</span>
-              <div className="flex items-baseline justify-between mt-2">
-                <span className="text-2xl font-extrabold text-slate-900 font-heading">
-                  {isFinancialAccessAllowed
-                    ? `${activeWard.outstandingBalanceEtb.toLocaleString()} ETB`
-                    : 'Restricted'}
-                </span>
-                <DollarSign className="w-4 h-4 text-slate-500" />
-              </div>
-              <div className="mt-3 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between">
-                <span>Paid: {activeWard.totalPaidEtb.toLocaleString()} ETB</span>
-                <Link href="/parent/finance" className="text-stitch-primary font-bold hover:underline flex items-center gap-0.5">
-                  <span>Finance</span>
-                  <ArrowRight className="w-3 h-3" />
-                </Link>
-              </div>
-            </Card>
-
-            <Card className="p-5 bg-white border-stitch-border">
-              <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Student ID card</span>
-              <div className="mt-2">
-                <div className="text-base font-extrabold text-[#0B1843]">
-                  {activeWard.grade} ({activeWard.section})
-                </div>
-                <div className="text-[11px] text-slate-500">{activeWard.academicYear}</div>
-              </div>
-              <div className="mt-3 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between">
-                <span className="font-mono">{activeWard.digitalIdCard?.cardSerial || 'ID Pending'}</span>
-                {activeWard.digitalIdCard?.verifyUrl && (
-                  <Link
-                    href={activeWard.digitalIdCard.verifyUrl}
-                    target="_blank"
-                    className="text-stitch-primary font-bold hover:underline inline-flex items-center gap-0.5"
-                  >
-                    <QrCode className="w-3 h-3" /> Verify ID
-                  </Link>
-                )}
-              </div>
-            </Card>
-          </div>
+          {/* Numerical Academic Progress */}
+          {activeWard.studentId && <StreamChoiceCard key={`stream-${activeWard.studentId}`} studentId={activeWard.studentId} />}
+          <Card className="p-6 bg-white border-stitch-border space-y-4">
+            <div className="flex justify-end">
+              <Link href="/parent/results" className="text-xs font-bold text-stitch-primary hover:underline flex items-center gap-1">
+                <span>All Academic Years</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
+            {activeWard.studentId && <StudentAcademicRecordsPanel key={activeWard.studentId} studentId={activeWard.studentId} />}
+          </Card>
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             <div className="lg:col-span-2 space-y-6">
@@ -370,59 +270,6 @@ export default function ParentPortalPage() {
                         </span>
                       </div>
                     ))}
-                  </div>
-                )}
-              </Card>
-
-              {/* Numerical Academic Progress */}
-              {activeWard.studentId && <StreamChoiceCard key={`stream-${activeWard.studentId}`} studentId={activeWard.studentId} />}
-              {activeWard.studentId && (
-                <StudentProgressionSummaryWidget key={activeWard.studentId} studentId={activeWard.studentId} />
-              )}
-
-              <Card className="p-6 bg-white border-stitch-border space-y-4">
-                <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                  <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                    <Award className="w-4 h-4 text-stitch-gold-700" />
-                    Latest marks ({latestHistory?.academicYear || activeWard.academicYear})
-                  </h3>
-                  <Link
-                    href="/parent/results"
-                    className="text-xs font-bold text-stitch-primary hover:underline flex items-center gap-1"
-                  >
-                    <span>All Academic Years</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </Link>
-                </div>
-
-                {!latestSem || !Array.isArray(latestSem.subjects) || latestSem.subjects.length === 0 ? (
-                  <p className="text-xs text-slate-400 italic">No marks yet.</p>
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs">
-                      <thead>
-                        <tr className="border-b border-slate-100 bg-slate-50 text-slate-500 font-semibold uppercase text-[10px]">
-                          <th className="py-2 px-3">Subject</th>
-                          <th className="py-2 px-3">Score</th>
-                          <th className="py-2 px-3">Max Marks</th>
-                          <th className="py-2 px-3 text-right">Percentage</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {latestSem.subjects.map((s: any, idx: number) => {
-                          const maxM = Number(s.maxMarks || 100);
-                          const pct = maxM > 0 ? Math.round((Number(s.score || 0) / maxM) * 1000) / 10 : 0;
-                          return (
-                            <tr key={idx}>
-                              <td className="py-2.5 px-3 font-bold text-slate-900">{s.subjectName}</td>
-                              <td className="py-2.5 px-3 font-mono font-bold text-slate-900">{s.score}</td>
-                              <td className="py-2.5 px-3 font-mono text-slate-600">{maxM}</td>
-                              <td className="py-2.5 px-3 font-mono text-[#0B1843] font-bold text-right">{pct.toFixed(1)}%</td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
                   </div>
                 )}
               </Card>

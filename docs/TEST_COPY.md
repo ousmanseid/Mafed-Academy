@@ -31,6 +31,11 @@ Everyone has the password `MafedTest2026!`. It works only in the test copy.
 | School Director | `test.director` |
 | Registrar | `test.registrar` |
 | Accountant | `test.accountant` |
+| Administrator | `test.office` |
+| Admission Officer | `test.admission` |
+| HR Officer | `test.hr` |
+| IT Support | `test.it` |
+| School Board | `test.board` |
 | Mathematics teacher | `test.teacher.math` |
 | Physics teacher | `test.teacher.physics` |
 | Head of Mathematics | `test.head.math` |

@@ -125,7 +125,7 @@ function getItSupportSlices(pathname: string | null): string[] {
   if (pathname.startsWith('/it-support/telemetry')) return ['telemetry'];
   if (pathname.startsWith('/it-support/profile')) return ['profile'];
   if (pathname.startsWith('/it-support/passwords')) return [];
-  return ['overview'];
+  return ['overview', 'tickets'];
 }
 
 function useItSupportStoreState(enabled = true) {

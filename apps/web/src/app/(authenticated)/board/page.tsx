@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useState } from 'react';
-import Link from 'next/link';
 import {
   FileText,
   Award,
@@ -13,11 +12,11 @@ import {
   ShieldAlert,
   Sparkles,
   User,
-  ArrowRight,
   Scale,
 } from 'lucide-react';
-import { Card } from '@/components/ui/card';
 import { readable } from '@/lib/display-text';
+import { BoardDecisions, BoardFees, BoardStudents } from '@/components/dashboards/system-desks';
+import { QuickLinks } from '@/components/dashboards/parts';
 import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
 import { useBoardStore } from '@/lib/use-board-store';
 
@@ -27,7 +26,7 @@ export default function SchoolBoardConsolePage() {
     benchmarks,
     resolutions,
     expulsions,
-    projects,
+    isLoaded,
     accreditation,
     enrollment,
     feedbackNotice,
@@ -50,21 +49,12 @@ export default function SchoolBoardConsolePage() {
 
   const currentFiduciary = fiduciary[0];
   const pendingExpulsionsCount = expulsions.filter((e) => e.boardDecision === 'PENDING_RATIFICATION').length;
-  const recordedDecisionsCount = resolutions.length;
-  const policyApprovalsCount = resolutions.filter((r) => r.decisionType === 'PolicyApproval').length;
-  const fiscalSolvency = currentFiduciary
-    ? `${currentFiduciary.collectionRatePercent}% collected`
-    : '—';
-  const etb = (value: number | undefined) =>
-    value === undefined ? '—' : `ETB ${value.toLocaleString('en-US', { minimumFractionDigits: 2 })}`;
-  const academicQuality = benchmarks[0]?.currentValue || '—';
-  const accreditationStanding = accreditation.regulatoryBody
-    ? readable(accreditation.standing)
-    : '—';
-
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
       <DashboardWelcome
+        icon={Scale}
+        accent="bronze"
+        meta={currentFiduciary?.label ? <span>{currentFiduciary.label}</span> : undefined}
         actions={
           <button
             type="button"
@@ -94,190 +84,31 @@ export default function SchoolBoardConsolePage() {
         </div>
       )}
 
-      {/* High-Level Board KPI Stat Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card className="p-5 bg-white border-stitch-border hover:shadow-md transition-shadow">
-          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Academic Quality</span>
-          <div className="flex items-baseline justify-between mt-2">
-            <span className="text-2xl font-extrabold text-slate-900 font-heading">{academicQuality}</span>
-            
-          </div>
-          <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between">
-            <span>{benchmarks[0]?.title || 'No academic benchmark on record'}</span>
-            <Link href="/board/academics" className="text-stitch-primary hover:underline font-bold flex items-center gap-0.5">
-              <span>View</span>
-              <ArrowRight className="w-3 h-3" />
-            </Link>
-          </div>
-        </Card>
-
-        <Card className="p-5 bg-white border-stitch-border hover:shadow-md transition-shadow">
-          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Fee Collection</span>
-          <div className="flex items-baseline justify-between mt-2">
-            <span className="text-2xl font-extrabold text-slate-900 font-heading">{fiscalSolvency}</span>
-          </div>
-          <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between">
-            <span>Outstanding: {etb(currentFiduciary?.totalOutstandingEtb)}</span>
-            <Link href="/board/fiduciary" className="text-stitch-primary hover:underline font-bold flex items-center gap-0.5">
-              <span>Ledgers</span>
-              <ArrowRight className="w-3 h-3" />
-            </Link>
-          </div>
-        </Card>
-
-        <Card className="p-5 bg-white border-stitch-border hover:shadow-md transition-shadow">
-          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Accreditation</span>
-          <div className="flex items-baseline justify-between mt-2">
-            <span className="text-2xl font-extrabold text-slate-900 font-heading">{accreditationStanding}</span>
-            <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded">Standing</span>
-          </div>
-          <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between">
-            <span>{accreditation.regulatoryBody || 'No accreditation record on file'}</span>
-            <Link href="/board/accreditation" className="text-stitch-primary hover:underline font-bold flex items-center gap-0.5">
-              <span>License</span>
-              <ArrowRight className="w-3 h-3" />
-            </Link>
-          </div>
-        </Card>
-
-        <Card className="p-5 bg-white border-stitch-border hover:shadow-md transition-shadow">
-          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Capacity Utilization</span>
-          <div className="flex items-baseline justify-between mt-2">
-            <span className="text-2xl font-extrabold text-slate-900 font-heading">
-              {enrollment?.seats ? `${Math.round((enrollment.seatsTaken / enrollment.seats) * 100)}%` : '—'}
-            </span>
-          </div>
-          <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between">
-            <span>
-              {enrollment?.seats
-                ? `${enrollment.seatsTaken.toLocaleString()} of ${enrollment.seats.toLocaleString()} seats`
-                : 'No sections on record'}
-            </span>
-            <Link href="/board/strategic" className="text-stitch-primary hover:underline font-bold flex items-center gap-0.5">
-              <span>Expansion</span>
-              <ArrowRight className="w-3 h-3" />
-            </Link>
-          </div>
-        </Card>
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
+        <BoardStudents enrollment={enrollment} loaded={isLoaded} />
+        <BoardFees fees={currentFiduciary} loaded={isLoaded} />
       </div>
 
-      {/* School Board 10-Module Navigation Directory */}
-      <Card className="p-6 bg-white border-stitch-border">
-        <h3 className="text-sm font-bold text-slate-900 mb-3 flex items-center gap-2">
-          <Scale className="w-4 h-4 text-stitch-gold-700" />
-          <span>Board areas</span>
-        </h3>
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
-          {[
-            { title: 'Fee Billing & Collection', href: '/board/fiduciary', icon: DollarSign, badge: fiscalSolvency },
-            { title: 'Academic Benchmarks', href: '/board/academics', icon: Award, badge: academicQuality },
-            { title: 'Resolutions & Minutes', href: '/board/governance', icon: FileText, badge: `${recordedDecisionsCount} Recorded` },
-            { title: 'Policy Ratification', href: '/board/policies', icon: CheckCircle, badge: `${policyApprovalsCount} Approved` },
-            { title: 'Expulsion Ratifications', href: '/board/expulsions', icon: ShieldAlert, badge: `${pendingExpulsionsCount} Pending` },
-            { title: 'Capital Projects', href: '/board/strategic', icon: Building, badge: `${projects.length} Projects` },
-            { title: 'Accreditation Standing', href: '/board/accreditation', icon: Shield, badge: accreditationStanding },
-            { title: 'Keleme', href: '/board/keleme', icon: Sparkles, badge: 'AI' },
-            { title: 'Profile', href: '/profile', icon: User, badge: 'Account' },
-          ].map((m) => {
-            const Icon = m.icon;
-            return (
-              <Link
-                key={m.href}
-                href={m.href}
-                className="group p-3.5 rounded-xl border border-slate-100 bg-slate-50/50 hover:bg-slate-50 hover:border-slate-300 transition-all flex flex-col justify-between"
-              >
-                <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <Icon className="w-4 h-4 text-slate-600 group-hover:text-stitch-primary transition-colors" />
-                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600">
-                      {m.badge}
-                    </span>
-                  </div>
-                  <h4 className="text-xs font-bold text-slate-900 group-hover:text-stitch-primary transition-colors">
-                    {m.title}
-                  </h4>
-                </div>
-                <div className="mt-2.5 pt-2 border-t border-slate-200/60 flex items-center justify-end text-[10px] font-bold text-stitch-primary group-hover:translate-x-0.5 transition-transform">
-                  <ArrowRight className="w-3 h-3" />
-                </div>
-              </Link>
-            );
-          })}
-        </div>
-      </Card>
+      <BoardDecisions decisions={resolutions} pendingExpulsions={pendingExpulsionsCount} loaded={isLoaded} />
 
-      {/* Strategic Report Sections */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Fiduciary Performance */}
-        <Card className="p-6 bg-white border-stitch-border">
-          <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
-            <div>
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <DollarSign className="w-4 h-4 text-stitch-gold-700" />
-                Fee Billing & Collection{currentFiduciary?.label ? ` (${currentFiduciary.label})` : ''}
-              </h3>
-            </div>
-            <Link href="/board/fiduciary" className="text-xs font-bold text-stitch-primary hover:underline">
-              Details →
-            </Link>
-          </div>
+      <dl className="grid grid-cols-1 gap-x-8 gap-y-3 border-y border-slate-200 py-4 text-sm sm:grid-cols-2">
+        <div className="flex justify-between gap-4"><dt className="text-slate-600">{benchmarks[0]?.title || 'Average attendance'}</dt><dd className="font-bold text-slate-900">{benchmarks[0]?.currentValue || (isLoaded ? 'None recorded yet' : '…')}</dd></div>
+        <div className="flex justify-between gap-4"><dt className="text-slate-600">Accreditation</dt><dd className="text-right font-bold text-slate-900">{accreditation.regulatoryBody ? `${readable(accreditation.standing)} · ${accreditation.regulatoryBody}` : isLoaded ? 'No record on file' : '…'}</dd></div>
+      </dl>
 
-          <div className="space-y-3 text-xs">
-            <div className="flex items-center justify-between p-3 rounded-lg bg-slate-50">
-              <span className="text-slate-600 font-medium">Total Invoiced</span>
-              <span className="font-bold text-slate-900 font-mono">{etb(currentFiduciary?.totalInvoicedEtb)}</span>
-            </div>
-            <div className="flex items-center justify-between p-3 rounded-lg bg-slate-50">
-              <span className="text-slate-600 font-medium">Total Collected</span>
-              <span className="font-bold text-slate-900 font-mono">{etb(currentFiduciary?.totalCollectedEtb)}</span>
-            </div>
-            <div className="flex items-center justify-between p-3 rounded-lg bg-slate-50">
-              <span className="text-slate-600 font-medium">Outstanding</span>
-              <span className="font-bold text-slate-900 font-mono">{etb(currentFiduciary?.totalOutstandingEtb)}</span>
-            </div>
-            <div className="flex items-center justify-between p-3 rounded-lg bg-emerald-50 border border-emerald-100">
-              <span className="text-emerald-900 font-bold">Collection Rate</span>
-              <span className="font-bold text-emerald-700 font-mono">
-                {currentFiduciary ? `${currentFiduciary.collectionRatePercent}%` : '—'}
-              </span>
-            </div>
-          </div>
-        </Card>
-
-        {/* Academic Benchmark & Stream Breakdown */}
-        <Card className="p-6 bg-white border-stitch-border">
-          <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
-            <div>
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <Award className="w-4 h-4 text-stitch-gold-700" />
-                Students by grade{enrollment ? ` (${enrollment.total.toLocaleString()})` : ''}
-              </h3>
-            </div>
-            <Link href="/board/academics" className="text-xs font-bold text-stitch-primary hover:underline">
-              All Benchmarks →
-            </Link>
-          </div>
-
-          <div className="space-y-3 text-xs">
-            {(enrollment?.byGrade ?? []).map((g) => (
-              <div key={g.gradeName} className="flex items-center justify-between p-3 rounded-lg bg-slate-50">
-                <span className="font-bold text-slate-800">{g.gradeName}</span>
-                <span className="font-bold text-slate-900 font-mono">{g.count.toLocaleString()}</span>
-              </div>
-            ))}
-            {enrollment && enrollment.byGrade.length === 0 && (
-              <p className="p-3 rounded-lg bg-slate-50 text-slate-500">No students are enrolled this year.</p>
-            )}
-
-            <div className="p-3 rounded-lg bg-stitch-surface border border-stitch-border flex items-center gap-2 text-slate-700">
-              <Shield className="w-4 h-4 text-stitch-gold shrink-0" />
-              <span className="text-[11px] font-semibold">
-                Accreditation: {accreditation.regulatoryBody || 'No verified accreditation record on file'}
-              </span>
-            </div>
-          </div>
-        </Card>
-      </div>
+      <QuickLinks
+        links={[
+          { label: 'Fee Billing & Collection', href: '/board/fiduciary', icon: DollarSign },
+          { label: 'Academic Benchmarks', href: '/board/academics', icon: Award },
+          { label: 'Resolutions & Minutes', href: '/board/governance', icon: FileText },
+          { label: 'Policy Ratification', href: '/board/policies', icon: CheckCircle },
+          { label: 'Expulsion Ratifications', href: '/board/expulsions', icon: ShieldAlert },
+          { label: 'Capital Projects', href: '/board/strategic', icon: Building },
+          { label: 'Accreditation Standing', href: '/board/accreditation', icon: Shield },
+          { label: 'Keleme', href: '/board/keleme', icon: Sparkles },
+          { label: 'Profile', href: '/profile', icon: User },
+        ]}
+      />
     </div>
   );
 }

@@ -7,25 +7,21 @@ import { useStudentYearResults } from '@/components/academics/year-results-table
 import Link from 'next/link';
 import {
   GraduationCap,
-  Calendar,
-  BookOpen,
-  Award,
-  Clock,
   QrCode,
   DollarSign,
   CheckCircle,
   FileText,
   AlertCircle,
-  ArrowRight,
   MapPin,
   Sparkles,
-  UserCheck,
   Send,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { StreamChoiceCard } from '@/components/academics/stream-choice-card';
 import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
+import { StudentDay, StudentDueWork, StudentStanding } from '@/components/dashboards/student-day';
+import { EmptyNote, LoadingLines, Panel, PanelLink, QuickLinks } from '@/components/dashboards/parts';
 import { useStudentStore, STUDENT_UPLOAD_ACCEPT, STUDENT_UPLOAD_HINT } from '@/lib/use-student-store';
 
 export default function StudentDashboardPage() {
@@ -33,29 +29,17 @@ export default function StudentDashboardPage() {
     isLoading,
     profile,
     timetable,
-    attendance,
     assignments,
-    results,
-    feeObligations,
     announcements,
-    notifications,
     attendanceRate,
     attendanceSummary,
     outstandingBalanceEtb,
     totalPaidEtb,
     feeTotalsLoaded,
-    pendingAssignmentsCount,
-    nextAssignmentDue,
-    latestPublishedResult,
     submitAssignment,
-    priorAcademicTranscripts,
-    enrolledSubjects,
-    historicalCourses,
-    currentAcademicYear,
     mustChangePassword,
   } = useStudentStore();
 
-  const effectiveSubjects = enrolledSubjects || [];
   // The average and rank come from the results table further down the page: one read, one calculation.
   const yearResults = useStudentYearResults();
   const resultRow = yearResults.data?.table?.student ?? null;
@@ -99,12 +83,6 @@ export default function StudentDashboardPage() {
     setSubmittedVersion(null);
   };
 
-  // Today's timetable periods (by the device's current weekday)
-  const currentDay = new Date().toLocaleDateString('en-US', { weekday: 'long' });
-  const todayClasses = timetable
-    .filter((p) => p.dayOfWeek === currentDay)
-    .sort((a, b) => a.periodNo - b.periodNo);
-
   const pendingAssignmentsList = assignments.filter(
     (a) => !a.submission || a.submission.status === 'ResubmissionRequested'
   );
@@ -129,6 +107,8 @@ export default function StudentDashboardPage() {
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
       <DashboardWelcome
+        icon={GraduationCap}
+        accent="violet"
         meta={<>
           {(profile.grade || profile.section) && (
             <span className="font-semibold text-slate-900">
@@ -186,307 +166,65 @@ export default function StudentDashboardPage() {
         </div>
       )}
 
-      {/* 4 Core Quantitative Metrics (Strictly Numerical — No Letter Grades / GPA) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card className="p-5 bg-white border-stitch-border hover:shadow-md transition-shadow">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Semester Average</span>
-            <Award className="w-4 h-4 text-stitch-gold-700" />
-          </div>
-          <div className="flex items-baseline justify-between mt-2">
-            <span className="text-3xl font-extrabold text-slate-900 font-heading">
-              {semesterSummary?.average !== null && semesterSummary?.average !== undefined
-                ? `${Number(semesterSummary.average).toFixed(1)}%`
-                : '—'}
-            </span>
-            {semesterSummary && (
-              <span className="text-xs font-bold text-slate-600 bg-slate-50 px-2.5 py-0.5 rounded-full border border-slate-200">
-                {semesterSummary.semester}
-              </span>
-            )}
-          </div>
-          <div className="mt-3 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between">
-            <span>{latestRankText}</span>
-            <Link href="/student/results" className="text-stitch-primary font-bold hover:underline flex items-center gap-0.5">
-              <span>Report Card</span>
-              <ArrowRight className="w-3 h-3" />
-            </Link>
-          </div>
-        </Card>
+      <StudentDay timetable={timetable} loading={isLoading} />
 
-        {/* Attendance */}
-        <Card className="p-5 bg-white border-stitch-border hover:shadow-md transition-shadow">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Attendance Rate</span>
-            <UserCheck className="w-4 h-4 text-emerald-600" />
-          </div>
-          <div className="flex items-baseline justify-between mt-2">
-            <span className="text-3xl font-extrabold text-slate-900 font-heading">
-              {attendanceRate.toFixed(1)}%
-            </span>
-            <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full border ${
-              attendance.length === 0
-                ? 'text-slate-600 bg-slate-50 border-slate-200'
-                : attendanceRate >= 85
-                  ? 'text-emerald-700 bg-emerald-50 border-emerald-200'
-                  : 'text-amber-700 bg-amber-50 border-amber-200'
-            }`}>
-              {attendance.length === 0
-                ? 'No records yet'
-                : attendanceRate >= 85
-                  ? 'Eligible (Exam)'
-                  : 'At Risk (<85%)'}
-            </span>
-          </div>
-          <div className="mt-3 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between">
-            <span>{attendanceSummary.present + attendanceSummary.late} / {attendanceSummary.total} sessions attended</span>
-            <Link href="/student/attendance" className="text-stitch-primary font-bold hover:underline flex items-center gap-0.5">
-              <span>View Log</span>
-              <ArrowRight className="w-3 h-3" />
-            </Link>
-          </div>
-        </Card>
-
-        {/* Tuition Fee Balance */}
-        <Card className="p-5 bg-white border-stitch-border hover:shadow-md transition-shadow">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Fee Balance</span>
-            <DollarSign className="w-4 h-4 text-slate-700" />
-          </div>
-          <div className="flex items-baseline justify-between mt-2">
-            <span className="text-3xl font-extrabold text-slate-900 font-heading">
-              {!feeTotalsLoaded ? '…' : outstandingBalanceEtb > 0 ? `${outstandingBalanceEtb.toLocaleString()} ETB` : '0 ETB'}
-            </span>
-            {feeTotalsLoaded && (
-              <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full border ${
-                outstandingBalanceEtb === 0
-                  ? 'text-emerald-700 bg-emerald-50 border-emerald-200'
-                  : 'text-amber-700 bg-amber-50 border-amber-200'
-              }`}>
-                {outstandingBalanceEtb === 0 ? 'No balance due' : 'Payment due'}
-              </span>
-            )}
-          </div>
-          <div className="mt-3 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between">
-            <span>{feeTotalsLoaded ? `Paid: ${totalPaidEtb.toLocaleString()} ETB` : 'Loading fees…'}</span>
-            <Link href="/student/finance" className="text-stitch-primary font-bold hover:underline flex items-center gap-0.5">
-              <span>View fees</span>
-              <ArrowRight className="w-3 h-3" />
-            </Link>
-          </div>
-        </Card>
-
-        {/* Pending Coursework */}
-        <Card className="p-5 bg-white border-stitch-border hover:shadow-md transition-shadow">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Pending Work</span>
-            <BookOpen className="w-4 h-4 text-stitch-primary" />
-          </div>
-          <div className="flex items-baseline justify-between mt-2">
-            <span className="text-3xl font-extrabold text-slate-900 font-heading">
-              {pendingAssignmentsCount}
-            </span>
-            <span className="text-xs font-bold text-stitch-gold-800 bg-amber-50 px-2.5 py-0.5 rounded-full border border-amber-200">
-              {nextAssignmentDue ? 'Due Next' : 'All Clear'}
-            </span>
-          </div>
-          <div className="mt-3 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between truncate">
-            <span className="truncate">{nextAssignmentDue ? nextAssignmentDue.subjectName : 'No pending tasks'}</span>
-            <Link href="/student/assignments" className="text-stitch-primary font-bold hover:underline shrink-0 flex items-center gap-0.5">
-              <span>Tasks</span>
-              <ArrowRight className="w-3 h-3" />
-            </Link>
-          </div>
-        </Card>
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <div className="min-w-0 lg:col-span-2">
+          <StudentDueWork assignments={pendingAssignmentsList} loading={isLoading} onSubmit={openQuickUpload} />
+        </div>
+        <StudentStanding
+          rows={[
+            {
+              label: 'Semester average',
+              value: semesterSummary?.average !== null && semesterSummary?.average !== undefined ? `${Number(semesterSummary.average).toFixed(1)}%` : yearResults.loading ? '…' : '—',
+              note: latestRankText,
+              href: '/student/results',
+            },
+            {
+              label: 'Attendance',
+              value: attendanceSummary.total > 0 ? `${attendanceRate.toFixed(1)}%` : isLoading ? '…' : '—',
+              note:
+                attendanceSummary.total > 0
+                  ? `${attendanceSummary.present + attendanceSummary.late} of ${attendanceSummary.total} lessons${attendanceRate < 85 ? ' · below 85%' : ''}`
+                  : 'No records yet',
+              href: '/student/attendance',
+            },
+            {
+              label: 'Fees to pay',
+              value: !feeTotalsLoaded ? '…' : outstandingBalanceEtb > 0 ? `ETB ${outstandingBalanceEtb.toLocaleString()}` : 'Nothing',
+              note: feeTotalsLoaded ? `Paid: ETB ${totalPaidEtb.toLocaleString()}` : 'Loading fees…',
+              href: '/student/finance',
+            },
+          ]}
+        />
       </div>
 
-      {/* Main Grid: Today's Schedule & Action Center */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Left 2 Cols: Timetable Today & Action Tasks */}
-        <div className="lg:col-span-2 space-y-6">
-          {/* Today's Schedule */}
-          <Card className="p-6 bg-white border-stitch-border">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-100">
-              <div className="flex items-center gap-2">
-                <Calendar className="w-5 h-5 text-stitch-gold-700" />
-                <div>
-                  <h2 className="text-sm font-bold text-slate-900">Today&apos;s Class Schedule · {currentDay}</h2>
-                </div>
-              </div>
-              <Link
-                href="/student/timetable"
-                className="text-xs font-bold text-stitch-primary hover:text-stitch-primary-700 flex items-center gap-1"
-              >
-                <span>Full Weekly View</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </Link>
-            </div>
-
-            <div className="mt-4 divide-y divide-slate-100">
-              {todayClasses.map((p) => (
-                <div
-                  key={p.periodNo}
-                  className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 hover:bg-slate-50/70 px-2 rounded-lg transition-colors"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="w-9 h-9 rounded-lg bg-stitch-surface border border-stitch-border flex flex-col items-center justify-center shrink-0">
-                      <span className="text-[10px] text-slate-500 font-bold uppercase">P{p.periodNo}</span>
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-bold text-slate-900">{p.subjectName}</span>
-                        {p.isLab && (
-                          <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
-                            Laboratory
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-[11px] text-slate-500 flex items-center gap-2 mt-0.5">
-                        <span>{p.teacherName}</span>
-                        <span>·</span>
-                        <span className="font-mono text-slate-600">{p.classroom}</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-3 self-end sm:self-center">
-                    <span className="text-xs font-mono font-medium text-slate-600 bg-slate-100 px-2.5 py-1 rounded-md">
-                      {p.startTime} – {p.endTime}
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </Card>
-
-          {/* Pending Coursework & Deadlines */}
-          <Card className="p-6 bg-white border-stitch-border">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-100">
-              <div className="flex items-center gap-2">
-                <BookOpen className="w-5 h-5 text-stitch-primary" />
-                <div>
-                  <h2 className="text-sm font-bold text-slate-900">Assignments</h2>
-                </div>
-              </div>
-              <Link
-                href="/student/assignments"
-                className="text-xs font-bold text-stitch-primary hover:text-stitch-primary-700 flex items-center gap-1"
-              >
-                <span>All Assignments</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </Link>
-            </div>
-
-            <div className="mt-4 space-y-3">
-              {pendingAssignmentsList.length === 0 ? (
-                <div className="p-8 text-center bg-slate-50 rounded-xl border border-dashed border-slate-200">
-                  <CheckCircle className="w-8 h-8 text-emerald-500 mx-auto mb-2" />
-                  <p className="text-xs font-bold text-slate-700">All Coursework Submitted</p>
-                  <p className="text-[11px] text-slate-500 mt-0.5">You have no pending assignments awaiting submission.</p>
-                </div>
-              ) : (
-                pendingAssignmentsList.map((a) => (
-                  <div
-                    key={a.id}
-                    className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50 transition-colors"
-                  >
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-bold text-stitch-primary">{a.subjectName}</span>
-                        <span className="text-[10px] font-semibold text-slate-500 bg-white border border-slate-200 px-2 py-0.5 rounded">
-                          Max: {a.maxScore} Pts
-                        </span>
-                      </div>
-                      <h4 className="text-sm font-bold text-slate-900 mt-1">{a.title}</h4>
-                      <p className="text-xs text-slate-600 line-clamp-1 mt-0.5">{a.instructions}</p>
-                      <div className="flex items-center gap-2 mt-2 text-[11px] text-slate-500">
-                        <Clock className="w-3.5 h-3.5 text-amber-600" />
-                        <span className="font-semibold text-amber-800">Due: {a.dueDate}</span>
-                        <span>· Instructor: {a.teacherName}</span>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2 self-start sm:self-center shrink-0">
-                      <Button
-                        size="sm"
-                        onClick={() => openQuickUpload(a.id)}
-                        className="bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-700"
-                      >
-                        Submit Work
-                      </Button>
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-          </Card>
-        </div>
-
-        {/* Right Col: Announcements & Quick Links */}
-        <div className="space-y-6">
-          {/* Institutional Announcements Preview */}
-          <Card className="p-6 bg-white border-stitch-border">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-2">
-                <FileText className="w-4 h-4 text-stitch-primary" />
-                <h3 className="text-sm font-bold text-slate-900">Announcements</h3>
-              </div>
-              <Link href="/student/announcements" className="text-xs font-bold text-stitch-primary hover:underline">
-                View all
-              </Link>
-            </div>
-
-            <div className="mt-3 space-y-3">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <Panel title="Announcements" className="lg:col-span-2" action={<PanelLink href="/student/announcements">View all</PanelLink>}>
+          {recentAnnouncements.length === 0 ? (
+            isLoading ? <LoadingLines rows={2} /> : <EmptyNote>No announcements yet.</EmptyNote>
+          ) : (
+            <ul className="divide-y divide-slate-100">
               {recentAnnouncements.map((item) => (
-                <div key={item.id} className="p-3 rounded-lg bg-slate-50 border border-slate-200">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-stitch-gold-800 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
-                      {readable(item.category)}
-                    </span>
-                    <span className="text-[10px] text-slate-400">{item.publishedDate}</span>
-                  </div>
-                  <h4 className="text-xs font-bold text-slate-900 mt-1.5">{item.title}</h4>
-                  <p className="text-[11px] text-slate-600 mt-1 line-clamp-2">{item.summary}</p>
-                </div>
+                <li key={item.id} className="py-3 first:pt-0 last:pb-0">
+                  <p className="text-sm font-bold text-slate-900">{item.title}</p>
+                  <p className="text-xs text-slate-500">{readable(item.category)}{item.publishedDate ? ` · ${item.publishedDate}` : ''}</p>
+                  {item.summary && <p className="mt-1 line-clamp-2 text-sm text-slate-600">{item.summary}</p>}
+                </li>
               ))}
-            </div>
-          </Card>
-
-          {/* Quick Access Portals */}
-          <Card className="p-6 bg-white border-stitch-border">
-            <h3 className="text-sm font-bold text-slate-900 mb-3">Quick links</h3>
-            <div className="grid grid-cols-2 gap-2 text-xs">
-              <Link
-                href="/profile"
-                className="p-3 rounded-xl bg-stitch-surface border border-stitch-border font-bold text-slate-800 hover:bg-slate-100 transition-colors flex flex-col items-center text-center gap-1.5"
-              >
-                <GraduationCap className="w-5 h-5 text-stitch-primary" />
-                <span>Profile</span>
-              </Link>
-              <Link
-                href="/student/requests"
-                className="p-3 rounded-xl bg-stitch-surface border border-stitch-border font-bold text-slate-800 hover:bg-slate-100 transition-colors flex flex-col items-center text-center gap-1.5"
-              >
-                <AlertCircle className="w-5 h-5 text-stitch-gold-700" />
-                <span>Requests</span>
-              </Link>
-              <Link
-                href="/student/finance"
-                className="p-3 rounded-xl bg-stitch-surface border border-stitch-border font-bold text-slate-800 hover:bg-slate-100 transition-colors flex flex-col items-center text-center gap-1.5"
-              >
-                <DollarSign className="w-5 h-5 text-emerald-700" />
-                <span>Fees</span>
-              </Link>
-              <Link
-                href="/student/keleme"
-                className="p-3 rounded-xl bg-stitch-surface border border-stitch-border font-bold text-slate-800 hover:bg-slate-100 transition-colors flex flex-col items-center text-center gap-1.5"
-              >
-                <Sparkles className="w-5 h-5 text-stitch-gold" />
-                <span>Keleme</span>
-              </Link>
-            </div>
-          </Card>
-        </div>
+            </ul>
+          )}
+        </Panel>
+        <Panel title="Quick links">
+          <QuickLinks
+            links={[
+              { href: '/profile', label: 'Profile', icon: GraduationCap },
+              { href: '/student/requests', label: 'Requests', icon: AlertCircle },
+              { href: '/student/finance', label: 'Fees', icon: DollarSign },
+              { href: '/student/keleme', label: 'Keleme', icon: Sparkles },
+            ]}
+          />
+        </Panel>
       </div>
 
       {/* Registered Courses (with Registrar-approved marks) & Academic History */}

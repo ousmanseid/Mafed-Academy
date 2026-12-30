@@ -1,7 +1,6 @@
 'use client';
 
 import React from 'react';
-import { readable } from '@/lib/display-text';
 import Link from 'next/link';
 import { useItSupportStore } from '@/lib/use-itsupport-store';
 import {
@@ -10,12 +9,11 @@ import {
   KeyRound,
   Server,
   HardDrive,
-  ArrowRight,
   AlertTriangle,
-  Loader2,
 } from 'lucide-react';
-import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { EquipmentState, TicketBoard } from '@/components/dashboards/system-desks';
+import { Panel, QuickLinks } from '@/components/dashboards/parts';
 import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
 
 export default function ItSupportOverviewPage() {
@@ -25,12 +23,14 @@ export default function ItSupportOverviewPage() {
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <DashboardWelcome
+        icon={Monitor}
+        accent="slate"
         actions={
           <div className="flex flex-wrap gap-2">
             <Link href="/it-support/tickets">
               <Button className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl text-xs font-bold cursor-pointer">
                 <ClipboardCheck className="w-4 h-4 mr-1.5 text-[#B07D4F]" />
-                Helpdesk Tickets ({metrics?.openTicketsCount ?? 0})
+                Helpdesk Tickets ({metrics?.openTicketsCount ?? '…'})
               </Button>
             </Link>
             <Link href="/it-support/passwords">
@@ -50,122 +50,19 @@ export default function ItSupportOverviewPage() {
         </div>
       )}
 
-      {/* KPI Metrics */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card className="p-5 bg-white border-slate-200 shadow-sm">
-          <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Open Helpdesk Tickets</p>
-          <p className="text-2xl font-serif font-black text-amber-600 mt-1">
-            {loading && !overview ? '...' : metrics?.openTicketsCount ?? 0}
-          </p>
-          <span className="text-[11px] text-slate-500 mt-1 inline-block">
-            {metrics?.escalatedTicketsCount ?? 0} escalated to Super Admin
-          </span>
-        </Card>
-        <Card className="p-5 bg-white border-slate-200 shadow-sm">
-          <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Workstations Online</p>
-          <p className="text-2xl font-serif font-black text-[#0B1843] mt-1">
-            {loading && !overview
-              ? '...'
-              : `${metrics?.onlineWorkstationsCount ?? 0} / ${metrics?.totalWorkstationsCount ?? 0}`}
-          </p>
-        </Card>
-        <Card className="p-5 bg-white border-slate-200 shadow-sm">
-          <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Wi-Fi points working</p>
-          <p className="text-2xl font-serif font-black text-slate-900 mt-1">
-            {loading && !overview
-              ? '...'
-              : `${metrics?.operationalApsCount ?? 0} / ${metrics?.totalApsCount ?? 0}`}
-          </p>
-        </Card>
-        <Card className="p-5 bg-white border-slate-200 shadow-sm">
-          <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">System</p>
-          <p className="text-2xl font-serif font-black text-[#0B1843] mt-1 uppercase">
-            {loading && !overview ? '...' : readable(metrics?.dbStatus) || 'Unknown'}
-          </p>
-          <span className="text-[11px] text-slate-500 mt-1 inline-block">
-            {metrics?.activeSessionsCount ?? 0} active sessions · {metrics?.lockedAccountsCount ?? 0} locked
-          </span>
-        </Card>
-      </div>
+      <TicketBoard tickets={tickets} loaded={!loading || tickets.length > 0} />
 
-      {/* Helpdesk Queue Preview */}
-      <Card className="p-6 bg-white border-slate-200 shadow-sm space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-serif font-black text-slate-900">
-            IT Helpdesk &amp; Incident Queue
-          </h2>
-          <Link href="/it-support/tickets" className="text-xs font-bold text-[#0B1843] hover:underline flex items-center gap-1">
-            View all <ArrowRight className="w-3.5 h-3.5" />
-          </Link>
-        </div>
-
-        {loading && tickets.length === 0 ? (
-          <div className="py-8 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
-            <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
-            <span>Loading...</span>
-          </div>
-        ) : tickets.length === 0 ? (
-          <p className="text-xs text-slate-500 bg-slate-50 p-4 rounded-xl border border-slate-100">
-            No tickets yet.
-          </p>
-        ) : (
-          <div className="space-y-2.5">
-            {tickets.slice(0, 6).map((t) => (
-              <div key={t.id} className="p-3.5 rounded-xl border border-slate-200 flex items-center justify-between gap-3 text-xs">
-                <div>
-                  <span className="font-mono font-bold text-[#0B1843] mr-2">{t.ticketCode}</span>
-                  <span className="font-bold text-slate-900">{t.summary}</span>
-                  <p className="text-[11px] text-slate-500 mt-0.5">
-                    {readable(t.category)} · Requester: {t.requesterName}
-                  </p>
-                </div>
-                <span className="text-[10px] font-bold px-2.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 shrink-0">
-                  {readable(t.status)}
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
-      </Card>
-
-      {/* Asset Navigation Strip */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <Link href="/it-support/workstations">
-          <Card className="p-4 bg-white border-slate-200 hover:border-[#0B1843] transition-colors flex items-center justify-between cursor-pointer">
-            <div className="flex items-center gap-3">
-              <Monitor className="w-5 h-5 text-[#0B1843]" />
-              <div>
-                <p className="text-xs font-bold text-slate-900">Workstations</p>
-              </div>
-            </div>
-            <ArrowRight className="w-4 h-4 text-slate-400" />
-          </Card>
-        </Link>
-        <Link href="/it-support/hardware">
-          <Card className="p-4 bg-white border-slate-200 hover:border-[#0B1843] transition-colors flex items-center justify-between cursor-pointer">
-            <div className="flex items-center gap-3">
-              <HardDrive className="w-5 h-5 text-[#B07D4F]" />
-              <div>
-                <p className="text-xs font-bold text-slate-900">Hardware &amp; Software Inventory</p>
-                <p className="text-[11px] text-slate-500">
-                  {metrics?.hardwareAssetsCount ?? 0} assets · {metrics?.softwareLicensesCount ?? 0} licenses
-                </p>
-              </div>
-            </div>
-            <ArrowRight className="w-4 h-4 text-slate-400" />
-          </Card>
-        </Link>
-        <Link href="/it-support/telemetry">
-          <Card className="p-4 bg-white border-slate-200 hover:border-[#0B1843] transition-colors flex items-center justify-between cursor-pointer">
-            <div className="flex items-center gap-3">
-              <Server className="w-5 h-5 text-[#0B1843]" />
-              <div>
-                <p className="text-xs font-bold text-slate-900">System health</p>
-              </div>
-            </div>
-            <ArrowRight className="w-4 h-4 text-slate-400" />
-          </Card>
-        </Link>
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-3">
+        <EquipmentState metrics={metrics ?? null} />
+        <Panel title="Work areas" className="lg:col-span-2">
+          <QuickLinks
+            links={[
+              { href: '/it-support/workstations', label: 'Workstations', icon: Monitor },
+              { href: '/it-support/hardware', label: 'Hardware & Software Inventory', icon: HardDrive },
+              { href: '/it-support/telemetry', label: 'System health', icon: Server },
+            ]}
+          />
+        </Panel>
       </div>
     </div>
   );

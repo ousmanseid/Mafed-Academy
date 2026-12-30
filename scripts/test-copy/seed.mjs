@@ -148,6 +148,37 @@ export async function seedSchool(url) {
   }
 }
 
+/** One sign-in for each remaining staff role, so every dashboard can be opened. Adds only who is missing; returns how many. */
+export async function seedMoreStaff(url) {
+  const prisma = new PrismaClient({ datasources: { db: { url } } });
+  try {
+    const people = [
+      ['test.office', 'Lidya', 'Office', 'ACT-02', 'Administrator'],
+      ['test.admission', 'Yonas', 'Admission', 'ACT-05', 'Admission Officer'],
+      ['test.hr', 'Selam', 'Personnel', 'ACT-06', 'HR Officer'],
+      ['test.it', 'Biruk', 'Support', 'ACT-14', 'IT Support Officer'],
+      ['test.board', 'Almaz', 'Board', 'ACT-15', 'School Board Member'],
+    ];
+    const known = new Set((await prisma.userAccount.findMany({ where: { username: { in: people.map((p) => p[0]) } }, select: { username: true } })).map((u) => u.username));
+    const missing = people.filter((p) => !known.has(p[0]));
+    if (!missing.length) return 0;
+    const passwordHash = await argon2.hash(TEST_PASSWORD, { type: argon2.argon2id, memoryCost: 65536, timeCost: 3, parallelism: 4 });
+    for (const [username, firstName, lastName, role, jobTitle] of missing) {
+      const n = 100 + people.findIndex((p) => p[0] === username);
+      const contact = { phone: `0900000${n}`, email: `${username}@mafed.test` };
+      const { id: roleId } = await prisma.role.findUniqueOrThrow({ where: { code: role } });
+      await prisma.$transaction(async (tx) => {
+        const p = await tx.person.create({ data: { firstName, middleName: 'Test', lastName, gender: n % 2 ? 'Male' : 'Female', dateOfBirth: date('1985-05-05'), primaryPhone: contact.phone, primaryEmail: contact.email } });
+        await tx.userAccount.create({ data: { personId: p.id, username, ...contact, passwordHash, status: 'Active', activatedAt: new Date(), userRoles: { create: { roleId } } } });
+        await tx.employee.create({ data: { personId: p.id, employeeCode: `TEST-${n}`, jobTitle, hireDate: date('2025-09-01') } });
+      });
+    }
+    return missing.length;
+  } finally {
+    await prisma.$disconnect();
+  }
+}
+
 /** An approved tariff and one bill for each student. `bill` is Mafed's own billing function. Returns 0 when it exists. */
 export async function seedFees(url, bill) {
   const prisma = new PrismaClient({ datasources: { db: { url } } });

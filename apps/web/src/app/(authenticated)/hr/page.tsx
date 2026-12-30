@@ -16,6 +16,7 @@ import {
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { HiringPath, StaffLine } from '@/components/dashboards/office-desks';
 import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
 import { SCHOOL_EMAIL } from '@/lib/school-contact';
 
@@ -66,6 +67,8 @@ export default function HrOfficerConsolePage() {
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
       <DashboardWelcome
+        icon={Users}
+        accent="green"
         actions={
           <Button
             variant="outline"
@@ -85,80 +88,12 @@ export default function HrOfficerConsolePage() {
         </div>
       )}
 
-      {/* HR KPI Overview Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card className="p-5 bg-white border-stitch-border">
-          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Total Staff</span>
-          <div className="flex items-baseline justify-between mt-2">
-            <span className="text-2xl font-extrabold text-slate-900 font-heading">{metrics.totalStaffCount}</span>
-          </div>
-          <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between">
-            <span>Permanent: {metrics.fullTimeCount}</span>
-            <span>Fixed-Term: {metrics.contractCount}</span>
-          </div>
-        </Card>
+      <StaffLine metrics={metrics} loaded={Boolean(metrics.applicationsByStage)} />
 
-        <Card className="p-5 bg-white border-stitch-border">
-          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Active Vacancies</span>
-          <div className="flex items-baseline justify-between mt-2">
-            <span className="text-2xl font-extrabold text-slate-900 font-heading">{metrics.activeVacanciesCount}</span>
-            <span className="text-xs font-bold text-sky-600 bg-sky-50 px-2 py-0.5 rounded">Recruiting</span>
-          </div>
-          <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between">
-            <span>Applications: {metrics.totalApplicationsCount ?? 0}</span>
-            <span>Interviews: {metrics.interviewsScheduledCount ?? 0}</span>
-          </div>
-        </Card>
-
-        <Card className="p-5 bg-white border-stitch-border">
-          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Pending Leaves</span>
-          <div className="flex items-baseline justify-between mt-2">
-            <span className="text-2xl font-extrabold text-slate-900 font-heading">{metrics.pendingLeavesCount}</span>
-          </div>
-          <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between">
-            <span>Hired: {metrics.hiredTeachersCount ?? 0}</span>
-            <span>Existing: {metrics.existingTeachersRegisteredCount ?? 0}</span>
-          </div>
-        </Card>
-
-        <Card className="p-5 bg-white border-stitch-border">
-          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Faculty Retention</span>
-          <div className="flex items-baseline justify-between mt-2">
-            <span className="text-2xl font-extrabold text-slate-900 font-heading">{metrics.facultyRetentionPct}%</span>
-          </div>
-          <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2">
-            Pending Director Sign-off: {metrics.pendingDirectorHiringCount}
-          </div>
-        </Card>
-      </div>
-
-      {metrics.applicationsByStage && Object.keys(metrics.applicationsByStage).length > 0 && (
-        <Card className="p-4 bg-white border-stitch-border flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-bold text-slate-700">Recruitment:</span>
-            {Object.entries(metrics.applicationsByStage).map(([stage, count]) => (
-              <span
-                key={stage}
-                className="px-2.5 py-0.5 rounded-md bg-slate-100 text-slate-700 font-semibold text-[11px]"
-              >
-                {readable(stage)}: {count}
-              </span>
-            ))}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {metrics.smtpConfigured === false && (
-              <span className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg">
-                Email is not set up, so messages from {SCHOOL_EMAIL} are waiting. Ask IT Support.
-              </span>
-            )}
-            <Link
-              href="/hr/candidates"
-              className="px-3 py-1 rounded-lg bg-[#0B1843] text-white font-bold text-[11px] hover:bg-[#0B1843]/90"
-            >
-              Manage Recruitment &amp; Emails &rarr;
-            </Link>
-          </div>
-        </Card>
+      {metrics.smtpConfigured === false && (
+        <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900">
+          Email is not set up, so messages from {SCHOOL_EMAIL} are waiting. Ask IT Support.
+        </p>
       )}
 
       {actionFeedback && (
@@ -170,8 +105,9 @@ export default function HrOfficerConsolePage() {
         </div>
       )}
 
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-3">
       {/* Leave Requests Docket (UC-39, WF-07) */}
-      <Card className="p-6 bg-white border-stitch-border">
+      <Card className="min-w-0 p-6 bg-white border-stitch-border lg:col-span-2">
         <div className="flex items-center justify-between pb-4 border-b border-slate-100">
           <div>
             <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
@@ -195,7 +131,7 @@ export default function HrOfficerConsolePage() {
               </Link>
             </div>
           ) : (
-            leaves.slice(0, 6).map((leave) => (
+            [...leaves].sort((a, b) => Number(b.status === 'PENDING') - Number(a.status === 'PENDING')).slice(0, 6).map((leave) => (
               <div key={leave.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">
@@ -246,6 +182,8 @@ export default function HrOfficerConsolePage() {
           )}
         </div>
       </Card>
+      <HiringPath metrics={metrics} loading={loading} />
+      </div>
 
       {/* Staff Roster Snapshot */}
       <Card className="p-6 bg-white border-stitch-border">

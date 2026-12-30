@@ -334,7 +334,7 @@ function getDeptHeadSlices(pathname: string | null): string[] {
   if (sub.startsWith('/curriculum')) return ['curriculum'];
   if (sub.startsWith('/analytics')) return ['analytics'];
   if (sub.startsWith('/discrepancies')) return ['discrepancies'];
-  return ['overview'];
+  return ['overview', 'moderation'];
 }
 
 function useDeptHeadStoreState(enabled = true) {
