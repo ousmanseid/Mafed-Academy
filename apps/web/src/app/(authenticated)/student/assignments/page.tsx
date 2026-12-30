@@ -220,17 +220,17 @@ export default function StudentAssignmentsPage() {
                     )}
                   </div>
 
-                  <h3 className="text-base font-bold text-slate-900">{assignment.title}</h3>
+                  <h2 className="text-base font-bold text-slate-900">{assignment.title}</h2>
                   <p className="text-xs text-slate-600 leading-relaxed">{assignment.instructions}</p>
 
                   <div className="flex flex-wrap items-center gap-4 text-xs text-slate-500 pt-1">
                     <span className="flex items-center gap-1">
-                      <User className="w-3.5 h-3.5 text-slate-400" />
+                      <User className="w-3.5 h-3.5 text-slate-500" />
                       <span>Instructor: {assignment.teacherName || 'Not assigned'}</span>
                     </span>
                     <span>·</span>
                     <span className="flex items-center gap-1">
-                      <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                      <Calendar className="w-3.5 h-3.5 text-slate-500" />
                       <span>Assigned: {assignment.assignedDate}</span>
                     </span>
                     <span>·</span>
@@ -244,7 +244,7 @@ export default function StudentAssignmentsPage() {
 
                   {assignment.learningMaterials && assignment.learningMaterials.length > 0 && (
                     <div className="flex flex-wrap items-center gap-2 text-xs pt-1">
-                      <Download className="w-3.5 h-3.5 text-slate-400" />
+                      <Download className="w-3.5 h-3.5 text-slate-500" />
                       {assignment.learningMaterials.map((m, idx) =>
                         m.url ? (
                           <a key={idx} href={m.url} target="_blank" rel="noreferrer" className="text-stitch-primary font-semibold hover:underline">
@@ -276,12 +276,12 @@ export default function StudentAssignmentsPage() {
                                 className="font-mono font-bold text-stitch-primary hover:underline"
                               >
                                 {f.name}
-                                {f.size ? <span className="text-slate-400 font-normal"> ({f.size})</span> : null}
+                                {f.size ? <span className="text-slate-500 font-normal"> ({f.size})</span> : null}
                               </a>
                             ) : (
                               <span key={idx} className="font-mono font-bold text-slate-800">
                                 {f.name}
-                                {f.size ? <span className="text-slate-400 font-normal"> ({f.size})</span> : null}
+                                {f.size ? <span className="text-slate-500 font-normal"> ({f.size})</span> : null}
                               </span>
                             ),
                           )}
@@ -354,19 +354,19 @@ export default function StudentAssignmentsPage() {
 
       {/* Upload Submission Modal */}
       {submitModalOpen && targetAssignment && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4" data-dialog role="dialog" aria-modal="true" aria-label="Upload assignment">
           <Card className="max-w-lg w-full bg-white p-6 rounded-2xl shadow-2xl border border-stitch-border">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <UploadCloud className="w-5 h-5 text-stitch-primary" />
                 <div>
-                  <h3 className="text-base font-bold text-slate-900">Upload assignment</h3>
+                  <h2 className="text-base font-bold text-slate-900">Upload assignment</h2>
                   <p className="text-xs text-slate-500">{targetAssignment.subjectName}: {targetAssignment.title}</p>
                 </div>
               </div>
               <button
                 onClick={closeSubmitModal}
-                className="text-slate-400 hover:text-slate-600 text-lg font-bold"
+                className="text-slate-500 hover:text-slate-600 text-lg font-bold"
               >
                 ✕
               </button>
@@ -375,7 +375,7 @@ export default function StudentAssignmentsPage() {
             {submittedVersion ? (
               <div className="py-6 text-center space-y-2">
                 <CheckCircle className="w-12 h-12 text-emerald-600 mx-auto" />
-                <h4 className="text-sm font-bold text-slate-900">Work submitted</h4>
+                <h3 className="text-sm font-bold text-slate-900">Work submitted</h3>
                 <p className="text-xs text-slate-500">
                   Version {submittedVersion.versionNo} was recorded
                   {submittedVersion.isLate ? ' as a late submission' : ''}
@@ -399,6 +399,7 @@ export default function StudentAssignmentsPage() {
                   <div className="p-4 border-2 border-dashed border-slate-300 rounded-xl bg-slate-50 text-center">
                     <FileText className="w-8 h-8 text-stitch-primary mx-auto mb-1" />
                     <input
+                      aria-label="File"
                       type="file"
                       multiple
                       accept={STUDENT_UPLOAD_ACCEPT}
@@ -427,6 +428,7 @@ export default function StudentAssignmentsPage() {
                     Student Notes / References for Teacher (Optional)
                   </label>
                   <textarea
+                    aria-label="Student Notes / References for Teacher (Optional)"
                     rows={3}
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
@@ -468,16 +470,16 @@ export default function StudentAssignmentsPage() {
 
       {/* Teacher Feedback Modal */}
       {feedbackAssignment && feedbackAssignment.submission && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4" data-dialog role="dialog" aria-modal="true" aria-label="Graded Assessment Feedback">
           <Card className="max-w-md w-full bg-white p-6 rounded-2xl shadow-2xl border border-stitch-border">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <Award className="w-5 h-5 text-stitch-gold-700" />
-                <h3 className="text-base font-bold text-slate-900">Graded Assessment Feedback</h3>
+                <h2 className="text-base font-bold text-slate-900">Graded Assessment Feedback</h2>
               </div>
               <button
                 onClick={() => setFeedbackAssignment(null)}
-                className="text-slate-400 hover:text-slate-600 text-lg font-bold"
+                className="text-slate-500 hover:text-slate-600 text-lg font-bold"
               >
                 ✕
               </button>
@@ -497,13 +499,13 @@ export default function StudentAssignmentsPage() {
               </div>
 
               <div>
-                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">
                   Teacher Feedback Comments
                 </span>
                 <div className="mt-1 p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs text-slate-700 leading-relaxed italic">
                   &ldquo;{feedbackAssignment.submission.teacherFeedback || 'No written comments provided.'}&rdquo;
                 </div>
-                <p className="text-[10px] text-slate-400 mt-1">
+                <p className="text-[10px] text-slate-500 mt-1">
                   Evaluated by: {feedbackAssignment.teacherName}
                 </p>
               </div>

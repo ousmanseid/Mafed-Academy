@@ -2,7 +2,7 @@
 import { readable } from '@/lib/display-text';
 
 import React from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import {
   ArrowLeft,
   CheckCircle,
@@ -66,7 +66,7 @@ export default function BoardAccreditationPage() {
             </div>
             <div>
               <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-lg font-extrabold text-slate-900">{acc.regulatoryBody}</h2>
+                <h2 className="text-lg font-extrabold text-slate-900">{acc.regulatoryBody || 'Regulatory body not recorded'}</h2>
                 <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-bold">
                   {readable(acc.standing)}
                 </span>
@@ -76,18 +76,18 @@ export default function BoardAccreditationPage() {
           </div>
 
           <div className="text-left md:text-right text-xs space-y-0.5">
-            <span className="text-[10px] uppercase font-bold text-slate-400 block">Lead inspector:</span>
+            <span className="text-[10px] uppercase font-bold text-slate-500 block">Lead inspector:</span>
             <span className="font-bold text-slate-800">{acc.inspectionLeadOfficer}</span>
           </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 mt-6 text-xs">
           <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100">
-            <span className="text-slate-400 text-[10px] uppercase font-bold block mb-1">Last inspection</span>
+            <span className="text-slate-500 text-[10px] uppercase font-bold block mb-1">Last inspection</span>
             <span className="font-mono font-bold text-slate-900">{acc.lastInspectionDate}</span>
           </div>
           <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100">
-            <span className="text-slate-400 text-[10px] uppercase font-bold block mb-1">Next renewal</span>
+            <span className="text-slate-500 text-[10px] uppercase font-bold block mb-1">Next renewal</span>
             <span className="font-mono font-bold text-emerald-700">{acc.nextRenewalDate}</span>
           </div>
         </div>

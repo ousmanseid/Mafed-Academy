@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { ArrowLeft } from 'lucide-react';
 import { useKelemeChat } from '@/lib/use-keleme-chat';
 import { KelemeWorkspaceChat } from '@/components/keleme/keleme-workspace-chat';
@@ -21,7 +21,7 @@ export default function KelemeFinanceAdvisorPage() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-2 border-b border-slate-200">
         <div>
           <div className="flex items-center gap-2">
-            <Link href="/finance" className="p-1 rounded-lg hover:bg-slate-100 text-slate-500">
+            <Link aria-label="Back to Finance" href="/finance" className="p-1 rounded-lg hover:bg-slate-100 text-slate-500">
               <ArrowLeft className="w-5 h-5" />
             </Link>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900 font-serif">

@@ -129,7 +129,7 @@ export default function DirectorAppointmentsPage() {
           onClick={() => setIsCreating((prev) => !prev)}
           className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl text-xs font-bold cursor-pointer"
         >
-          <Plus className="w-4 h-4 mr-1.5 text-[#B07D4F]" />
+          <Plus className="w-4 h-4 mr-1.5 text-[#8A5F38]" />
           {isCreating ? 'Cancel' : 'New Appointment'}
         </Button>
       </div>
@@ -147,6 +147,7 @@ export default function DirectorAppointmentsPage() {
             <div>
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Faculty Member</label>
               <select
+                aria-label="Faculty Member"
                 value={employeeId}
                 onChange={(e) => setEmployeeId(e.target.value)}
                 className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs bg-white"
@@ -161,6 +162,7 @@ export default function DirectorAppointmentsPage() {
             <div>
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Leadership Role</label>
               <select
+                aria-label="Leadership Role"
                 value={appointmentType}
                 onChange={(e) => setAppointmentType(e.target.value as 'DepartmentHead' | 'HeadOfGrade')}
                 className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs bg-white"
@@ -174,7 +176,7 @@ export default function DirectorAppointmentsPage() {
                 {appointmentType === 'DepartmentHead' ? 'Department' : 'Grade'}
               </label>
               {appointmentType === 'DepartmentHead' ? (
-                <select
+                <select aria-label="Department"
                   value={departmentId}
                   onChange={(e) => setDepartmentId(e.target.value)}
                   className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs bg-white"
@@ -186,7 +188,7 @@ export default function DirectorAppointmentsPage() {
                   ))}
                 </select>
               ) : (
-                <select
+                <select aria-label="Grade"
                   value={gradeId}
                   onChange={(e) => setGradeId(e.target.value)}
                   className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs bg-white"
@@ -201,11 +203,11 @@ export default function DirectorAppointmentsPage() {
             </div>
             <div>
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Start Date</label>
-              <Input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} required />
+              <Input aria-label="Start Date" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} required />
             </div>
             <div>
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">End Date</label>
-              <Input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} required />
+              <Input aria-label="End Date" type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} required />
             </div>
             <div className="flex items-center gap-2 pt-5">
               <input
@@ -230,7 +232,7 @@ export default function DirectorAppointmentsPage() {
       {endingId && (
         <Card className="p-6 bg-red-50/50 border-red-200 shadow-sm">
           <form onSubmit={handleEndSubmit} className="space-y-3">
-            <h3 className="text-sm font-bold text-red-900">Reason for ending the appointment</h3>
+            <h2 className="text-sm font-bold text-red-900">Reason for ending the appointment</h2>
             <Input
               value={endReason}
               onChange={(e) => setEndReason(e.target.value)}
@@ -279,9 +281,9 @@ export default function DirectorAppointmentsPage() {
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
                   <UserCheck className="w-4 h-4 text-[#0B1843]" />
-                  <h3 className="text-base font-bold text-slate-900">
+                  <h2 className="text-base font-bold text-slate-900">
                     {apt.employeeName} ({apt.employeeCode})
-                  </h3>
+                  </h2>
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
                     {readable(apt.appointmentType)}
                   </span>

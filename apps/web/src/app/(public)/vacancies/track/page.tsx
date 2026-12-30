@@ -1,7 +1,7 @@
 'use client';
 
 import React, { Suspense, useEffect, useState, useCallback } from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { useSearchParams } from 'next/navigation';
 import {
   ArrowLeft,
@@ -295,19 +295,19 @@ function ApplicationTrackerContent() {
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-2xl bg-slate-50 border border-slate-100 text-xs">
               <div>
-                <span className="text-[10px] uppercase font-bold text-slate-400 block">Submitted Date</span>
+                <span className="text-[10px] uppercase font-bold text-slate-500 block">Submitted Date</span>
                 <span className="font-semibold text-slate-900">
                   {new Date(tracked.submittedAt).toLocaleString()}
                 </span>
               </div>
               <div>
-                <span className="text-[10px] uppercase font-bold text-slate-400 block">Last Updated</span>
+                <span className="text-[10px] uppercase font-bold text-slate-500 block">Last Updated</span>
                 <span className="font-semibold text-slate-900">
                   {new Date(tracked.lastUpdatedAt || tracked.submittedAt).toLocaleString()}
                 </span>
               </div>
               <div>
-                <span className="text-[10px] uppercase font-bold text-slate-400 block">HR Support Contact</span>
+                <span className="text-[10px] uppercase font-bold text-slate-500 block">HR Support Contact</span>
                 <a
                   href={`mailto:${hrEmail}?subject=${encodeURIComponent(`Application ${tracked.applicationCode} Inquiry`)}`}
                   className="font-semibold text-[#0B1843] hover:underline break-all"
@@ -341,7 +341,7 @@ function ApplicationTrackerContent() {
                             ? 'bg-[#0B1843] text-white border-[#0B1843]'
                             : completed
                               ? 'bg-emerald-50 text-emerald-900 border-emerald-200'
-                              : 'bg-slate-50 text-slate-400 border-slate-100'
+                              : 'bg-slate-50 text-slate-500 border-slate-100'
                         }`}
                       >
                         {stage.label}
@@ -440,7 +440,7 @@ function ApplicationTrackerContent() {
                       </span>
                       {step.comment && <p className="text-slate-600 text-[11px] mt-0.5">{step.comment}</p>}
                     </div>
-                    <span className="text-[10px] text-slate-400 shrink-0">
+                    <span className="text-[10px] text-slate-500 shrink-0">
                       {new Date(step.at).toLocaleString()}
                     </span>
                   </div>

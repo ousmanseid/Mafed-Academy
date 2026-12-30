@@ -23,6 +23,11 @@
     min-height: 100vh;
   }
 
+  /* A list of long names must never be wider than the screen it is on. */
+  select {
+    max-width: 100%;
+  }
+
   /* Support for Ethiopic / Amharic typography (UP-7) */
   [lang="am"] {
     font-family: var(--font-ethiopic), 'Abyssinica SIL', system-ui, sans-serif;
@@ -42,7 +47,7 @@
     margin: 0 !important;
   }
   .font-serif {
-    font-family: var(--font-merriweather), Georgia, 'Times New Roman', serif;
+    font-family: var(--font-merriweather), var(--font-merriweather-accents), Georgia, 'Times New Roman', serif;
     font-variant-ligatures: no-discretionary-ligatures;
     font-feature-settings: "dlig" 0, "calt" 0;
   }
@@ -83,6 +88,52 @@ html {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/* Every dialog of the consoles is a box centred in a full-screen layer. On a phone (or a phone held sideways) a long
+   form is taller than the screen: the layer then scrolls, and "safe" keeps the top of the box reachable. */
+.fixed.inset-0.flex.items-center {
+  align-items: safe center;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* Sections far below the first screen are laid out only when the reader comes near them. Find-in-page, anchors and
+   screen readers still reach them. */
+.below-fold {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 900px;
+}
+@media print {
+  .below-fold {
+    content-visibility: visible;
+  }
+}
+
+/* Links and buttons drawn as plain text are only a line high. A finger needs more room than a mouse pointer. */
+@layer base {
+  /* A hidden label inside a heading cell stays in its table, so it cannot widen the page. */
+  :where(th) {
+    position: relative;
+  }
+  :where(button, a.inline-flex, a.inline-block, a.flex, a.block) {
+    min-width: 24px;
+    min-height: 24px;
+  }
+}
+@media (max-width: 1023px), (pointer: coarse) {
+  :where(button, a.inline-flex, a.inline-block, a.flex, a.block) {
+    min-height: 28px;
+  }
+}
+
+/* iPhones zoom the whole page when a field with small letters is touched, and leave it zoomed. */
+@media (max-width: 767px) and (pointer: coarse) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']),
+  select,
+  textarea {
+    font-size: 16px !important;
   }
 }
 
@@ -475,6 +526,18 @@ input:is([type='checkbox'], [type='radio']):active:not(:disabled, .ui-motion-non
 }
 .register-table tbody tr[data-student]:not(:first-child) > * {
   border-top: 2px solid #64739c;
+}
+
+/* The blinking mark after the newest letter of the home page headline. */
+[data-hero-caret]::after {
+  content: '';
+  position: absolute;
+  left: 100%;
+  top: 0.12em;
+  margin-left: 2px;
+  width: 3px;
+  height: 0.95em;
+  background: #dfb478;
 }
 
 /* The typing mark after the newest letter of the welcome message. */

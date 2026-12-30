@@ -3,7 +3,7 @@
 import { getActorDisplayName } from '@mafed/shared';
 import React, { useEffect, useState, useMemo, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import {
   ShieldCheck,
   Lock,
@@ -307,11 +307,11 @@ function AccountActivationContent() {
               </div>
               <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-600 pt-2 border-t border-slate-200/60 font-mono">
                 <div>
-                  <span className="text-slate-400 block text-[9px] uppercase font-sans font-bold">Username:</span>
+                  <span className="text-slate-500 block text-[9px] uppercase font-sans font-bold">Username:</span>
                   <span className="font-bold text-[#162A63]">{tokenData.username}</span>
                 </div>
                 <div>
-                  <span className="text-slate-400 block text-[9px] uppercase font-sans font-bold">Role:</span>
+                  <span className="text-slate-500 block text-[9px] uppercase font-sans font-bold">Role:</span>
                   <span className="font-bold text-slate-800">{tokenData.roleTitle || (tokenData.actorCode ? getActorDisplayName(tokenData.actorCode, 'Staff') : 'Staff')}</span>
                 </div>
               </div>
@@ -327,10 +327,11 @@ function AccountActivationContent() {
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                  New Password <span className="text-slate-400 font-normal">(Min 12 characters)</span>
+                  New Password <span className="text-slate-500 font-normal">(Min 12 characters)</span>
                 </label>
                 <div className="relative">
                   <input
+                    aria-label="New Password (Min 12 characters)"
                     type={showPassword ? 'text' : 'password'}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
@@ -343,7 +344,7 @@ function AccountActivationContent() {
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
                     tabIndex={-1}
-                    className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600"
+                    className="absolute right-3 top-2.5 text-slate-500 hover:text-slate-600"
                   >
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
@@ -353,6 +354,7 @@ function AccountActivationContent() {
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">Confirm Password</label>
                 <input
+                  aria-label="Confirm Password"
                   type={showPassword ? 'text' : 'password'}
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
@@ -368,27 +370,27 @@ function AccountActivationContent() {
                   Institutional Security Policy:
                 </p>
                 <div className="grid grid-cols-2 gap-1.5 text-slate-600">
-                  <span className={`flex items-center gap-1.5 ${checks.minLen ? 'text-emerald-700 font-medium' : 'text-slate-400'}`}>
+                  <span className={`flex items-center gap-1.5 ${checks.minLen ? 'text-emerald-700 font-medium' : 'text-slate-500'}`}>
                     {checks.minLen ? <Check className="w-3 h-3 text-emerald-600" /> : <X className="w-3 h-3 text-slate-300" />}
                     12+ characters
                   </span>
-                  <span className={`flex items-center gap-1.5 ${checks.hasUpper ? 'text-emerald-700 font-medium' : 'text-slate-400'}`}>
+                  <span className={`flex items-center gap-1.5 ${checks.hasUpper ? 'text-emerald-700 font-medium' : 'text-slate-500'}`}>
                     {checks.hasUpper ? <Check className="w-3 h-3 text-emerald-600" /> : <X className="w-3 h-3 text-slate-300" />}
                     Uppercase letter
                   </span>
-                  <span className={`flex items-center gap-1.5 ${checks.hasLower ? 'text-emerald-700 font-medium' : 'text-slate-400'}`}>
+                  <span className={`flex items-center gap-1.5 ${checks.hasLower ? 'text-emerald-700 font-medium' : 'text-slate-500'}`}>
                     {checks.hasLower ? <Check className="w-3 h-3 text-emerald-600" /> : <X className="w-3 h-3 text-slate-300" />}
                     Lowercase letter
                   </span>
-                  <span className={`flex items-center gap-1.5 ${checks.hasDigit ? 'text-emerald-700 font-medium' : 'text-slate-400'}`}>
+                  <span className={`flex items-center gap-1.5 ${checks.hasDigit ? 'text-emerald-700 font-medium' : 'text-slate-500'}`}>
                     {checks.hasDigit ? <Check className="w-3 h-3 text-emerald-600" /> : <X className="w-3 h-3 text-slate-300" />}
                     Numerical digit
                   </span>
-                  <span className={`flex items-center gap-1.5 ${checks.hasSpecial ? 'text-emerald-700 font-medium' : 'text-slate-400'}`}>
+                  <span className={`flex items-center gap-1.5 ${checks.hasSpecial ? 'text-emerald-700 font-medium' : 'text-slate-500'}`}>
                     {checks.hasSpecial ? <Check className="w-3 h-3 text-emerald-600" /> : <X className="w-3 h-3 text-slate-300" />}
                     Special symbol
                   </span>
-                  <span className={`flex items-center gap-1.5 ${checks.matches ? 'text-emerald-700 font-medium' : 'text-slate-400'}`}>
+                  <span className={`flex items-center gap-1.5 ${checks.matches ? 'text-emerald-700 font-medium' : 'text-slate-500'}`}>
                     {checks.matches ? <Check className="w-3 h-3 text-emerald-600" /> : <X className="w-3 h-3 text-slate-300" />}
                     Passwords match
                   </span>

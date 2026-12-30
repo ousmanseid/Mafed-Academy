@@ -90,8 +90,9 @@ export default function CampusFacilitiesPage() {
 
       <div className="space-y-4">
         <div className="flex items-center justify-between">
-          <h3 className="text-sm font-bold text-slate-900">Room Inventory</h3>
+          <h2 className="text-sm font-bold text-slate-900">Room Inventory</h2>
           <select
+            aria-label="All room types"
             value={typeFilter}
             onChange={(e) => setTypeFilter(e.target.value)}
             className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white focus:outline-hidden"
@@ -118,11 +119,11 @@ export default function CampusFacilitiesPage() {
               </div>
               <div className="mt-3 text-xs space-y-1">
                 <div className="flex justify-between">
-                  <span className="text-slate-400">Building:</span>
+                  <span className="text-slate-500">Building:</span>
                   <span className="font-bold text-slate-700">{fac.building || '—'}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-400">Capacity:</span>
+                  <span className="text-slate-500">Capacity:</span>
                   <span className="font-bold text-slate-700">{fac.capacity ? `${fac.capacity} seats` : '—'}</span>
                 </div>
               </div>
@@ -132,14 +133,14 @@ export default function CampusFacilitiesPage() {
       </div>
 
       {showModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4" data-dialog role="dialog" aria-modal="true" aria-label="Register a Room">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <h3 className="text-base font-bold text-slate-900">Register a Room</h3>
+              <h2 className="text-base font-bold text-slate-900">Register a Room</h2>
               <button
                 type="button"
                 onClick={() => setShowModal(false)}
-                className="text-slate-400 hover:text-slate-600 font-bold text-lg"
+                className="text-slate-500 hover:text-slate-600 font-bold text-lg"
               >
                 ✕
               </button>
@@ -149,6 +150,7 @@ export default function CampusFacilitiesPage() {
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Room code *</label>
                   <input
+                    aria-label="Room code"
                     type="text"
                     required
                     maxLength={30}
@@ -160,6 +162,7 @@ export default function CampusFacilitiesPage() {
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Building *</label>
                   <input
+                    aria-label="Building"
                     type="text"
                     required
                     maxLength={80}
@@ -173,6 +176,7 @@ export default function CampusFacilitiesPage() {
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Capacity *</label>
                   <input
+                    aria-label="Capacity"
                     type="number"
                     min={1}
                     required
@@ -184,6 +188,7 @@ export default function CampusFacilitiesPage() {
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Room type</label>
                   <select
+                    aria-label="Room type"
                     value={roomType}
                     onChange={(e) => setRoomType(e.target.value)}
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"

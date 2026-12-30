@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { useTeacherStore } from '@/lib/use-teacher-store';
 import {
   BookOpen,
@@ -19,7 +19,7 @@ import {
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
-import { QuickLinks } from '@/components/dashboards/parts';
+import { QuickLinks, WhenReady } from '@/components/dashboards/parts';
 import { TeacherClasses, TeacherToday, TeacherWork } from '@/components/dashboards/teacher-today';
 
 export default function TeacherOverviewPage() {
@@ -47,7 +47,7 @@ export default function TeacherOverviewPage() {
           <div className="flex flex-wrap gap-2">
             <Link href="/teacher/attendance">
               <Button className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl text-xs font-bold cursor-pointer">
-                <ClipboardCheck className="w-4 h-4 mr-1.5 text-[#B07D4F]" />
+                <ClipboardCheck className="w-4 h-4 mr-1.5 text-[#D9A574]" />
                 Mark Attendance
               </Button>
             </Link>
@@ -69,6 +69,7 @@ export default function TeacherOverviewPage() {
         </div>
       )}
 
+      <WhenReady ready={Boolean(overview) || !loading}>
       {/* Integrated Department Head & Head of Grade leadership banners within the Teacher dashboard */}
       {(deptLeadership || gradeLeadership) && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -76,7 +77,7 @@ export default function TeacherOverviewPage() {
             <Card className="p-5 bg-[#07102E] text-white border-[#0B1843] shadow-sm">
               <div className="flex items-start justify-between gap-4">
                 <div>
-                  <span className="text-[10px] font-bold uppercase tracking-widest text-[#B07D4F]">
+                  <span className="text-[10px] font-bold uppercase tracking-widest text-[#D9A574]">
                     Department Head
                   </span>
                   <h2 className="text-lg font-serif font-black mt-1">
@@ -87,7 +88,7 @@ export default function TeacherOverviewPage() {
                     {deptLeadership.pendingLessonReviews} lesson plan review(s) pending.
                   </p>
                 </div>
-                <Users className="w-7 h-7 text-[#B07D4F] shrink-0" />
+                <Users className="w-7 h-7 text-[#D9A574] shrink-0" />
               </div>
               <div className="mt-4 flex flex-wrap gap-2">
                 <Link href="/teacher/department">
@@ -188,6 +189,7 @@ export default function TeacherOverviewPage() {
       />
       </>
       )}
+      </WhenReady>
     </div>
   );
 }
@@ -216,7 +218,7 @@ function AwaitingAssignmentPanel({ overview }: { overview: NonNullable<ReturnTyp
       <Card className="lg:col-span-2 p-6 bg-white border-[#D4DCF0] shadow-sm space-y-3">
         <div className="flex items-start gap-3">
           <div className="w-11 h-11 rounded-2xl bg-[#F2F4FA] border border-[#D4DCF0] flex items-center justify-center shrink-0">
-            <Hourglass className="w-5 h-5 text-[#B07D4F]" />
+            <Hourglass className="w-5 h-5 text-[#8A5F38]" />
           </div>
           <div className="space-y-2">
             <h2 className="text-lg font-serif font-black text-slate-900">Welcome to Mafed Academy</h2>
@@ -224,7 +226,7 @@ function AwaitingAssignmentPanel({ overview }: { overview: NonNullable<ReturnTyp
               Your account is active. You are waiting for your Department Head to assign your grade, section, and
               subject. Once your assignment is completed, your classes and student information will appear here.
             </p>
-            <p className="text-[11px] text-slate-400">
+            <p className="text-[11px] text-slate-500">
               Updates automatically
               {overview.checkedAt ? ` · last checked ${new Date(overview.checkedAt).toLocaleTimeString()}` : ''}.
             </p>

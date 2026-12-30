@@ -293,7 +293,7 @@ function SubjectManager({
               ))}
             </select>
             <div className="relative">
-              <Search className="w-3.5 h-3.5 absolute left-2 top-2.5 text-slate-400" />
+              <Search className="w-3.5 h-3.5 absolute left-2 top-2.5 text-slate-500" />
               <input value={filterText} onChange={(e) => setFilterText(e.target.value)} placeholder="Search" className="pl-7 p-2 rounded-lg border border-slate-300 w-40" aria-label="Search subjects" />
             </div>
           </div>
@@ -306,7 +306,7 @@ function SubjectManager({
             </button>
           </p>
         ) : (
-          <div className="overflow-x-auto rounded-lg border border-slate-200">
+          <div className="overflow-x-auto rounded-lg border border-slate-200" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
             <table className="w-full text-left min-w-[640px]">
               <thead className="bg-slate-50 border-b text-[10px] uppercase text-slate-500">
                 <tr>
@@ -336,7 +336,7 @@ function SubjectManager({
                     const active = s.isActive !== false;
                     const editing = editId === s.id;
                     return (
-                      <tr key={s.id} className={active ? '' : 'bg-slate-50 text-slate-400'} data-testid="subject-row">
+                      <tr key={s.id} className={active ? '' : 'bg-slate-50 text-slate-500'} data-testid="subject-row">
                         <td className="py-2 px-3 font-mono font-bold text-[#0B1843]">{s.code}</td>
                         <td className="py-2 px-3 font-semibold text-slate-900">
                           {editing ? (
@@ -347,7 +347,7 @@ function SubjectManager({
                         </td>
                         <td className="py-2 px-3">
                           {editing ? (
-                            <select value={edit.departmentId} onChange={(e) => setEdit({ ...edit, departmentId: e.target.value })} className="p-1 rounded border border-slate-300 bg-white">
+                            <select aria-label="Department" value={edit.departmentId} onChange={(e) => setEdit({ ...edit, departmentId: e.target.value })} className="p-1 rounded border border-slate-300 bg-white">
                               {departments.map((d) => (
                                 <option key={d.id} value={d.id}>
                                   {d.name}
@@ -692,7 +692,7 @@ function CourseStorage({
     <Card className="p-5 bg-white border-slate-200 space-y-4 text-xs" data-testid="course-storage">
       <div>
         <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-          <BookOpen className="w-4 h-4 text-[#B07D4F]" /> 3. Course registration
+          <BookOpen className="w-4 h-4 text-[#8A5F38]" /> 3. Course registration
         </h3>
         <p className="text-slate-500 mt-0.5">
           Drag subjects into the course list, or tick and register, then save.
@@ -734,7 +734,7 @@ function CourseStorage({
               ))}
             </select>
           ) : (
-            <p className="p-2 rounded-lg border border-dashed border-slate-200 text-slate-400">{gradeId ? 'No stream' : '—'}</p>
+            <p className="p-2 rounded-lg border border-dashed border-slate-200 text-slate-500">{gradeId ? 'No stream' : '—'}</p>
           )}
         </label>
         <label className="space-y-1">
@@ -762,7 +762,7 @@ function CourseStorage({
         <label className="space-y-1">
           <span className="font-semibold text-slate-600">Search</span>
           <div className="relative">
-            <Search className="w-3.5 h-3.5 absolute left-2 top-2.5 text-slate-400" />
+            <Search className="w-3.5 h-3.5 absolute left-2 top-2.5 text-slate-500" />
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name or code" className="w-full pl-7 p-2 rounded-lg border border-slate-300" data-testid="storage-search" />
           </div>
         </label>
@@ -818,9 +818,9 @@ function CourseStorage({
                       onChange={() => setSelected((p) => (p.includes(s.id) ? p.filter((x) => x !== s.id) : [...p, s.id]))}
                       aria-label={`Select ${s.name}`}
                     />
-                    <GripVertical className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden />
+                    <GripVertical className="w-3.5 h-3.5 text-slate-500 shrink-0" aria-hidden />
                     <span className="font-semibold text-slate-900 truncate">{s.name}</span>
-                    <span className="font-mono text-slate-400">{s.code}</span>
+                    <span className="font-mono text-slate-500">{s.code}</span>
                     <button type="button" onClick={() => addToArrangement([s.id])} className="ml-auto text-[#0B1843] font-bold hover:underline shrink-0" aria-label={`Add ${s.name} to the course list`}>
                       Add →
                     </button>
@@ -891,10 +891,10 @@ function CourseStorage({
                       } ${c ? 'border-slate-200' : 'border-sky-300 bg-sky-50/50'}`}
                       data-testid="arranged-course"
                     >
-                      <span className="w-5 text-right font-mono text-slate-400">{index + 1}</span>
-                      <GripVertical className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden />
+                      <span className="w-5 text-right font-mono text-slate-500">{index + 1}</span>
+                      <GripVertical className="w-3.5 h-3.5 text-slate-500 shrink-0" aria-hidden />
                       <span className="font-bold text-slate-900">{item.name}</span>
-                      <span className="font-mono text-slate-400">{item.code}</span>
+                      <span className="font-mono text-slate-500">{item.code}</span>
                       {item.department && <span className="text-slate-500 hidden sm:inline">· {item.department}</span>}
                       <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${status.cls}`}>{status.label}</span>
                       {locked && <Lock className="w-3 h-3 text-amber-700" aria-label="Academic records protected" />}
@@ -935,7 +935,7 @@ function CourseStorage({
           Registered courses: {data?.courses.length ?? 0}
           {data ? ` · ${data.summary.withMarks} with marks · ${data.summary.published} with published results` : ''}
         </p>
-        <div className="overflow-x-auto rounded-lg border border-slate-200">
+        <div className="overflow-x-auto rounded-lg border border-slate-200" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
           <table className="w-full text-left min-w-[720px]" data-testid="storage-table">
             <thead className="bg-slate-50 border-b text-[10px] uppercase text-slate-500">
               <tr>
@@ -963,10 +963,10 @@ function CourseStorage({
                 </tr>
               ) : (
                 data.courses.map((c) => (
-                  <tr key={c.id} className={c.isActive ? '' : 'bg-slate-50 text-slate-400'} data-testid="storage-row">
+                  <tr key={c.id} className={c.isActive ? '' : 'bg-slate-50 text-slate-500'} data-testid="storage-row">
                     <td className="py-2 px-3 font-semibold">{c.grade.name}</td>
                     <td className="py-2 px-3">
-                      <span className="font-bold text-slate-900">{c.subject.name}</span> <span className="font-mono text-slate-400">({c.subject.code})</span>
+                      <span className="font-bold text-slate-900">{c.subject.name}</span> <span className="font-mono text-slate-500">({c.subject.code})</span>
                       {!c.isActive && <span className="ml-1 text-[10px] font-bold">· stopped</span>}
                     </td>
                     <td className="py-2 px-3">{c.subject.department?.name ?? '—'}</td>

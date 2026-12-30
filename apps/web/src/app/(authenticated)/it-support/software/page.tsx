@@ -68,7 +68,7 @@ export default function ItSupportSoftwarePage() {
           onClick={() => setIsAdding((prev) => !prev)}
           className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl text-xs font-bold cursor-pointer"
         >
-          <Plus className="w-4 h-4 mr-1.5 text-[#B07D4F]" />
+          <Plus className="w-4 h-4 mr-1.5 text-[#8A5F38]" />
           {isAdding ? 'Cancel' : 'Register License'}
         </Button>
       </div>
@@ -86,6 +86,7 @@ export default function ItSupportSoftwarePage() {
             <Input placeholder="Software Product Name" value={productName} onChange={(e) => setProductName(e.target.value)} required />
             <Input placeholder="Vendor" value={vendor} onChange={(e) => setVendor(e.target.value)} required />
             <select
+              aria-label="Seat"
               value={licenseType}
               onChange={(e) => setLicenseType(e.target.value)}
               className="h-10 px-3 rounded-lg border border-slate-200 text-xs bg-white"
@@ -138,7 +139,7 @@ export default function ItSupportSoftwarePage() {
                   {readable(sw.status)}
                 </span>
               </div>
-              <h3 className="text-base font-bold text-slate-900">{sw.productName}</h3>
+              <h2 className="text-base font-bold text-slate-900">{sw.productName}</h2>
               <p className="text-xs text-slate-600">
                 {sw.vendor} · {sw.licenseType} License
               </p>

@@ -98,7 +98,7 @@ export interface SubjectMeta {
 }
 
 export const fmt = (n: number | null | undefined) => (n === null || n === undefined ? null : Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/\.?0+$/, ''));
-const dash = <span className="text-slate-400">–</span>;
+const dash = <span className="text-slate-500">–</span>;
 
 const PUB_LABEL: Record<NonNullable<SemesterSummary['publicationStatus']>, { text: string; style: string }> = {
   Published: { text: 'Published', style: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
@@ -124,7 +124,7 @@ const UNPUBLISHED: Partial<Record<CellState, string>> = {
 export function MarkValue({ cell, detailed = false }: { cell: YearCell; detailed?: boolean }) {
   if (cell.value === null) {
     const why = WAITING[cell.state] ?? 'Pending';
-    return detailed ? <span className="text-[11px] font-normal text-slate-500">{why}</span> : <span className="text-slate-400" title={why}>–</span>;
+    return detailed ? <span className="text-[11px] font-normal text-slate-500">{why}</span> : <span className="text-slate-500" title={why}>–</span>;
   }
   if (cell.state === 'previous_school' && cell.source) {
     const school = `Previous school${cell.source.schoolName ? `: ${cell.source.schoolName}` : ''}`;
@@ -251,7 +251,7 @@ export function StudentYearTable({
   const note = averageNote(row);
   return (
     <div className="space-y-1.5">
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
         <table className="register-table min-w-[560px]" data-testid="year-results-table">
           <thead>
             <tr>
@@ -560,7 +560,7 @@ export function StudentYearResults({ studentId }: { studentId?: string }) {
 export function StudentYearResultsView({ results, studentId }: { results: ReturnType<typeof useStudentYearResults>; studentId?: string }) {
   const signatures = useSignatures<Record<string, ResultSignatures>>(`results${studentId ? `?studentId=${encodeURIComponent(studentId)}` : ''}`);
   const { data, error, loading, reload } = results;
-  if (loading && !data) return <p className="text-xs text-slate-500 py-3 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading results…</p>;
+  if (loading && !data) return <p key="waiting" role="status" className="min-h-[80vh] text-xs text-slate-600 py-3 flex items-start gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading results…</p>;
   if (error && !data) {
     return (
       <p className="text-xs text-rose-700 flex items-center gap-2">
@@ -588,7 +588,7 @@ function GradeRegisterView({ register, signatures, signaturesFailed }: { registe
   return (
     <section className="space-y-3 break-inside-avoid" data-testid="grade-register" aria-label={`${t.gradeName} results, ${t.academicYearName}`}>
       <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
-        <h4 className="text-sm font-bold text-slate-900">{t.gradeName} results</h4>
+        <h3 className="text-sm font-bold text-slate-900">{t.gradeName} results</h3>
         <span>{t.academicYearName}{st?.sectionName ? ` · ${sectionLabel(st.sectionName)}` : ''}</span>
         {([st?.semester1, st?.semester2] as const).map((s, i) => {
           const status = s?.publicationStatus ? PUB_LABEL[s.publicationStatus] : null;

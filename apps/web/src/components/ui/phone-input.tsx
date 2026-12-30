@@ -140,9 +140,9 @@ export const PhoneInput = React.forwardRef<HTMLInputElement, PhoneInputProps>(
               onBlur?.(e);
             }}
             className={cn(
-              'block w-full min-w-0 rounded-r-lg bg-transparent text-stitch-slate-dark placeholder:text-slate-400 focus:outline-none tracking-wide',
+              'block w-full min-w-0 rounded-r-lg bg-transparent text-stitch-slate-dark placeholder:text-slate-500 focus:outline-none tracking-wide',
               isSm ? 'px-2.5 py-1.5 text-xs' : 'px-3.5 py-2.5 text-sm',
-              disabled && 'text-slate-400 cursor-not-allowed',
+              disabled && 'text-slate-500 cursor-not-allowed',
               className,
             )}
             {...rest}

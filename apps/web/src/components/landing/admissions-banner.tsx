@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { GraduationCap, ArrowRight, Lock, Mail } from 'lucide-react';
 import { useAdmissionStatus } from '@/lib/admissions';
 import { SCHOOL_EMAIL, SCHOOL_EMAIL_MAILTO } from '@/lib/school-contact';

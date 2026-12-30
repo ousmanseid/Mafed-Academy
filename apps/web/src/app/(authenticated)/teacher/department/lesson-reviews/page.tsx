@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { readable } from '@/lib/display-text';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { useDeptHeadStore } from '@/lib/use-depthead-store';
 import { FileSearch, CheckCircle2, XCircle, ArrowLeft, ShieldAlert, AlertTriangle, Loader2 } from 'lucide-react';
 import { FilterBar, matchesSearch, optionsFrom, useFilters } from '@/components/ui/filter-bar';
@@ -77,7 +77,7 @@ export default function TeacherDepartmentLessonReviewsPage() {
       {revisingId && (
         <Card className="p-6 bg-amber-50 border-amber-200 shadow-sm">
           <form onSubmit={handleRevisionSubmit} className="space-y-3">
-            <h3 className="text-sm font-bold text-slate-900">What needs to be revised?</h3>
+            <h2 className="text-sm font-bold text-slate-900">What needs to be revised?</h2>
             <Input
               value={reviewComment}
               onChange={(e) => setReviewComment(e.target.value)}
@@ -137,10 +137,10 @@ export default function TeacherDepartmentLessonReviewsPage() {
                       {readable(lp.status)}
                     </span>
                   </div>
-                  <h3 className="text-base font-bold text-slate-900 mt-2 flex items-center gap-2">
+                  <h2 className="text-base font-bold text-slate-900 mt-2 flex items-center gap-2">
                     <FileSearch className="w-4 h-4 text-[#0B1843]" />
                     <span>{lp.title}</span>
-                  </h3>
+                  </h2>
                   <p className="text-xs text-slate-600 mt-1">
                     Author: <strong>{lp.teacherName}</strong> ({lp.teacherEmployeeCode})
                   </p>

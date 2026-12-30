@@ -99,7 +99,7 @@ export function StudentCasesPanel({ role }: { role: 'director' | 'registrar' }) 
     <Card className="space-y-3 border-stitch-border bg-white p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-bold text-slate-900">Transfers, withdrawals and graduations {data ? `(${data.total})` : ''}</h2>
-        <div className="flex gap-2">
+        <div className="flex min-w-0 max-w-full flex-wrap gap-2">
           <select aria-label="Status" className={select} value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
             {Object.entries(STATUS).map(([k, [label]]) => <option key={k} value={k}>{label}</option>)}
             <option value="">All</option>

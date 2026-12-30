@@ -433,7 +433,7 @@ export function EnrollmentRegistrationModal({
   };
 
   return (
-    <div className="fixed inset-0 bg-slate-900/65 z-50 flex items-center justify-center p-4 backdrop-blur-xs">
+    <div className="fixed inset-0 bg-slate-900/65 z-50 flex items-center justify-center p-4 backdrop-blur-xs" data-dialog role="dialog" aria-modal="true" aria-label="Register a student">
       <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[92vh] overflow-y-auto p-6 space-y-5 shadow-2xl border border-slate-200">
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
           <div>
@@ -448,7 +448,7 @@ export function EnrollmentRegistrationModal({
                 : 'Register New or Existing Student'}
             </h3>
           </div>
-          <button onClick={onClose} className="text-slate-400 hover:text-slate-700 p-1">
+          <button aria-label="Close" onClick={onClose} className="text-slate-500 hover:text-slate-700 p-1">
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -491,6 +491,7 @@ export function EnrollmentRegistrationModal({
                   <div>
                     <label className="font-bold block mb-1">Full Legal Name</label>
                     <input
+                      aria-label="Full Legal Name"
                       type="text"
                       required
                       value={fullName}
@@ -502,6 +503,7 @@ export function EnrollmentRegistrationModal({
                   <div>
                     <label className="font-bold block mb-1">Email for sign-in details</label>
                     <input
+                      aria-label="Email for sign-in details"
                       type="email"
                       required
                       value={email}
@@ -518,6 +520,7 @@ export function EnrollmentRegistrationModal({
                     <div>
                       <label className="font-bold block mb-1">Gender</label>
                       <select
+                        aria-label="Gender"
                         value={gender}
                         onChange={(e) => setGender(e.target.value)}
                         className="w-full p-2 rounded-lg border border-slate-300 bg-white"
@@ -529,6 +532,7 @@ export function EnrollmentRegistrationModal({
                     <div>
                       <label className="font-bold block mb-1">DOB</label>
                       <input
+                        aria-label="DOB"
                         type="date"
                         value={dateOfBirth}
                         onChange={(e) => setDateOfBirth(e.target.value)}
@@ -546,6 +550,7 @@ export function EnrollmentRegistrationModal({
             <div>
               <label className="font-bold text-slate-700 block mb-1">Academic Year</label>
               <select
+                aria-label="Academic Year"
                 value={academicYearId}
                 onChange={(e) => setAcademicYearId(e.target.value)}
                 className="w-full p-2 rounded-lg border border-slate-300 bg-white"
@@ -560,6 +565,7 @@ export function EnrollmentRegistrationModal({
             <div>
               <label className="font-bold text-slate-700 block mb-1">Assigned Grade</label>
               <select
+                aria-label="Assigned Grade"
                 value={gradeId}
                 onChange={(e) => {
                   setGradeId(e.target.value);
@@ -575,6 +581,7 @@ export function EnrollmentRegistrationModal({
             <div>
               <label className="font-bold text-slate-700 block mb-1">Assigned Class Section</label>
               <select
+                aria-label="Assigned Class Section"
                 value={sectionId || filteredSections[0]?.id || ''}
                 onChange={(e) => setSectionId(e.target.value)}
                 className="w-full p-2 rounded-lg border border-slate-300 bg-white"
@@ -594,6 +601,7 @@ export function EnrollmentRegistrationModal({
               <div>
                 <label className="font-bold text-slate-700 block mb-1">Stream Specialization</label>
                 <select
+                  aria-label="Stream Specialization"
                   value={streamId}
                   onChange={(e) => setStreamId(e.target.value)}
                   className="w-full p-2 rounded-lg border border-slate-300 bg-white"
@@ -689,6 +697,7 @@ export function EnrollmentRegistrationModal({
                     )}
                   </select>
                   <select
+                    aria-label="Semester 1"
                     value={rec.termName}
                     onChange={(e) =>
                       setHistoricalRecords((prev) =>
@@ -788,7 +797,7 @@ export function EnrollmentRegistrationModal({
                           placeholder="Score"
                           className="w-20 p-1.5 rounded border font-mono"
                         />
-                        <span className="text-slate-400 font-mono text-[11px] font-bold">/ 100</span>
+                        <span className="text-slate-500 font-mono text-[11px] font-bold">/ 100</span>
                       </div>
                     ))}
                     <button
@@ -922,6 +931,7 @@ export function EnrollmentRegistrationModal({
                     <div>
                       <label className="font-bold block mb-1">Relationship to Student *</label>
                       <select
+                        aria-label="Relationship to Student"
                         value={guardianRelationship}
                         onChange={(e) => setGuardianRelationship(e.target.value)}
                         className="w-full p-2 rounded-lg border border-slate-300 bg-white"
@@ -938,6 +948,7 @@ export function EnrollmentRegistrationModal({
                     <div>
                       <label className="font-bold block mb-1">Guardian Full Name *</label>
                       <input
+                        aria-label="Guardian Full Name"
                         type="text"
                         required={accountManagementMode === 'Guardian'}
                         value={guardianFullName}
@@ -949,6 +960,7 @@ export function EnrollmentRegistrationModal({
                     <div>
                       <label className="font-bold block mb-1">Guardian Email Address * (For Activation)</label>
                       <input
+                        aria-label="Guardian Email Address (For Activation)"
                         type="email"
                         required={accountManagementMode === 'Guardian'}
                         value={guardianEmail}
@@ -969,6 +981,7 @@ export function EnrollmentRegistrationModal({
                     <div>
                       <label className="font-bold block mb-1">Relationship to Student *</label>
                       <select
+                        aria-label="Relationship to Student"
                         value={guardianRelationship}
                         onChange={(e) => setGuardianRelationship(e.target.value)}
                         className="w-full p-2 rounded-lg border border-slate-300 bg-white"
@@ -982,6 +995,7 @@ export function EnrollmentRegistrationModal({
                     <div>
                       <label className="font-bold block mb-1">Address (Where Required)</label>
                       <input
+                        aria-label="Address (Where Required)"
                         type="text"
                         value={guardianAddress}
                         onChange={(e) => setGuardianAddress(e.target.value)}
@@ -1116,7 +1130,7 @@ export function ExcelImportModal({
   };
 
   return (
-    <div className="fixed inset-0 bg-slate-900/65 z-50 flex items-center justify-center p-4 backdrop-blur-xs">
+    <div className="fixed inset-0 bg-slate-900/65 z-50 flex items-center justify-center p-4 backdrop-blur-xs" data-dialog role="dialog" aria-modal="true" aria-label="Import students from Excel">
       <div className="bg-white rounded-2xl max-w-4xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-5 shadow-2xl border border-slate-200">
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
           <div className="flex items-center gap-2">
@@ -1125,7 +1139,7 @@ export function ExcelImportModal({
               Import students from Excel
             </h3>
           </div>
-          <button onClick={onClose} className="text-slate-400 hover:text-slate-700">
+          <button aria-label="Close" onClick={onClose} className="text-slate-500 hover:text-slate-700">
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -1149,6 +1163,7 @@ export function ExcelImportModal({
             Step 2: Upload Filled Workbook (.xlsx) for Validation Preview
           </label>
           <input
+            aria-label="Step 2: Upload Filled Workbook (.xlsx) for Validation Preview"
             type="file"
             accept=".xlsx"
             disabled={isBusy}
@@ -1174,7 +1189,7 @@ export function ExcelImportModal({
               </span>
             </div>
 
-            <div className="overflow-x-auto max-h-64 border rounded-xl">
+            <div className="overflow-x-auto max-h-64 border rounded-xl" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
               <table className="w-full text-left">
                 <thead className="bg-slate-50 border-b text-[10px] uppercase text-slate-500">
                   <tr>

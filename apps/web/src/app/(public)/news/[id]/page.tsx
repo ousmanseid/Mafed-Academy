@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import Image from 'next/image';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { notFound } from 'next/navigation';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { NewsBody, formatNewsDate, newsPhoto, newsSummary } from '@/components/landing/news-content';
@@ -86,7 +86,7 @@ export default async function NewsArticlePage({ params }: Props) {
                   }`}
                 >
                   <span className={`flex items-center gap-2 text-sm text-slate-500 ${end ? 'sm:flex-row-reverse' : ''}`}>
-                    <Icon className="h-4 w-4 text-[#B07D4F]" aria-hidden="true" />
+                    <Icon className="h-4 w-4 text-[#8A5F38]" aria-hidden="true" />
                     {label}
                   </span>
                   <span className="mt-2 line-clamp-2 break-words font-serif font-bold leading-snug text-[#0B1843] group-hover:text-[#540518]">

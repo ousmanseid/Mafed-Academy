@@ -354,7 +354,7 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
   return (
     <div className="space-y-5">
       <Card className="p-4 border-slate-200 bg-white flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
           <label className="text-xs font-semibold text-slate-600" htmlFor="tariff-year">
             Academic year
           </label>
@@ -445,7 +445,7 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
                 onChange={(e) => setProposal({ ...proposal, effectiveFrom: e.target.value })}
                 className="px-2.5 py-1.5 border border-slate-200 rounded-lg"
               />
-              <span className="text-[10px] text-slate-400">Empty: start of the academic year</span>
+              <span className="text-[10px] text-slate-500">Empty: start of the academic year</span>
             </label>
             <label className="flex flex-col gap-1">
               <span className="font-semibold text-slate-600">Billing periods per year</span>
@@ -498,7 +498,7 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
       )}
 
       {shown.length === 0 && !loading && (
-        <Card className="p-8 text-center text-sm text-slate-400 border-slate-200 bg-white">
+        <Card className="p-8 text-center text-sm text-slate-500 border-slate-200 bg-white">
           {showArchive ? 'No archived tariffs for this academic year.' : 'No tariffs for this academic year yet.'}
         </Card>
       )}
@@ -506,13 +506,13 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
       {shown.map((t) => (
         <Card key={t.id} className="p-5 border-slate-200 bg-white" data-testid={`tariff-${t.id}`}>
           <div className="flex flex-col md:flex-row md:items-start justify-between gap-3 pb-3 border-b border-slate-100">
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="text-base font-bold text-slate-900">{t.name}</h2>
                 <Badge className={`${STATUS_STYLE[t.status] ?? STATUS_STYLE.Draft} text-[10px]`}>
                   {statusLabel(t)}
                 </Badge>
-                <span className="text-[11px] text-slate-400">v{t.versionNo}</span>
+                <span className="text-[11px] text-slate-500">v{t.versionNo}</span>
               </div>
               <p className="text-xs text-slate-500 mt-1">
                 {t.academicYear} · {t.periodCount} billing periods · from {String(t.effectiveFrom).slice(0, 10)}
@@ -552,7 +552,7 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
                 </p>
               )}
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-2 md:max-w-[50%] md:justify-end">
               {!t.editable && (
                 <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">
                   <Lock className="w-3.5 h-3.5" /> Locked
@@ -737,10 +737,10 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
 
           {historyFor === t.id && (
             <ol className="py-3 border-b border-slate-100 text-[11px] text-slate-600 space-y-1" aria-label={`History of ${t.name}`}>
-              {history.length === 0 && <li className="text-slate-400">Loading…</li>}
+              {history.length === 0 && <li className="text-slate-500">Loading…</li>}
               {history.map((h) => (
                 <li key={h.id}>
-                  <span className="font-mono text-slate-400">{String(h.at).slice(0, 16).replace('T', ' ')}</span> ·{' '}
+                  <span className="font-mono text-slate-500">{String(h.at).slice(0, 16).replace('T', ' ')}</span> ·{' '}
                   <strong className="text-slate-800">{HISTORY_LABEL[h.action] ?? h.action}</strong>
                   {h.fee
                     ? ` (${h.fee.category}${h.fee.description ? `: ${h.fee.description}` : ''}${h.fee.amountEtb != null ? `, ${ETB(Number(h.fee.amountEtb))}` : ''}${h.fee.dueDate ? `, due ${h.fee.dueDate}` : ''
@@ -754,7 +754,7 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
           )}
 
           {mode === 'finance' && itemFor === t.id && (
-            <form onSubmit={(e) => void addItem(e, t.id)} className="grid grid-cols-1 md:grid-cols-7 gap-3 text-xs py-4 border-b border-slate-100">
+            <form onSubmit={(e) => void addItem(e, t.id)} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-7 gap-3 text-xs py-4 border-b border-slate-100">
               <label className="flex flex-col gap-1">
                 <span className="font-semibold text-slate-600">Category</span>
                 <select
@@ -815,7 +815,7 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
                   onChange={(e) => setItem({ ...item, dueDate: e.target.value })}
                   className="px-2.5 py-1.5 border border-slate-200 rounded-lg"
                 />
-                <span className="text-[10px] text-slate-400">Optional; shown to payers</span>
+                <span className="text-[10px] text-slate-500">Optional; shown to payers</span>
               </label>
               <label className="flex flex-col gap-1">
                 <span className="font-semibold text-slate-600">Billing</span>
@@ -837,7 +837,7 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
             </form>
           )}
 
-          <div className="overflow-x-auto mt-3">
+          <div className="overflow-x-auto mt-3" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
             <table className="w-full text-left text-xs text-slate-600">
               <thead className="bg-slate-50 text-slate-700 font-semibold uppercase tracking-wider text-[10px] border-b border-slate-200">
                 <tr>
@@ -847,13 +847,13 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
                   <th className="py-2 px-3 text-right">Amount</th>
                   <th className="py-2 px-3 text-right">Per year</th>
                   <th className="py-2 px-3">Payment deadline</th>
-                  {canChange(t) && <th className="py-2 px-3" />}
+                  {canChange(t) && <th className="py-2 px-3"><span className="sr-only">Actions</span></th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {t.feeItems.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="py-5 text-center text-slate-400">
+                    <td colSpan={7} className="py-5 text-center text-slate-500">
                       No fees yet.{mode === 'finance' && t.editable ? ' Use "Add fee".' : ''}
                     </td>
                   </tr>
@@ -912,7 +912,7 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
                           {readable(i.category)}
                           {i.description ? `: ${i.description}` : ''}
                           {i.admissionOnly && (
-                            <span className="ml-2 text-[10px] font-normal text-slate-400">new applicants only</span>
+                            <span className="ml-2 text-[10px] font-normal text-slate-500">new applicants only</span>
                           )}
                           {t.duplicateFeeItemIds?.includes(i.id) && (
                             <span className="ml-2 text-[10px] font-semibold text-amber-700">Repeated · not billed</span>
@@ -922,7 +922,7 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
                         <td className="py-2 px-3">{i.isRecurringPeriodized ? `Every period (${t.periodCount}×)` : 'Once'}</td>
                         <td className="py-2 px-3 text-right font-mono">{ETB(i.amountEtb)}</td>
                         <td className="py-2 px-3 text-right font-mono font-semibold text-slate-900">{ETB(i.annualAmountEtb)}</td>
-                        <td className="py-2 px-3">{i.dueDate ? day(i.dueDate) : <span className="text-slate-400">Not set</span>}</td>
+                        <td className="py-2 px-3">{i.dueDate ? day(i.dueDate) : <span className="text-slate-500">Not set</span>}</td>
                         {canChange(t) && (
                           <td className="py-2 px-3 text-right whitespace-nowrap">
                             {!(t.duplicateFeeItemIds?.includes(i.id) && !t.editable) && (
@@ -931,7 +931,7 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
                                   type="button"
                                   aria-label={`Change ${i.label}`}
                                   title={t.editable ? 'Change' : 'Change (sent to the School Director)'}
-                                  className="text-slate-600 hover:text-slate-900 mr-2"
+                                  className="inline-flex h-7 w-7 items-center justify-center rounded text-slate-600 hover:bg-slate-100 hover:text-slate-900 mr-1"
                                   onClick={() => {
                                     setEditFor(i.id);
                                     setEdit({ amountEtb: String(i.amountEtb), description: i.description ?? '', dueDate: day(i.dueDate) });
@@ -943,7 +943,7 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
                                   type="button"
                                   aria-label={`Remove ${i.label}`}
                                   title={t.editable ? 'Remove' : 'Remove (sent to the School Director)'}
-                                  className="text-rose-600 hover:text-rose-800"
+                                  className="inline-flex h-7 w-7 items-center justify-center rounded text-rose-600 hover:bg-rose-50 hover:text-rose-800"
                                   disabled={busy === `del-${i.id}`}
                                   onClick={() => void removeFee(i.id, i.label, !t.editable)}
                                 >
@@ -961,9 +961,9 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
             </table>
           </div>
           {invoicesFor === t.id && (
-            <div className="mt-3 overflow-x-auto" data-testid={`tariff-invoices-${t.id}`}>
+            <div className="mt-3 overflow-x-auto" data-testid={`tariff-invoices-${t.id}`} tabIndex={0} role="group" aria-label="Table, scrolls sideways">
               {!tariffInvoices ? (
-                <p className="text-xs text-slate-400">Loading invoices…</p>
+                <p className="text-xs text-slate-500">Loading invoices…</p>
               ) : (
                 <table className="w-full text-xs">
                   <thead>
@@ -979,10 +979,10 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
                   <tbody>
                     {tariffInvoices.rows.map((r) => (
                       <tr key={r.invoiceId} className="border-b border-slate-50">
-                        <td className="py-1.5 pr-3 font-mono text-[11px]">{r.invoiceNumber}</td>
+                        <td className="py-1.5 pr-3 whitespace-nowrap font-mono text-[11px]">{r.invoiceNumber}</td>
                         <td className="py-1.5 pr-3">
                           {r.studentName}
-                          <span className="text-slate-400"> · {r.applicationNumber ?? r.studentCode}</span>
+                          <span className="text-slate-500"> · {r.applicationNumber ?? r.studentCode}</span>
                         </td>
                         <td className="py-1.5 pr-3 text-right tabular-nums">{ETB(r.originalAmountEtb)}</td>
                         <td className="py-1.5 pr-3 text-right tabular-nums">{ETB(r.amountPaidEtb)}</td>
@@ -992,7 +992,7 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
                     ))}
                     {tariffInvoices.total > tariffInvoices.rows.length && (
                       <tr>
-                        <td colSpan={6} className="py-1.5 text-slate-400">
+                        <td colSpan={6} className="py-1.5 text-slate-500">
                           Showing {tariffInvoices.rows.length} of {tariffInvoices.total}. See Invoices for the full list.
                         </td>
                       </tr>

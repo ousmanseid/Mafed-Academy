@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { readable } from '@/lib/display-text';
 import { toast } from '@/lib/toast';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import {
   Award,
   HeartHandshake,
@@ -25,7 +25,7 @@ import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
 import { StudentAcademicRecordsPanel } from '@/components/academics/academic-record-views';
 import { unexplainedAbsences } from '@/lib/absences';
 import { ChildCards } from '@/components/dashboards/parent-children';
-import { LoadingLines, QuickLinks } from '@/components/dashboards/parts';
+import { LoadingLines, QuickLinks, SoonAfter, WhenReady } from '@/components/dashboards/parts';
 import { useParentStore } from '@/lib/use-parent-store';
 
 export default function ParentPortalPage() {
@@ -44,6 +44,7 @@ export default function ParentPortalPage() {
     createParentRequest,
   } = useParentStore();
 
+  const [streamAnsweredFor, setStreamAnsweredFor] = useState<string | null>(null);
   const [absenceModalOpen, setAbsenceModalOpen] = useState(false);
   const [absenceDate, setAbsenceDate] = useState('');
   const [absenceReason, setAbsenceReason] = useState('');
@@ -135,6 +136,7 @@ export default function ParentPortalPage() {
         }
       />
 
+      <WhenReady ready={wards.length > 0 || !isLoading}>
       {/* Admission applications naming this guardian, before the student is registered */}
       {pendingApplications.length > 0 && (
         <Card className="p-5 bg-white border-stitch-border" data-testid="guardian-pending-applications">
@@ -229,7 +231,11 @@ export default function ParentPortalPage() {
           </section>
 
           {/* Numerical Academic Progress */}
-          {activeWard.studentId && <StreamChoiceCard key={`stream-${activeWard.studentId}`} studentId={activeWard.studentId} />}
+          {activeWard.studentId && (
+            <StreamChoiceCard key={`stream-${activeWard.studentId}`} studentId={activeWard.studentId} onAnswered={() => setStreamAnsweredFor(activeWard.studentId)} />
+          )}
+          <WhenReady key={`records-${activeWard.studentId}`} ready={!activeWard.studentId || streamAnsweredFor === activeWard.studentId}>
+          <SoonAfter>
           <Card className="p-6 bg-white border-stitch-border space-y-4">
             <div className="flex justify-end">
               <Link href="/parent/results" className="text-xs font-bold text-stitch-primary hover:underline flex items-center gap-1">
@@ -253,7 +259,7 @@ export default function ParentPortalPage() {
                   </div>
                 </div>
                 {activeWard.enrolledSubjects.length === 0 ? (
-                  <p className="text-xs text-slate-400 italic">No courses registered yet.</p>
+                  <p className="text-xs text-slate-500 italic">No courses registered yet.</p>
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                     {activeWard.enrolledSubjects.map((sub: any) => (
@@ -286,7 +292,7 @@ export default function ParentPortalPage() {
                   </Button>
                 </div>
                 {activeAttendance.length === 0 ? (
-                  <p className="text-slate-400 italic">No attendance records logged yet.</p>
+                  <p className="text-slate-500 italic">No attendance records logged yet.</p>
                 ) : (
                   <div className="space-y-1.5">
                     {activeAttendance.slice(0, 6).map((a) => (
@@ -302,7 +308,7 @@ export default function ParentPortalPage() {
               <Card className="p-5 bg-white border-stitch-border space-y-3 text-xs">
                 <h3 className="font-bold text-slate-900 border-b pb-2">School Circulars</h3>
                 {announcements.length === 0 ? (
-                  <p className="text-slate-400 italic">No published circulars.</p>
+                  <p className="text-slate-500 italic">No published circulars.</p>
                 ) : (
                   announcements.slice(0, 4).map((ann) => (
                     <div key={ann.id} className="p-2.5 rounded-lg bg-slate-50 border border-slate-100">
@@ -314,16 +320,19 @@ export default function ParentPortalPage() {
               </Card>
             </div>
           </div>
+          </SoonAfter>
+          </WhenReady>
         </>
       )}
+      </WhenReady>
 
       {/* Absence Modal */}
       {absenceModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4" data-dialog role="dialog" aria-modal="true" aria-label="Submit Absence Explanation">
           <Card className="max-w-md w-full bg-white p-6 rounded-2xl space-y-4 text-xs">
             <div className="flex justify-between items-center border-b pb-2">
               <h3 className="font-bold text-sm text-slate-900">Submit Absence Explanation ({activeWard.fullName})</h3>
-              <button onClick={() => setAbsenceModalOpen(false)} className="font-bold text-slate-400">✕</button>
+              <button onClick={() => setAbsenceModalOpen(false)} className="font-bold text-slate-500">✕</button>
             </div>
             {absenceSuccess ? (
               <div className="py-6 text-center text-emerald-700 font-bold">Absence explanation sent.</div>
@@ -350,17 +359,17 @@ export default function ParentPortalPage() {
 
       {/* Teacher Conference Modal */}
       {conferenceModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4" data-dialog role="dialog" aria-modal="true" aria-label="Request Parent-Teacher Conference">
           <Card className="max-w-md w-full bg-white p-6 rounded-2xl space-y-4 text-xs">
             <div className="flex justify-between items-center border-b pb-2">
               <h3 className="font-bold text-sm text-slate-900">Request Parent-Teacher Conference</h3>
-              <button onClick={() => setConferenceModalOpen(false)} className="font-bold text-slate-400">✕</button>
+              <button onClick={() => setConferenceModalOpen(false)} className="font-bold text-slate-500">✕</button>
             </div>
             {conferenceSuccess ? (
               <div className="py-6 text-center text-emerald-700 font-bold">Request submitted ({conferenceSuccess})!</div>
             ) : (
               <form onSubmit={handleConferenceSubmit} className="space-y-3">
-                <input type="text" required value={conferenceSubject} onChange={(e) => setConferenceSubject(e.target.value)} className="w-full p-2 border rounded-lg" />
+                <input aria-label="Subject" type="text" required value={conferenceSubject} onChange={(e) => setConferenceSubject(e.target.value)} className="w-full p-2 border rounded-lg" />
                 <textarea rows={3} required value={conferenceNotes} onChange={(e) => setConferenceNotes(e.target.value)} placeholder="Questions or preferred times..." className="w-full p-2 border rounded-lg" />
                 <div className="flex justify-end gap-2">
                   <Button type="button" variant="outline" onClick={() => setConferenceModalOpen(false)}>Cancel</Button>

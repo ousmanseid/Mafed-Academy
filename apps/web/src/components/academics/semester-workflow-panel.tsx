@@ -232,7 +232,7 @@ export function SemesterWorkflowPanel({
               <summary className="cursor-pointer px-3 py-2 text-[11px] font-bold text-slate-700 flex items-center justify-between">
                 <span>Subjects and teachers ({block.sheets.length})</span>
               </summary>
-              <div className="overflow-x-auto border-t border-slate-100">
+              <div className="overflow-x-auto border-t border-slate-100" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
                 <table className="register-table">
                   <thead>
                     <tr>

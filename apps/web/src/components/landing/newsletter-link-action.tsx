@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { CheckCircle2, Loader2, Mail, XCircle } from 'lucide-react';
 import { extractApiError } from '@/lib/api-error';
 import { SCHOOL_EMAIL, SCHOOL_EMAIL_MAILTO } from '@/lib/school-contact';
@@ -66,7 +66,7 @@ export const NewsletterLinkAction: React.FC<{ action: 'confirm' | 'unsubscribe';
   return (
     <div className="flex min-h-[60vh] items-center justify-center bg-[#FAF9F6] px-4 py-16">
       <div className="w-full max-w-lg rounded-2xl border border-[#D4DCF0] border-t-4 border-t-[#540518] bg-white p-7 shadow-sm sm:p-10">
-        <Icon className="h-9 w-9 text-[#B07D4F]" aria-hidden="true" />
+        <Icon className="h-9 w-9 text-[#8A5F38]" aria-hidden="true" />
         <h1 ref={titleRef} tabIndex={-1} className="mt-4 font-serif text-2xl font-bold text-[#0B1843] focus:outline-none sm:text-3xl">
           {done ? text.doneTitle : text.title}
         </h1>

@@ -36,7 +36,7 @@ function ChartFrame({ title, explanation, children }: { title: string; explanati
   return (
     <figure className="space-y-2 break-inside-avoid">
       <figcaption>
-        <h3 className="text-sm font-bold text-slate-800" title={explanation}>{title}</h3>
+        <h2 className="text-sm font-bold text-slate-800" title={explanation}>{title}</h2>
       </figcaption>
       {children}
     </figure>
@@ -44,7 +44,7 @@ function ChartFrame({ title, explanation, children }: { title: string; explanati
 }
 
 function Empty({ text }: { text: string }) {
-  return <p className="py-8 text-center text-xs text-slate-400 border border-dashed border-slate-200 rounded-lg">{text}</p>;
+  return <p className="py-8 text-center text-xs text-slate-500 border border-dashed border-slate-200 rounded-lg">{text}</p>;
 }
 
 /** Donut chart. `format` renders a value (money or a count). */
@@ -132,7 +132,7 @@ export function DonutChart({
               <span className="w-3 h-3 mt-0.5 rounded-sm shrink-0" style={{ background: s.color }} />
               <span className="flex-1 min-w-0 text-slate-700 break-words" title={s.label}>
                 {s.label}
-                {s.note && <span className="text-slate-400"> · {s.note}</span>}
+                {s.note && <span className="text-slate-500"> · {s.note}</span>}
                 <span className="block font-mono text-[11px] text-slate-500">
                   {format(s.value)} · {pctText(s.value, total)}
                 </span>

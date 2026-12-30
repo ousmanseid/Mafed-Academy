@@ -99,7 +99,7 @@ export const StudentCommunitySection: React.FC = () => {
                     <Atom className="w-6 h-6" />
                   </div>
                   <div>
-                    <span className="text-[10px] font-black uppercase tracking-widest text-[#B07D4F]">
+                    <span className="text-[10px] font-black uppercase tracking-widest text-[#8A5F38]">
                       PREPARATORY TRACK 1
                     </span>
                     <h3 className="text-xl font-serif font-black text-[#0B1843]">
@@ -125,7 +125,7 @@ export const StudentCommunitySection: React.FC = () => {
               {/* Gender Breakdown Row */}
               <div className="grid grid-cols-2 gap-4 bg-white rounded-xl p-4 border border-[#0B1843]/5 shadow-sm">
                 <div className="space-y-1">
-                  <span className="text-[11px] font-bold uppercase text-slate-400 block">
+                  <span className="text-[11px] font-bold uppercase text-slate-500 block">
                     Male Students
                   </span>
                   <div className="text-2xl font-serif font-bold text-blue-900">
@@ -136,7 +136,7 @@ export const StudentCommunitySection: React.FC = () => {
                   </span>
                 </div>
                 <div className="space-y-1 border-l border-slate-100 pl-4">
-                  <span className="text-[11px] font-bold uppercase text-slate-400 block">
+                  <span className="text-[11px] font-bold uppercase text-slate-500 block">
                     Female Students
                   </span>
                   <div className="text-2xl font-serif font-bold text-purple-900">
@@ -225,7 +225,7 @@ export const StudentCommunitySection: React.FC = () => {
               {/* Gender Breakdown Row */}
               <div className="grid grid-cols-2 gap-4 bg-white rounded-xl p-4 border border-amber-900/5 shadow-sm">
                 <div className="space-y-1">
-                  <span className="text-[11px] font-bold uppercase text-slate-400 block">
+                  <span className="text-[11px] font-bold uppercase text-slate-500 block">
                     Male Students
                   </span>
                   <div className="text-2xl font-serif font-bold text-blue-900">
@@ -236,7 +236,7 @@ export const StudentCommunitySection: React.FC = () => {
                   </span>
                 </div>
                 <div className="space-y-1 border-l border-slate-100 pl-4">
-                  <span className="text-[11px] font-bold uppercase text-slate-400 block">
+                  <span className="text-[11px] font-bold uppercase text-slate-500 block">
                     Female Students
                   </span>
                   <div className="text-2xl font-serif font-bold text-purple-900">

@@ -54,7 +54,7 @@ export const Card = React.forwardRef<HTMLDivElement, CardProps>(
           <div className="p-6 flex items-start space-x-3 text-red-700">
             <AlertCircle className="w-5 h-5 text-red-600 mt-0.5 shrink-0" />
             <div>
-              <h4 className="text-sm font-semibold">Error Loading Content</h4>
+              <p className="text-sm font-semibold">Error Loading Content</p>
               <p className="text-xs text-red-600 mt-1">
                 {errorMessage || 'An error occurred while loading this panel. Please refresh or try again.'}
               </p>

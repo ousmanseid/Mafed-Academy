@@ -126,7 +126,7 @@ export default function RolesAndPbacMatrixPage() {
                 >
                   <div>
                     <div className="font-bold">{r.name}</div>
-                    <div className={`text-[10px] font-mono ${r.code === selectedCode ? 'text-slate-200' : 'text-slate-400'}`}>
+                    <div className={`text-[10px] font-mono ${r.code === selectedCode ? 'text-slate-200' : 'text-slate-500'}`}>
                       {getActorDisplayName(r.code, r.name)} · {r.permissions.length} permissions
                     </div>
                   </div>

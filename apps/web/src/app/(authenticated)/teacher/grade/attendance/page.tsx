@@ -2,7 +2,7 @@
 
 import { readable } from '@/lib/display-text';
 import React from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { useGradeHeadStore } from '@/lib/use-gradehead-store';
 import { ClipboardCheck, ArrowLeft, AlertTriangle, Loader2 } from 'lucide-react';
 import { Card } from '@/components/ui/card';

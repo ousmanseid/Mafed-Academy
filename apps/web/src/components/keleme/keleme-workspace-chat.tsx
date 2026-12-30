@@ -130,7 +130,7 @@ export function KelemeWorkspaceChat({
                   />
                 )}
 
-                <div className={`mt-1.5 text-[10px] ${isUser ? 'text-slate-300' : 'text-slate-400'}`}>
+                <div className={`mt-1.5 text-[10px] ${isUser ? 'text-slate-300' : 'text-slate-500'}`}>
                   {msg.timestamp}
                 </div>
               </div>
@@ -154,7 +154,7 @@ export function KelemeWorkspaceChat({
           isLoading={chat.isLoading}
           placeholder={placeholder}
         />
-        <p className="mt-1.5 text-[10px] text-slate-400 text-right">
+        <p className="mt-1.5 text-[10px] text-slate-500 text-right">
           Press Enter to send · Shift+Enter for new line
         </p>
       </div>

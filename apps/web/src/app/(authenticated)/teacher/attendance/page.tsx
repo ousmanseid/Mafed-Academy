@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { readable } from '@/lib/display-text';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import {
   CheckCircle,
   Shield,
@@ -92,7 +92,7 @@ interface SaveResult {
 type PageState = 'loading' | 'ready' | 'empty' | 'error';
 
 const STATUS_OPTIONS: { value: AttendanceStatus; label: string; activeClass: string }[] = [
-  { value: 'Present', label: 'PRESENT', activeClass: 'bg-emerald-600 text-white' },
+  { value: 'Present', label: 'PRESENT', activeClass: 'bg-emerald-700 text-white' },
   { value: 'Late', label: 'LATE', activeClass: 'bg-amber-500 text-white' },
   { value: 'AbsentUnexcused', label: 'ABSENT (UNEXCUSED)', activeClass: 'bg-red-600 text-white' },
   { value: 'AbsentExcused', label: 'ABSENT (EXCUSED)', activeClass: 'bg-blue-600 text-white' },
@@ -366,7 +366,7 @@ export default function PeriodAttendancePage() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-2 border-b border-slate-200">
         <div>
           <div className="flex items-center gap-2">
-            <Link href="/teacher" className="p-1 rounded-lg hover:bg-slate-100 text-slate-500">
+            <Link aria-label="Back to the dashboard" href="/teacher" className="p-1 rounded-lg hover:bg-slate-100 text-slate-500">
               <ArrowLeft className="w-5 h-5" />
             </Link>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900 font-serif">
@@ -377,10 +377,11 @@ export default function PeriodAttendancePage() {
 
         <div className="flex flex-wrap items-center gap-3">
           <select
+            aria-label="No assigned classes"
             value={selectedKey}
             onChange={(event) => setSelectedKey(event.target.value)}
             disabled={assignments.length === 0}
-            className="text-xs py-1.5 px-3 bg-slate-50 border border-slate-200 rounded-lg font-semibold max-w-xs"
+            className="text-xs py-1.5 px-3 bg-slate-50 border border-slate-200 rounded-lg font-semibold w-full sm:w-auto sm:max-w-xs"
           >
             {assignments.length === 0 && <option value="">No assigned classes</option>}
             {assignments.map((assignment) => (
@@ -390,7 +391,7 @@ export default function PeriodAttendancePage() {
             ))}
           </select>
 
-          <select
+          <select aria-label="Period"
             value={selectedPeriod}
             onChange={(event) => setSelectedPeriod(Number(event.target.value))}
             className="text-xs py-1.5 px-3 bg-slate-50 border border-slate-200 rounded-lg font-semibold"
@@ -404,6 +405,7 @@ export default function PeriodAttendancePage() {
 
           <Input
             type="date"
+            aria-label="Date"
             max={maxDate}
             value={selectedDate}
             onChange={(e) => setSelectedDate(e.target.value || maxDate)}
@@ -430,7 +432,7 @@ export default function PeriodAttendancePage() {
               Correct attendance for {correctingRecord.studentName} (Current: {readable(correctingRecord.currentStatus)})
             </h3>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              <select
+              <select aria-label="Corrected status"
                 value={correctionStatus}
                 onChange={(e) => setCorrectionStatus(e.target.value as AttendanceStatus)}
                 className="h-10 px-3 rounded-lg border border-slate-200 text-xs font-semibold bg-white"
@@ -494,7 +496,7 @@ export default function PeriodAttendancePage() {
           </div>
 
           <form onSubmit={handleSave} className="mt-4 space-y-4">
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
               <table className="w-full text-left text-xs text-slate-600">
                 <thead className="bg-slate-50 text-slate-700 font-semibold uppercase tracking-wider text-[10px] border-b border-slate-200">
                   <tr>
@@ -561,7 +563,7 @@ export default function PeriodAttendancePage() {
                               )}
                             </div>
                           ) : (
-                            <span className="text-[10px] text-slate-400">Not recorded yet</span>
+                            <span className="text-[10px] text-slate-500">Not recorded yet</span>
                           )}
                         </td>
                       </tr>

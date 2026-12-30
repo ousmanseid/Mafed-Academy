@@ -193,13 +193,14 @@ export function StudentCoursesPanel({ studentId, onChanged }: { studentId: strin
             </p>
           )}
 
+          <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
           <table className="register-table">
             <thead>
               <tr>
                 <th>Course</th>
                 <th>Semester</th>
                 <th>Status</th>
-                <th />
+                <th><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody data-testid="registered-courses">
@@ -211,7 +212,7 @@ export function StudentCoursesPanel({ studentId, onChanged }: { studentId: strin
               {current.map((r) => (
                 <tr key={r.registrationId}>
                   <td className="font-semibold text-slate-800">
-                    {r.name} <span className="font-mono text-[10px] text-slate-400">{r.code}</span>
+                    {r.name} <span className="font-mono text-[10px] text-slate-500">{r.code}</span>
                     {!r.inCurriculum && <span className="ml-1 text-[10px] text-amber-700">(no longer in the curriculum)</span>}
                   </td>
                   <td>{r.semester}</td>
@@ -227,6 +228,7 @@ export function StudentCoursesPanel({ studentId, onChanged }: { studentId: strin
               ))}
             </tbody>
           </table>
+          </div>
 
           {data.enrollment.editable ? (
             <div className="flex flex-wrap items-end gap-2 p-3 rounded-lg bg-slate-50 border border-slate-200">

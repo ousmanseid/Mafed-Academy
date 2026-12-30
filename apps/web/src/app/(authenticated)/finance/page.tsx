@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { readable } from '@/lib/display-text';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import {
   Receipt,
   CreditCard,
@@ -28,7 +28,7 @@ import { DocumentViewer, ViewableDocumentItem } from '@/components/documents/doc
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { getCachedSnapshot, invalidateClientCache, showThenRefresh, expireClientCache } from '@/lib/client-cache';
 import { FinanceMoney } from '@/components/dashboards/finance-money';
-import { QuickLinks } from '@/components/dashboards/parts';
+import { QuickLinks, SoonAfter } from '@/components/dashboards/parts';
 import { announceDataLoad, onDataRetry } from '@/lib/section-loader';
 import {
   normalizeApplicationRecord,
@@ -424,6 +424,7 @@ export default function FinanceOfficerConsolePage() {
         failedPayments={failedPayments}
       />
 
+      <SoonAfter>
       {/* WORKFLOW QUEUE 1: ADMISSIONS FEE TRIAGE */}
       <Card id="admission-fees" className="scroll-mt-24 p-6 bg-white border-stitch-border">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between pb-3 border-b border-slate-100 gap-3">
@@ -466,7 +467,7 @@ export default function FinanceOfficerConsolePage() {
               </button>
             </div>
             <div className="relative">
-              <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+              <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500" />
               <input
                 type="text"
                 value={appSearchFilter}
@@ -478,9 +479,9 @@ export default function FinanceOfficerConsolePage() {
           </div>
         </div>
 
-        <div className="mt-4 overflow-x-auto">
+        <div className="mt-4 overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
           {filteredAdmissionApps.length === 0 ? (
-            <div className="py-6 text-center text-xs text-slate-400">
+            <div className="py-6 text-center text-xs text-slate-500">
               {pendingApplications.length === 0
                 ? 'No applications to clear.'
                 : 'No applications match.'}
@@ -510,7 +511,7 @@ export default function FinanceOfficerConsolePage() {
                     <td className="py-3 px-3">
                       <span className="font-semibold text-slate-900 block">{app.studentFullName}</span>
                       <span className="text-[10px] text-slate-500 block">{app.email || 'No email'}</span>
-                      <span className="text-[10px] text-slate-400">
+                      <span className="text-[10px] text-slate-500">
                         Guardian: {app.guardianFullName || 'N/A'} ({app.guardianPhone || app.phone || 'N/A'})
                       </span>
                     </td>
@@ -522,7 +523,7 @@ export default function FinanceOfficerConsolePage() {
                       <span className="font-medium text-slate-800 block">
                         {app.transferredByName || 'Admission Office'}
                       </span>
-                      <span className="text-[10px] text-slate-400 font-mono">
+                      <span className="text-[10px] text-slate-500 font-mono">
                         {app.transferredAt
                           ? new Date(app.transferredAt).toLocaleString()
                           : app.updatedAt
@@ -547,7 +548,7 @@ export default function FinanceOfficerConsolePage() {
                       <span className="font-mono text-slate-800 block">
                         {app.paymentReference || 'No payment yet'}
                       </span>
-                      <span className="text-[10px] text-slate-400">{paymentMethodLabel(app.paymentMethod) || 'N/A'}</span>
+                      <span className="text-[10px] text-slate-500">{paymentMethodLabel(app.paymentMethod) || 'N/A'}</span>
                     </td>
                     <td className="py-3 px-3">
                       <span
@@ -615,7 +616,7 @@ export default function FinanceOfficerConsolePage() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-100 gap-2">
           <div>
             <div className="flex items-center gap-2">
-              <UserCheck className="w-4 h-4 text-[#B07D4F]" />
+              <UserCheck className="w-4 h-4 text-[#8A5F38]" />
               <h2 className="text-base font-bold text-slate-900 font-heading" title="Once the enrollment fee and first period are paid, the case goes to the Registrar.">
                 Returning student re-enrollment fees
               </h2>
@@ -626,9 +627,9 @@ export default function FinanceOfficerConsolePage() {
           </div>
         </div>
 
-        <div className="mt-4 overflow-x-auto">
+        <div className="mt-4 overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
           {returningCases.length === 0 ? (
-            <div className="py-6 text-center text-xs text-slate-400">
+            <div className="py-6 text-center text-xs text-slate-500">
               No re-enrollment fees awaiting payment.
             </div>
           ) : (
@@ -679,10 +680,11 @@ export default function FinanceOfficerConsolePage() {
           )}
         </div>
       </Card>
+      </SoonAfter>
 
       {/* Admission Payment Verification Modal */}
       {selectedAdmissionApp && (
-        <div className="fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4" data-dialog role="dialog" aria-modal="true" aria-label="Record an admission fee paid at the Finance desk">
           <div className="bg-white rounded-2xl max-w-xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-5 shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
@@ -695,7 +697,7 @@ export default function FinanceOfficerConsolePage() {
               </div>
               <button
                 onClick={() => setSelectedAdmissionApp(null)}
-                className="text-slate-400 hover:text-slate-600 font-bold"
+                className="text-slate-500 hover:text-slate-600 font-bold"
               >
                 ✕
               </button>
@@ -762,6 +764,7 @@ export default function FinanceOfficerConsolePage() {
                     Payment Gateway / Method
                   </label>
                   <select
+                    aria-label="Payment Gateway / Method"
                     value={paymentMethod}
                     onChange={(e: any) => setPaymentMethod(e.target.value)}
                     className="w-full text-xs p-2.5 rounded-lg border border-slate-300 bg-white"
@@ -778,6 +781,7 @@ export default function FinanceOfficerConsolePage() {
                     Finance Office receipt / bank statement reference (money received at the desk)
                   </label>
                   <input
+                    aria-label="Finance Office receipt / bank statement reference (money received at the desk)"
                     type="text"
                     required
                     value={paymentRef}
@@ -792,6 +796,7 @@ export default function FinanceOfficerConsolePage() {
                     Payment Verification Remarks (Optional)
                   </label>
                   <input
+                    aria-label="Payment Verification Remarks (Optional)"
                     type="text"
                     value={financeNotes}
                     onChange={(e) => setFinanceNotes(e.target.value)}
@@ -844,6 +849,7 @@ export default function FinanceOfficerConsolePage() {
                     Rejection reason (required)
                   </label>
                   <textarea
+                    aria-label="Rejection reason (required)"
                     rows={3}
                     value={rejectionReason}
                     onChange={(e) => setRejectionReason(e.target.value)}
@@ -878,7 +884,7 @@ export default function FinanceOfficerConsolePage() {
 
       {/* Returning Student Tuition Verification Modal */}
       {selectedReturningCase && (
-        <div className="fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4" data-dialog role="dialog" aria-modal="true" aria-label="Record Verified Re-Enrollment Payment">
           <div className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-5 shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
@@ -891,7 +897,7 @@ export default function FinanceOfficerConsolePage() {
               </div>
               <button
                 onClick={() => setSelectedReturningCase(null)}
-                className="text-slate-400 hover:text-slate-600 font-bold"
+                className="text-slate-500 hover:text-slate-600 font-bold"
               >
                 ✕
               </button>
@@ -928,6 +934,7 @@ export default function FinanceOfficerConsolePage() {
                   Payment Method
                 </label>
                 <select
+                  aria-label="Payment Method"
                   value={paymentMethod}
                   onChange={(e: any) => setPaymentMethod(e.target.value)}
                   className="w-full text-xs p-2.5 rounded-lg border border-slate-300 bg-white"
@@ -944,6 +951,7 @@ export default function FinanceOfficerConsolePage() {
                   Transaction / Slip Reference
                 </label>
                 <input
+                  aria-label="Transaction / Slip Reference"
                   type="text"
                   required
                   value={paymentRef}
@@ -990,7 +998,7 @@ export default function FinanceOfficerConsolePage() {
 
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative">
-              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
               <input
                 type="text"
                 placeholder="Search receipt or ref..."
@@ -1001,6 +1009,7 @@ export default function FinanceOfficerConsolePage() {
             </div>
 
             <select
+              aria-label="All Payment Channels"
               value={channelFilter}
               onChange={(e) => setChannelFilter(e.target.value)}
               className="text-xs py-1.5 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-700 focus:outline-none"
@@ -1014,7 +1023,7 @@ export default function FinanceOfficerConsolePage() {
           </div>
         </div>
 
-        <div className="overflow-x-auto mt-4">
+        <div className="overflow-x-auto mt-4" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
           <table className="w-full text-left text-xs text-slate-600">
             <thead className="bg-slate-50 text-slate-700 font-semibold uppercase tracking-wider text-[10px] border-b border-slate-200">
               <tr>
@@ -1029,7 +1038,7 @@ export default function FinanceOfficerConsolePage() {
             <tbody className="divide-y divide-slate-100">
               {filteredPayments.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-slate-400">
+                  <td colSpan={6} className="py-8 text-center text-slate-500">
                     No payments yet.
                   </td>
                 </tr>
@@ -1040,13 +1049,13 @@ export default function FinanceOfficerConsolePage() {
                       <div className="font-mono font-bold text-slate-900">
                         {v.receiptNumber || 'Receipt pending'}
                       </div>
-                      <div className="text-[10px] text-slate-400 font-mono">{v.providerReference}</div>
+                      <div className="text-[10px] text-slate-500 font-mono">{v.providerReference}</div>
                     </td>
                     <td className="py-3 px-3">
                       <div className="font-semibold text-slate-800">
                         {v.issuedToName || 'Applicant / Student'}
                       </div>
-                      <div className="text-[10px] text-slate-400 font-mono">
+                      <div className="text-[10px] text-slate-500 font-mono">
                         {new Date(v.createdAt).toLocaleString()}
                       </div>
                     </td>
@@ -1105,7 +1114,7 @@ export default function FinanceOfficerConsolePage() {
       </Card>
 
       {reviewingAdmissionApp && (
-        <div className="fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4" data-dialog role="dialog" aria-modal="true" aria-label="Application and documents">
           <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-5 shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
@@ -1119,7 +1128,7 @@ export default function FinanceOfficerConsolePage() {
               <button
                 type="button"
                 onClick={() => setReviewingAdmissionApp(null)}
-                className="text-slate-400 hover:text-slate-600 font-bold"
+                className="text-slate-500 hover:text-slate-600 font-bold"
               >
                 ✕
               </button>
@@ -1177,7 +1186,7 @@ export default function FinanceOfficerConsolePage() {
                 Approved Applicant Documents ({reviewingAdmissionApp.documents.length})
               </span>
               {reviewingAdmissionApp.documents.length === 0 ? (
-                <p className="text-slate-400">No documents attached.</p>
+                <p className="text-slate-500">No documents attached.</p>
               ) : (
                 <div className="space-y-2">
                   {reviewingAdmissionApp.documents.map((doc) => (

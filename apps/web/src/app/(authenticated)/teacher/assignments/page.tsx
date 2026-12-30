@@ -137,7 +137,7 @@ export default function TeacherAssignmentsPage() {
           onClick={() => setIsCreating((prev) => !prev)}
           className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl px-4 py-2 text-xs font-bold flex items-center gap-2 cursor-pointer"
         >
-          <Plus className="w-4 h-4 text-[#B07D4F]" />
+          <Plus className="w-4 h-4 text-[#8A5F38]" />
           <span>{isCreating ? 'Cancel' : 'Create Assignment'}</span>
         </Button>
       </div>
@@ -157,6 +157,7 @@ export default function TeacherAssignmentsPage() {
                 Target Section &amp; Subject
               </label>
               <select
+                aria-label="Target Section &amp; Subject"
                 value={teacherAssignmentId}
                 onChange={(e) => setTeacherAssignmentId(e.target.value)}
                 className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs font-medium bg-white"
@@ -172,7 +173,7 @@ export default function TeacherAssignmentsPage() {
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
                 Assignment Title
               </label>
-              <Input
+              <Input aria-label="Assignment Title"
                 placeholder="e.g., Unit 3 Calculus Problem Set"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
@@ -183,7 +184,7 @@ export default function TeacherAssignmentsPage() {
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
                 Maximum Score
               </label>
-              <Input
+              <Input aria-label="Maximum Score"
                 type="number"
                 min={1}
                 value={maxScore}
@@ -195,7 +196,7 @@ export default function TeacherAssignmentsPage() {
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
                 Due Date
               </label>
-              <Input
+              <Input aria-label="Due Date"
                 type="date"
                 value={dueAt}
                 onChange={(e) => setDueAt(e.target.value)}
@@ -207,6 +208,7 @@ export default function TeacherAssignmentsPage() {
                 Instructions
               </label>
               <textarea
+                aria-label="Instructions"
                 value={instructions}
                 onChange={(e) => setInstructions(e.target.value)}
                 rows={3}
@@ -220,6 +222,7 @@ export default function TeacherAssignmentsPage() {
                 Supporting Material (Optional · PDF/PNG/JPEG)
               </label>
               <input
+                aria-label="Supporting Material (Optional · PDF/PNG/JPEG)"
                 type="file"
                 accept=".pdf,image/png,image/jpeg,application/pdf"
                 onChange={(e) => setSupportingFile(e.target.files?.[0] || null)}
@@ -312,10 +315,10 @@ export default function TeacherAssignmentsPage() {
                       {readable(item.status)}
                     </span>
                   </div>
-                  <h3 className="text-base font-bold text-slate-900 mt-2 flex items-center gap-2">
+                  <h2 className="text-base font-bold text-slate-900 mt-2 flex items-center gap-2">
                     <FileText className="w-4 h-4 text-[#0B1843]" />
                     <span>{item.title}</span>
-                  </h3>
+                  </h2>
                   <p className="text-xs text-slate-600 mt-1">{item.instructions}</p>
                   <p className="text-[11px] font-mono text-slate-500 mt-2 flex items-center gap-1.5">
                     <Calendar className="w-3.5 h-3.5" />

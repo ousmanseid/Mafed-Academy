@@ -138,7 +138,13 @@ describe('apply page', () => {
     });
 
     const render = async () => {
+      // The steps are downloaded on demand; here they are already there, as on a page that has been open a moment.
+      await Promise.all([
+        import('@/components/admission/step1-personal-info'),
+        import('@/components/admission/step2-guardian-info'),
+      ]);
       await act(async () => root.render(React.createElement(ApplyPage)));
+      await flush();
       await flush();
     };
     const clickButton = async (text: RegExp) => {

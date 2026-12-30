@@ -220,7 +220,7 @@ export default function HrVacanciesPage() {
           }}
           className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl px-4 py-2 text-xs font-bold flex items-center gap-2 cursor-pointer shadow-sm"
         >
-          <Plus className="w-4 h-4 text-[#B07D4F]" />
+          <Plus className="w-4 h-4 text-[#8A5F38]" />
           <span>{showForm ? 'Cancel' : 'Create Job Vacancy'}</span>
         </Button>
       </div>
@@ -246,7 +246,7 @@ export default function HrVacanciesPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Vacancy Title *</label>
-                <Input
+                <Input aria-label="Vacancy Title"
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder="e.g. Senior Secondary Mathematics Teacher"
@@ -255,7 +255,7 @@ export default function HrVacanciesPage() {
               </div>
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Required Teaching Major *</label>
-                <Input
+                <Input aria-label="Required Teaching Major"
                   value={requiredMajor}
                   onChange={(e) => setRequiredMajor(e.target.value)}
                   placeholder="e.g. Mathematics, Physics, Chemistry"
@@ -268,6 +268,7 @@ export default function HrVacanciesPage() {
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Target Department</label>
                 <select
+                  aria-label="Target Department"
                   value={departmentId}
                   onChange={(e) => {
                     setDepartmentId(e.target.value);
@@ -286,6 +287,7 @@ export default function HrVacanciesPage() {
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Teaching Subject (Optional)</label>
                 <select
+                  aria-label="Teaching Subject (Optional)"
                   value={subjectId}
                   onChange={(e) => {
                     setSubjectId(e.target.value);
@@ -305,7 +307,7 @@ export default function HrVacanciesPage() {
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Open Positions</label>
-                <Input
+                <Input aria-label="Open Positions"
                   type="number"
                   min={1}
                   max={25}
@@ -319,7 +321,7 @@ export default function HrVacanciesPage() {
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Opening Date</label>
-                <Input
+                <Input aria-label="Opening Date"
                   type="date"
                   value={openDate}
                   onChange={(e) => setOpenDate(e.target.value)}
@@ -328,7 +330,7 @@ export default function HrVacanciesPage() {
               </div>
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Closing Date *</label>
-                <Input
+                <Input aria-label="Closing Date"
                   type="date"
                   value={deadline}
                   onChange={(e) => setDeadline(e.target.value)}
@@ -337,7 +339,7 @@ export default function HrVacanciesPage() {
               </div>
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Experience Requirement</label>
-                <Input
+                <Input aria-label="Experience Requirement"
                   value={experienceRequired}
                   onChange={(e) => setExperienceRequired(e.target.value)}
                   placeholder="e.g. Minimum 3 years secondary teaching"
@@ -351,6 +353,7 @@ export default function HrVacanciesPage() {
                 Academic Qualifications *
               </label>
               <textarea
+                aria-label="Academic Qualifications"
                 value={qualification}
                 onChange={(e) => setQualification(e.target.value)}
                 rows={2}
@@ -364,7 +367,7 @@ export default function HrVacanciesPage() {
                 <label className="block text-xs font-bold text-slate-700 mb-1">
                   Required Documents (comma separated)
                 </label>
-                <Input
+                <Input aria-label="Required Documents (comma separated)"
                   value={requiredDocuments}
                   onChange={(e) => setRequiredDocuments(e.target.value)}
                   className="rounded-xl text-xs"
@@ -374,7 +377,7 @@ export default function HrVacanciesPage() {
                 <label className="block text-xs font-bold text-slate-700 mb-1">
                   Additional Eligibility Requirements
                 </label>
-                <Input
+                <Input aria-label="Additional Eligibility Requirements"
                   value={eligibilityRequirements}
                   onChange={(e) => setEligibilityRequirements(e.target.value)}
                   placeholder="e.g. Clear Ethiopian police clearance, fluency in English..."
@@ -412,7 +415,7 @@ export default function HrVacanciesPage() {
                 onClick={() => void handleSave(true)}
                 className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 text-xs font-bold rounded-xl flex items-center gap-1.5"
               >
-                <Megaphone className="w-3.5 h-3.5 text-[#B07D4F]" />
+                <Megaphone className="w-3.5 h-3.5 text-[#8A5F38]" />
                 <span>
                   {submitting
                     ? 'Saving...'
@@ -439,10 +442,10 @@ export default function HrVacanciesPage() {
                 {applicantsModal.applicants.length} application(s) recorded
               </p>
             </div>
-            <button
+            <button aria-label="Close"
               type="button"
               onClick={() => setApplicantsModal(null)}
-              className="p-1 text-slate-400 hover:text-slate-700"
+              className="p-1 text-slate-500 hover:text-slate-700"
             >
               <X className="w-4 h-4" />
             </button>
@@ -488,7 +491,7 @@ export default function HrVacanciesPage() {
       )}
 
       {loading ? (
-        <div className="py-12 flex justify-center text-slate-400">
+        <div className="py-12 flex justify-center text-slate-500">
           <Loader2 className="w-6 h-6 animate-spin" />
         </div>
       ) : vacancies.length === 0 ? (
@@ -563,7 +566,7 @@ export default function HrVacanciesPage() {
                       onClick={() => void handlePublishDraft(vac.id)}
                       className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 text-xs font-bold rounded-xl flex items-center gap-1.5"
                     >
-                      <Megaphone className="w-3.5 h-3.5 text-[#B07D4F]" />
+                      <Megaphone className="w-3.5 h-3.5 text-[#8A5F38]" />
                       <span>Publish</span>
                     </Button>
                   )}
@@ -582,15 +585,15 @@ export default function HrVacanciesPage() {
 
               <div className="flex flex-wrap items-center gap-5 text-xs text-slate-500 pt-2 border-t border-slate-100">
                 <span className="flex items-center gap-1.5">
-                  <Building className="w-3.5 h-3.5 text-slate-400" />
+                  <Building className="w-3.5 h-3.5 text-slate-500" />
                   {vac.department} {vac.subjectName ? `· ${vac.subjectName}` : ''}
                 </span>
                 <span className="flex items-center gap-1.5">
-                  <Users className="w-3.5 h-3.5 text-slate-400" />
+                  <Users className="w-3.5 h-3.5 text-slate-500" />
                   {vac.openPositions} Positions · {vac.applicantsCount} Applicants
                 </span>
                 <span className="flex items-center gap-1.5">
-                  <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                  <Calendar className="w-3.5 h-3.5 text-slate-500" />
                   Window: {vac.openDate || vac.postedDate} to {vac.deadlineDate}
                 </span>
               </div>

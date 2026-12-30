@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { Check, ChevronRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
@@ -63,7 +63,7 @@ export function RegistrarSteps({ ready, withoutSection, onOpenReady }: { ready: 
             <span className="flex items-center gap-2 text-sm font-bold text-slate-900">
               <span className={cn('flex h-6 w-6 items-center justify-center rounded-full text-xs', open ? 'bg-cyan-800 text-white' : 'bg-slate-200 text-slate-700')}>{s.count === 0 ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : i + 1}</span>
               {s.title}
-              <ChevronRight className="ml-auto h-4 w-4 text-slate-400" aria-hidden="true" />
+              <ChevronRight className="ml-auto h-4 w-4 text-slate-500" aria-hidden="true" />
             </span>
             <span className="mt-3 block text-3xl font-extrabold tabular-nums text-slate-900">{s.count === null ? '…' : s.count.toLocaleString()}</span>
             <span className="block text-sm text-slate-600">{s.count === 0 ? s.clear : s.waiting}</span>

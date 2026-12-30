@@ -157,7 +157,7 @@ export default function TeacherTimetablePage() {
                     {DAY_NAMES[slot.dayOfWeek || 1] || `Day ${slot.dayOfWeek}`} · Period {slot.periodNo}
                   </span>
                   <span className="font-mono text-xs font-bold text-slate-600 flex items-center gap-1">
-                    <Clock className="w-3.5 h-3.5 text-[#B07D4F]" />
+                    <Clock className="w-3.5 h-3.5 text-[#8A5F38]" />
                     {slot.startTime}–{slot.endTime}
                   </span>
                 </div>
@@ -165,12 +165,12 @@ export default function TeacherTimetablePage() {
                   {slot.subjectName}
                 </h3>
                 <p className="text-xs font-medium text-slate-600 flex items-center gap-1.5">
-                  <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                  <Calendar className="w-3.5 h-3.5 text-slate-500" />
                   {slot.sectionName}
                   {slot.termName ? ` · ${slot.termName}` : ''}
                 </p>
                 <p className="text-xs text-slate-500 flex items-center gap-1.5">
-                  <MapPin className="w-3.5 h-3.5 text-slate-400" />
+                  <MapPin className="w-3.5 h-3.5 text-slate-500" />
                   Room {slot.roomCode} ({slot.building})
                 </p>
               </Card>
@@ -190,7 +190,7 @@ export default function TeacherTimetablePage() {
                   </span>
                 </div>
                 {daySlots.length === 0 ? (
-                  <p className="text-xs text-slate-400 py-4 text-center">No scheduled periods</p>
+                  <p className="text-xs text-slate-500 py-4 text-center">No scheduled periods</p>
                 ) : (
                   <div className="space-y-2.5">
                     {daySlots.map((slot) => {

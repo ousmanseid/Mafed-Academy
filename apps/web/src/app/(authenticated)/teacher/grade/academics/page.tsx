@@ -2,7 +2,7 @@
 
 import { readable } from '@/lib/display-text';
 import React, { useCallback, useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { useGradeHeadStore } from '@/lib/use-gradehead-store';
 import { ResultRegister } from '@/components/academics/result-register';
 import {
@@ -332,7 +332,7 @@ export default function TeacherGradeAcademicsPage() {
                           </p>
                         )}
                         {readyLines(linesById[sub.id]).length > 0 && (
-                          <div className="overflow-x-auto">
+                          <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
                             <table className="register-table">
                               <thead>
                                 <tr>
@@ -402,7 +402,7 @@ export default function TeacherGradeAcademicsPage() {
                       </span>
                       {item.comments ? ` · "${item.comments}"` : ''}
                     </div>
-                    <span className="text-[11px] font-mono text-slate-400 shrink-0">
+                    <span className="text-[11px] font-mono text-slate-500 shrink-0">
                       {new Date(item.createdAt).toLocaleDateString()}
                     </span>
                   </div>

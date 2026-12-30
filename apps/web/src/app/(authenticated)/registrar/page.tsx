@@ -4,7 +4,7 @@ import { readable } from '@/lib/display-text';
 import { Pager } from '@/components/academics/result-register';
 import React, { useRef, useState, useEffect, useCallback, useMemo } from 'react';
 import { toast, toastResult } from '@/lib/toast';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import {
   Users,
   FileCheck,
@@ -528,10 +528,10 @@ export default function RegistrarConsolePage() {
         <Card className="p-6 bg-white border-stitch-border">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-100 gap-3">
             <div>
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 font-heading">
+              <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2 font-heading">
                 <FileCheck className="w-4 h-4 text-stitch-gold-700" />
                 Applications ready for registration
-              </h3>
+              </h2>
               <p className="text-xs text-slate-500 mt-0.5">
                 Registering creates the student ID and sends the sign-in details.
               </p>
@@ -541,9 +541,9 @@ export default function RegistrarConsolePage() {
             </Badge>
           </div>
 
-          <div className="mt-4 overflow-x-auto">
+          <div className="mt-4 overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
             {pendingVerificationQueue.length === 0 ? (
-              <div className="py-8 text-center text-xs text-slate-400">
+              <div className="py-8 text-center text-xs text-slate-500">
                 No verified applications currently awaiting Registrar enrollment.
               </div>
             ) : (
@@ -566,7 +566,7 @@ export default function RegistrarConsolePage() {
                       </td>
                       <td>
                         <span className="font-semibold text-slate-900 block">{app.studentName}</span>
-                        <span className="text-[10px] text-slate-400">{app.email || app.phone}</span>
+                        <span className="text-[10px] text-slate-500">{app.email || app.phone}</span>
                       </td>
                       <td>
                         <span className="font-bold text-slate-800 block">{app.gradeLevel}</span>
@@ -631,12 +631,12 @@ export default function RegistrarConsolePage() {
       {activeTab === 'ROSTER' && (
         <Card className="p-6 bg-white border-stitch-border space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <h3 className="text-sm font-bold text-slate-900">
+            <h2 className="text-sm font-bold text-slate-900">
               Student registration
-            </h3>
+            </h2>
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <div className="relative">
-                <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
                 <input
                   type="text"
                   value={searchQuery}
@@ -646,6 +646,7 @@ export default function RegistrarConsolePage() {
                 />
               </div>
               <select
+                aria-label="All Years"
                 value={yearFilter}
                 onChange={(e) => setYearFilter(e.target.value)}
                 className="p-1.5 rounded-lg border border-slate-300 bg-white"
@@ -656,6 +657,7 @@ export default function RegistrarConsolePage() {
                 ))}
               </select>
               <select
+                aria-label="All Grades"
                 value={gradeFilter}
                 onChange={(e) => {
                   setGradeFilter(e.target.value);
@@ -669,6 +671,7 @@ export default function RegistrarConsolePage() {
                 ))}
               </select>
               <select
+                aria-label="All Sections"
                 value={sectionFilter}
                 onChange={(e) => setSectionFilter(e.target.value)}
                 className="p-1.5 rounded-lg border border-slate-300 bg-white"
@@ -681,6 +684,7 @@ export default function RegistrarConsolePage() {
                   ))}
               </select>
               <select
+                aria-label="All Statuses"
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
                 className="p-1.5 rounded-lg border border-slate-300 bg-white"
@@ -690,6 +694,7 @@ export default function RegistrarConsolePage() {
                 <option value="Withdrawn">Withdrawn</option>
               </select>
               <select
+                aria-label="Self &amp; Guardian"
                 value={modeFilter}
                 onChange={(e) => setModeFilter(e.target.value)}
                 className="p-1.5 rounded-lg border border-slate-300 bg-white"
@@ -701,7 +706,7 @@ export default function RegistrarConsolePage() {
             </div>
           </div>
 
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
             <table className="register-table">
               <thead>
                 <tr>
@@ -715,7 +720,7 @@ export default function RegistrarConsolePage() {
               <tbody>
                 {rosterStudents.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="mid text-slate-400">
+                    <td colSpan={5} className="mid text-slate-500">
                       {rosterError ? 'The students could not be loaded.' : roster ? 'No registered students found matching criteria.' : 'Loading students…'}
                     </td>
                   </tr>
@@ -738,6 +743,7 @@ export default function RegistrarConsolePage() {
                             {st.latestEnrollment?.gradeName || 'Unassigned'} ({st.latestEnrollment?.academicYear || ''})
                           </span>
                           <select
+                            aria-label="Assign Section..."
                             value={st.latestEnrollment?.sectionId || ''}
                             disabled={assigningStudentId === st.id}
                             onChange={(e) => void handleAssignSection(st.id, e.target.value)}

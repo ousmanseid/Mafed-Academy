@@ -106,6 +106,7 @@ export default function MandatoryChangePasswordPage() {
             <div>
               <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">Current Password</label>
               <input
+                aria-label="Current Password"
                 type="password"
                 required
                 value={currentPassword}
@@ -117,6 +118,7 @@ export default function MandatoryChangePasswordPage() {
             <div>
               <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">New Password (Min 12 chars)</label>
               <input
+                aria-label="New Password (Min 12 chars)"
                 type="password"
                 required
                 value={newPassword}
@@ -128,6 +130,7 @@ export default function MandatoryChangePasswordPage() {
             <div>
               <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">Confirm New Password</label>
               <input
+                aria-label="Confirm New Password"
                 type="password"
                 required
                 value={confirmPassword}

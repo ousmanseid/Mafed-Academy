@@ -312,9 +312,9 @@ export default function AdmissionsRequestsPage() {
 
       <div className="space-y-4">
         {loading && rows.length === 0 ? (
-          <p className="text-xs text-slate-400 text-center py-6">Loading inquiries…</p>
+          <p className="text-xs text-slate-500 text-center py-6">Loading inquiries…</p>
         ) : rows.length === 0 && !error ? (
-          <p className="text-xs text-slate-400 text-center py-6">
+          <p className="text-xs text-slate-500 text-center py-6">
             {filters.active ? 'No inquiries match these filters.' : 'No website inquiries have been received.'}
           </p>
         ) : (
@@ -348,11 +348,11 @@ export default function AdmissionsRequestsPage() {
                           {inboundCount} visitor {inboundCount === 1 ? 'reply' : 'replies'}
                         </span>
                       )}
-                      <span className="text-[11px] text-slate-400">
+                      <span className="text-[11px] text-slate-500">
                         {inq.submittedAt ? new Date(inq.submittedAt).toLocaleString() : ''}
                       </span>
                     </div>
-                    <h3 className="text-base font-serif font-bold text-slate-900 mt-2">{inq.subject}</h3>
+                    <h2 className="text-base font-serif font-bold text-slate-900 mt-2">{inq.subject}</h2>
                     <span className="text-xs text-slate-500 block">
                       From: <strong>{inq.senderName}</strong> · <span className="font-mono">{inq.senderEmail}</span>
                     </span>
@@ -415,7 +415,7 @@ export default function AdmissionsRequestsPage() {
                                 <AlertCircle className="w-3 h-3" /> Not sent
                               </span>
                             )}
-                            <span className="text-slate-400 font-normal ml-1">
+                            <span className="text-slate-500 font-normal ml-1">
                               {rep.repliedAt ? new Date(rep.repliedAt).toLocaleString() : ''}
                             </span>
                           </span>
@@ -512,6 +512,7 @@ export default function AdmissionsRequestsPage() {
                     <div>
                       <label className="block text-[11px] font-bold text-slate-700 mb-1">Subject</label>
                       <input
+                        aria-label="Subject"
                         type="text"
                         value={replySubject}
                         onChange={(e) => setReplySubject(e.target.value)}
@@ -523,6 +524,7 @@ export default function AdmissionsRequestsPage() {
                     <div>
                       <label className="block text-[11px] font-bold text-slate-700 mb-1">Message</label>
                       <textarea
+                        aria-label="Message"
                         value={replyMessage}
                         onChange={(e) => setReplyMessage(e.target.value)}
                         rows={4}

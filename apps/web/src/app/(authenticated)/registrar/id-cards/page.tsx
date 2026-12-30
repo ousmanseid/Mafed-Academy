@@ -3,7 +3,7 @@
 import { readable } from '@/lib/display-text';
 import { promptDialog } from '@/components/ui/confirm-dialog';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { useSearchParams } from 'next/navigation';
 import {
   QrCode,
@@ -356,10 +356,10 @@ export default function RegistrarIdCardsPage() {
         {/* Left: Live Card Preview & Actions */}
         <div className="lg:col-span-4 space-y-4">
           <Card className="p-5 bg-white border-stitch-border shadow-xs space-y-4">
-            <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-2 print:hidden">
+            <h2 className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-2 print:hidden">
               <CreditCard className="w-4 h-4 text-stitch-gold-700" />
               <span>Card preview</span>
-            </h3>
+            </h2>
 
             {selectedItem ? (
               <>
@@ -373,7 +373,7 @@ export default function RegistrarIdCardsPage() {
                         <span className="block font-serif font-black text-xs tracking-wider text-white uppercase">
                           MAFED ACADEMY
                         </span>
-                        <span className="block text-[9px] tracking-widest text-[#B07D4F] font-mono">
+                        <span className="block text-[9px] tracking-widest text-[#D9A574] font-mono">
                           OFFICIAL STUDENT ID
                         </span>
                       </div>
@@ -388,9 +388,9 @@ export default function RegistrarIdCardsPage() {
                       {(selectedItem.firstName || selectedItem.fullName)[0] || 'S'}
                     </div>
                     <div className="space-y-0.5 min-w-0">
-                      <h4 className="font-bold text-white text-sm leading-tight truncate">
+                      <h3 className="font-bold text-white text-sm leading-tight truncate">
                         {selectedItem.fullName}
-                      </h4>
+                      </h3>
                       <div className="text-[11px] font-mono text-stitch-gold font-bold">
                         {selectedItem.studentCode}
                       </div>
@@ -519,7 +519,7 @@ export default function RegistrarIdCardsPage() {
                 )}
               </>
             ) : (
-              <div className="text-center py-12 text-slate-400 text-xs">
+              <div className="text-center py-12 text-slate-500 text-xs">
                 Select a student enrollment row to preview or issue their Digital ID Card.
               </div>
             )}
@@ -531,7 +531,7 @@ export default function RegistrarIdCardsPage() {
           <Card className="p-5 bg-white border-stitch-border shadow-xs space-y-4 text-xs">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
               <div className="relative">
-                <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
                 <input
                   type="text"
                   placeholder="Search Student ID, Name, Serial..."
@@ -542,6 +542,7 @@ export default function RegistrarIdCardsPage() {
               </div>
 
               <select
+                aria-label="All Academic Years"
                 value={yearFilter}
                 onChange={(e) => setYearFilter(e.target.value)}
                 className="p-2 rounded-lg border border-slate-300 bg-white"
@@ -553,6 +554,7 @@ export default function RegistrarIdCardsPage() {
               </select>
 
               <select
+                aria-label="All Grades"
                 value={gradeFilter}
                 onChange={(e) => {
                   setGradeFilter(e.target.value);
@@ -567,6 +569,7 @@ export default function RegistrarIdCardsPage() {
               </select>
 
               <select
+                aria-label="All Sections"
                 value={sectionFilter}
                 onChange={(e) => setSectionFilter(e.target.value)}
                 className="p-2 rounded-lg border border-slate-300 bg-white"
@@ -580,6 +583,7 @@ export default function RegistrarIdCardsPage() {
               </select>
 
               <select
+                aria-label="All Enrollment Statuses"
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
                 className="p-2 rounded-lg border border-slate-300 bg-white"
@@ -591,6 +595,7 @@ export default function RegistrarIdCardsPage() {
               </select>
 
               <select
+                aria-label="All Card Statuses"
                 value={cardStatusFilter}
                 onChange={(e) => setCardStatusFilter(e.target.value)}
                 className="p-2 rounded-lg border border-slate-300 bg-white"
@@ -602,7 +607,7 @@ export default function RegistrarIdCardsPage() {
               </select>
             </div>
 
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
               <table className="w-full text-left text-xs">
                 <thead>
                   <tr className="border-b border-slate-100 bg-slate-50 text-slate-500 font-semibold uppercase tracking-wider text-[10px]">
@@ -616,7 +621,7 @@ export default function RegistrarIdCardsPage() {
                 <tbody className="divide-y divide-slate-100">
                   {items.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="py-8 text-center text-slate-400">
+                      <td colSpan={5} className="py-8 text-center text-slate-500">
                         {isLoading ? 'Loading ID cards…' : 'No student enrollments match the selected filters.'}
                       </td>
                     </tr>
@@ -637,7 +642,7 @@ export default function RegistrarIdCardsPage() {
                           <div className="text-[10px] text-slate-500">{item.academicYear} · {readable(item.enrollmentStatus)}</div>
                         </td>
                         <td className="py-3 px-3 font-mono text-slate-700">
-                          {item.card?.cardSerial || <span className="text-slate-400 italic">Not Issued</span>}
+                          {item.card?.cardSerial || <span className="text-slate-500 italic">Not Issued</span>}
                         </td>
                         <td className="py-3 px-3">
                           <span

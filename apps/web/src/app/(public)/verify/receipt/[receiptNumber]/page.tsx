@@ -89,7 +89,7 @@ export default function ReceiptVerificationPage({
     <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-8">
       <div className="text-center space-y-2">
         <Badge variant="gold" size="sm">Receipt check</Badge>
-        <Heading level="h2">Official ETB Electronic Receipt</Heading>
+        <Heading level="h1" className="text-2xl sm:text-3xl lg:text-3xl font-bold leading-snug">Official ETB Electronic Receipt</Heading>
         <Text variant="muted">
           Real-time institutional verification against the verified payment ledger.
         </Text>

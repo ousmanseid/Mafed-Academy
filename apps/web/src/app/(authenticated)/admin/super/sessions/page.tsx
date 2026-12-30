@@ -82,13 +82,13 @@ export default function AccountLockoutsPage() {
 
       <Card className="bg-white border-stitch-border overflow-hidden">
         <div className="p-4 border-b border-slate-100">
-          <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+          <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
             <ShieldAlert className="w-4 h-4 text-red-600" />
             <span>Locked accounts</span>
-          </h3>
+          </h2>
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase text-[10px] tracking-wider">
@@ -104,7 +104,7 @@ export default function AccountLockoutsPage() {
             <tbody className="divide-y divide-slate-100">
               {lockouts.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="p-8 text-center text-slate-400">
+                  <td colSpan={7} className="p-8 text-center text-slate-500">
                     No locked accounts.
                   </td>
                 </tr>
@@ -151,9 +151,9 @@ export default function AccountLockoutsPage() {
 
       <Card className="bg-white border-stitch-border overflow-hidden">
         <div className="p-4 border-b border-slate-100">
-          <h3 className="text-sm font-bold text-slate-900">Active sessions</h3>
+          <h2 className="text-sm font-bold text-slate-900">Active sessions</h2>
         </div>
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase text-[10px] tracking-wider">
@@ -167,7 +167,7 @@ export default function AccountLockoutsPage() {
             <tbody className="divide-y divide-slate-100">
               {sessions.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="p-6 text-center text-slate-400">
+                  <td colSpan={5} className="p-6 text-center text-slate-500">
                     No active sessions.
                   </td>
                 </tr>

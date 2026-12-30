@@ -70,7 +70,7 @@ export function GuardianInvitationPanel({
   return (
     <div className="rounded-xl border border-slate-200 bg-white p-4 text-xs space-y-2" data-testid="guardian-invitation-panel">
       <p className="font-bold text-slate-800 flex items-center gap-1.5">
-        <Mail className="w-3.5 h-3.5 text-[#B07D4F]" /> Guardian Parent Portal account
+        <Mail className="w-3.5 h-3.5 text-[#8A5F38]" /> Guardian Parent Portal account
       </p>
       <p className="text-slate-600">{describe(initial)}</p>
       {email && (

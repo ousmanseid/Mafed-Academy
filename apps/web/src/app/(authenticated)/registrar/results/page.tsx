@@ -293,13 +293,13 @@ export default function RegistrarResultsPage() {
               )}
               <input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Name, e.g. Semester 1 Final Examination" className={`${input} w-full`} />
               <div className="grid grid-cols-2 gap-2">
-                <select required value={form.termId} onChange={(e) => setForm({ ...form, termId: e.target.value })} className={input}>
+                <select aria-label="Term…" required value={form.termId} onChange={(e) => setForm({ ...form, termId: e.target.value })} className={input}>
                   <option value="">Term…</option>
                   {setup.terms.map((t) => (
                     <option key={t.id} value={t.id} disabled={!t.semester}>{t.name}{t.semester ? ` (${t.semester})` : ''}</option>
                   ))}
                 </select>
-                <select required value={form.gradeId} onChange={(e) => setForm({ ...form, gradeId: e.target.value })} className={input}>
+                <select aria-label="Grade…" required value={form.gradeId} onChange={(e) => setForm({ ...form, gradeId: e.target.value })} className={input}>
                   <option value="">Grade…</option>
                   {setup.grades.map((g) => (
                     <option key={g.id} value={g.id}>{g.name}</option>
@@ -375,6 +375,7 @@ export default function RegistrarResultsPage() {
                         <div className="flex items-center gap-1.5">
                           <label className="text-[10px] font-bold text-slate-600">Test</label>
                           <input
+                            aria-label="Test"
                             type="number"
                             min={1}
                             max={shares.sharedMax - 1}
@@ -431,6 +432,7 @@ export default function RegistrarResultsPage() {
                     )}
                   </div>
                 )}
+                <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
                 <table className="register-table">
                   <thead>
                     <tr><th>Subject</th><th>Assessments</th><th className="num">Total marks</th></tr>
@@ -447,7 +449,7 @@ export default function RegistrarResultsPage() {
                           <td className="font-semibold">{s.name}</td>
                           <td>
                             <div className="flex flex-wrap gap-1">
-                              {comps.length === 0 && <span className="text-slate-400">None</span>}
+                              {comps.length === 0 && <span className="text-slate-500">None</span>}
                               {comps.map((c) => (
                                 <span key={c.id} className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-100">
                                   {c.name} · {Number(c.maxScore)}
@@ -471,6 +473,7 @@ export default function RegistrarResultsPage() {
                     })}
                   </tbody>
                 </table>
+                </div>
                 {['Draft', 'Active'].includes(exam.status) && subjects.length > 0 && (
                   <form
                     className="grid grid-cols-2 sm:grid-cols-5 gap-2 border-t border-slate-100 pt-3"
@@ -488,11 +491,12 @@ export default function RegistrarResultsPage() {
                       ).then(() => setComp({ ...comp, name: '', maxScore: '' }));
                     }}
                   >
-                    <select required value={comp.subjectId} onChange={(e) => setComp({ ...comp, subjectId: e.target.value })} className={input}>
+                    <select aria-label="Subject…" required value={comp.subjectId} onChange={(e) => setComp({ ...comp, subjectId: e.target.value })} className={input}>
                       <option value="">Subject…</option>
                       {subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                     </select>
                     <select
+                      aria-label="Assessment…"
                       required
                       value={comp.name}
                       onChange={(e) => {
@@ -585,6 +589,7 @@ export default function RegistrarResultsPage() {
                           <Send className="w-3.5 h-3.5 mr-1" /> Approve &amp; publish
                         </Button>
                       </div>
+                      <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
                       <table className="register-table">
                         <thead>
                           <tr>
@@ -602,7 +607,7 @@ export default function RegistrarResultsPage() {
                               <React.Fragment key={s.subjectId}>
                                 <tr>
                                   <td className="font-semibold">{s.subjectName}</td>
-                                  <td>{s.teacherName || <span className="text-slate-400">—</span>}</td>
+                                  <td>{s.teacherName || <span className="text-slate-500">—</span>}</td>
                                   <td className="num">{s.studentLines}/{s.registeredStudents}</td>
                                   <td>
                                     <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${STATUS_STYLE[s.status] || 'bg-slate-100'}`}>{readable(s.status)}</span>
@@ -655,7 +660,7 @@ export default function RegistrarResultsPage() {
                                 {lines?.id === s.markSubmissionId && (
                                   <tr>
                                     <td colSpan={5} >
-                                      <div className="rounded-lg border border-slate-200 bg-white max-h-64 overflow-y-auto">
+                                      <div className="rounded-lg border border-slate-200 bg-white max-h-64 overflow-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
                                         <table className="register-table">
                                           <thead>
                                             <tr>
@@ -690,6 +695,7 @@ export default function RegistrarResultsPage() {
                           })}
                         </tbody>
                       </table>
+                      </div>
                     </div>
                   ))
                 )}

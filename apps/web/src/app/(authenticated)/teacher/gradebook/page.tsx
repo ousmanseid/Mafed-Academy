@@ -116,7 +116,7 @@ const MarkRow = React.memo(function MarkRow({
         );
       })}
       <td
-        className={`py-2.5 px-4 text-right font-mono font-bold text-sm ${rowComplete ? 'text-[#0B1843]' : 'text-slate-400'}`}
+        className={`py-2.5 px-4 text-right font-mono font-bold text-sm ${rowComplete ? 'text-[#0B1843]' : 'text-slate-500'}`}
       >
         {entered === 0 ? '—' : fmtMark(Math.round(total * 100) / 100)}
       </td>
@@ -134,7 +134,7 @@ const MarkRow = React.memo(function MarkRow({
               </button>
             </div>
           ) : (
-            <span className="text-[10px] text-slate-400">—</span>
+            <span className="text-[10px] text-slate-500">—</span>
           )}
         </td>
       )}
@@ -583,7 +583,7 @@ export default function TeacherGradebookPage() {
               disabled={submitting || !canSubmit}
               className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl px-4 py-2 text-xs font-bold flex items-center gap-2 cursor-pointer"
             >
-              <Send className="w-4 h-4 text-[#B07D4F]" />
+              <Send className="w-4 h-4 text-[#8A5F38]" />
               <span>
                 {submitting
                   ? 'Submitting…'
@@ -805,7 +805,7 @@ export default function TeacherGradebookPage() {
       )}
 
       {/* Gradebook Table */}
-      <Card className="bg-white border-slate-200 shadow-sm overflow-x-auto">
+      <Card className="bg-white border-slate-200 shadow-sm overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
         {loading ? (
           <div className="p-8 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
             <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />

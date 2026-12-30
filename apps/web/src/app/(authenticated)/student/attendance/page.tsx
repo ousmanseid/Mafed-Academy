@@ -164,7 +164,7 @@ export default function StudentAttendancePage() {
       {/* KPI Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
         <Card className="p-4 bg-white border-stitch-border">
-          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+          <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">
             Rate
           </span>
           <span className="text-2xl font-extrabold text-slate-900 font-heading mt-1 block">
@@ -176,7 +176,7 @@ export default function StudentAttendancePage() {
         </Card>
 
         <Card className="p-4 bg-white border-stitch-border">
-          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+          <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">
             Total Sessions
           </span>
           <span className="text-2xl font-extrabold text-slate-900 font-heading mt-1 block">
@@ -186,7 +186,7 @@ export default function StudentAttendancePage() {
         </Card>
 
         <Card className="p-4 bg-white border-stitch-border">
-          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+          <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">
             Present
           </span>
           <span className="text-2xl font-extrabold text-emerald-600 font-heading mt-1 block">
@@ -196,7 +196,7 @@ export default function StudentAttendancePage() {
         </Card>
 
         <Card className="p-4 bg-white border-stitch-border">
-          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+          <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">
             Excused
           </span>
           <span className="text-2xl font-extrabold text-blue-600 font-heading mt-1 block">
@@ -206,7 +206,7 @@ export default function StudentAttendancePage() {
         </Card>
 
         <Card className="p-4 bg-white border-stitch-border">
-          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+          <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">
             Unexcused
           </span>
           <span className="text-2xl font-extrabold text-red-600 font-heading mt-1 block">
@@ -216,7 +216,7 @@ export default function StudentAttendancePage() {
         </Card>
 
         <Card className="p-4 bg-white border-stitch-border">
-          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+          <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">
             Tardy / Late
           </span>
           <span className="text-2xl font-extrabold text-amber-600 font-heading mt-1 block">
@@ -258,7 +258,7 @@ export default function StudentAttendancePage() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
           <div className="flex items-center gap-2">
             <Calendar className="w-4 h-4 text-stitch-gold-700" />
-            <h3 className="text-sm font-bold text-slate-900">Session Attendance Log</h3>
+            <h2 className="text-sm font-bold text-slate-900">Session Attendance Log</h2>
           </div>
 
         </div>
@@ -275,7 +275,7 @@ export default function StudentAttendancePage() {
           ]}
         />
 
-        <div className="mt-4 overflow-x-auto">
+        <div className="mt-4 overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
           <table className="w-full text-left text-xs">
             <thead>
               <tr className="border-b border-slate-100 bg-slate-50/70 text-slate-500 font-semibold uppercase tracking-wider text-[10px]">
@@ -295,7 +295,7 @@ export default function StudentAttendancePage() {
                   <tr key={rec.id} className="hover:bg-slate-50/50 transition-colors">
                     <td className="py-3 px-3 font-semibold text-slate-900">
                       {rec.attendanceDate}{' '}
-                      <span className="text-[11px] text-slate-400 font-normal">({rec.dayOfWeek})</span>
+                      <span className="text-[11px] text-slate-500 font-normal">({rec.dayOfWeek})</span>
                     </td>
                     <td className="py-3 px-3">
                       <span className="font-mono text-slate-700">
@@ -306,7 +306,7 @@ export default function StudentAttendancePage() {
                       {rec.subjectName ? (
                         <>
                           {rec.subjectName}
-                          {rec.subjectCode && <span className="ml-1 font-mono text-[10px] text-slate-400">{rec.subjectCode}</span>}
+                          {rec.subjectCode && <span className="ml-1 font-mono text-[10px] text-slate-500">{rec.subjectCode}</span>}
                         </>
                       ) : (
                         <span className="text-slate-500">Daily register</span>
@@ -316,7 +316,7 @@ export default function StudentAttendancePage() {
                       {rec.instructorName ? (
                         rec.instructorName
                       ) : rec.subjectName ? (
-                        <span className="italic text-slate-400">Instructor not assigned</span>
+                        <span className="italic text-slate-500">Instructor not assigned</span>
                       ) : (
                         <span className="text-slate-500">{rec.recordedByTeacher ? `Recorded by ${rec.recordedByTeacher}` : '—'}</span>
                       )}
@@ -357,7 +357,7 @@ export default function StudentAttendancePage() {
                           Explanation Needed
                         </span>
                       ) : (
-                        <span className="text-slate-400 text-[11px]">N/A</span>
+                        <span className="text-slate-500 text-[11px]">N/A</span>
                       )}
                     </td>
                     <td className="py-3 px-3 text-right">
@@ -387,16 +387,16 @@ export default function StudentAttendancePage() {
 
       {/* Submit Absence Explanation Modal */}
       {explanationModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4" data-dialog role="dialog" aria-modal="true" aria-label="Submit Absence Explanation">
           <Card className="max-w-lg w-full bg-white p-6 rounded-2xl shadow-2xl border border-stitch-border">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <UploadCloud className="w-5 h-5 text-stitch-primary" />
-                <h3 className="text-base font-bold text-slate-900">Submit Absence Explanation</h3>
+                <h2 className="text-base font-bold text-slate-900">Submit Absence Explanation</h2>
               </div>
               <button
                 onClick={closeExplanationModal}
-                className="text-slate-400 hover:text-slate-600 text-lg font-bold"
+                className="text-slate-500 hover:text-slate-600 text-lg font-bold"
               >
                 ✕
               </button>
@@ -405,7 +405,7 @@ export default function StudentAttendancePage() {
             {explanationSuccess ? (
               <div className="py-6 text-center space-y-2">
                 <CheckCircle className="w-12 h-12 text-emerald-600 mx-auto" />
-                <h4 className="text-sm font-bold text-slate-900">Explanation submitted</h4>
+                <h3 className="text-sm font-bold text-slate-900">Explanation submitted</h3>
                 <p className="text-xs text-slate-500">
                   Your explanation was saved and is waiting for review. Its status is shown in the attendance table.
                 </p>
@@ -420,6 +420,7 @@ export default function StudentAttendancePage() {
                     Select Absent Session
                   </label>
                   <select
+                    aria-label="Select Absent Session"
                     value={selectedRecordId}
                     onChange={(e) => setSelectedRecordId(e.target.value)}
                     required
@@ -442,6 +443,7 @@ export default function StudentAttendancePage() {
                     Reason
                   </label>
                   <textarea
+                    aria-label="Reason"
                     rows={3}
                     value={explanationReason}
                     onChange={(e) => setExplanationReason(e.target.value)}
@@ -458,13 +460,14 @@ export default function StudentAttendancePage() {
                   <div className="p-3 border-2 border-dashed border-slate-300 rounded-xl bg-slate-50 text-center">
                     <FileText className="w-6 h-6 text-stitch-primary mx-auto mb-1" />
                     <input
+                      aria-label="Supporting Medical / Official Document"
                       type="file"
                       accept={STUDENT_UPLOAD_ACCEPT}
                       onChange={(e) => setEvidenceFile(e.target.files?.[0] || null)}
                       disabled={explanationSubmitting}
                       className="w-full text-xs p-1 border border-slate-200 rounded bg-white mt-1"
                     />
-                    <p className="text-[10px] text-slate-400 mt-1">
+                    <p className="text-[10px] text-slate-500 mt-1">
                       Optional: hospital certificate, parent note, or official slip ({STUDENT_UPLOAD_HINT})
                     </p>
                   </div>
@@ -503,16 +506,16 @@ export default function StudentAttendancePage() {
 
       {/* Discrepancy Ticket Modal */}
       {discrepancyModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4" data-dialog role="dialog" aria-modal="true" aria-label="Report Attendance Discrepancy">
           <Card className="max-w-md w-full bg-white p-6 rounded-2xl shadow-2xl border border-stitch-border">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <HelpCircle className="w-5 h-5 text-stitch-gold-700" />
-                <h3 className="text-base font-bold text-slate-900">Report Attendance Discrepancy</h3>
+                <h2 className="text-base font-bold text-slate-900">Report Attendance Discrepancy</h2>
               </div>
               <button
                 onClick={closeDiscrepancyModal}
-                className="text-slate-400 hover:text-slate-600 text-lg font-bold"
+                className="text-slate-500 hover:text-slate-600 text-lg font-bold"
               >
                 ✕
               </button>
@@ -521,7 +524,7 @@ export default function StudentAttendancePage() {
             {ticketSuccess ? (
               <div className="py-6 text-center space-y-2">
                 <CheckCircle className="w-12 h-12 text-emerald-600 mx-auto" />
-                <h4 className="text-sm font-bold text-slate-900">Discrepancy request created</h4>
+                <h3 className="text-sm font-bold text-slate-900">Discrepancy request created</h3>
                 <p className="text-xs text-slate-500">
                   Request <strong className="font-mono text-slate-800">{ticketSuccess}</strong> was submitted. You can follow it under
                   Requests &amp; Complaints.
@@ -537,6 +540,7 @@ export default function StudentAttendancePage() {
                     Date of Session
                   </label>
                   <input
+                    aria-label="Date of Session"
                     type="date"
                     value={discrepancyDate}
                     onChange={(e) => setDiscrepancyDate(e.target.value)}
@@ -550,6 +554,7 @@ export default function StudentAttendancePage() {
                     Description of Error
                   </label>
                   <textarea
+                    aria-label="Description of Error"
                     rows={3}
                     value={discrepancyNotes}
                     onChange={(e) => setDiscrepancyNotes(e.target.value)}

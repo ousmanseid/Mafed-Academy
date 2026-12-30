@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { LeadStory, NoNews, StoryCard } from '@/components/landing/news-cards';
 import { getNewsList } from '@/components/landing/news-server';

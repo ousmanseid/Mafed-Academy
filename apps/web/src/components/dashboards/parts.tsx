@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
-import Link from 'next/link';
+import React, { useEffect, useState, startTransition } from 'react';
+import { flushSync } from 'react-dom';
+import Link from '@/components/ui/link';
 import { ArrowRight, Check, ChevronRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -41,6 +42,61 @@ export function LoadingLines({ rows = 3 }: { rows?: number }) {
   );
 }
 
+/**
+ * Keeps the dashboard's place with a quiet placeholder until its main answer is there, and then shows everything at
+ * once. Cards that grow one after another push the page around under the reader's finger. A slow or failed answer
+ * never hides the page: after four seconds it is shown as it is.
+ */
+export function WhenReady({ ready, children }: { ready: boolean; children: React.ReactNode }) {
+  const [shown, setShown] = useState(ready);
+  useEffect(() => {
+    if (shown) return;
+    if (ready) {
+      setShown(true);
+      return;
+    }
+    const timer = setTimeout(() => setShown(true), 4000);
+    return () => clearTimeout(timer);
+  }, [ready, shown]);
+  if (shown || ready) return <>{children}</>;
+  return (
+    <div key="waiting" className="min-h-[70vh] space-y-5 motion-safe:animate-pulse" role="status" aria-label="Loading your dashboard">
+      <div className="h-40 rounded-xl bg-slate-200/70" />
+      <div className="grid gap-5 lg:grid-cols-2">
+        <div className="h-64 rounded-xl bg-slate-200/50" />
+        <div className="h-64 rounded-xl bg-slate-200/50" />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The lower part of a dashboard. The top is drawn first; this part follows right after it in small steps, so a phone
+ * shows the top sooner and keeps answering touches. A link to a place on the page, and printing, draw it at once.
+ */
+export function SoonAfter({ children }: { children: React.ReactNode }) {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    if (shown) return;
+    if (window.location.hash) {
+      setShown(true);
+      return;
+    }
+    const show = () => startTransition(() => setShown(true));
+    const now = () => flushSync(() => setShown(true));
+    window.addEventListener('beforeprint', now);
+    const idle = 'requestIdleCallback' in window ? window.requestIdleCallback(show, { timeout: 800 }) : null;
+    const timer = idle === null ? setTimeout(show, 100) : null;
+    return () => {
+      window.removeEventListener('beforeprint', now);
+      if (idle !== null) window.cancelIdleCallback(idle);
+      if (timer !== null) clearTimeout(timer);
+    };
+  }, [shown]);
+  if (shown) return <>{children}</>;
+  return <div key="waiting" className="min-h-[60vh]" aria-busy="true" />;
+}
+
 export interface WorkItem {
   key: string;
   label: string;
@@ -72,7 +128,7 @@ export function WorkList({ items }: { items: WorkItem[] }) {
               <span className={cn('block text-sm', done ? 'text-slate-500' : 'font-semibold text-slate-900')}>{item.label}</span>
               {item.detail && <span className="block text-xs text-slate-500">{item.detail}</span>}
             </span>
-            <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
+            <ChevronRight className="h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
           </>
         );
         return (
@@ -90,7 +146,7 @@ export function QuickLinks({ links }: { links: Array<{ href: string; label: stri
     <nav aria-label="Go to" className="flex flex-wrap gap-2">
       {links.map(({ href, label, icon: Icon, newTab }) => (
         <Link key={href} href={href} target={newTab ? '_blank' : undefined} className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:border-[#0B1843]">
-          <Icon className="h-4 w-4 text-[#B07D4F]" aria-hidden="true" />
+          <Icon className="h-4 w-4 text-[#8A5F38]" aria-hidden="true" />
           {label}
         </Link>
       ))}

@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { readable } from '@/lib/display-text';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { ArrowLeft } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -55,7 +55,7 @@ export default function BoardAcademicsPage() {
                 )}
               </div>
 
-              <h3 className="font-bold text-slate-900 text-sm mt-3">{bm.title}</h3>
+              <h2 className="font-bold text-slate-900 text-sm mt-3">{bm.title}</h2>
 
               <div className="flex items-baseline gap-3 mt-3">
                 <span className="text-3xl font-extrabold text-stitch-primary font-heading">
@@ -67,7 +67,7 @@ export default function BoardAcademicsPage() {
               </div>
 
               <div className="mt-3 p-2.5 rounded-lg bg-slate-50 border border-slate-100 text-xs text-slate-600 space-y-1">
-                <span className="text-[10px] uppercase font-bold text-slate-400 block">External Benchmark:</span>
+                <span className="text-[10px] uppercase font-bold text-slate-500 block">External Benchmark:</span>
                 <p className="font-medium text-slate-700">{bm.benchmarkStandard || 'No external benchmark on record'}</p>
               </div>
 

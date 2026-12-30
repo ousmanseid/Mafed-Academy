@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { readable } from '@/lib/display-text';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import {
   XCircle,
   Eye,
@@ -270,7 +270,7 @@ export default function AdmissionOfficerConsolePage() {
 
       {/* Applications Table */}
       <Card className="p-5 bg-white border-stitch-border rounded-xl shadow-2xs overflow-hidden">
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider bg-slate-50/70">
@@ -288,7 +288,7 @@ export default function AdmissionOfficerConsolePage() {
             <tbody className="divide-y divide-slate-100 text-xs">
               {filteredApplications.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-12 text-center text-slate-400">
+                  <td colSpan={9} className="py-12 text-center text-slate-500">
                     {isLoading
                       ? 'Loading applications...'
                       : 'No applications match.'}
@@ -309,14 +309,14 @@ export default function AdmissionOfficerConsolePage() {
                       </td>
                       <td className="py-3 px-3">
                         <span className="font-bold text-slate-900 block">{app.studentFullName}</span>
-                        <span className="text-[10px] text-slate-400">
+                        <span className="text-[10px] text-slate-500">
                           {app.pathway === 'Transfer' ? 'Transfer Student' : 'New Student'}
                         </span>
                       </td>
                       <td className="py-3 px-3 text-slate-600">
                         <span>{app.gender || 'N/A'}</span> ·{' '}
                         <span className="font-mono text-slate-700">{calculateAge(app.dateOfBirth)}</span>
-                        <span className="block text-[10px] text-slate-400 font-mono">
+                        <span className="block text-[10px] text-slate-500 font-mono">
                           {app.dateOfBirth}
                         </span>
                       </td>
@@ -324,13 +324,13 @@ export default function AdmissionOfficerConsolePage() {
                         <span className="font-medium text-slate-800 block">
                           {app.guardianPhone || app.phone || 'N/A'}
                         </span>
-                        <span className="text-[11px] text-slate-400 block truncate max-w-[150px]">
+                        <span className="text-[11px] text-slate-500 block truncate max-w-[150px]">
                           {app.guardianEmail || app.email || 'N/A'}
                         </span>
                       </td>
                       <td className="py-3 px-3 text-slate-600">
                         <span className="font-bold text-slate-800">{app.targetGrade}</span>
-                        <span className="text-slate-400 block text-[10px]">{readable(app.streamPreference)}</span>
+                        <span className="text-slate-500 block text-[10px]">{readable(app.streamPreference)}</span>
                       </td>
                       <td className="py-3 px-3 text-slate-500 font-mono text-[11px]">
                         {new Date(app.submittedAt).toLocaleDateString()}
@@ -360,7 +360,7 @@ export default function AdmissionOfficerConsolePage() {
                             href={`/admissions/applications/${encodeURIComponent(app.applicationNumber)}`}
                             className="px-3 py-1 rounded-lg bg-[#0B1843] text-white hover:bg-[#07102E] text-[11px] font-bold inline-flex items-center gap-1 shadow-2xs"
                           >
-                            <FolderOpen className="w-3 h-3 text-[#B07D4F]" />
+                            <FolderOpen className="w-3 h-3 text-[#8A5F38]" />
                             <span>Open</span>
                           </Link>
                           <button
@@ -409,28 +409,28 @@ export default function AdmissionOfficerConsolePage() {
 
       {/* QUICK REVIEW DRAWER */}
       {selectedApp && (
-        <div className="fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4 backdrop-blur-xs" data-dialog role="dialog" aria-modal="true" aria-label="Application details">
           <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[92vh] overflow-y-auto p-6 space-y-5 shadow-2xl border border-slate-200">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <span className="text-xs font-mono font-bold text-stitch-gold-700 block">
                   {selectedApp.applicationNumber}
                 </span>
-                <h3 className="text-xl font-bold text-slate-900 font-heading">
+                <h2 className="text-xl font-bold text-slate-900 font-heading">
                   {selectedApp.studentFullName} ({selectedApp.pathway} Student)
-                </h3>
+                </h2>
               </div>
               <div className="flex items-center gap-2">
                 <Link
                   href={`/admissions/applications/${encodeURIComponent(selectedApp.applicationNumber)}`}
                   className="px-3 py-1.5 rounded-lg bg-[#0B1843] text-white text-xs font-bold inline-flex items-center gap-1"
                 >
-                  <FolderOpen className="w-3.5 h-3.5 text-[#B07D4F]" />
+                  <FolderOpen className="w-3.5 h-3.5 text-[#8A5F38]" />
                   Open application
                 </Link>
                 <button
                   onClick={() => setSelectedApp(null)}
-                  className="text-slate-400 hover:text-slate-600 text-base font-bold p-1 cursor-pointer"
+                  className="text-slate-500 hover:text-slate-600 text-base font-bold p-1 cursor-pointer"
                 >
                   ✕
                 </button>
@@ -495,9 +495,9 @@ export default function AdmissionOfficerConsolePage() {
             {/* Supporting Documents Section */}
             <div className="space-y-3">
               <div className="flex items-center justify-between">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 font-heading">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 font-heading">
                   Documents ({selectedApp.documents.length})
-                </h4>
+                </h3>
                 <Button
                   variant="outline"
                   size="sm"
@@ -512,7 +512,7 @@ export default function AdmissionOfficerConsolePage() {
 
               <div className="space-y-2">
                 {selectedApp.documents.length === 0 ? (
-                  <p className="text-xs text-slate-400 italic">No attachments uploaded.</p>
+                  <p className="text-xs text-slate-500 italic">No attachments uploaded.</p>
                 ) : (
                   selectedApp.documents.map((doc) => (
                     <div
@@ -566,6 +566,7 @@ export default function AdmissionOfficerConsolePage() {
               </label>
               <div className="flex gap-2">
                 <input
+                  aria-label="Internal Officer Remarks"
                   type="text"
                   value={internalRemark}
                   onChange={(e) => setInternalRemark(e.target.value)}
@@ -669,12 +670,12 @@ export default function AdmissionOfficerConsolePage() {
       )}
 
       {isRejectModalOpen && selectedApp && (
-        <div className="fixed inset-0 bg-slate-900/60 z-60 flex items-center justify-center p-4">
+        <div className="fixed inset-0 bg-slate-900/60 z-60 flex items-center justify-center p-4" data-dialog role="dialog" aria-modal="true" aria-label="Reject application">
           <div className="bg-white rounded-xl max-w-md w-full p-5 space-y-4 shadow-xl">
-            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5 font-heading">
+            <h2 className="text-sm font-bold text-slate-900 flex items-center gap-1.5 font-heading">
               <XCircle className="w-4 h-4 text-rose-600" />
               <span>Reject application</span>
-            </h3>
+            </h2>
             <p className="text-xs text-slate-500">
               Reason for rejecting {selectedApp.applicationNumber}
             </p>
@@ -704,12 +705,12 @@ export default function AdmissionOfficerConsolePage() {
       )}
 
       {isCorrectionModalOpen && selectedApp && (
-        <div className="fixed inset-0 bg-slate-900/60 z-60 flex items-center justify-center p-4">
+        <div className="fixed inset-0 bg-slate-900/60 z-60 flex items-center justify-center p-4" data-dialog role="dialog" aria-modal="true" aria-label="Request correction">
           <div className="bg-white rounded-xl max-w-md w-full p-5 space-y-4 shadow-xl">
-            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5 font-heading">
+            <h2 className="text-sm font-bold text-slate-900 flex items-center gap-1.5 font-heading">
               <AlertTriangle className="w-4 h-4 text-amber-600" />
               <span>Request correction</span>
-            </h3>
+            </h2>
             <p className="text-xs text-slate-500">
               What is missing or needs correcting?
             </p>
@@ -739,12 +740,12 @@ export default function AdmissionOfficerConsolePage() {
       )}
 
       {isWaitlistModalOpen && selectedApp && (
-        <div className="fixed inset-0 bg-slate-900/60 z-60 flex items-center justify-center p-4">
+        <div className="fixed inset-0 bg-slate-900/60 z-60 flex items-center justify-center p-4" data-dialog role="dialog" aria-modal="true" aria-label="Place on Waiting List">
           <div className="bg-white rounded-xl max-w-md w-full p-5 space-y-4 shadow-xl">
-            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5 font-heading">
+            <h2 className="text-sm font-bold text-slate-900 flex items-center gap-1.5 font-heading">
               <Clock className="w-4 h-4 text-blue-600" />
               <span>Place on Waiting List</span>
-            </h3>
+            </h2>
             <textarea
               rows={3}
               placeholder="e.g., Target section at capacity. Candidate eligible for next open seat."

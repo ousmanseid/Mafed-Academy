@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { useParams } from 'next/navigation';
 import {
   ArrowLeft,
@@ -345,22 +345,22 @@ export default function PublicVacancyApplicationPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">First Name *</label>
-                    <Input value={firstName} onChange={(e) => setFirstName(e.target.value)} required className="text-xs rounded-xl" />
+                    <Input aria-label="First Name" value={firstName} onChange={(e) => setFirstName(e.target.value)} required className="text-xs rounded-xl" />
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">Middle Name</label>
-                    <Input value={middleName} onChange={(e) => setMiddleName(e.target.value)} className="text-xs rounded-xl" />
+                    <Input aria-label="Middle Name" value={middleName} onChange={(e) => setMiddleName(e.target.value)} className="text-xs rounded-xl" />
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">Last Name *</label>
-                    <Input value={lastName} onChange={(e) => setLastName(e.target.value)} required className="text-xs rounded-xl" />
+                    <Input aria-label="Last Name" value={lastName} onChange={(e) => setLastName(e.target.value)} required className="text-xs rounded-xl" />
                   </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">Email Address *</label>
-                    <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required placeholder="applicant@example.com" className="text-xs rounded-xl" />
+                    <Input aria-label="Email Address" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required placeholder="applicant@example.com" className="text-xs rounded-xl" />
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">Phone Number *</label>
@@ -369,6 +369,7 @@ export default function PublicVacancyApplicationPage() {
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">Gender</label>
                     <select
+                      aria-label="Gender"
                       value={gender}
                       onChange={(e) => setGender(e.target.value)}
                       className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700"
@@ -382,7 +383,7 @@ export default function PublicVacancyApplicationPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">Academic Qualification *</label>
-                    <Input
+                    <Input aria-label="Academic Qualification"
                       value={qualificationSummary}
                       onChange={(e) => setQualificationSummary(e.target.value)}
                       required
@@ -392,7 +393,7 @@ export default function PublicVacancyApplicationPage() {
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">Teaching Major *</label>
-                    <Input
+                    <Input aria-label="Teaching Major"
                       value={teachingMajor}
                       onChange={(e) => setTeachingMajor(e.target.value)}
                       required
@@ -402,7 +403,7 @@ export default function PublicVacancyApplicationPage() {
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">Years of Teaching Experience</label>
-                    <Input
+                    <Input aria-label="Years of Teaching Experience"
                       type="number"
                       min={0}
                       max={60}
@@ -416,6 +417,7 @@ export default function PublicVacancyApplicationPage() {
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">Professional Summary / Teaching Statement</label>
                   <textarea
+                    aria-label="Professional Summary / Teaching Statement"
                     value={personalSummary}
                     onChange={(e) => setPersonalSummary(e.target.value)}
                     rows={3}
@@ -432,6 +434,7 @@ export default function PublicVacancyApplicationPage() {
                     <div className="flex items-center gap-2 text-xs text-slate-600">
                       <Upload className="w-4 h-4 text-[#0B1843]" />
                       <input
+                        aria-label="Supporting Documents (PDF, JPEG, or PNG — CV, Degree, Licenses)"
                         type="file"
                         multiple
                         accept="application/pdf,image/jpeg,image/png"
@@ -458,7 +461,7 @@ export default function PublicVacancyApplicationPage() {
                     disabled={submitting}
                     className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl px-6 py-2.5 text-xs font-bold flex items-center gap-2"
                   >
-                    <Send className="w-4 h-4 text-[#B07D4F]" />
+                    <Send className="w-4 h-4 text-[#8A5F38]" />
                     <span>{submitting ? 'Scanning & Submitting...' : 'Submit Application'}</span>
                   </Button>
                 </div>

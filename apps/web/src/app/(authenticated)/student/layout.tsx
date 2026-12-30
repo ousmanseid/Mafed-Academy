@@ -1,11 +1,16 @@
 'use client';
 
 import React, { useEffect } from 'react';
+import dynamic from 'next/dynamic';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuthenticatedUser } from '@/components/layout/authenticated-user-context';
-import { FormerPortal } from '@/components/student-exit/former-portal';
 import { LEFT } from '@/components/student-exit/shared';
 import { StudentStoreProvider } from '@/lib/use-student-store';
+
+// Only graduates and former students download their portal.
+const FormerPortal = dynamic(() => import('@/components/student-exit/former-portal').then((m) => m.FormerPortal), {
+  loading: () => <div className="min-h-[70vh]" role="status" aria-label="Loading your portal" />,
+});
 
 /** Pages a graduate or former student keeps. The others are about current classes. */
 const FORMER_PAGES = ['/student/results', '/student/documents', '/student/finance', '/student/notifications', '/student/requests', '/student/profile'];

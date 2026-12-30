@@ -3,7 +3,7 @@
 import { PROVIDER_LABEL } from '@/components/finance/billing-client';
 import { ReceiptSignature } from '@/components/signatures/signature-block';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { Printer, ArrowLeft, RefreshCw, Shield } from 'lucide-react';
 import { FilterBar, useFilters } from '@/components/ui/filter-bar';
 import { Pager } from '@/components/ui/pager';
@@ -92,7 +92,7 @@ export default function OfficialReceiptsRegisterPage() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-2 border-b border-slate-200">
         <div>
           <div className="flex items-center gap-2">
-            <Link href="/finance" className="p-1 rounded-lg hover:bg-slate-100 text-slate-500">
+            <Link aria-label="Back to Finance" href="/finance" className="p-1 rounded-lg hover:bg-slate-100 text-slate-500">
               <ArrowLeft className="w-5 h-5" />
             </Link>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900 font-serif">
@@ -119,7 +119,7 @@ export default function OfficialReceiptsRegisterPage() {
             { id: 'to', type: 'date', label: 'Issued to' },
           ]}
         />
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
           <table className="w-full text-left text-xs text-slate-600">
             <thead className="bg-slate-50 text-slate-700 font-semibold uppercase tracking-wider text-[10px] border-b border-slate-200">
               <tr>
@@ -134,7 +134,7 @@ export default function OfficialReceiptsRegisterPage() {
             <tbody className="divide-y divide-slate-100">
               {receipts.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-slate-400">
+                  <td colSpan={6} className="py-8 text-center text-slate-500">
                     {isLoading ? 'Loading receipts...' : filters.active ? 'No receipts match these filters.' : 'No official receipts issued yet.'}
                   </td>
                 </tr>
@@ -148,7 +148,7 @@ export default function OfficialReceiptsRegisterPage() {
                     </td>
                     <td className="py-3 px-3">
                       <span className="font-medium text-slate-800 block">{PROVIDER_LABEL[r.payment?.provider ?? ''] ?? r.payment?.provider ?? 'N/A'}</span>
-                      <span className="text-[10px] font-mono text-slate-400">
+                      <span className="text-[10px] font-mono text-slate-500">
                         {r.payment?.providerReference || 'N/A'}
                       </span>
                     </td>
@@ -174,14 +174,14 @@ export default function OfficialReceiptsRegisterPage() {
       </Card>
 
       {selectedReceipt && (
-        <div data-print-modal className="fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4">
+        <div data-print-modal className="fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4" data-dialog role="dialog" aria-modal="true" aria-label="Receipt">
           <div className="relative bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl border border-slate-200">
             <div className="flex items-center justify-between border-b pb-3">
               <div className="flex items-center gap-2">
                 <Shield className="w-5 h-5 text-[#0B1843]" />
                 <span className="font-bold text-sm text-slate-900">MAFED Official Payment Receipt</span>
               </div>
-              <button onClick={() => setSelectedReceipt(null)} className="text-slate-400 font-bold">✕</button>
+              <button onClick={() => setSelectedReceipt(null)} className="text-slate-500 font-bold">✕</button>
             </div>
             <div className="space-y-2 text-xs">
               <div className="flex justify-between">

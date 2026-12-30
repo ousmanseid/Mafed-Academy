@@ -65,7 +65,7 @@ export default function HrCandidatesPage() {
   return (
     <Suspense
       fallback={
-        <div className="py-12 flex justify-center text-slate-400">
+        <div className="py-12 flex justify-center text-slate-500">
           <Loader2 className="w-6 h-6 animate-spin" />
         </div>
       }
@@ -260,7 +260,7 @@ function HrCandidatesContent() {
           onClick={() => setShowRegister((prev) => !prev)}
           className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl px-4 py-2 text-xs font-bold flex items-center gap-2 cursor-pointer shadow-sm"
         >
-          <UserPlus className="w-4 h-4 text-[#B07D4F]" />
+          <UserPlus className="w-4 h-4 text-[#8A5F38]" />
           <span>{showRegister ? 'Cancel' : 'Register Walk-In Applicant'}</span>
         </Button>
       </div>
@@ -281,11 +281,11 @@ function HrCandidatesContent() {
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Full Name</label>
-                <Input value={fullName} onChange={(e) => setFullName(e.target.value)} required className="text-xs rounded-xl" />
+                <Input aria-label="Full Name" value={fullName} onChange={(e) => setFullName(e.target.value)} required className="text-xs rounded-xl" />
               </div>
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Email</label>
-                <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required className="text-xs rounded-xl" />
+                <Input aria-label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required className="text-xs rounded-xl" />
               </div>
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Phone</label>
@@ -296,6 +296,7 @@ function HrCandidatesContent() {
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Target Vacancy</label>
                 <select
+                  aria-label="Target Vacancy"
                   value={vacancyId}
                   onChange={(e) => setVacancyId(e.target.value)}
                   required
@@ -314,6 +315,7 @@ function HrCandidatesContent() {
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">CV Upload (PDF/JPEG/PNG)</label>
                 <input
+                  aria-label="CV Upload (PDF/JPEG/PNG)"
                   type="file"
                   accept="application/pdf,image/jpeg,image/png"
                   onChange={(e) => setCvFile(e.target.files?.[0] ?? null)}
@@ -324,7 +326,7 @@ function HrCandidatesContent() {
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">Qualifications Summary</label>
-              <Input value={qualifications} onChange={(e) => setQualifications(e.target.value)} required className="text-xs rounded-xl" />
+              <Input aria-label="Qualifications Summary" value={qualifications} onChange={(e) => setQualifications(e.target.value)} required className="text-xs rounded-xl" />
             </div>
             <div className="flex justify-end gap-2">
               <Button type="button" variant="outline" onClick={() => setShowRegister(false)} className="text-xs rounded-xl">Cancel</Button>
@@ -355,13 +357,13 @@ function HrCandidatesContent() {
               <p className="text-xs text-slate-500">
                 {activeApp.email} · {activeApp.phone} · Major: {activeApp.teachingMajor || 'Unspecified'} · Experience: {activeApp.yearsExperience} yrs
               </p>
-              <p className="text-[11px] text-slate-400 mt-0.5">
+              <p className="text-[11px] text-slate-500 mt-0.5">
                 Submitted: {activeApp.submittedAtIso ? new Date(activeApp.submittedAtIso).toLocaleString() : activeApp.submittedAt}
                 {activeApp.lastUpdatedAt ? ` · Last Updated: ${new Date(activeApp.lastUpdatedAt).toLocaleString()}` : ''}
                 {` · HR Contact: ${activeApp.hrContactEmail || SCHOOL_EMAIL}`}
               </p>
             </div>
-            <button type="button" onClick={() => setActiveAppId(null)} className="p-1 text-slate-400 hover:text-slate-700">
+            <button aria-label="Close" type="button" onClick={() => setActiveAppId(null)} className="p-1 text-slate-500 hover:text-slate-700">
               <X className="w-5 h-5" />
             </button>
           </div>
@@ -381,7 +383,7 @@ function HrCandidatesContent() {
                 <div className="space-y-1.5">
                   <strong className="block text-[11px] uppercase text-slate-500">Uploaded Documents</strong>
                   {!activeApp.attachments || activeApp.attachments.length === 0 ? (
-                    <p className="text-slate-400">No attachments found.</p>
+                    <p className="text-slate-500">No attachments found.</p>
                   ) : (
                     activeApp.attachments.map((att) => (
                       <a
@@ -521,7 +523,7 @@ function HrCandidatesContent() {
                 <div className="p-4 rounded-2xl border border-emerald-200 bg-emerald-50/40 space-y-2.5">
                   <h4 className="font-bold text-slate-900">Update Application Status &amp; Notify Applicant</h4>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <select
+                    <select aria-label="New status"
                       value={targetStatus}
                       onChange={(e) => setTargetStatus(e.target.value)}
                       className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800"
@@ -628,7 +630,7 @@ function HrCandidatesContent() {
                   </h4>
                   <div className="grid grid-cols-2 gap-2">
                     <Input type="number" min={0} max={100} value={evalScore} onChange={(e) => setEvalScore(Number(e.target.value))} className="text-xs rounded-xl bg-white" />
-                    <select value={evalRec} onChange={(e) => setEvalRec(e.target.value)} className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold">
+                    <select aria-label="Strong Hire" value={evalRec} onChange={(e) => setEvalRec(e.target.value)} className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold">
                       <option value="StrongHire">Strong Hire</option>
                       <option value="Hire">Hire</option>
                       <option value="Hold">Hold</option>
@@ -680,7 +682,7 @@ function HrCandidatesContent() {
                       }
                       className="bg-[#0B1843] text-white text-xs font-bold rounded-xl flex items-center gap-1.5"
                     >
-                      <Send className="w-3.5 h-3.5 text-[#B07D4F]" />
+                      <Send className="w-3.5 h-3.5 text-[#8A5F38]" />
                       <span>Submit for Director Approval</span>
                     </Button>
                   )}
@@ -699,7 +701,7 @@ function HrCandidatesContent() {
                   }
                   className="bg-[#0B1843] text-white text-xs font-bold rounded-xl flex items-center gap-1.5"
                 >
-                  <Send className="w-3.5 h-3.5 text-[#B07D4F]" />
+                  <Send className="w-3.5 h-3.5 text-[#8A5F38]" />
                   <span>Forward to School Director</span>
                 </Button>
               )}
@@ -712,7 +714,7 @@ function HrCandidatesContent() {
                   </p>
                   <div className="grid grid-cols-3 gap-2">
                     <Input type="number" min={1} value={offerSalary} onChange={(e) => setOfferSalary(Number(e.target.value))} placeholder="Salary ETB" className="text-xs bg-white rounded-xl" />
-                    <select value={offerContractType} onChange={(e) => setOfferContractType(e.target.value as any)} className="px-2 py-2 rounded-xl border border-slate-200 bg-white text-xs">
+                    <select aria-label="Permanent" value={offerContractType} onChange={(e) => setOfferContractType(e.target.value as any)} className="px-2 py-2 rounded-xl border border-slate-200 bg-white text-xs">
                       <option value="Permanent">Permanent</option>
                       <option value="FixedTerm">Fixed term</option>
                       <option value="Probation">Probation</option>
@@ -854,7 +856,7 @@ function HrCandidatesContent() {
                       by <span className="font-semibold text-slate-800">{h.changedByName || (h.changedByActorCode ? getActorDisplayName(h.changedByActorCode, 'Staff') : 'System')}</span>
                       {h.comment ? ` — ${h.comment}` : ''}
                     </span>
-                    <span className="text-slate-400 shrink-0">
+                    <span className="text-slate-500 shrink-0">
                       {new Date(h.createdAt).toLocaleString()}
                     </span>
                   </div>
@@ -870,7 +872,7 @@ function HrCandidatesContent() {
               <span>Emails ({activeApp.emailLogs?.length || 0})</span>
             </h4>
             {!activeApp.emailLogs || activeApp.emailLogs.length === 0 ? (
-              <p className="text-[11px] text-slate-400 bg-slate-50 rounded-xl p-3 border border-slate-100">
+              <p className="text-[11px] text-slate-500 bg-slate-50 rounded-xl p-3 border border-slate-100">
                 No emails yet.
               </p>
             ) : (
@@ -901,7 +903,7 @@ function HrCandidatesContent() {
                         {log.errorMessage ? ` · ${log.errorMessage}` : ''}
                       </p>
                     </div>
-                    <span className="text-slate-400 shrink-0 text-[10px]">
+                    <span className="text-slate-500 shrink-0 text-[10px]">
                       {new Date(log.createdAt).toLocaleString()}
                     </span>
                   </div>
@@ -928,7 +930,7 @@ function HrCandidatesContent() {
 
 
       {loading ? (
-        <div className="py-12 flex justify-center text-slate-400">
+        <div className="py-12 flex justify-center text-slate-500">
           <Loader2 className="w-6 h-6 animate-spin" />
         </div>
       ) : filteredCandidates.length === 0 ? (
@@ -980,21 +982,21 @@ function HrCandidatesContent() {
 
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 p-3.5 rounded-2xl bg-slate-50 border border-slate-100 text-xs text-slate-700">
                 <div>
-                  <span className="text-[10px] text-slate-400 block">Qualifications:</span>
+                  <span className="text-[10px] text-slate-500 block">Qualifications:</span>
                   <span className="font-semibold text-slate-900">{candidate.degree}</span>
                 </div>
                 <div>
-                  <span className="text-[10px] text-slate-400 block">Teaching Major &amp; Exp:</span>
+                  <span className="text-[10px] text-slate-500 block">Teaching Major &amp; Exp:</span>
                   <span className="font-semibold text-slate-900">
                     {candidate.teachingMajor || 'General'} ({candidate.yearsExperience} yrs)
                   </span>
                 </div>
                 <div>
-                  <span className="text-[10px] text-slate-400 block">Contact:</span>
+                  <span className="text-[10px] text-slate-500 block">Contact:</span>
                   <span className="font-semibold text-slate-900">{candidate.email || candidate.phone}</span>
                 </div>
                 <div>
-                  <span className="text-[10px] text-slate-400 block">Interview Score:</span>
+                  <span className="text-[10px] text-slate-500 block">Interview Score:</span>
                   <span className="font-bold text-[#0B1843]">
                     {candidate.interviewScore !== undefined ? `${candidate.interviewScore} / 100` : 'Pending'}
                   </span>

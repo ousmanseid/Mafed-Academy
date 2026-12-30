@@ -96,16 +96,16 @@ export default function DirectorCurriculumPage() {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Subject Passing Score (%)</label>
-              <Input type="number" min={1} max={100} value={passingScore} onChange={(e) => setPassingScore(Number(e.target.value))} />
+              <Input aria-label="Subject Passing Score (%)" type="number" min={1} max={100} value={passingScore} onChange={(e) => setPassingScore(Number(e.target.value))} />
               <p className="mt-1 text-[11px] text-slate-500">Marks a subject as passed. Promotion is fixed: Mathematics and the overall annual average must both be above 50.</p>
             </div>
             <div>
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Absence Warning (%)</label>
-              <Input type="number" min={1} max={100} value={absenceWarn} onChange={(e) => setAbsenceWarn(Number(e.target.value))} />
+              <Input aria-label="Absence Warning (%)" type="number" min={1} max={100} value={absenceWarn} onChange={(e) => setAbsenceWarn(Number(e.target.value))} />
             </div>
             <div>
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Absence Critical (%)</label>
-              <Input type="number" min={1} max={100} value={absenceCritical} onChange={(e) => setAbsenceCritical(Number(e.target.value))} />
+              <Input aria-label="Absence Critical (%)" type="number" min={1} max={100} value={absenceCritical} onChange={(e) => setAbsenceCritical(Number(e.target.value))} />
             </div>
           </div>
 
@@ -133,15 +133,15 @@ export default function DirectorCurriculumPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <div>
                 <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Supplementary Pass Mark (%)</label>
-                <Input type="number" min={1} max={100} value={suppPassingMark} onChange={(e) => setSuppPassingMark(Number(e.target.value))} />
+                <Input aria-label="Supplementary Pass Mark (%)" type="number" min={1} max={100} value={suppPassingMark} onChange={(e) => setSuppPassingMark(Number(e.target.value))} />
               </div>
               <div>
                 <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Max Attempts / Subject</label>
-                <Input type="number" min={1} max={3} value={suppMaxAttempts} onChange={(e) => setSuppMaxAttempts(Number(e.target.value))} />
+                <Input aria-label="Max Attempts / Subject" type="number" min={1} max={3} value={suppMaxAttempts} onChange={(e) => setSuppMaxAttempts(Number(e.target.value))} />
               </div>
               <div>
                 <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Max Failed Subjects Allowed</label>
-                <Input type="number" min={1} max={12} value={suppMaxFailedSubjects} onChange={(e) => setSuppMaxFailedSubjects(Number(e.target.value))} />
+                <Input aria-label="Max Failed Subjects Allowed" type="number" min={1} max={12} value={suppMaxFailedSubjects} onChange={(e) => setSuppMaxFailedSubjects(Number(e.target.value))} />
               </div>
               <div>
                 <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Score Recalculation Rule</label>
@@ -160,7 +160,7 @@ export default function DirectorCurriculumPage() {
             <div className="flex flex-col md:flex-row gap-4 items-end">
               <div className="flex-1 w-full">
                 <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Notes</label>
-                <Input
+                <Input aria-label="Notes"
                   value={suppNotes}
                   onChange={(e) => setSuppNotes(e.target.value)}
                   placeholder="Optional"
@@ -188,7 +188,7 @@ export default function DirectorCurriculumPage() {
         />
       )}
 
-      <Card className="bg-white border-slate-200 shadow-sm overflow-x-auto">
+      <Card className="bg-white border-slate-200 shadow-sm overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
         {loading && curriculum.curricula.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
             <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />

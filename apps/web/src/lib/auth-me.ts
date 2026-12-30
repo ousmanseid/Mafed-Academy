@@ -1,5 +1,7 @@
 'use client';
 
+import { dropEarlyReads, takeEarlyRead } from './early-read';
+
 /**
  * Shared client access to GET /api/v1/auth/me.
  *
@@ -20,6 +22,19 @@ export interface AuthMeResult {
   data: any | null;
 }
 
+/**
+ * True when somebody signed in with this browser and did not sign out. Public pages ask the server who is signed in
+ * only then: for every other visitor the answer is always "nobody", at the price of a request and an error.
+ * It decides nothing about access; the signed-in pages always ask the server.
+ */
+export function mayBeSignedIn(): boolean {
+  try {
+    return Boolean(window.localStorage.getItem('mafed_user_session'));
+  } catch {
+    return true;
+  }
+}
+
 const REUSE_WINDOW_MS = 20_000;
 
 let inFlight: Promise<AuthMeResult> | null = null;
@@ -27,6 +42,7 @@ let lastSuccess: { at: number; result: AuthMeResult } | null = null;
 let generation = 0;
 
 export function clearAuthMeCache(): void {
+  dropEarlyReads();
   generation += 1;
   inFlight = null;
   lastSuccess = null;
@@ -38,6 +54,7 @@ export function clearAuthMeCache(): void {
  * on a redundant GET /auth/me round-trip.
  */
 export function primeAuthMeCache(user: unknown): void {
+  dropEarlyReads();
   generation += 1;
   inFlight = null;
   const u = user as { actorCode?: string; studentStatus?: string } | null | undefined;
@@ -67,7 +84,8 @@ export function fetchAuthMe(options: { force?: boolean } = {}): Promise<AuthMeRe
 
   const requestGeneration = generation;
   const request: Promise<AuthMeResult> = (async () => {
-    const res = await fetch('/api/v1/auth/me', { cache: 'no-store', credentials: 'include' });
+    const early = options.force ? undefined : takeEarlyRead('/api/v1/auth/me');
+    const res = await (early ?? fetch('/api/v1/auth/me', { cache: 'no-store', credentials: 'include' }));
     let data: any = null;
     try {
       data = await res.json();

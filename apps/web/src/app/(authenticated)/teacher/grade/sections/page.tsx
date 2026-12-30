@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { useGradeHeadStore } from '@/lib/use-gradehead-store';
 import { Users, ArrowLeft, AlertTriangle, Loader2 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
@@ -66,7 +66,7 @@ export default function TeacherGradeSectionsPage() {
             {sectionsState.sections.map((s) => (
               <Card key={s.id} className="p-5 bg-white border-slate-200 shadow-sm space-y-2">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-base font-bold text-slate-900">{s.name}</h3>
+                  <h2 className="text-base font-bold text-slate-900">{s.name}</h2>
                   <Users className="w-4 h-4 text-[#0B1843]" />
                 </div>
                 <p className="text-2xl font-serif font-black text-[#0B1843]">
@@ -83,7 +83,7 @@ export default function TeacherGradeSectionsPage() {
             <Card className="p-6 bg-white border-slate-200 shadow-sm">
               <h2 className="text-sm font-bold text-slate-900 mb-4">Move student to another section</h2>
               <form onSubmit={handleBalance} className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <select
+                <select aria-label="Student"
                   value={studentEnrollmentId}
                   onChange={(e) => setStudentEnrollmentId(e.target.value)}
                   className="h-10 px-3 rounded-lg border border-slate-200 text-xs bg-white"
@@ -94,7 +94,7 @@ export default function TeacherGradeSectionsPage() {
                     </option>
                   ))}
                 </select>
-                <select
+                <select aria-label="New section"
                   value={targetSectionId}
                   onChange={(e) => setTargetSectionId(e.target.value)}
                   className="h-10 px-3 rounded-lg border border-slate-200 text-xs bg-white"

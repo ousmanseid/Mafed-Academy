@@ -216,26 +216,26 @@ export default function RegistrarSchoolsPage() {
           <form onSubmit={submitForm} className="grid grid-cols-2 gap-3">
             <div className="col-span-2">
               <label className="font-semibold block mb-1">Official school name *</label>
-              <input required className={inputCls} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+              <input aria-label="Official school name" required className={inputCls} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
             </div>
             <div className="col-span-2">
               <label className="font-semibold block mb-1">Level *</label>
-              <select className={inputCls} value={form.level} onChange={(e) => setForm({ ...form, level: e.target.value as Level })}>
+              <select aria-label="Level" className={inputCls} value={form.level} onChange={(e) => setForm({ ...form, level: e.target.value as Level })}>
                 <option value="PRIMARY">{LEVEL_LABEL.PRIMARY}</option>
                 <option value="SECONDARY">{LEVEL_LABEL.SECONDARY}</option>
               </select>
             </div>
             <div>
               <label className="font-semibold block mb-1">Subcity</label>
-              <input className={inputCls} value={form.subcity} onChange={(e) => setForm({ ...form, subcity: e.target.value })} />
+              <input aria-label="Subcity" className={inputCls} value={form.subcity} onChange={(e) => setForm({ ...form, subcity: e.target.value })} />
             </div>
             <div>
               <label className="font-semibold block mb-1">City</label>
-              <input className={inputCls} value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} />
+              <input aria-label="City" className={inputCls} value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} />
             </div>
             <div>
               <label className="font-semibold block mb-1">Ownership</label>
-              <select className={inputCls} value={form.ownership} onChange={(e) => setForm({ ...form, ownership: e.target.value })}>
+              <select aria-label="Ownership" className={inputCls} value={form.ownership} onChange={(e) => setForm({ ...form, ownership: e.target.value })}>
                 <option value="">Not recorded</option>
                 <option value="Government">Government</option>
                 <option value="Private">Private</option>
@@ -247,6 +247,7 @@ export default function RegistrarSchoolsPage() {
             <div>
               <label className="font-semibold block mb-1">Source of record</label>
               <input
+                aria-label="Source of record"
                 className={inputCls}
                 placeholder="e.g. Education Bureau school list 2026"
                 value={form.source}
@@ -274,7 +275,7 @@ export default function RegistrarSchoolsPage() {
             Paste one school per line as <code>Name, Subcity</code> (subcity optional). Schools already listed are skipped.
           </p>
           <div className="grid grid-cols-2 gap-3">
-            <select className={inputCls} value={importLevel} onChange={(e) => setImportLevel(e.target.value as Level)}>
+            <select aria-label="School level" className={inputCls} value={importLevel} onChange={(e) => setImportLevel(e.target.value as Level)}>
               <option value="PRIMARY">{LEVEL_LABEL.PRIMARY}</option>
               <option value="SECONDARY">{LEVEL_LABEL.SECONDARY}</option>
             </select>
@@ -285,7 +286,7 @@ export default function RegistrarSchoolsPage() {
               onChange={(e) => setImportSource(e.target.value)}
             />
           </div>
-          <textarea
+          <textarea aria-label="Schools, one per line"
             className={`${inputCls} h-32 font-mono`}
             value={importText}
             onChange={(e) => setImportText(e.target.value)}
@@ -329,6 +330,7 @@ export default function RegistrarSchoolsPage() {
                       Verify &amp; add to list
                     </Button>
                     <select
+                      aria-label="Match to a listed school…"
                       className="p-1.5 rounded-lg border border-slate-300 bg-white"
                       value={resolveChoice[key] || ''}
                       onChange={(e) => setResolveChoice({ ...resolveChoice, [key]: e.target.value })}
@@ -368,10 +370,10 @@ export default function RegistrarSchoolsPage() {
           <h2 className="font-bold text-slate-900">Listed schools ({schools.length})</h2>
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2" />
+              <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2 top-1/2 -translate-y-1/2" />
               <input className="pl-7 pr-2 py-1.5 rounded-lg border border-slate-300" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} />
             </div>
-            <select className="p-1.5 rounded-lg border border-slate-300 bg-white" value={levelFilter} onChange={(e) => setLevelFilter(e.target.value as '' | Level)}>
+            <select aria-label="All levels" className="p-1.5 rounded-lg border border-slate-300 bg-white" value={levelFilter} onChange={(e) => setLevelFilter(e.target.value as '' | Level)}>
               <option value="">All levels</option>
               <option value="PRIMARY">Primary / junior</option>
               <option value="SECONDARY">High school</option>
@@ -379,7 +381,7 @@ export default function RegistrarSchoolsPage() {
             <label className="flex items-center gap-1">
               <input type="checkbox" checked={includeInactive} onChange={(e) => setIncludeInactive(e.target.checked)} /> Show inactive
             </label>
-            <Button type="button" variant="outline" onClick={() => void load()}>
+            <Button aria-label="Refresh" type="button" variant="outline" onClick={() => void load()}>
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             </Button>
           </div>
@@ -389,7 +391,8 @@ export default function RegistrarSchoolsPage() {
             No schools are listed yet. Until the list is filled, applicants use “My school is not listed”.
           </p>
         ) : (
-          <table className="w-full text-left">
+          <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
+          <table className="w-full min-w-[640px] text-left">
             <thead className="text-slate-500 border-b border-slate-200">
               <tr>
                 <th className="py-2">Name</th>
@@ -397,14 +400,14 @@ export default function RegistrarSchoolsPage() {
                 <th>Subcity</th>
                 <th>Source</th>
                 <th>Status</th>
-                <th />
+                <th><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody>
               {schools.map((s) => (
                 <tr key={s.id} className="border-b border-slate-100">
                   <td className="py-2 font-semibold text-slate-900">{s.name}</td>
-                  <td>{s.level === 'PRIMARY' ? 'Primary / junior' : 'High school'}</td>
+                  <td className="whitespace-nowrap pr-3">{s.level === 'PRIMARY' ? 'Primary / junior' : 'High school'}</td>
                   <td>{s.subcity || '—'}</td>
                   <td className="text-slate-500">{s.source || '—'}</td>
                   <td>{s.isActive ? 'Active' : 'Inactive'}</td>
@@ -446,6 +449,7 @@ export default function RegistrarSchoolsPage() {
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </Card>
     </div>

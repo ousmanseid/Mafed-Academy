@@ -1,7 +1,9 @@
 'use client';
 
-import React, { useMemo, useState, useEffect, useCallback, useRef } from 'react';
-import Link from 'next/link';
+import { useDialogKeys } from '@/lib/use-dialog-keys';
+import React, { startTransition, useMemo, useState, useEffect, useCallback, useRef } from 'react';
+import Image from 'next/image';
+import Link from '@/components/ui/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { ActorCode } from '@mafed/shared';
 import {
@@ -16,7 +18,6 @@ import {
   BookOpen,
   Building,
   LogOut,
-  Menu,
   X,
   MessageSquare,
   UserCircle,
@@ -78,7 +79,7 @@ import { performServerLogoutAndCleanup } from '@/lib/logout-cleanup';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { prefetchSection } from '@/lib/shared-role-store';
 import { NOTIFICATIONS_CHANGED_EVENT } from '@/lib/notification-badge';
-import { KelemeDashboardAssistant } from '../keleme/keleme-dashboard-assistant';
+import { KelemeLauncher } from '../keleme/keleme-launcher';
 
 export interface ActiveAppointmentClient {
   id: string;
@@ -456,6 +457,7 @@ export function AuthenticatedLayout({
   const [hoverTip, setHoverTip] = useState<HoverTip | null>(null);
   const [unreadCount, setUnreadCount] = useState(0);
 
+  useDialogKeys();
   useEffect(() => {
     try {
       setCollapsed(localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) === '1');
@@ -515,6 +517,65 @@ export function AuthenticatedLayout({
     loadUnreadMessages();
   }, [loadUnreadMessages]);
   useRealtimeSync(['messages'], loadUnreadMessages);
+
+  // On phones and tablets the menu is a drawer: focus moves into it, stays there and returns to the button; Escape
+  // closes it and the page behind does not scroll.
+  const asideRef = useRef<HTMLElement>(null);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const openMenu = useCallback(() => setSidebarOpen(true), []);
+  useEffect(() => {
+    if (!sidebarOpen) return;
+    const aside = asideRef.current;
+    const button = menuButtonRef.current;
+    aside?.querySelector<HTMLElement>('[aria-label="Close sidebar"]')?.focus();
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSidebarOpen(false);
+      if (e.key !== 'Tab' || !aside) return;
+      const stops = Array.from(aside.querySelectorAll<HTMLElement>('a[href], button')).filter((el) => el.offsetParent !== null);
+      const edge = e.shiftKey ? stops[0] : stops[stops.length - 1];
+      if (document.activeElement === edge) {
+        e.preventDefault();
+        (e.shiftKey ? stops[stops.length - 1] : stops[0])?.focus();
+      }
+    };
+    // Turning a tablet can bring the fixed sidebar back: the drawer must not keep the page locked.
+    const wide = window.matchMedia?.('(min-width: 1024px)');
+    const onWide = () => {
+      if (wide?.matches) setSidebarOpen(false);
+    };
+    document.addEventListener('keydown', onKey);
+    wide?.addEventListener?.('change', onWide);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener('keydown', onKey);
+      wide?.removeEventListener?.('change', onWide);
+      button?.focus();
+    };
+  }, [sidebarOpen]);
+
+  // Sections are fetched ahead only while their links can be seen: with the closed drawer a phone downloaded them all.
+  // (This shell is drawn in the browser only, after the session check, so the screen is known from the first moment.)
+  const [wideScreen, setWideScreen] = useState(() => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(min-width: 1024px)')?.matches));
+  useEffect(() => {
+    const wide = window.matchMedia?.('(min-width: 1024px)');
+    const update = () => setWideScreen(Boolean(wide?.matches));
+    update();
+    wide?.addEventListener?.('change', update);
+    return () => wide?.removeEventListener?.('change', update);
+  }, []);
+  const menuVisible = wideScreen || sidebarOpen;
+  // On a phone the menu starts out of sight: its forty rows are built when the page is ready and idle, or at once
+  // when the reader opens it, and not while the page itself is being drawn.
+  const [menuIdle, setMenuIdle] = useState(false);
+  useEffect(() => {
+    if (menuVisible || menuIdle) return;
+    const build = () => startTransition(() => setMenuIdle(true));
+    const timer = setTimeout(build, 3000);
+    return () => clearTimeout(timer);
+  }, [menuVisible, menuIdle]);
+  const menuBuilt = menuVisible || menuIdle;
 
   // Close the mobile drawer and any tooltip on navigation.
   useEffect(() => {
@@ -646,7 +707,7 @@ export function AuthenticatedLayout({
   const hideWhenCollapsed = collapsed ? 'lg:hidden' : '';
 
   const navItemClass = (isActive: boolean) =>
-    `ui-nav-item group relative flex items-center gap-3 rounded-lg px-3 py-2 text-[13px] leading-5 transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-stitch-gold-300/70 ${
+    `ui-nav-item group relative flex items-center gap-3 rounded-lg px-3 py-2.5 lg:py-2 text-sm lg:text-[13px] leading-5 transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-stitch-gold-300/70 ${
       collapsed ? 'lg:justify-center lg:px-0' : ''
     } ${
       isActive
@@ -669,26 +730,27 @@ export function AuthenticatedLayout({
       {sidebarOpen && (
         <div
           data-print-hide
-          className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-40 lg:hidden"
+          className="fixed inset-0 bg-slate-900/50 z-40 lg:hidden"
           onClick={() => setSidebarOpen(false)}
         />
       )}
 
       <aside
+        ref={asideRef}
+        id="main-menu"
         data-print-hide
+        role={sidebarOpen ? 'dialog' : undefined}
+        aria-modal={sidebarOpen ? true : undefined}
+        aria-label="Main menu"
         data-collapsed={collapsed ? 'true' : 'false'}
-        className={`fixed lg:sticky top-0 left-0 z-50 h-screen w-72 max-w-[85vw] bg-stitch-primary text-white flex flex-col shrink-0 transition-[transform,width] duration-200 ease-out border-r border-white/10 ${
+        className={`fixed lg:sticky top-0 left-0 z-50 h-[100dvh] w-72 max-w-[85vw] bg-stitch-primary text-white flex flex-col shrink-0 transition-[transform,width,visibility] duration-200 ease-out border-r border-white/10 ${
           collapsed ? 'lg:w-[76px]' : 'lg:w-72'
-        } ${sidebarOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full lg:translate-x-0'}`}
+        } ${sidebarOpen ? 'translate-x-0 shadow-2xl' : 'invisible -translate-x-full lg:visible lg:translate-x-0'}`}
       >
         <div className={`h-16 px-4 flex items-center justify-between gap-2 border-b border-white/10 bg-[#07102E] shrink-0 ${collapsed ? 'lg:px-0 lg:justify-center' : ''}`}>
           <Link href={primaryHome?.href || '/profile'} className="flex items-center gap-2.5 min-w-0" aria-label="MAFED Academy home">
             <div className="w-9 h-9 rounded-lg bg-white border border-white/25 p-0.5 flex items-center justify-center shrink-0 shadow-xs">
-              <img
-                src="/images/mafed-crest.png"
-                alt="MAFED Crest"
-                className="w-7 h-8 object-contain"
-              />
+              <Image src="/images/mafed-crest.png" alt="MAFED Crest" width={28} height={32} className="w-7 h-8 object-contain" />
             </div>
             <div className={`min-w-0 ${hideWhenCollapsed}`}>
               <span className="font-heading font-bold text-sm tracking-tight text-white block leading-none">
@@ -701,10 +763,10 @@ export function AuthenticatedLayout({
           </Link>
           <button
             onClick={() => setSidebarOpen(false)}
-            className="lg:hidden p-1.5 rounded-lg text-slate-200 hover:bg-white/10"
+            className="lg:hidden flex h-10 w-10 items-center justify-center rounded-lg text-slate-200 hover:bg-white/10"
             aria-label="Close sidebar"
           >
-            <X className="w-4 h-4" />
+            <X className="w-5 h-5" />
           </button>
         </div>
 
@@ -721,6 +783,8 @@ export function AuthenticatedLayout({
           className="flex-1 overflow-y-auto overflow-x-hidden px-3 py-3 space-y-5 [scrollbar-width:thin] [scrollbar-color:rgba(255,255,255,0.18)_transparent]"
           onScroll={hideTip}
         >
+          {menuBuilt && (
+          <>
           {navSections.map((section) => (
             <div key={section.title}>
               <span className={`px-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400 block mb-1.5 ${hideWhenCollapsed}`}>
@@ -735,6 +799,7 @@ export function AuthenticatedLayout({
                     <Link
                       key={item.href}
                       href={item.href}
+                      prefetch={menuVisible ? undefined : false}
                       onClick={() => setSidebarOpen(false)}
                       onMouseEnter={(e) => {
                         showTip(item.label)(e);
@@ -809,6 +874,8 @@ export function AuthenticatedLayout({
               </Link>
             </nav>
           </div>
+          </>
+          )}
         </div>
 
         {kelemeEntry && showSidebarKeleme && (
@@ -895,20 +962,15 @@ export function AuthenticatedLayout({
       )}
 
       <div className="flex-1 flex flex-col min-w-0">
-        <div data-print-hide className="flex items-center lg:hidden bg-white border-b border-stitch-border px-4 h-14 justify-between sticky top-0 z-30">
-          <button
-            onClick={() => setSidebarOpen(true)}
-            className="p-2 rounded-lg border border-slate-200 text-slate-700"
-            aria-label="Open menu"
-          >
-            <Menu className="w-5 h-5" />
-          </button>
-          <span className="font-heading font-bold text-sm text-stitch-primary">MAFED SMIS</span>
-          <span className="text-xs font-semibold bg-slate-100 px-2 py-0.5 rounded truncate max-w-[45%]">{roleLabel}</span>
-        </div>
-
         <div data-print-hide className="contents">
-          <ConsoleHeader user={user} unreadNotificationsCount={unreadCount} onLogout={handleLogout} />
+          <ConsoleHeader
+            user={user}
+            unreadNotificationsCount={unreadCount}
+            onLogout={handleLogout}
+            onOpenMenu={openMenu}
+            menuOpen={sidebarOpen}
+            menuButtonRef={menuButtonRef}
+          />
         </div>
 
         {/* Bottom padding keeps the last actions clear of the floating Keleme button. */}
@@ -918,7 +980,7 @@ export function AuthenticatedLayout({
       </div>
 
       <div data-print-hide className="contents">
-      <KelemeDashboardAssistant
+      <KelemeLauncher
         user={user}
         fullPageHref={kelemeEntry?.href}
         focus={kelemeEntry?.focus}

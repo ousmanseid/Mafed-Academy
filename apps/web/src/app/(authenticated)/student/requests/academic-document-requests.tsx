@@ -5,7 +5,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { FileText, PlusCircle, RefreshCw, Download, X } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { useRouter } from 'next/navigation';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { cachedJsonFetch, getCachedSnapshot, expireClientCache } from '@/lib/client-cache';
@@ -155,12 +155,12 @@ export function AcademicDocumentRequests({ wards }: { wards?: Array<{ studentId:
     <Card className="p-5 bg-white border-stitch-border shadow-xs space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div>
-          <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+          <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
             <FileText className="w-4 h-4 text-stitch-gold-700" /> Academic document requests
-          </h3>
+          </h2>
         </div>
         <div className="flex gap-2">
-          <Button variant="outline" size="sm" className="text-xs" onClick={() => void load(true)} disabled={loading}>
+          <Button aria-label="Refresh" variant="outline" size="sm" className="text-xs" onClick={() => void load(true)} disabled={loading}>
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
           </Button>
           <Button size="sm" className="text-xs" onClick={() => { setFormOpen((o) => !o); setFormError(null); }}>
@@ -215,7 +215,7 @@ export function AcademicDocumentRequests({ wards }: { wards?: Array<{ studentId:
       )}
 
       {items.length === 0 ? (
-        <div className="text-xs text-slate-400 py-4 text-center">
+        <div className="text-xs text-slate-500 py-4 text-center">
           {loading ? 'Loading your requests…' : 'You have not requested any academic documents yet.'}
         </div>
       ) : (
@@ -237,7 +237,7 @@ export function AcademicDocumentRequests({ wards }: { wards?: Array<{ studentId:
                     {r.decisionNote}
                   </div>
                 )}
-                <div className="text-[10px] text-slate-400">
+                <div className="text-[10px] text-slate-500">
                   Requested {new Date(r.createdAt).toLocaleString()} · updated {new Date(r.updatedAt).toLocaleString()}
                 </div>
               </div>

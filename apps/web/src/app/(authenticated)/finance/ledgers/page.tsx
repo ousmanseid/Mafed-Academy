@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { readable } from '@/lib/display-text';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { ArrowLeft, ArrowDownLeft, ArrowUpRight, Calendar, RefreshCw, X } from 'lucide-react';
 import { FilterBar, useFilters } from '@/components/ui/filter-bar';
 import { Pager } from '@/components/ui/pager';
@@ -175,7 +175,7 @@ export default function StudentObligationLedgersPage() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-2 border-b border-slate-200">
         <div>
           <div className="flex items-center gap-2">
-            <Link href="/finance" className="p-1 rounded-lg hover:bg-slate-100 text-slate-500">
+            <Link aria-label="Back to Finance" href="/finance" className="p-1 rounded-lg hover:bg-slate-100 text-slate-500">
               <ArrowLeft className="w-5 h-5" />
             </Link>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900 font-serif">Student ledgers</h1>
@@ -222,7 +222,8 @@ export default function StudentObligationLedgersPage() {
       )}
 
       <Card className="p-0 border-slate-200 bg-white overflow-hidden">
-        <table className="w-full text-left text-xs">
+        <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
+        <table className="w-full min-w-[720px] text-left text-xs">
           <thead className="bg-slate-50 border-b border-slate-100 text-slate-500 font-bold uppercase text-[10px]">
             <tr>
               <th className="py-2.5 px-4">Student / Applicant</th>
@@ -237,13 +238,13 @@ export default function StudentObligationLedgersPage() {
           <tbody className="divide-y divide-slate-100">
             {loading && rows.length === 0 ? (
               <tr>
-                <td colSpan={7} className="py-6 text-center text-slate-400">
+                <td colSpan={7} className="py-6 text-center text-slate-500">
                   Loading invoices…
                 </td>
               </tr>
             ) : rows.length === 0 ? (
               <tr>
-                <td colSpan={7} className="py-6 text-center text-slate-400">
+                <td colSpan={7} className="py-6 text-center text-slate-500">
                   {filters.active ? 'No invoices match these filters.' : 'No invoices have been issued yet.'}
                 </td>
               </tr>
@@ -282,6 +283,7 @@ export default function StudentObligationLedgersPage() {
             )}
           </tbody>
         </table>
+        </div>
         <div className="px-4 pb-3">
           <Pager offset={skip} pageSize={PAGE_SIZE} shown={rows.length} total={total} loading={loading} onChange={setSkip} />
         </div>
@@ -313,7 +315,7 @@ export default function StudentObligationLedgersPage() {
               </div>
               <div className="flex items-center gap-4">
                 <div className="text-right">
-                  <div className="text-[10px] uppercase font-bold text-slate-400">Outstanding balance</div>
+                  <div className="text-[10px] uppercase font-bold text-slate-500">Outstanding balance</div>
                   <div className="text-xl font-bold font-mono">
                     {totalOutstanding > 0 ? (
                       <span className="text-amber-700">{ETB(totalOutstanding)} due</span>
@@ -326,7 +328,7 @@ export default function StudentObligationLedgersPage() {
                   type="button"
                   onClick={() => setLedger(null)}
                   aria-label="Close ledger"
-                  className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"
+                  className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -370,7 +372,7 @@ export default function StudentObligationLedgersPage() {
               </h3>
               <div className="divide-y divide-slate-100 mt-2">
                 {debitLines.length === 0 ? (
-                  <p className="text-xs text-slate-400 py-4 text-center">Nothing billed yet.</p>
+                  <p className="text-xs text-slate-500 py-4 text-center">Nothing billed yet.</p>
                 ) : (
                   debitLines.map((d) => (
                     <div key={d.key} className="py-3 flex items-center justify-between text-xs">
@@ -400,7 +402,7 @@ export default function StudentObligationLedgersPage() {
               </h3>
               <div className="divide-y divide-slate-100 mt-2">
                 {creditLines.length === 0 ? (
-                  <p className="text-xs text-slate-400 py-4 text-center">No payments on record.</p>
+                  <p className="text-xs text-slate-500 py-4 text-center">No payments on record.</p>
                 ) : (
                   creditLines.map((p) => (
                     <div key={`${p.invoiceNumber}-${p.paymentId}`} className="py-3 flex items-center justify-between text-xs">
@@ -410,7 +412,7 @@ export default function StudentObligationLedgersPage() {
                           {PROVIDER_LABEL[p.provider] ?? p.provider}
                           {' '}· Ref: {p.reference ?? '—'} · {p.invoiceNumber}
                         </div>
-                        <div className="text-slate-400 text-[10px]">{fmtDate(p.verifiedAt ?? p.createdAt)}</div>
+                        <div className="text-slate-500 text-[10px]">{fmtDate(p.verifiedAt ?? p.createdAt)}</div>
                       </div>
                       <div className="text-right">
                         <div className={`font-mono font-bold ${p.verified ? 'text-emerald-700' : 'text-slate-500'}`}>

@@ -56,7 +56,7 @@ export const MarkReviewModal: React.FC<MarkReviewModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs" data-dialog role="dialog" aria-modal="true" aria-label="Grade Amendment Determination">
       <div
         className={cn(
           'w-full max-w-lg bg-white rounded-2xl shadow-2xl border border-stitch-border overflow-hidden',
@@ -71,10 +71,10 @@ export const MarkReviewModal: React.FC<MarkReviewModalProps> = ({
               Grade Amendment Determination
             </h3>
           </div>
-          <button
+          <button aria-label="Close"
             type="button"
             onClick={onClose}
-            className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-200"
+            className="p-1 rounded-lg text-slate-500 hover:text-slate-600 hover:bg-slate-200"
           >
             <X className="w-5 h-5" />
           </button>
@@ -112,6 +112,7 @@ export const MarkReviewModal: React.FC<MarkReviewModalProps> = ({
               Amended Score Target (0 - 100) *
             </label>
             <input
+              aria-label="Amended Score Target (0 - 100)"
               type="number"
               min={0}
               max={100}
@@ -127,6 +128,7 @@ export const MarkReviewModal: React.FC<MarkReviewModalProps> = ({
               Official Clerical Justification *
             </label>
             <textarea
+              aria-label="Official Clerical Justification"
               required
               rows={3}
               value={justification}

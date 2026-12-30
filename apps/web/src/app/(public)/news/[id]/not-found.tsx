@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { siteButtonClass } from '@/components/landing/site-button';
 
 export default function NewsNotFound() {

@@ -92,13 +92,13 @@ export default function MasterTimetablesPage() {
         <div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Weekly timetable</h1>
         </div>
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-bold text-slate-700">Section:</span>
+        <label className="flex min-w-0 items-center gap-2">
+          <span className="shrink-0 text-xs font-bold text-slate-700">Section:</span>
           <select
             value={selectedSectionId}
             onChange={(e) => setSelectedSectionId(e.target.value)}
             disabled={sections.length === 0}
-            className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-bold bg-white focus:ring-2 focus:ring-stitch-primary focus:outline-hidden"
+            className="min-w-0 flex-1 px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-bold bg-white focus:ring-2 focus:ring-stitch-primary focus:outline-hidden"
           >
             {sections.length === 0 && <option value="">No sections</option>}
             {sections.map((s) => (
@@ -108,7 +108,7 @@ export default function MasterTimetablesPage() {
               </option>
             ))}
           </select>
-        </div>
+        </label>
       </div>
 
       {loadError && (
@@ -120,9 +120,9 @@ export default function MasterTimetablesPage() {
 
       <Card className="bg-white border-stitch-border overflow-hidden">
         <div className="p-4 border-b border-slate-100">
-          <h3 className="text-sm font-bold text-slate-900">
+          <h2 className="text-sm font-bold text-slate-900">
             {selected ? `Timetable: ${[selected.gradeName, selected.name].filter(Boolean).join(' · ')}` : 'Timetable'}
-          </h3>
+          </h2>
         </div>
 
         {isLoaded && sections.length === 0 && !loadError && (
@@ -136,7 +136,7 @@ export default function MasterTimetablesPage() {
         )}
 
         {slots.length > 0 && (
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase text-[10px] tracking-wider">
@@ -153,7 +153,7 @@ export default function MasterTimetablesPage() {
                   <tr key={period}>
                     <td className="p-3 bg-slate-50/70 border-r border-slate-100">
                       <span className="font-bold text-slate-900 block font-mono">Period {period}</span>
-                      <span className="text-[10px] text-slate-400 block font-mono">
+                      <span className="text-[10px] text-slate-500 block font-mono">
                         {time.start && time.end ? `${time.start}–${time.end}` : '—'}
                       </span>
                     </td>

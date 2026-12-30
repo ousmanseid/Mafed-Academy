@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { Microscope, BookOpen, Layers, CheckCircle2, ArrowRight } from 'lucide-react';
 import { Heading, Text } from '../ui/typography';
 import { Button } from '../ui/button';

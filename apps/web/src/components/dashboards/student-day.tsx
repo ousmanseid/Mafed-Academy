@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { ArrowRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { AssignmentItem, TimetablePeriod } from '@/lib/student-data';
@@ -144,7 +144,7 @@ export function StudentStanding({ rows }: { rows: StandingRow[] }) {
                 <span className="block text-xs text-slate-500">{r.note}</span>
               </span>
               <strong className="shrink-0 text-lg font-extrabold text-slate-900">{r.value}</strong>
-              <ArrowRight className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
+              <ArrowRight className="h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
             </Link>
           </li>
         ))}

@@ -70,7 +70,7 @@ function highlightCodeLine(line: string): React.ReactNode[] {
     const tok = m[0];
     if (tok.startsWith('//') || tok.startsWith('#')) {
       nodes.push(
-        <span key={keyIdx++} className="text-slate-400 italic">
+        <span key={keyIdx++} className="text-slate-500 italic">
           {tok}
         </span>,
       );
@@ -345,7 +345,7 @@ export function KelemeMarkdownContent({
               i++;
             }
             blocks.push(
-              <div key={`${segIdx}-tbl-${i}`} className="my-2 overflow-x-auto rounded-xl border border-slate-200">
+              <div key={`${segIdx}-tbl-${i}`} className="my-2 overflow-x-auto rounded-xl border border-slate-200" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
                 <table className="w-full text-left text-xs border-collapse">
                   <thead className="bg-[#F2F4FA] text-[#0B1843] font-semibold">
                     <tr>

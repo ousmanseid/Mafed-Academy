@@ -130,7 +130,7 @@ export const SuperAdminSystemHealthPanel: React.FC<SystemHealthPanelProps> = ({
               <div className="py-8 text-center text-xs text-slate-500">
                 <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto mb-2" />
                 <span className="font-semibold text-slate-700">Zero Active Account Lockouts</span>
-                <p className="text-[11px] text-slate-400 mt-0.5">
+                <p className="text-[11px] text-slate-500 mt-0.5">
                   All user accounts are currently clear of authentication thresholds.
                 </p>
               </div>
@@ -215,7 +215,7 @@ export const SuperAdminSystemHealthPanel: React.FC<SystemHealthPanelProps> = ({
               <span className="text-slate-500 font-medium">Snapshot Size & Checksum</span>
               <div className="text-right">
                 <span className="font-bold text-slate-900">{backupStatus.sizeMb} MB</span>
-                <span className="block text-[10px] font-mono text-slate-400">
+                <span className="block text-[10px] font-mono text-slate-500">
                   SHA-256: {backupStatus.checksumSha256}
                 </span>
               </div>
@@ -245,7 +245,7 @@ export const SuperAdminSystemHealthPanel: React.FC<SystemHealthPanelProps> = ({
 
         <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
           <span className="flex items-center gap-1.5">
-            <Server className="w-3.5 h-3.5 text-slate-400" />
+            <Server className="w-3.5 h-3.5 text-slate-500" />
             PostgreSQL 16 High-Availability Cluster
           </span>
           <span className="text-emerald-600 font-bold animate-pulse-soft">100% ONLINE</span>

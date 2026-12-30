@@ -46,7 +46,7 @@ export default function AcademicCalendarPage() {
               <div className="flex items-center justify-between pb-3 border-b border-slate-100">
                 <div>
                   <span className="text-xs font-bold text-stitch-gold-700">Term {term.sequenceNo}</span>
-                  <h3 className="text-base font-bold text-slate-900">{term.name}</h3>
+                  <h2 className="text-base font-bold text-slate-900">{term.name}</h2>
                 </div>
                 <span
                   className={`px-3 py-1 rounded-full text-xs font-bold ${
@@ -73,7 +73,7 @@ export default function AcademicCalendarPage() {
                 </div>
                 {week && totalWeeks && (
                   <div className="pt-2">
-                    <div className="flex justify-between text-[11px] text-slate-400 mb-1">
+                    <div className="flex justify-between text-[11px] text-slate-500 mb-1">
                       <span>Term progress</span>
                       <span>
                         Week {Math.min(week, totalWeeks)} of {totalWeeks}

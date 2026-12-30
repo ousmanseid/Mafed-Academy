@@ -55,16 +55,16 @@ export default function SystemAuditTrailPage() {
             e.preventDefault();
             loadAudit(search);
           }}
-          className="flex items-center gap-2"
+          className="flex min-w-0 items-center gap-2"
         >
-          <div className="relative">
-            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <div className="relative min-w-0 flex-1">
+            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search action or role..."
-              className="pl-9 pr-3 py-1.5 rounded-lg border border-slate-200 text-xs"
+              className="w-full pl-9 pr-3 py-1.5 rounded-lg border border-slate-200 text-xs"
             />
           </div>
           <Button type="submit" size="sm" variant="outline" className="text-xs flex items-center gap-1">
@@ -107,7 +107,7 @@ export default function SystemAuditTrailPage() {
                     {entry.summary || entry.reason ? ` · ${entry.summary || entry.reason}` : ''}
                   </div>
                 </div>
-                <div className="text-[11px] font-mono text-slate-400">
+                <div className="text-[11px] font-mono text-slate-500">
                   {new Date(entry.createdAt).toLocaleString()}
                 </div>
               </div>

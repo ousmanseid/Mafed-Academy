@@ -268,7 +268,7 @@ export function SemesterResultsView({ studentId }: { studentId?: string }) {
         {data.courses.length === 0 ? (
           <p className="text-xs text-slate-500">No courses are registered for {sel.semester} of {sel.academicYear} yet.</p>
         ) : (
-          <div className="overflow-x-auto rounded-xl border border-slate-200">
+          <div className="overflow-x-auto rounded-xl border border-slate-200" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
             <table className="register-table">
               <thead>
                 <tr>
@@ -302,7 +302,7 @@ export function SemesterResultsView({ studentId }: { studentId?: string }) {
                         <td className="num">{fmt(c.finalExam) ?? dash}</td>
                         <td className="num font-extrabold text-[#0B1843]">
                           {fmt(c.total)}
-                          {c.maxTotal !== 100 && <span className="text-slate-400 font-semibold"> / {fmt(c.maxTotal)}</span>}
+                          {c.maxTotal !== 100 && <span className="text-slate-500 font-semibold"> / {fmt(c.maxTotal)}</span>}
                         </td>
                       </>
                     ) : (

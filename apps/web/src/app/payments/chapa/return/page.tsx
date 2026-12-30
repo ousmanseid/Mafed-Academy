@@ -1,10 +1,10 @@
 'use client';
 
 import React, { Suspense, useEffect, useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { useSearchParams } from 'next/navigation';
 import { CheckCircle, Clock, Loader2, XCircle } from 'lucide-react';
-import { APPLICANT_PAY_EMAIL_KEY } from '@/components/admission/applicant-fee-payment';
+import { APPLICANT_PAY_EMAIL_KEY } from '@/lib/applicant-pay-email';
 import { ChapaLogo, paidWithChapa } from '@/components/finance/payment-provider-logos';
 import { announceChapaStatus, forgetTrackedPayment, rememberedCheckoutUrl } from '@/lib/chapa-checkout';
 import { SchoolStamp } from '@/components/signatures/school-stamp';
@@ -154,7 +154,7 @@ function ReturnInner() {
   ) : view ? (
     <Clock className="w-12 h-12 text-amber-600" />
   ) : (
-    <Loader2 className="w-12 h-12 text-slate-400 animate-spin" />
+    <Loader2 className="w-12 h-12 text-slate-500 animate-spin" />
   );
 
   return (

@@ -136,9 +136,9 @@ export default function ParentRequestsPage() {
         {/* Left Column: Tickets List */}
         <div className="space-y-3">
           <div className="flex items-center justify-between px-1">
-            <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider">
+            <h2 className="text-xs font-bold text-slate-500 uppercase tracking-wider">
               My requests ({requests.length})
-            </h3>
+            </h2>
           </div>
 
           {requests.length > 0 && (
@@ -185,10 +185,10 @@ export default function ParentRequestsPage() {
                   </span>
                 </div>
 
-                <h4 className="text-xs font-bold text-slate-900 mt-2 line-clamp-1">{ticket.subject}</h4>
+                <h3 className="text-xs font-bold text-slate-900 mt-2 line-clamp-1">{ticket.subject}</h3>
                 <p className="text-[11px] text-slate-500 line-clamp-1 mt-0.5">{ticket.description}</p>
 
-                <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between text-[10px] text-slate-400">
+                <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between text-[10px] text-slate-500">
                   <span className="font-medium text-stitch-primary">{ticket.studentName}</span>
                   <span className="font-mono">{new Date(ticket.submittedAt).toLocaleDateString()}</span>
                 </div>
@@ -221,7 +221,7 @@ export default function ParentRequestsPage() {
                     </span>
                   </div>
 
-                  <span className="text-xs text-slate-400 font-mono">
+                  <span className="text-xs text-slate-500 font-mono">
                     Opened {new Date(currentSelected.submittedAt).toLocaleDateString()}
                   </span>
                 </div>
@@ -230,12 +230,12 @@ export default function ParentRequestsPage() {
 
                 <div className="flex flex-wrap items-center gap-3 mt-1.5 text-xs text-slate-500">
                   <span className="flex items-center gap-1">
-                    <User className="w-3.5 h-3.5 text-slate-400" />
+                    <User className="w-3.5 h-3.5 text-slate-500" />
                     <span>Child: <strong className="text-slate-800">{currentSelected.studentName}</strong></span>
                   </span>
                   <span>·</span>
                   <span className="flex items-center gap-1">
-                    <Building className="w-3.5 h-3.5 text-slate-400" />
+                    <Building className="w-3.5 h-3.5 text-slate-500" />
                     <span>Assigned: <strong className="text-slate-800">{currentSelected.assignedStaff}</strong></span>
                   </span>
                 </div>
@@ -243,7 +243,7 @@ export default function ParentRequestsPage() {
 
               {/* Message Audit Trail */}
               <div className="space-y-4">
-                <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider">
+                <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider">
                   Conversation History ({currentSelected.comments.length} Messages)
                 </h3>
 
@@ -272,7 +272,7 @@ export default function ParentRequestsPage() {
                               {msg.authorRole}
                             </span>
                           </div>
-                          <span className="text-[10px] font-mono text-slate-400">
+                          <span className="text-[10px] font-mono text-slate-500">
                             {new Date(msg.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                           </span>
                         </div>
@@ -289,6 +289,7 @@ export default function ParentRequestsPage() {
                   Post Follow-up Message
                 </label>
                 <textarea
+                  aria-label="Post Follow-up Message"
                   rows={3}
                   value={replyText}
                   onChange={(e) => setReplyText(e.target.value)}
@@ -320,7 +321,7 @@ export default function ParentRequestsPage() {
 
       {/* Create Ticket Modal */}
       {newTicketModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4" data-dialog role="dialog" aria-modal="true" aria-label="New request">
           <Card className="max-w-lg w-full bg-white p-6 rounded-2xl shadow-2xl border border-stitch-border">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
@@ -329,7 +330,7 @@ export default function ParentRequestsPage() {
               </div>
               <button
                 onClick={() => setNewTicketModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600 text-lg font-bold"
+                className="text-slate-500 hover:text-slate-600 text-lg font-bold"
               >
                 ✕
               </button>
@@ -356,6 +357,7 @@ export default function ParentRequestsPage() {
                       Child
                     </label>
                     <select
+                      aria-label="Child"
                       value={targetStudentCode}
                       onChange={(e) => setTargetStudentCode(e.target.value)}
                       className="w-full text-xs p-2.5 rounded-lg border border-slate-300 bg-white font-medium focus:ring-2 focus:ring-stitch-primary outline-hidden"
@@ -373,6 +375,7 @@ export default function ParentRequestsPage() {
                       Category
                     </label>
                     <select
+                      aria-label="Category"
                       value={category}
                       onChange={(e) => setCategory(e.target.value as any)}
                       className="w-full text-xs p-2.5 rounded-lg border border-slate-300 bg-white font-medium focus:ring-2 focus:ring-stitch-primary outline-hidden"
@@ -391,6 +394,7 @@ export default function ParentRequestsPage() {
                     Subject
                   </label>
                   <input
+                    aria-label="Subject"
                     type="text"
                     value={subject}
                     onChange={(e) => setSubject(e.target.value)}
@@ -405,6 +409,7 @@ export default function ParentRequestsPage() {
                     Details and preferred meeting times
                   </label>
                   <textarea
+                    aria-label="Details and preferred meeting times"
                     rows={4}
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}

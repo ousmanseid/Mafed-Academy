@@ -157,7 +157,8 @@ export const CampusLocationContent: React.FC = () => {
             <button
               type="button"
               onClick={() => setShowMarkerDetails(!showMarkerDetails)}
-              aria-label="Toggle campus location details"
+              aria-label="MAFED Academy: show or hide the campus details"
+              aria-expanded={showMarkerDetails}
               className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-full group cursor-pointer focus:outline-none z-20"
             >
               <div className="relative flex flex-col items-center">
@@ -178,15 +179,15 @@ export const CampusLocationContent: React.FC = () => {
                     <span className="text-[10px] font-bold uppercase tracking-wider text-[#540518]">
                       OFFICIAL CAMPUS LOCATION
                     </span>
-                    <h4 className="font-serif font-bold text-[#0B1843] text-base leading-tight mt-0.5">
+                    <h3 className="font-serif font-bold text-[#0B1843] text-base leading-tight mt-0.5">
                       MAFED Academy
-                    </h4>
+                    </h3>
                     <p className="text-xs text-slate-600 font-medium">{CAMPUS_ADDRESS}</p>
                   </div>
                   <button
                     type="button"
                     onClick={() => setShowMarkerDetails(false)}
-                    className="text-slate-400 hover:text-slate-700 text-sm font-bold p-1 cursor-pointer"
+                    className="text-slate-500 hover:text-slate-700 text-sm font-bold flex h-8 w-8 shrink-0 items-center justify-center cursor-pointer"
                     aria-label="Dismiss campus details card"
                   >
                     ✕
@@ -430,7 +431,7 @@ export const CampusLocationContent: React.FC = () => {
                       value={formData.name}
                       onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                       placeholder="e.g. Abebe Bekele"
-                      className="w-full px-3.5 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#0B1843] focus:ring-1 focus:ring-[#0B1843]"
+                      className="w-full px-3.5 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-800 placeholder:text-slate-500 focus:outline-none focus:border-[#0B1843] focus:ring-1 focus:ring-[#0B1843]"
                     />
                   </div>
                   <div>
@@ -444,7 +445,7 @@ export const CampusLocationContent: React.FC = () => {
                       value={formData.email}
                       onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                       placeholder="e.g. name@example.com"
-                      className="w-full px-3.5 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#0B1843] focus:ring-1 focus:ring-[#0B1843]"
+                      className="w-full px-3.5 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-800 placeholder:text-slate-500 focus:outline-none focus:border-[#0B1843] focus:ring-1 focus:ring-[#0B1843]"
                     />
                   </div>
                 </div>
@@ -460,7 +461,7 @@ export const CampusLocationContent: React.FC = () => {
                     value={formData.subject}
                     onChange={(e) => setFormData({ ...formData, subject: e.target.value })}
                     placeholder="e.g. Grade 9 Natural Science Admission Inquiry"
-                    className="w-full px-3.5 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#0B1843] focus:ring-1 focus:ring-[#0B1843]"
+                    className="w-full px-3.5 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-800 placeholder:text-slate-500 focus:outline-none focus:border-[#0B1843] focus:ring-1 focus:ring-[#0B1843]"
                   />
                 </div>
 
@@ -475,7 +476,7 @@ export const CampusLocationContent: React.FC = () => {
                     value={formData.message}
                     onChange={(e) => setFormData({ ...formData, message: e.target.value })}
                     placeholder="Write your question regarding admissions, academic streams, or school visits..."
-                    className="w-full px-3.5 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#0B1843] focus:ring-1 focus:ring-[#0B1843] resize-none"
+                    className="w-full px-3.5 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-800 placeholder:text-slate-500 focus:outline-none focus:border-[#0B1843] focus:ring-1 focus:ring-[#0B1843] resize-none"
                   />
                 </div>
 

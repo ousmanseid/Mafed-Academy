@@ -54,9 +54,10 @@ async function fetchFreshCsrfToken(baseFetch: typeof fetch): Promise<string | nu
         credentials: 'include',
         cache: 'no-store',
       });
+      // The answer is always read to its end: one left unread keeps its connection open.
+      const data = await res.json().catch(() => null);
       const fromCookie = readCsrfCookie();
       if (fromCookie) return fromCookie;
-      const data = await res.json().catch(() => null);
       if (data && typeof data.csrfToken === 'string' && data.csrfToken.length > 0) {
         return data.csrfToken;
       }

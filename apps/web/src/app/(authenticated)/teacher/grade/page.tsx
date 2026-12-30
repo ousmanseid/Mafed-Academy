@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { useGradeHeadStore } from '@/lib/use-gradehead-store';
 import {
   ShieldCheck,
@@ -35,7 +35,7 @@ export default function TeacherGradeOverviewPage() {
         actions={
           <Link href="/teacher/grade/academics">
             <Button className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl text-xs font-bold cursor-pointer">
-              <GraduationCap className="w-4 h-4 mr-1.5 text-[#B07D4F]" />
+              <GraduationCap className="w-4 h-4 mr-1.5 text-[#D9A574]" />
               Mark approvals ({metrics?.pendingGradeMarkApprovals ?? '…'})
             </Button>
           </Link>

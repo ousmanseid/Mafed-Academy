@@ -17,7 +17,7 @@ interface StreamChoiceView {
 }
 
 /** After passing: the student chooses the stream of the next grade; a guardian sees the choice. Hidden otherwise. */
-export function StreamChoiceCard({ studentId }: { studentId?: string }) {
+export function StreamChoiceCard({ studentId, onAnswered }: { studentId?: string; onAnswered?: () => void }) {
   const [choice, setChoice] = useState<StreamChoiceView | null>(null);
   const [picked, setPicked] = useState('');
   const [saving, setSaving] = useState(false);
@@ -34,8 +34,10 @@ export function StreamChoiceCard({ studentId }: { studentId?: string }) {
       { fresh: true },
     );
   }, [studentId]);
+  const answered = useRef(onAnswered);
+  answered.current = onAnswered;
   useEffect(() => {
-    void load();
+    void load().finally(() => answered.current?.());
   }, [load]);
   useRealtimeSync(['results', 'registrar', 'students', 'parents'], () => void load());
 

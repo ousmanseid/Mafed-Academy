@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useId, useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { AlertCircle, Loader2, MailCheck } from 'lucide-react';
 import { extractApiError } from '@/lib/api-error';
 import { SCHOOL_EMAIL } from '@/lib/school-contact';
@@ -78,7 +78,7 @@ export const NewsletterForm: React.FC<{ onOpenPrivacy?: () => void }> = ({ onOpe
           onChange={(e) => setEmail(e.target.value)}
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? `${id}-error` : undefined}
-          className="h-11 w-full rounded-lg border border-white/25 bg-white/10 px-3 text-sm text-white placeholder-slate-400 focus:border-[#DFB478] focus:outline-none focus:ring-1 focus:ring-[#DFB478]"
+          className="h-11 w-full rounded-lg border border-white/25 bg-white/10 px-3 text-sm text-white placeholder:text-slate-400 focus:border-[#DFB478] focus:outline-none focus:ring-1 focus:ring-[#DFB478]"
         />
         <div className="flex items-start gap-2.5 text-xs leading-relaxed text-slate-300">
           <input

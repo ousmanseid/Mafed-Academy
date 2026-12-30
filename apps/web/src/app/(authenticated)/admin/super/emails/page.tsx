@@ -503,7 +503,7 @@ export default function EmailDeliveryPage() {
               <span className="font-bold text-emerald-700">{settings.summary?.sent ?? 0} accepted</span> ·{' '}
               <span className="font-bold text-red-700">{settings.summary?.failed ?? 0} failed</span> ·{' '}
               <span className="font-bold text-amber-700">{settings.summary?.notConfigured ?? 0} not sent</span>{' '}
-              <span className="text-slate-400">({settings.summary?.days ?? 7} days)</span>
+              <span className="text-slate-500">({settings.summary?.days ?? 7} days)</span>
             </p>
           </Card>
 
@@ -534,7 +534,7 @@ export default function EmailDeliveryPage() {
                 Pending: <strong>{settings.worker.outbox.pending}</strong> · Processing: <strong>{settings.worker.outbox.processing}</strong> · Failed: <strong className="text-amber-700">{settings.worker.outbox.failed}</strong> · Gave up: <strong className="text-red-700">{settings.worker.outbox.deadLetter}</strong>
               </p>
             ) : (
-              <p className="text-slate-400">Queue counts unavailable</p>
+              <p className="text-slate-500">Queue counts unavailable</p>
             )}
             <p className="text-slate-600">
               Last activity:{' '}
@@ -569,7 +569,7 @@ export default function EmailDeliveryPage() {
         </div>
       )}
 
-      <div className="flex items-center gap-2 border-b border-slate-200">
+      <div className="flex items-center gap-2 overflow-x-auto border-b border-slate-200 [&>*]:shrink-0">
         <button
           type="button"
           onClick={() => setTab('outgoing')}
@@ -624,7 +624,7 @@ export default function EmailDeliveryPage() {
             </div>
           ) : (
             <>
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
                 <table className="w-full text-left text-xs" data-testid="email-log">
                   <thead className="bg-slate-50 text-[10px] uppercase text-slate-500">
                     <tr>
@@ -708,7 +708,7 @@ export default function EmailDeliveryPage() {
             </div>
           ) : (
             <>
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 text-[10px] uppercase text-slate-500">
                     <tr>
@@ -765,7 +765,7 @@ export default function EmailDeliveryPage() {
       )}
 
       {detail && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4" role="dialog" aria-modal="true">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4" role="dialog" aria-modal="true" data-dialog aria-label="Email details">
           <Card className="w-full max-w-2xl bg-white p-5 space-y-3 max-h-[85vh] overflow-y-auto">
             <div className="flex items-start justify-between gap-2">
               <div>

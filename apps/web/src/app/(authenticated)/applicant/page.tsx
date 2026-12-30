@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { readable } from '@/lib/display-text';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import {
   FileText,
   CheckCircle2,
@@ -360,6 +360,7 @@ export default function ApplicantDashboardPage() {
                 Select Document to Replace:
               </label>
               <select
+                aria-label="Select Document to Replace"
                 value={replacementDocType}
                 onChange={(e) => setReplacementDocType(e.target.value)}
                 className="w-full sm:w-auto text-xs p-2.5 rounded-lg border border-amber-300 bg-white font-medium"
@@ -379,6 +380,7 @@ export default function ApplicantDashboardPage() {
                 Choose Replacement File:
               </label>
               <input
+                aria-label="Choose Replacement File"
                 ref={fileInputRef}
                 type="file"
                 accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
@@ -420,7 +422,7 @@ export default function ApplicantDashboardPage() {
       />
 
       {/* Tabs */}
-      <div className="flex border-b border-slate-200 text-xs font-bold">
+      <div className="flex overflow-x-auto border-b border-slate-200 text-xs font-bold [&>*]:shrink-0">
         <button
           onClick={() => setSelectedTab('overview')}
           className={`pb-3 px-4 border-b-2 transition-all cursor-pointer ${
@@ -448,7 +450,7 @@ export default function ApplicantDashboardPage() {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <Card className="lg:col-span-2 p-6 bg-white border-slate-200/80 rounded-2xl shadow-xs space-y-6">
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2 font-serif">
-              <User className="w-4 h-4 text-[#B07D4F]" />
+              <User className="w-4 h-4 text-[#8A5F38]" />
               Personal &amp; Guardian Information
             </h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
@@ -502,7 +504,7 @@ export default function ApplicantDashboardPage() {
           {/* Fee & Payment Card */}
           <Card className="p-6 bg-white border-slate-200/80 rounded-2xl shadow-xs space-y-5">
             <h3 className="text-base font-bold text-slate-900 flex items-center gap-2 font-serif">
-              <CreditCard className="w-4 h-4 text-[#B07D4F]" />
+              <CreditCard className="w-4 h-4 text-[#8A5F38]" />
               Fee Payment
             </h3>
             <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
@@ -539,7 +541,7 @@ export default function ApplicantDashboardPage() {
         <Card className="p-6 bg-white border-slate-200/80 rounded-2xl shadow-xs space-y-5">
           <div>
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2 font-serif">
-              <FileText className="w-4 h-4 text-[#B07D4F]" />
+              <FileText className="w-4 h-4 text-[#8A5F38]" />
               Documents
             </h2>
             {isCorrectionRequested && (
@@ -549,7 +551,7 @@ export default function ApplicantDashboardPage() {
 
           <div className="space-y-3">
             {application.documents.length === 0 ? (
-              <p className="text-xs text-slate-400 italic">No documents yet.</p>
+              <p className="text-xs text-slate-500 italic">No documents yet.</p>
             ) : (
               application.documents.map((doc) => {
                 const displayName = doc.fileName || doc.name || 'Document';

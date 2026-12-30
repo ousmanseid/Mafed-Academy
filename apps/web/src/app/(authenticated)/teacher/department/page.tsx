@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { useDeptHeadStore } from '@/lib/use-depthead-store';
 import {
   Users,
@@ -33,7 +33,7 @@ export default function TeacherDepartmentOverviewPage() {
         actions={
           <Link href="/teacher/department/moderation">
             <Button className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl text-xs font-bold cursor-pointer">
-              <ClipboardCheck className="w-4 h-4 mr-1.5 text-[#B07D4F]" />
+              <ClipboardCheck className="w-4 h-4 mr-1.5 text-[#D9A574]" />
               Mark moderation ({metrics?.pendingModerationCount ?? '…'})
             </Button>
           </Link>

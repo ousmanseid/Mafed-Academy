@@ -87,25 +87,25 @@ export default function SystemTelemetryPage() {
 
       <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
         <Card className="p-4 bg-white border-stitch-border">
-          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Database Status</span>
+          <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Database Status</span>
           <div className="mt-1 text-2xl font-extrabold text-emerald-600 font-heading">
             {telemetry?.databaseConnected ? 'Connected' : 'Pending'}
           </div>
         </Card>
         <Card className="p-4 bg-white border-stitch-border">
-          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Queued notifications</span>
+          <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Queued notifications</span>
           <div className="mt-1 text-2xl font-extrabold text-stitch-primary font-heading">
             {telemetry?.counts.pendingOutboxEvents ?? 0}
           </div>
         </Card>
         <Card className="p-4 bg-white border-stitch-border">
-          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Active sessions</span>
+          <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Active sessions</span>
           <div className="mt-1 text-2xl font-extrabold text-slate-900 font-heading">
             {telemetry?.counts.activeSessions ?? 0}
           </div>
         </Card>
         <Card className="p-4 bg-white border-stitch-border">
-          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Audit entries</span>
+          <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Audit entries</span>
           <div className="mt-1 text-2xl font-extrabold text-stitch-gold-700 font-heading">
             {(telemetry?.counts.auditLogs ?? 0).toLocaleString()}
           </div>
@@ -124,7 +124,7 @@ export default function SystemTelemetryPage() {
                 {srv.healthy ? 'Working' : 'Not set up'}
               </span>
             </div>
-            <h4 className="text-sm font-bold text-slate-900 mt-2">{srv.serviceName}</h4>
+            <h2 className="text-sm font-bold text-slate-900 mt-2">{srv.serviceName}</h2>
             <p className="text-xs text-slate-600 mt-2">{srv.detail}</p>
           </Card>
         ))}

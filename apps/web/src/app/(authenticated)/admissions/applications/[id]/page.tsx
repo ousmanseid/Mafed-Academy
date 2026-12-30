@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { readable } from '@/lib/display-text';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { useParams } from 'next/navigation';
 import { ActorCode } from '@mafed/shared';
 import {
@@ -268,35 +268,35 @@ export default function AdmissionApplicationDetailPage() {
           {/* Personal & Contact Card */}
           <Card className="p-5 bg-white border border-slate-200 rounded-2xl shadow-xs space-y-4">
             <h2 className="text-sm font-bold text-[#0B1843] uppercase tracking-wider flex items-center gap-2 border-b border-slate-100 pb-2.5">
-              <User className="w-4 h-4 text-[#B07D4F]" />
+              <User className="w-4 h-4 text-[#8A5F38]" />
               Applicant &amp; Guardian Details
             </h2>
             <div className="grid grid-cols-2 gap-3 text-xs">
               <div>
-                <span className="text-slate-400 block text-[11px]">Gender</span>
+                <span className="text-slate-500 block text-[11px]">Gender</span>
                 <span className="font-bold text-slate-900">{app.gender || 'N/A'}</span>
               </div>
               <div>
-                <span className="text-slate-400 block text-[11px]">Date of Birth</span>
+                <span className="text-slate-500 block text-[11px]">Date of Birth</span>
                 <span className="font-bold text-slate-900">{app.dateOfBirth || 'N/A'}</span>
               </div>
               <div className="col-span-2">
-                <span className="text-slate-400 block text-[11px]">Contact Phone &amp; Email</span>
+                <span className="text-slate-500 block text-[11px]">Contact Phone &amp; Email</span>
                 <span className="font-bold text-slate-900 inline-flex items-center gap-1 mr-3">
-                  <Phone className="w-3 h-3 text-slate-400" /> {app.phone || app.guardianPhone || 'N/A'}
+                  <Phone className="w-3 h-3 text-slate-500" /> {app.phone || app.guardianPhone || 'N/A'}
                 </span>
                 <span className="font-medium text-slate-700 inline-flex items-center gap-1">
-                  <Mail className="w-3 h-3 text-slate-400" /> {app.email || app.guardianEmail || 'N/A'}
+                  <Mail className="w-3 h-3 text-slate-500" /> {app.email || app.guardianEmail || 'N/A'}
                 </span>
               </div>
               <div className="col-span-2">
-                <span className="text-slate-400 block text-[11px]">Residential Address</span>
+                <span className="text-slate-500 block text-[11px]">Residential Address</span>
                 <span className="font-medium text-slate-800 inline-flex items-center gap-1">
-                  <MapPin className="w-3 h-3 text-slate-400" /> {app.address || 'Not provided'}
+                  <MapPin className="w-3 h-3 text-slate-500" /> {app.address || 'Not provided'}
                 </span>
               </div>
               <div className="col-span-2 pt-2 border-t border-slate-100">
-                <span className="text-slate-400 block text-[11px]">Parent / Legal Guardian</span>
+                <span className="text-slate-500 block text-[11px]">Parent / Legal Guardian</span>
                 <span className="font-bold text-slate-900 block">
                   {app.guardianFullName || 'N/A'} ({app.guardianRelationship})
                 </span>
@@ -311,20 +311,20 @@ export default function AdmissionApplicationDetailPage() {
           {/* Academic & Previous School Info */}
           <Card className="p-5 bg-white border border-slate-200 rounded-2xl shadow-xs space-y-3 text-xs">
             <h2 className="text-sm font-bold text-[#0B1843] uppercase tracking-wider flex items-center gap-2 border-b border-slate-100 pb-2.5">
-              <School className="w-4 h-4 text-[#B07D4F]" />
+              <School className="w-4 h-4 text-[#8A5F38]" />
               Applied Program &amp; Previous School
             </h2>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <span className="text-slate-400 block text-[11px]">Applied Grade</span>
+                <span className="text-slate-500 block text-[11px]">Applied Grade</span>
                 <span className="font-bold text-slate-900">{app.targetGrade}</span>
               </div>
               <div>
-                <span className="text-slate-400 block text-[11px]">Academic Year</span>
+                <span className="text-slate-500 block text-[11px]">Academic Year</span>
                 <span className="font-bold text-slate-900">{app.academicYear}</span>
               </div>
               <div className="col-span-2">
-                <span className="text-slate-400 block text-[11px]">Previous School</span>
+                <span className="text-slate-500 block text-[11px]">Previous School</span>
                 <span className="font-bold text-slate-900">{app.previousSchoolName || 'Not Specified'}</span>
                 {app.lastGradeCompleted && (
                   <span className="text-slate-500 block text-[11px]">
@@ -356,7 +356,7 @@ export default function AdmissionApplicationDetailPage() {
           {/* Payment Status Card */}
           <Card className="p-5 bg-white border border-slate-200 rounded-2xl shadow-xs space-y-3 text-xs">
             <h2 className="text-sm font-bold text-[#0B1843] uppercase tracking-wider flex items-center gap-2 border-b border-slate-100 pb-2.5">
-              <CreditCard className="w-4 h-4 text-[#B07D4F]" />
+              <CreditCard className="w-4 h-4 text-[#8A5F38]" />
               Payment &amp; Finance Status
             </h2>
             <div className="flex items-center justify-between">
@@ -389,7 +389,7 @@ export default function AdmissionApplicationDetailPage() {
           {/* Admission Officer Decisions & Remarks */}
           <Card className="p-5 bg-white border border-slate-200 rounded-2xl shadow-xs space-y-4 text-xs">
             <h2 className="text-sm font-bold text-[#0B1843] uppercase tracking-wider flex items-center gap-2 border-b border-slate-100 pb-2.5">
-              <ShieldCheck className="w-4 h-4 text-[#B07D4F]" />
+              <ShieldCheck className="w-4 h-4 text-[#8A5F38]" />
               Decision
             </h2>
 
@@ -659,7 +659,7 @@ export default function AdmissionApplicationDetailPage() {
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h2 className="text-sm font-bold text-[#0B1843] uppercase tracking-wider flex items-center gap-2">
-                  <FileText className="w-4 h-4 text-[#B07D4F]" />
+                  <FileText className="w-4 h-4 text-[#8A5F38]" />
                   Supporting Documents ({app.documents.length})
                 </h2>
               </div>

@@ -59,7 +59,7 @@ export default function ItSupportTelemetryPage() {
             </Card>
             <Card className="p-5 bg-white border-slate-200 shadow-sm">
               <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
-                <Activity className="w-3.5 h-3.5 text-[#B07D4F]" /> Queued messages
+                <Activity className="w-3.5 h-3.5 text-[#8A5F38]" /> Queued messages
               </p>
               <p className="text-2xl font-serif font-black text-slate-900 mt-1">
                 {telemetry.database.outboxPendingCount} waiting

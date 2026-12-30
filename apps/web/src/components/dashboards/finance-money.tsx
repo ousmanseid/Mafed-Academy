@@ -1,10 +1,10 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { billingGet, ETB, PROVIDER_LABEL, type BillingSummary, type FinanceReport } from '@/components/finance/billing-client';
-import { EmptyNote, LoadingLines, MonthColumns, Panel, PanelLink, ValueBars, WorkList } from './parts';
+import { EmptyNote, LoadingLines, MonthColumns, Panel, PanelLink, ValueBars, WorkList, WhenReady } from './parts';
 
 /** One billing figure set, kept current. The last known answer stays on screen while it is read again. */
 export function useBilling<T>(path: string): { data: T | null; error: string | null } {
@@ -78,7 +78,7 @@ export function FinanceMoney({ applicantsWaiting, returningWaiting, failedPaymen
     : '';
 
   return (
-    <>
+    <WhenReady ready={Boolean((summary || error) && (report || reportError))}>
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
         <section className="min-w-0 rounded-xl border border-stitch-border bg-white p-5 shadow-stitch-card sm:p-6" data-testid="billing-summary">
           <h2 className="text-sm font-semibold text-slate-600">Collected this academic year</h2>
@@ -160,6 +160,6 @@ export function FinanceMoney({ applicantsWaiting, returningWaiting, failedPaymen
           )}
         </Panel>
       </div>
-    </>
+    </WhenReady>
   );
 }

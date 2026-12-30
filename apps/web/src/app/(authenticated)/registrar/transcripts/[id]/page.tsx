@@ -2,7 +2,7 @@
 
 import { yearLabel } from '@/lib/display-text';
 import React, { useEffect, useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { errorText, recordsApi } from '@/components/student-records/api';
@@ -82,6 +82,7 @@ function PreviousSchools({ entries }: { entries: HistoryEntry[] }) {
           {e.isMinistryExam && e.ministry ? (
             <p>Result: <strong>{e.ministry.score !== null ? `${mark(e.ministry.score)} / ${mark(e.ministry.maxScore)}` : 'not recorded'}</strong></p>
           ) : (
+            <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
             <table className="register-table">
               <thead>
                 <tr>
@@ -103,6 +104,7 @@ function PreviousSchools({ entries }: { entries: HistoryEntry[] }) {
                 <HistorySummaryRows entry={e} />
               </tbody>
             </table>
+            </div>
           )}
         </div>
       ))}
@@ -189,6 +191,7 @@ export default function TranscriptPage({ params }: { params: { id: string } }) {
           {data.years.map((y) => (
             <section key={y.enrollmentId} className="mt-4 break-inside-avoid">
               <h2 className="mb-1.5 font-bold text-[#0B1843]">{y.grade}{y.section ? `, ${y.section}` : ''} — Academic year {yearLabel(y.academicYear)}</h2>
+              <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
               <table className="register-table">
                 <thead>
                   <tr>
@@ -227,6 +230,7 @@ export default function TranscriptPage({ params }: { params: { id: string } }) {
                   </tr>
                 </tbody>
               </table>
+              </div>
               <p className="mt-1.5 text-xs text-slate-700">
                 {y.complete ? (
                   <>

@@ -3,7 +3,7 @@
 import { ApplicantFeePayment, APPLICANT_PAY_EMAIL_KEY } from '@/components/admission/applicant-fee-payment';
 import { GuardianInvitationPanel } from '@/components/admission/guardian-invitation-panel';
 import React, { useState, useEffect, useCallback } from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import {
   Search,
   AlertCircle,
@@ -209,7 +209,7 @@ export default function AdmissionStatusPage() {
           <CardContent className="p-5">
             <form onSubmit={handleSearch} className="flex flex-col sm:flex-row gap-3">
               <div className="relative flex-1">
-                <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <Search className="h-4 w-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
                 <Input
                   value={searchCode}
                   onChange={(e) => setSearchCode(e.target.value)}
@@ -327,7 +327,7 @@ export default function AdmissionStatusPage() {
                       <label className="text-xs font-bold text-slate-700 uppercase block mb-1">
                         Updated Note / Explanation
                       </label>
-                      <Input
+                      <Input aria-label="Updated Note / Explanation"
                         value={correctionNotes}
                         onChange={(e) => setCorrectionNotes(e.target.value)}
                         placeholder="Describe your correction or updated information..."
@@ -381,7 +381,7 @@ export default function AdmissionStatusPage() {
                         </span>
                         {h.reason && <p className="text-slate-600 mt-0.5">{h.reason}</p>}
                       </div>
-                      <span className="text-slate-400 font-mono">
+                      <span className="text-slate-500 font-mono">
                         {new Date(h.createdAt).toLocaleString()}
                       </span>
                     </div>

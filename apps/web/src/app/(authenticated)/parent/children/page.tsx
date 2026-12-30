@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { readable } from '@/lib/display-text';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import {
   PlusCircle,
   CheckCircle,
@@ -126,7 +126,7 @@ export default function ParentChildrenPage() {
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 pb-3 border-b border-slate-100">
                   <div>
                     <div className="flex items-center gap-2 flex-wrap">
-                      <h3 className="text-base font-bold text-slate-900">{ward.fullName}</h3>
+                      <h2 className="text-base font-bold text-slate-900">{ward.fullName}</h2>
                       <span className="font-mono font-bold text-xs text-[#0B1843]">{ward.studentCode}</span>
                       <span
                         className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
@@ -195,11 +195,11 @@ export default function ParentChildrenPage() {
       </div>
 
       {linkModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4" data-dialog role="dialog" aria-modal="true" aria-label="Link a child">
           <Card className="max-w-lg w-full bg-white p-6 rounded-2xl shadow-2xl border border-stitch-border text-xs">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <h3 className="text-base font-bold text-slate-900">Link a child</h3>
-              <button onClick={() => setLinkModalOpen(false)} className="text-slate-400 font-bold">✕</button>
+              <h2 className="text-base font-bold text-slate-900">Link a child</h2>
+              <button onClick={() => setLinkModalOpen(false)} className="text-slate-500 font-bold">✕</button>
             </div>
 
             {errorMsg && (
@@ -212,7 +212,7 @@ export default function ParentChildrenPage() {
             {linkSuccess ? (
               <div className="py-6 text-center space-y-2">
                 <CheckCircle className="w-12 h-12 text-emerald-600 mx-auto" />
-                <h4 className="text-sm font-bold text-slate-900">Request sent</h4>
+                <h3 className="text-sm font-bold text-slate-900">Request sent</h3>
                 <p className="text-slate-500">Sent to the Registrar for verification.</p>
               </div>
             ) : (
@@ -220,6 +220,7 @@ export default function ParentChildrenPage() {
                 <div>
                   <label className="block font-bold mb-1">Student ID *</label>
                   <input
+                    aria-label="Student ID"
                     type="text"
                     required
                     value={studentCode}
@@ -232,6 +233,7 @@ export default function ParentChildrenPage() {
                 <div>
                   <label className="block font-bold mb-1">Relationship *</label>
                   <select
+                    aria-label="Relationship"
                     value={relationshipType}
                     onChange={(e) => setRelationshipType(e.target.value)}
                     className="w-full p-2.5 rounded-lg border border-slate-300 bg-white"
@@ -263,6 +265,7 @@ export default function ParentChildrenPage() {
                 <div>
                   <label className="block font-bold mb-1">Notes</label>
                   <input
+                    aria-label="Notes"
                     type="text"
                     value={remarks}
                     onChange={(e) => setRemarks(e.target.value)}

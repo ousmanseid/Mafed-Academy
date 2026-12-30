@@ -70,7 +70,7 @@ export default function ItSupportTicketsPage() {
           onClick={() => setIsCreating((prev) => !prev)}
           className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl text-xs font-bold cursor-pointer"
         >
-          <Plus className="w-4 h-4 mr-1.5 text-[#B07D4F]" />
+          <Plus className="w-4 h-4 mr-1.5 text-[#8A5F38]" />
           {isCreating ? 'Cancel' : 'New ticket'}
         </Button>
       </div>
@@ -88,6 +88,7 @@ export default function ItSupportTicketsPage() {
             <div>
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Category</label>
               <select
+                aria-label="Category"
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
                 className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs bg-white"
@@ -100,7 +101,7 @@ export default function ItSupportTicketsPage() {
             </div>
             <div className="md:col-span-2">
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Summary</label>
-              <Input
+              <Input aria-label="Summary"
                 value={summary}
                 onChange={(e) => setSummary(e.target.value)}
                 placeholder="Problem, room and requester..."

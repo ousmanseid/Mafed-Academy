@@ -3,7 +3,7 @@
 import { promptDialog } from '@/components/ui/confirm-dialog';
 import React, { useState } from 'react';
 import { readable } from '@/lib/display-text';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { useHrStore } from '@/lib/use-hr-store';
 import {
   Users,
@@ -110,17 +110,17 @@ export default function HrOfficerConsolePage() {
       <Card className="min-w-0 p-6 bg-white border-stitch-border lg:col-span-2">
         <div className="flex items-center justify-between pb-4 border-b border-slate-100">
           <div>
-            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+            <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
               <Calendar className="w-4 h-4 text-stitch-gold-700" />
               Faculty &amp; Staff Leave Requests
-            </h3>
+            </h2>
           </div>
           <Badge variant="neutral">Pending Approval: {leaves.filter((l) => l.status === 'PENDING').length}</Badge>
         </div>
 
         <div className="mt-4 divide-y divide-slate-100">
           {loading ? (
-            <div className="py-8 flex justify-center text-slate-400">
+            <div className="py-8 flex justify-center text-slate-500">
               <Loader2 className="w-5 h-5 animate-spin" />
             </div>
           ) : leaves.length === 0 ? (
@@ -136,7 +136,7 @@ export default function HrOfficerConsolePage() {
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">
                     <span className="font-bold text-slate-900">{leave.employeeName}</span>
-                    <span className="font-mono text-[11px] text-slate-400">({leave.employeeCode})</span>
+                    <span className="font-mono text-[11px] text-slate-500">({leave.employeeCode})</span>
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
                       {readable(leave.leaveType)}
                     </span>
@@ -189,14 +189,14 @@ export default function HrOfficerConsolePage() {
       <Card className="p-6 bg-white border-stitch-border">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-100 gap-3">
           <div>
-            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+            <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
               <Users className="w-4 h-4 text-stitch-gold-700" />
               Faculty &amp; Staff Directory
-            </h3>
+            </h2>
           </div>
 
           <div className="relative">
-            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
             <input
               type="text"
               value={searchQuery}
@@ -207,7 +207,7 @@ export default function HrOfficerConsolePage() {
           </div>
         </div>
 
-        <div className="mt-4 overflow-x-auto">
+        <div className="mt-4 overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 border-b border-slate-100 text-slate-500 uppercase text-[10px] font-bold">
               <tr>
@@ -222,7 +222,7 @@ export default function HrOfficerConsolePage() {
             <tbody className="divide-y divide-slate-100 font-sans">
               {filteredStaff.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-xs text-slate-400">
+                  <td colSpan={6} className="py-8 text-center text-xs text-slate-500">
                     {loading ? 'Loading staff directory...' : 'No active employee records found.'}
                   </td>
                 </tr>

@@ -210,7 +210,7 @@ export const Step1PersonalInfo: React.FC<Step1PersonalInfoProps> = ({
         <CardHeader className="border-b border-slate-100 bg-[#FAF9F6]/60 pb-5">
           <div className="flex items-center justify-between">
             <div>
-              <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#B07D4F]">
+              <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#8A5F38]">
                 Step 1 of 5
               </span>
               <CardTitle className="text-xl sm:text-2xl font-serif font-bold text-[#0B1843] mt-1">
@@ -230,7 +230,7 @@ export const Step1PersonalInfo: React.FC<Step1PersonalInfoProps> = ({
               value={formData.studentFullName}
               onChange={(e) => setFormData({ ...formData, studentFullName: e.target.value })}
               errorMessage={errors.studentFullName}
-              leftIcon={<User className="w-4 h-4 text-slate-400" />}
+              leftIcon={<User className="w-4 h-4 text-slate-500" />}
               helperText="Enter as shown on official ministry examination and birth records."
             />
 
@@ -245,7 +245,7 @@ export const Step1PersonalInfo: React.FC<Step1PersonalInfoProps> = ({
               value={formData.dateOfBirth}
               onChange={(e) => setFormData({ ...formData, dateOfBirth: e.target.value })}
               errorMessage={errors.dateOfBirth}
-              leftIcon={<Calendar className="w-4 h-4 text-slate-400" />}
+              leftIcon={<Calendar className="w-4 h-4 text-slate-500" />}
               helperText="Candidate must meet Ministry grade age requirements."
             />
 
@@ -361,7 +361,7 @@ export const Step1PersonalInfo: React.FC<Step1PersonalInfoProps> = ({
               value={formData.studentEmail}
               onChange={(e) => setFormData({ ...formData, studentEmail: e.target.value })}
               errorMessage={errors.studentEmail}
-              leftIcon={<Mail className="w-4 h-4 text-slate-400" />}
+              leftIcon={<Mail className="w-4 h-4 text-slate-500" />}
               helperText="The student's own email (not the parent's): the student portal account is created with it."
             />
 

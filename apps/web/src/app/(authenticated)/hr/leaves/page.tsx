@@ -130,7 +130,7 @@ export default function HrLeavesPage() {
           onClick={() => setIsCreating((prev) => !prev)}
           className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl px-4 py-2 text-xs font-bold flex items-center gap-2 cursor-pointer shadow-sm"
         >
-          <Plus className="w-4 h-4 text-[#B07D4F]" />
+          <Plus className="w-4 h-4 text-[#8A5F38]" />
           <span>{isCreating ? 'Cancel' : 'Log Leave Request'}</span>
         </Button>
       </div>
@@ -153,6 +153,7 @@ export default function HrLeavesPage() {
             <div>
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Staff Member</label>
               <select
+                aria-label="Staff Member"
                 value={employeeId}
                 onChange={(e) => setEmployeeId(e.target.value)}
                 className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs font-medium bg-white"
@@ -167,6 +168,7 @@ export default function HrLeavesPage() {
             <div>
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Leave Type</label>
               <select
+                aria-label="Leave Type"
                 value={leaveType}
                 onChange={(e) => setLeaveType(e.target.value)}
                 className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs font-medium bg-white"
@@ -180,15 +182,15 @@ export default function HrLeavesPage() {
             </div>
             <div>
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Start Date</label>
-              <Input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} required />
+              <Input aria-label="Start Date" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} required />
             </div>
             <div>
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">End Date</label>
-              <Input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} required />
+              <Input aria-label="End Date" type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} required />
             </div>
             <div className="md:col-span-3">
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Reason</label>
-              <Input
+              <Input aria-label="Reason"
                 placeholder="Reason..."
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}

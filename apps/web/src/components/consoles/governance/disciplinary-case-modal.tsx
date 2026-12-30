@@ -46,7 +46,7 @@ export const DisciplinaryCaseModal: React.FC<DisciplinaryCaseModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs" data-dialog role="dialog" aria-modal="true" aria-label="Disciplinary Hearing & Investigation">
       <div
         className={cn(
           'w-full max-w-lg bg-white rounded-2xl shadow-2xl border border-stitch-border overflow-hidden',
@@ -61,10 +61,10 @@ export const DisciplinaryCaseModal: React.FC<DisciplinaryCaseModalProps> = ({
               Disciplinary Hearing & Investigation
             </h3>
           </div>
-          <button
+          <button aria-label="Close"
             type="button"
             onClick={onClose}
-            className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-200"
+            className="p-1 rounded-lg text-slate-500 hover:text-slate-600 hover:bg-slate-200"
           >
             <X className="w-5 h-5" />
           </button>
@@ -88,6 +88,7 @@ export const DisciplinaryCaseModal: React.FC<DisciplinaryCaseModalProps> = ({
               Disciplinary Determination Level *
             </label>
             <select
+              aria-label="Disciplinary Determination Level"
               value={severity}
               onChange={(e) => setSeverity(e.target.value)}
               className="w-full p-2.5 rounded-xl border border-slate-200 text-xs bg-white text-slate-700 focus:ring-1 focus:ring-stitch-primary focus:outline-none"
@@ -103,6 +104,7 @@ export const DisciplinaryCaseModal: React.FC<DisciplinaryCaseModalProps> = ({
               Hearing Findings & Restorative Agreement *
             </label>
             <textarea
+              aria-label="Hearing Findings & Restorative Agreement"
               required
               rows={4}
               value={notes}

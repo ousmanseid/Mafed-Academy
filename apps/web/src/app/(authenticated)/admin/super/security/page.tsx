@@ -78,10 +78,10 @@ export default function SecurityStatusPage() {
         <>
           <Card className="bg-white border-stitch-border overflow-hidden">
             <div className="p-4 border-b border-slate-100">
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+              <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-stitch-gold-700" />
                 <span>Checks</span>
-              </h3>
+              </h2>
               <p className="text-xs text-slate-500 mt-0.5">Checked {new Date(status.checkedAt).toLocaleString()}</p>
             </div>
             <ul className="divide-y divide-slate-100">
@@ -100,7 +100,7 @@ export default function SecurityStatusPage() {
           </Card>
 
           <Card className="p-4 bg-white border-stitch-border text-xs text-slate-700">
-            <h3 className="text-sm font-bold text-slate-900">Accounts</h3>
+            <h2 className="text-sm font-bold text-slate-900">Accounts</h2>
             <p className="mt-1">
               {status.passwords.protected.toLocaleString()} accounts have a protected password.{' '}
               {status.passwords.waitingForActivation.toLocaleString()} have not chosen one yet.{' '}
@@ -119,15 +119,15 @@ export default function SecurityStatusPage() {
 
           <Card className="bg-white border-stitch-border overflow-hidden">
             <div className="p-4 border-b border-slate-100">
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+              <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                 <Key className="w-4 h-4 text-stitch-gold-700" />
                 <span>Secret keys</span>
-              </h3>
+              </h2>
               <p className="text-xs text-slate-500 mt-0.5">
                 Keys are changed in the server&apos;s settings, followed by a restart.
               </p>
             </div>
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase text-[10px] tracking-wider">

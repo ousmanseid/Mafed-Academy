@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { readable, sectionLabel } from '@/lib/display-text';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import {
   Receipt,
   CheckCircle,
@@ -226,7 +226,7 @@ export default function ParentFinancePage() {
           />
         )}
 
-        <div className="mt-4 overflow-x-auto">
+        <div className="mt-4 overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
           <table className="w-full text-left text-xs">
             <thead>
               <tr className="border-b border-slate-100 bg-slate-50/70 text-slate-500 font-semibold uppercase tracking-wider text-[10px]">
@@ -279,7 +279,7 @@ export default function ParentFinancePage() {
                         <span>Verify</span>
                       </Link>
                     ) : (
-                      <span className="text-[11px] text-slate-400">Awaiting verification</span>
+                      <span className="text-[11px] text-slate-500">Awaiting verification</span>
                     )}
                   </td>
                 </tr>
@@ -291,7 +291,7 @@ export default function ParentFinancePage() {
 
       {/* Fee Clarification Ticket Modal */}
       {inquiryModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4" data-dialog role="dialog" aria-modal="true" aria-label="Question about fees">
           <Card className="max-w-md w-full bg-white p-6 rounded-2xl shadow-2xl border border-stitch-border">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
@@ -300,7 +300,7 @@ export default function ParentFinancePage() {
               </div>
               <button
                 onClick={() => setInquiryModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600 text-lg font-bold"
+                className="text-slate-500 hover:text-slate-600 text-lg font-bold"
               >
                 ✕
               </button>
@@ -326,6 +326,7 @@ export default function ParentFinancePage() {
                     Your question
                   </label>
                   <textarea
+                    aria-label="Your question"
                     rows={4}
                     value={inquiryNotes}
                     onChange={(e) => setInquiryNotes(e.target.value)}

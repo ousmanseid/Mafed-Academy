@@ -79,7 +79,7 @@ export default function TeacherStudentsPage() {
 
       <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center gap-3">
         <div className="flex items-center gap-3 flex-1">
-          <Search className="w-4 h-4 text-slate-400" />
+          <Search className="w-4 h-4 text-slate-500" />
           <Input
             placeholder="Search assigned students by name, code, or section..."
             value={search}
@@ -107,9 +107,10 @@ export default function TeacherStudentsPage() {
       {activeEnrollmentId && (
         <Card className="p-6 bg-emerald-50/40 border-emerald-200 shadow-sm">
           <form onSubmit={handleSaveNote} className="space-y-4">
-            <h3 className="text-sm font-bold text-slate-900">Add student note</h3>
+            <h2 className="text-sm font-bold text-slate-900">Add student note</h2>
             <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
               <select
+                aria-label="Pastoral"
                 value={noteType}
                 onChange={(e) => setNoteType(e.target.value)}
                 className="h-10 px-3 rounded-lg border border-slate-200 text-xs bg-white"
@@ -158,7 +159,7 @@ export default function TeacherStudentsPage() {
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-mono text-xs font-bold text-[#0B1843]">{stu.studentCode}</span>
-                    <h3 className="text-base font-bold text-slate-900">{stu.fullName}</h3>
+                    <h2 className="text-base font-bold text-slate-900">{stu.fullName}</h2>
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
                       {stu.sectionName}
                     </span>
@@ -189,7 +190,7 @@ export default function TeacherStudentsPage() {
                       <span>
                         <strong className="text-[#0B1843]">[{readable(n.noteType)}]</strong> {n.summary}
                       </span>
-                      <span className="text-[10px] text-slate-400 shrink-0">
+                      <span className="text-[10px] text-slate-500 shrink-0">
                         {new Date(n.createdAt).toLocaleDateString()}
                       </span>
                     </div>

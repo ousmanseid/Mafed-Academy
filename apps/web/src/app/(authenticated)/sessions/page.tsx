@@ -191,7 +191,7 @@ export default function SessionsAndLockoutsPage() {
                     <span>
                       <strong className="font-mono">{readable(f.outcome)}</strong> — {f.user?.username || 'unknown user'} (IP: {ipText(f.ipAddress)})
                     </span>
-                    <span className="font-mono text-[11px] text-slate-400">
+                    <span className="font-mono text-[11px] text-slate-500">
                       {new Date(f.createdAt).toLocaleString()}
                     </span>
                   </div>

@@ -229,7 +229,7 @@ export function AcademicHistoryList({
                 )}
               </div>
             </div>
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
               <table className="register-table min-w-[520px]">
                 <thead>
                   <tr>
@@ -253,11 +253,11 @@ export function AcademicHistoryList({
                         <>
                           <td className="num">
                             {fmt(s.semester1) ?? dash}
-                            {s.semester1 !== null && s.maxMarks && s.maxMarks !== 100 && <span className="text-[10px] text-slate-400"> / {s.maxMarks}</span>}
+                            {s.semester1 !== null && s.maxMarks && s.maxMarks !== 100 && <span className="text-[10px] text-slate-500"> / {s.maxMarks}</span>}
                           </td>
                           <td className="num">
                             {fmt(s.semester2) ?? dash}
-                            {s.semester2 !== null && s.maxMarks && s.maxMarks !== 100 && <span className="text-[10px] text-slate-400"> / {s.maxMarks}</span>}
+                            {s.semester2 !== null && s.maxMarks && s.maxMarks !== 100 && <span className="text-[10px] text-slate-500"> / {s.maxMarks}</span>}
                           </td>
                           <td className="num avg">{fmt(s.yearlyAverage) ?? dash}</td>
                         </>
@@ -357,9 +357,9 @@ export function StudentAcademicRecordsView({ studentId, results }: { studentId?:
       {(isLoading || error || (elsewhere && elsewhere.length > 0)) && (
         <section className="space-y-3">
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+            <h2 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
               <History className="w-4 h-4 text-[#0B1843]" /> Before Mafed Academy
-            </h3>
+            </h2>
             {error && (
               <button type="button" onClick={() => void reload()} className="text-[11px] text-slate-500 hover:text-slate-900 inline-flex items-center gap-1">
                 <RefreshCw className="w-3 h-3" /> Retry
@@ -371,9 +371,9 @@ export function StudentAcademicRecordsView({ studentId, results }: { studentId?:
         </section>
       )}
       <section className="space-y-3">
-        <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+        <h2 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
           <BookOpen className="w-4 h-4 text-[#0B1843]" /> Academic results
-        </h3>
+        </h2>
         <StudentYearResultsView studentId={studentId} results={results} />
       </section>
     </div>

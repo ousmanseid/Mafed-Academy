@@ -291,7 +291,7 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
           })}
         </ul>
 
-        <div className="hidden overflow-x-auto md:block">
+        <div className="hidden overflow-x-auto md:block" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
           <table className="w-full text-xs">
             <thead>
               <tr className="text-left text-[10px] uppercase tracking-wider text-slate-500 border-b border-slate-100">
@@ -304,7 +304,7 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
                 <th className="py-2 pr-3 text-right">Balance</th>
                 <th className="py-2 pr-3">Next due</th>
                 <th className="py-2 pr-3">Status</th>
-                <th className="py-2" />
+                <th className="py-2"><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody>
@@ -323,7 +323,7 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
                     <div className="font-semibold text-slate-800">{inv.studentName}</div>
                     <div className="text-[10px] text-slate-500">{inv.studentCode}</div>
                   </td>
-                  <td className="py-2.5 pr-3 font-mono text-[11px]">{inv.invoiceNumber}</td>
+                  <td className="py-2.5 pr-3 whitespace-nowrap font-mono text-[11px]">{inv.invoiceNumber}</td>
                   <td className="py-2.5 pr-3">{inv.academicYear ?? '—'}</td>
                   <td className="py-2.5 pr-3 max-w-[260px]">
                     {(inv.lines ?? []).length > 0 ? (
@@ -393,7 +393,7 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
         <h2 className="text-base font-bold text-slate-900 font-heading flex items-center gap-2">
           <Receipt className="w-4 h-4 text-stitch-primary" /> Payment history
         </h2>
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
           <table className="w-full text-xs">
             <thead>
               <tr className="text-left text-[10px] uppercase tracking-wider text-slate-500 border-b border-slate-100">
@@ -413,7 +413,7 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
               {(data?.payments ?? []).map((p) => (
                 <tr key={p.paymentId} className="border-b border-slate-50">
                   <td className="py-2 pr-3">{new Date(p.createdAt).toLocaleDateString()}</td>
-                  <td className="py-2 pr-3 font-mono text-[11px]">{p.invoiceNumber ?? '—'}</td>
+                  <td className="py-2 pr-3 whitespace-nowrap font-mono text-[11px]">{p.invoiceNumber ?? '—'}</td>
                   <td className="py-2 pr-3 font-mono text-[11px]">{p.transactionReference ?? '—'}</td>
                   <td className="py-2 pr-3">{p.provider === 'chapa' ? paidWithChapa(p.paymentMethod) : (PROVIDER_LABEL[p.provider] ?? p.provider)}</td>
                   <td className="py-2 pr-3 text-right tabular-nums">{etb(p.amountEtb)}</td>
@@ -433,7 +433,7 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
       </Card>
 
       {selected && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" role="dialog" aria-modal="true" aria-label={`Pay invoice ${selected.invoiceNumber}`}>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" role="dialog" aria-modal="true" aria-label={`Pay invoice ${selected.invoiceNumber}`} data-dialog>
           <Card className="w-full max-w-md max-h-[calc(100vh-2rem)] overflow-y-auto p-6 rounded-2xl bg-white space-y-4">
             <div>
               <h3 className="text-base font-bold text-slate-900">Pay invoice {selected.invoiceNumber}</h3>

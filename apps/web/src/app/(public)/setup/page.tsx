@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import Image from 'next/image';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { useRouter } from 'next/navigation';
 import { isValidEthiopianPhone, ETHIOPIAN_PHONE_FORMAT_MESSAGE } from '@mafed/shared';
 import { PhoneInput } from '@/components/ui/phone-input';
@@ -175,8 +175,9 @@ export default function InitialBootstrapSetupPage() {
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">Full Name *</label>
                 <div className="relative">
-                  <User className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <User className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
                   <input
+                    aria-label="Full Name"
                     required
                     type="text"
                     value={fullName}
@@ -189,6 +190,7 @@ export default function InitialBootstrapSetupPage() {
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">Username *</label>
                 <input
+                  aria-label="Username"
                   required
                   type="text"
                   value={username}
@@ -203,8 +205,9 @@ export default function InitialBootstrapSetupPage() {
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">Official Email *</label>
                 <div className="relative">
-                  <Mail className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <Mail className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
                   <input
+                    aria-label="Official Email"
                     required
                     type="email"
                     value={email}
@@ -223,8 +226,9 @@ export default function InitialBootstrapSetupPage() {
             <div>
               <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">Bootstrap Setup Token *</label>
               <div className="relative">
-                <KeyRound className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                <KeyRound className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
                 <input
+                  aria-label="Bootstrap Setup Token"
                   required
                   type="password"
                   value={bootstrapToken}
@@ -239,6 +243,7 @@ export default function InitialBootstrapSetupPage() {
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">Strong Password (12+ chars) *</label>
                 <input
+                  aria-label="Strong Password (12+ chars)"
                   required
                   type="password"
                   value={password}
@@ -250,6 +255,7 @@ export default function InitialBootstrapSetupPage() {
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">Confirm Password *</label>
                 <input
+                  aria-label="Confirm Password"
                   required
                   type="password"
                   value={confirmPassword}

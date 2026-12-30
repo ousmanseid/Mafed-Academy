@@ -1,13 +1,13 @@
 'use client';
 
 import React from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { useDirectorStore } from '@/lib/use-director-store';
 import { Activity, AlertTriangle, Award, Landmark, Megaphone, Shield, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
 import { DirectorDecisions, EnrollmentByGrade, IncomeByMonth, SchoolBand } from '@/components/dashboards/director-desk';
-import { QuickLinks } from '@/components/dashboards/parts';
+import { QuickLinks, WhenReady } from '@/components/dashboards/parts';
 
 export default function SchoolDirectorOverviewPage() {
   const { overview, loading, error } = useDirectorStore();
@@ -21,7 +21,7 @@ export default function SchoolDirectorOverviewPage() {
           <div className="flex flex-wrap gap-2">
             <Link href="/director/appeals">
               <Button className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl text-xs font-bold cursor-pointer">
-                <Shield className="w-4 h-4 mr-1.5 text-[#B07D4F]" />
+                <Shield className="w-4 h-4 mr-1.5 text-[#D9A574]" />
                 Review Appeals &amp; Approvals
               </Button>
             </Link>
@@ -42,6 +42,7 @@ export default function SchoolDirectorOverviewPage() {
         </div>
       )}
 
+      <WhenReady ready={Boolean(overview) || !loading}>
       <SchoolBand overview={overview} loading={loading} />
 
       <div className="grid items-start gap-5 lg:grid-cols-2">
@@ -59,6 +60,7 @@ export default function SchoolDirectorOverviewPage() {
           { href: '/director/faculty', label: 'Teachers', icon: Users },
         ]}
       />
+      </WhenReady>
     </div>
   );
 }

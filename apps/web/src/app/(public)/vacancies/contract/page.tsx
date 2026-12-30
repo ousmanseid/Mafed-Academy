@@ -1,7 +1,7 @@
 'use client';
 
 import React, { Suspense, useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { useSearchParams } from 'next/navigation';
 import {
   AlertTriangle,
@@ -256,7 +256,7 @@ function ContractPageInner() {
                       ? 'Expired'
                       : 'Awaiting your response'}
               </span>
-              <p className="text-[10px] text-slate-400 mt-1">Contract version {terms.versionNo}</p>
+              <p className="text-[10px] text-slate-500 mt-1">Contract version {terms.versionNo}</p>
             </div>
           </div>
 

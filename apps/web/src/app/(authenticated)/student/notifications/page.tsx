@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { readable } from '@/lib/display-text';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import {
   Bell,
   Clock,
@@ -127,7 +127,7 @@ export default function StudentNotificationsPage() {
         {filteredNotifications.length === 0 ? (
           <Card className="p-12 text-center bg-white border-stitch-border">
             <Bell className="w-10 h-10 text-slate-300 mx-auto mb-2" />
-            <h3 className="text-sm font-bold text-slate-800">No Notifications</h3>
+            <h2 className="text-sm font-bold text-slate-800">No Notifications</h2>
             <p className="text-xs text-slate-500 mt-1">{filters.active ? 'No notifications match these filters.' : 'You have no notifications yet.'}</p>
           </Card>
         ) : (
@@ -140,14 +140,14 @@ export default function StudentNotificationsPage() {
                   : 'bg-amber-50/30 border-stitch-gold/50 shadow-2xs'
               }`}
             >
-              <div className="flex items-start justify-between gap-4">
-                <div className="flex items-start gap-3">
+              <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+                <div className="flex min-w-0 flex-1 basis-60 items-start gap-3">
                   <div className="w-10 h-10 rounded-xl bg-stitch-surface border border-stitch-border flex items-center justify-center shrink-0 mt-0.5">
                     {getCategoryIcon(n.category)}
                   </div>
 
-                  <div>
-                    <div className="flex items-center gap-2">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                       <span className="text-[10px] font-bold uppercase tracking-wider text-stitch-primary bg-stitch-surface px-2 py-0.5 rounded border border-stitch-border">
                         {readable(n.category)}
                       </span>
@@ -159,7 +159,7 @@ export default function StudentNotificationsPage() {
 
                     <p className="text-xs text-slate-600 mt-1 leading-relaxed">{n.message}</p>
 
-                    <div className="flex items-center gap-3 mt-2 text-[11px] text-slate-400">
+                    <div className="flex items-center gap-3 mt-2 text-[11px] text-slate-500">
                       <span className="flex items-center gap-1 font-mono">
                         <Clock className="w-3 h-3" />
                         {n.timestamp}
@@ -184,7 +184,7 @@ export default function StudentNotificationsPage() {
                     variant="ghost"
                     onClick={() => runAction(() => markNotificationAsRead(n.id))}
                     disabled={busy}
-                    className="text-[11px] text-slate-500 hover:text-slate-800 shrink-0"
+                    className="text-[11px] text-slate-500 hover:text-slate-800 shrink-0 ml-auto"
                   >
                     Mark Read
                   </Button>

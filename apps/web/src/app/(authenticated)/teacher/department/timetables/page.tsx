@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { useDeptHeadStore } from '@/lib/use-depthead-store';
 import { Clock, MapPin, ArrowLeft, AlertTriangle, Loader2 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
@@ -29,7 +29,7 @@ export default function TeacherDepartmentTimetablesPage() {
         </div>
       )}
 
-      <Card className="bg-white border-slate-200 shadow-sm overflow-x-auto">
+      <Card className="bg-white border-slate-200 shadow-sm overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
         {loading && timetables.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
             <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
@@ -55,7 +55,7 @@ export default function TeacherDepartmentTimetablesPage() {
                 <tr key={slot.id} className="hover:bg-slate-50/70">
                   <td className="py-3 px-5 font-mono text-slate-700">
                     {DAYS[slot.dayOfWeek] || `Day ${slot.dayOfWeek}`} · P{slot.periodNo}{' '}
-                    <span className="text-slate-400">({slot.startTime}–{slot.endTime})</span>
+                    <span className="text-slate-500">({slot.startTime}–{slot.endTime})</span>
                   </td>
                   <td className="py-3 px-4 font-bold text-[#0B1843]">{slot.subjectName}</td>
                   <td className="py-3 px-4">{slot.sectionName}</td>

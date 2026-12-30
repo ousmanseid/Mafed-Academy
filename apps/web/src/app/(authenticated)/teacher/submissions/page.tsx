@@ -136,6 +136,7 @@ export default function TeacherSubmissionsPage() {
               void loadSubmissions({ assignmentId: val === 'ALL' ? undefined : val, includeMissing: true });
             }
           }}
+          aria-label="Assignment"
           className="h-9 px-3 rounded-lg border border-slate-200 text-xs font-semibold bg-slate-50"
         >
           <option value="ALL">All Assignments</option>
@@ -171,7 +172,7 @@ export default function TeacherSubmissionsPage() {
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-mono text-xs font-bold text-slate-600">{sub.studentCode}</span>
-                    <h3 className="text-base font-bold text-slate-900">{sub.studentName}</h3>
+                    <h2 className="text-base font-bold text-slate-900">{sub.studentName}</h2>
                     <span
                       className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
                         sub.isMissing
@@ -196,7 +197,7 @@ export default function TeacherSubmissionsPage() {
                     {sub.academicYearName ? ` · ${sub.academicYearName}` : ''}
                   </p>
                   {sub.submittedAt ? (
-                    <p className="text-[11px] font-mono text-slate-400 mt-1 flex items-center gap-1">
+                    <p className="text-[11px] font-mono text-slate-500 mt-1 flex items-center gap-1">
                       <Clock className="w-3 h-3" /> Submitted {new Date(sub.submittedAt).toLocaleString()}
                     </p>
                   ) : (

@@ -245,11 +245,11 @@ export function ResultRegister({ mode }: { mode: RegisterMode }) {
         <h2 className="text-base font-bold text-slate-900">
           {data?.register ? `${data.register.gradeName} · ${data.register.academicYearName}` : 'Academic result register'}
         </h2>
-        <div className="flex flex-wrap items-end gap-2" data-print-hide>
-          <label className="text-[11px] font-semibold text-slate-600">
+        <div className="flex min-w-0 flex-wrap items-end gap-2" data-print-hide>
+          <label className="min-w-0 max-w-full text-[11px] font-semibold text-slate-600">
             <span className="block mb-1">Academic year and grade</span>
             <select
-              className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-900"
+              className="h-9 min-w-[7rem] rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-900"
               value={chosenKey}
               onChange={(e) => {
                 // Sections and subjects belong to the register that was open.
@@ -268,7 +268,7 @@ export function ResultRegister({ mode }: { mode: RegisterMode }) {
           <label className="text-[11px] font-semibold text-slate-600">
             <span className="block mb-1">View</span>
             <select
-              className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-900"
+              className="h-9 min-w-[7rem] rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-900"
               value={view}
               onChange={(e) => {
                 setPage(1);
@@ -324,7 +324,7 @@ export function ResultRegister({ mode }: { mode: RegisterMode }) {
 
       {error && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">{error}</p>}
 
-      <div className={`overflow-x-auto transition-opacity ${loading && data ? 'opacity-60' : ''}`} aria-busy={loading}>
+      <div className={`overflow-x-auto transition-opacity ${loading && data ? 'opacity-60' : ''}`} aria-busy={loading} tabIndex={0} role="group" aria-label="Table, scrolls sideways">
         {view === 'subjects' ? (
           <table className="register-table min-w-[860px]" data-grouped>
             <thead>

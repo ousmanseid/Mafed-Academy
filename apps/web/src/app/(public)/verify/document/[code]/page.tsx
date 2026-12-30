@@ -74,10 +74,12 @@ export default function VerifyDocumentPage({ params }: { params: { code: string 
               </dl>
             )}
             {answer.years && answer.years.length > 0 && (
+              <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
               <table className="register-table">
                 <thead><tr><th>Grade</th><th>Academic year</th></tr></thead>
                 <tbody>{answer.years.map((y) => <tr key={y.grade + y.academicYear}><th scope="row">{y.grade}</th><td>{yearLabel(y.academicYear)}</td></tr>)}</tbody>
               </table>
+              </div>
             )}
             {answer.valid && <p className="text-xs text-slate-600">Compare these details with the paper you were given.</p>}
           </section>

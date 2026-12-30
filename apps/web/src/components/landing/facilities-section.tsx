@@ -1,8 +1,6 @@
-'use client';
-
 import React from 'react';
 import Image from 'next/image';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { Monitor, FlaskConical, BookOpen, ArrowLeftRight, ArrowRight } from 'lucide-react';
 
 export const FacilitiesSection: React.FC = () => {

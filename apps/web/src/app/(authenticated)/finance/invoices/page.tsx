@@ -5,7 +5,7 @@ import { readable } from '@/lib/display-text';
 import { FilterBar, useFilters } from '@/components/ui/filter-bar';
 import { Pager } from '@/components/ui/pager';
 import { confirmDialog } from '@/components/ui/confirm-dialog';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { ArrowLeft, RefreshCw, Search, FilePlus2, X, Layers } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -169,7 +169,7 @@ function AssignFees({ yearId, onDone }: { yearId: string; onDone: (msg: string) 
             className="flex gap-2"
           >
             <div className="relative flex-1">
-              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
               <input
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
@@ -184,7 +184,7 @@ function AssignFees({ yearId, onDone }: { yearId: string; onDone: (msg: string) 
           </form>
           <div className="mt-3 max-h-80 overflow-y-auto border border-slate-100 rounded-lg divide-y divide-slate-100">
             {rows.length === 0 ? (
-              <p className="p-4 text-xs text-slate-400 text-center">{searching ? 'Searching...' : 'No enrolled students found.'}</p>
+              <p className="p-4 text-xs text-slate-500 text-center">{searching ? 'Searching...' : 'No enrolled students found.'}</p>
             ) : (
               rows.map((r) => (
                 <button
@@ -213,7 +213,7 @@ function AssignFees({ yearId, onDone }: { yearId: string; onDone: (msg: string) 
 
         <div>
           {!fees ? (
-            <p className="text-xs text-slate-400 p-4 border border-dashed border-slate-200 rounded-lg">
+            <p className="text-xs text-slate-500 p-4 border border-dashed border-slate-200 rounded-lg">
               Select a student to see the fees of the published tariff for their grade.
             </p>
           ) : (
@@ -236,8 +236,8 @@ function AssignFees({ yearId, onDone }: { yearId: string; onDone: (msg: string) 
                     {fees.fees.map((f) => (
                       <li key={f.feeItemId} className="px-3 py-2 flex items-center justify-between text-xs">
                         <span className="flex flex-col">
-                          <span className={f.alreadyInvoiced ? 'text-slate-400' : 'text-slate-800 font-semibold'}>{f.label}</span>
-                          <span className="text-[10px] text-slate-400">
+                          <span className={f.alreadyInvoiced ? 'text-slate-500' : 'text-slate-800 font-semibold'}>{f.label}</span>
+                          <span className="text-[10px] text-slate-500">
                             {f.alreadyInvoiced ? `already billed on ${f.invoiceNumber}` : 'to bill'}
                             {f.dueDate ? ` · due ${String(f.dueDate).slice(0, 10)}` : ''}
                           </span>
@@ -245,7 +245,7 @@ function AssignFees({ yearId, onDone }: { yearId: string; onDone: (msg: string) 
                         <span className="font-mono text-slate-700">
                           {ETB(f.annualAmountEtb)}
                           {f.isRecurringPeriodized && (
-                            <span className="block text-[10px] text-slate-400 text-right">
+                            <span className="block text-[10px] text-slate-500 text-right">
                               {ETB(f.amountEtb)} × {fees.feeVersion!.periodCount}
                             </span>
                           )}
@@ -256,7 +256,7 @@ function AssignFees({ yearId, onDone }: { yearId: string; onDone: (msg: string) 
                   <div className="flex items-center justify-between">
                     <span className="text-xs text-slate-600">
                       To bill now <strong className="font-mono text-slate-900">{ETB(unbilledTotal)}</strong>
-                      {unbilled.length === 0 && <span className="ml-1 text-slate-400">(everything is already billed)</span>}
+                      {unbilled.length === 0 && <span className="ml-1 text-slate-500">(everything is already billed)</span>}
                     </span>
                     <Button size="sm" onClick={() => void assign()} disabled={busy || unbilled.length === 0 || !fees.billable}>
                       Bill from published tariff
@@ -307,7 +307,7 @@ function InvoicePanel({ invoiceId, onClose, onChanged }: { invoiceId: string; on
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/30" role="dialog" aria-modal="true" aria-label="Invoice detail">
+    <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/30" role="dialog" aria-modal="true" aria-label="Invoice detail" data-dialog>
       <div className="w-full max-w-2xl h-full overflow-y-auto bg-white shadow-xl p-6 space-y-4">
         <div className="flex items-start justify-between">
           <div>
@@ -317,7 +317,7 @@ function InvoicePanel({ invoiceId, onClose, onChanged }: { invoiceId: string; on
               {d?.studentCode} · {d?.grade} · {d?.academicYear} · {d?.tariff}
             </p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="text-slate-400 hover:text-slate-700">
+          <button type="button" onClick={onClose} aria-label="Close" className="text-slate-500 hover:text-slate-700">
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -358,7 +358,8 @@ function InvoicePanel({ invoiceId, onClose, onChanged }: { invoiceId: string; on
 
             <section>
               <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Periods</h3>
-              <table className="w-full text-xs">
+              <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
+              <table className="w-full min-w-[420px] text-xs">
                 <thead className="text-[10px] text-slate-500 uppercase">
                   <tr>
                     <th className="text-left py-1">Period</th>
@@ -382,12 +383,13 @@ function InvoicePanel({ invoiceId, onClose, onChanged }: { invoiceId: string; on
                   ))}
                 </tbody>
               </table>
+              </div>
             </section>
 
             <section>
               <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Payment history</h3>
               {d.payments.length === 0 ? (
-                <p className="text-xs text-slate-400">No payments yet.</p>
+                <p className="text-xs text-slate-500">No payments yet.</p>
               ) : (
                 <ul className="text-xs divide-y divide-slate-100 border border-slate-100 rounded-lg">
                   {d.payments.map((p) => (
@@ -641,7 +643,7 @@ export default function StudentInvoicesPage() {
           <select aria-label="Academic year" value={yearId} onChange={(e) => {
               setSkip(0);
               setYearId(e.target.value);
-            }} className="text-xs py-1.5 px-2.5 bg-slate-50 border border-slate-200 rounded-lg">
+            }} className="min-w-[9rem] text-xs py-1.5 px-2.5 bg-slate-50 border border-slate-200 rounded-lg">
             {(ref?.academicYears ?? []).map((y) => (
               <option key={y.id} value={y.id}>
                 {y.name}
@@ -651,7 +653,7 @@ export default function StudentInvoicesPage() {
           <select aria-label="Grade" value={gradeId} onChange={(e) => {
               setSkip(0);
               setGradeId(e.target.value);
-            }} className="text-xs py-1.5 px-2.5 bg-slate-50 border border-slate-200 rounded-lg">
+            }} className="min-w-[9rem] text-xs py-1.5 px-2.5 bg-slate-50 border border-slate-200 rounded-lg">
             <option value="">All grades</option>
             {(ref?.grades ?? []).map((g) => (
               <option key={g.id} value={g.id}>
@@ -705,7 +707,7 @@ export default function StudentInvoicesPage() {
             { id: 'status', type: 'select', label: 'Status', allLabel: 'All statuses', options: STATUS_OPTIONS },
           ]}
         />
-        <div className="overflow-x-auto mt-4">
+        <div className="overflow-x-auto mt-4" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
           <table className="w-full text-left text-xs text-slate-600">
             <thead className="bg-slate-50 text-slate-700 font-semibold uppercase tracking-wider text-[10px] border-b border-slate-200">
               <tr>
@@ -721,7 +723,7 @@ export default function StudentInvoicesPage() {
             <tbody className="divide-y divide-slate-100">
               {rows.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-8 text-center text-slate-400">
+                  <td colSpan={7} className="py-8 text-center text-slate-500">
                     {loading ? 'Loading invoices...' : 'No invoices match.'}
                   </td>
                 </tr>
@@ -732,7 +734,7 @@ export default function StudentInvoicesPage() {
                       <button type="button" className="font-mono font-bold text-slate-900 hover:underline" onClick={() => setOpen(r.invoiceId)}>
                         {r.invoiceNumber}
                       </button>
-                      <span className="block text-[10px] text-slate-400">
+                      <span className="block whitespace-nowrap text-[10px] text-slate-500">
                         {r.academicYear} · {String(r.issuedAt).slice(0, 10)}
                       </span>
                     </td>

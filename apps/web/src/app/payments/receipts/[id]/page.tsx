@@ -3,7 +3,7 @@
 import { paidWithChapa } from '@/components/finance/payment-provider-logos';
 import { ReceiptSignature } from '@/components/signatures/signature-block';
 import React, { useEffect, useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { AlertCircle, Loader2, Printer, Receipt } from 'lucide-react';
 import { SchoolStamp } from '@/components/signatures/school-stamp';
 

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/ui/link';
 import { ArrowRight } from 'lucide-react';
 import { cachedJsonFetch } from '@/lib/client-cache';
 import { LeadStory, NoNews, StoryCard } from './news-cards';

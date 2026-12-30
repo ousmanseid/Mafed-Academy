@@ -133,7 +133,7 @@ export const ApplicantWizard: React.FC<ApplicantWizardProps> = ({
                     'w-8 h-8 rounded-lg flex items-center justify-center shrink-0 text-xs font-bold transition-all',
                     isCompleted && 'bg-[#0B1843] text-white shadow-xs',
                     isActive && 'bg-[#540518] text-white ring-2 ring-[#0B1843]/30 shadow-xs',
-                    isUpcoming && 'bg-slate-100 text-slate-400 border border-slate-200'
+                    isUpcoming && 'bg-slate-100 text-slate-500 border border-slate-200'
                   )}
                 >
                   {isCompleted ? (
@@ -145,7 +145,7 @@ export const ApplicantWizard: React.FC<ApplicantWizardProps> = ({
 
                 {/* Step Labels */}
                 <div className="min-w-0">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
                     Step 0{stepItem.step}
                   </div>
                   <div

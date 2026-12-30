@@ -1,5 +1,6 @@
 'use client';
 
+import { APPLICANT_PAY_EMAIL_KEY } from '@/lib/applicant-pay-email';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckCircle, CreditCard, Loader2, Printer, RefreshCw } from 'lucide-react';
 import { checkChapaPayment } from '@/lib/chapa-checkout';
@@ -63,7 +64,7 @@ interface ApplicantFeeSummary {
 }
 
 /** Session-only (this tab) memory of the applicant's email, so the return page can show the result. */
-export const APPLICANT_PAY_EMAIL_KEY = 'mafed.applicantPay.email';
+export { APPLICANT_PAY_EMAIL_KEY };
 
 const etb = (n: number | null | undefined) =>
   n === null || n === undefined ? '—' : `${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ETB`;
