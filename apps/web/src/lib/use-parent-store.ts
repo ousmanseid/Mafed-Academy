@@ -1,5 +1,7 @@
 'use client';
 
+import { useFirstAnswer } from './first-answers';
+import { dayText } from '@/components/student-records/api';
 import { extractApiError } from './api-error';
 
 // ZERO-MOCK: Guardian portal state is hydrated strictly from PostgreSQL via /api/v1/parents/portal.
@@ -197,16 +199,86 @@ function rememberChild(studentCode: string) {
   }
 }
 
+/** The guardian's children as the portal shows them. */
+function toWards(json: any): GuardianWardItem[] {
+  const rawWards: any[] = Array.isArray(json.wards) ? json.wards : [];
+  return rawWards.map((w) => ({
+    linkId: w.linkId,
+    studentId: w.studentId,
+    studentCode: w.studentCode,
+    fullName: w.fullName,
+    firstName: w.firstName || w.fullName?.split(' ')[0] || '',
+    lastName: w.lastName || w.fullName?.split(' ').slice(1).join(' ') || '',
+    gender: w.gender || '',
+    lifecycleStatus: w.lifecycleStatus || 'Active',
+    relationshipType: w.relationshipType || 'LegalGuardian',
+    isPrimary: Boolean(w.isPrimary),
+    verificationStatus: w.verificationStatus || 'Pending',
+    academicAccess: Boolean(w.academicAccess),
+    financialAccess: Boolean(w.financialAccess),
+    notificationAccess: Boolean(w.notificationAccess),
+    accessRestricted: Boolean(w.accessRestricted),
+    remarks: w.remarks ?? null,
+    rejectionReason: w.rejectionReason ?? null,
+    legalDocumentFileId: w.legalDocumentFileId ?? null,
+    academicYear: w.academicYear || '',
+    grade: w.grade || 'Enrolled',
+    section: w.section || 'Pending Placement',
+    stream: w.stream || 'General Curriculum',
+    campus: 'MAFED Academy Main Campus',
+    enrollments: Array.isArray(w.enrollments) ? w.enrollments : [],
+    enrolledSubjects: Array.isArray(w.enrolledSubjects) ? w.enrolledSubjects : [],
+    academicHistory: Array.isArray(w.academicHistory) ? w.academicHistory : [],
+    digitalIdCard: w.digitalIdCard || null,
+    cumulativeAverage: w.cumulativeAverage ?? null,
+    averageLabel: w.averageLabel || 'Annual average',
+    cohortRank: w.cohortRankLabel || 'Awaiting Cohort Ranking',
+    cohortRankLabel: w.cohortRankLabel || 'Awaiting Cohort Ranking',
+    attendance: Array.isArray(w.attendance) ? w.attendance : [],
+    attendancePct: w.attendanceSummary?.rate ?? 0,
+    totalSessions: w.attendanceSummary?.total ?? 0,
+    presentSessions: w.attendanceSummary?.present ?? 0,
+    lateSessions: w.attendanceSummary?.late ?? 0,
+    excusedSessions: w.attendanceSummary?.excused ?? 0,
+    unexcusedSessions: w.attendanceSummary?.absent ?? 0,
+    totalInvoicedEtb: w.finance?.totalInvoicedEtb ?? 0,
+    totalPaidEtb: w.finance?.totalPaidEtb ?? 0,
+    outstandingBalanceEtb: w.finance?.outstandingBalanceEtb ?? 0,
+    isPrimaryFinancialPayer: Boolean(w.isPrimary),
+    finance: w.finance || {
+      invoices: [],
+      payments: [],
+      totalInvoicedEtb: 0,
+      totalPaidEtb: 0,
+      outstandingBalanceEtb: 0,
+    },
+  }));
+}
+
+const toAnnouncements = (json: any) =>
+  (json.announcements || []).map((a: any) => ({
+    id: a.id,
+    title: a.title,
+    content: String(a.content || a.bodySanitized || ''),
+    category: a.category || 'Academic',
+    publishedDate: a.publishedAt ? dayText(a.publishedAt) : '',
+    authorName: 'MAFED Academy Directorate',
+    isPinned: false,
+  }));
+
 function useParentStoreState(enabled = true) {
-  const [isLoading, setIsLoading] = useState(true);
+  // What the server sent with the page; the read below replaces it as always.
+  const sent = useFirstAnswer<any>('/api/v1/parents/portal');
+  const first = sent?.success ? sent : null;
+  const [isLoading, setIsLoading] = useState(!first);
   const [profile, setProfile] = useState<GuardianPortalProfile>(EMPTY_PROFILE);
-  const [wards, setWards] = useState<GuardianWardItem[]>([]);
-  const [selectedChildCode, setSelectedChildCode] = useState<string>('');
-  const [announcements, setAnnouncements] = useState<any[]>([]);
+  const [wards, setWards] = useState<GuardianWardItem[]>(() => (first ? toWards(first) : []));
+  const [selectedChildCode, setSelectedChildCode] = useState<string>(first?.activeWard?.studentCode ?? '');
+  const [announcements, setAnnouncements] = useState<any[]>(() => (first ? toAnnouncements(first) : []));
   const [notifications, setNotifications] = useState<any[]>([]);
   const [requests, setRequests] = useState<any[]>([]);
   const [readIds, setReadIds] = useState<Set<string>>(new Set());
-  const [pendingApplications, setPendingApplications] = useState<GuardianPendingApplication[]>([]);
+  const [pendingApplications, setPendingApplications] = useState<GuardianPendingApplication[]>(Array.isArray(first?.pendingApplications) ? first.pendingApplications : []);
 
   // The first read takes the answer that was asked for while the page was opening; every later one asks again.
   const opened = useRef(false);
@@ -241,79 +313,18 @@ function useParentStoreState(enabled = true) {
       });
 
       setPendingApplications(Array.isArray(json.pendingApplications) ? json.pendingApplications : []);
-      const rawWards: any[] = Array.isArray(json.wards) ? json.wards : [];
-      const mappedWards: GuardianWardItem[] = rawWards.map((w) => ({
-        linkId: w.linkId,
-        studentId: w.studentId,
-        studentCode: w.studentCode,
-        fullName: w.fullName,
-        firstName: w.firstName || w.fullName?.split(' ')[0] || '',
-        lastName: w.lastName || w.fullName?.split(' ').slice(1).join(' ') || '',
-        gender: w.gender || '',
-        lifecycleStatus: w.lifecycleStatus || 'Active',
-        relationshipType: w.relationshipType || 'LegalGuardian',
-        isPrimary: Boolean(w.isPrimary),
-        verificationStatus: w.verificationStatus || 'Pending',
-        academicAccess: Boolean(w.academicAccess),
-        financialAccess: Boolean(w.financialAccess),
-        notificationAccess: Boolean(w.notificationAccess),
-        accessRestricted: Boolean(w.accessRestricted),
-        remarks: w.remarks ?? null,
-        rejectionReason: w.rejectionReason ?? null,
-        legalDocumentFileId: w.legalDocumentFileId ?? null,
-        academicYear: w.academicYear || '',
-        grade: w.grade || 'Enrolled',
-        section: w.section || 'Pending Placement',
-        stream: w.stream || 'General Curriculum',
-        campus: 'MAFED Academy Main Campus',
-        enrollments: Array.isArray(w.enrollments) ? w.enrollments : [],
-        enrolledSubjects: Array.isArray(w.enrolledSubjects) ? w.enrolledSubjects : [],
-        academicHistory: Array.isArray(w.academicHistory) ? w.academicHistory : [],
-        digitalIdCard: w.digitalIdCard || null,
-        cumulativeAverage: w.cumulativeAverage ?? null,
-        averageLabel: w.averageLabel || 'Annual average',
-        cohortRank: w.cohortRankLabel || 'Awaiting Cohort Ranking',
-        cohortRankLabel: w.cohortRankLabel || 'Awaiting Cohort Ranking',
-        attendance: Array.isArray(w.attendance) ? w.attendance : [],
-        attendancePct: w.attendanceSummary?.rate ?? 0,
-        totalSessions: w.attendanceSummary?.total ?? 0,
-        presentSessions: w.attendanceSummary?.present ?? 0,
-        lateSessions: w.attendanceSummary?.late ?? 0,
-        excusedSessions: w.attendanceSummary?.excused ?? 0,
-        unexcusedSessions: w.attendanceSummary?.absent ?? 0,
-        totalInvoicedEtb: w.finance?.totalInvoicedEtb ?? 0,
-        totalPaidEtb: w.finance?.totalPaidEtb ?? 0,
-        outstandingBalanceEtb: w.finance?.outstandingBalanceEtb ?? 0,
-        isPrimaryFinancialPayer: Boolean(w.isPrimary),
-        finance: w.finance || {
-          invoices: [],
-          payments: [],
-          totalInvoicedEtb: 0,
-          totalPaidEtb: 0,
-          outstandingBalanceEtb: 0,
-        },
-      }));
+      const mappedWards = toWards(json);
 
       setWards(mappedWards);
       setSelectedChildCode((prev) => {
         // Keep the child chosen earlier in this tab (also across a reload), if still one of the verified wards.
-        const remembered = prev || readRememberedChild();
+        const remembered = readRememberedChild() || prev;
         return remembered && mappedWards.some((w) => w.studentCode === remembered)
           ? remembered
           : json.activeWard?.studentCode || mappedWards[0]?.studentCode || '';
       });
 
-      setAnnouncements(
-        (json.announcements || []).map((a: any) => ({
-          id: a.id,
-          title: a.title,
-          content: String(a.content || a.bodySanitized || ''),
-          category: a.category || 'Academic',
-          publishedDate: a.publishedAt ? new Date(a.publishedAt).toLocaleDateString() : '',
-          authorName: 'MAFED Academy Directorate',
-          isPinned: false,
-        })),
-      );
+      setAnnouncements(toAnnouncements(json));
       setNotifications(json.notifications || []);
       setRequests(
         (json.requests || []).map((req: any) => ({
@@ -365,8 +376,9 @@ function useParentStoreState(enabled = true) {
 
   useEffect(() => {
     if (!enabled) return;
-    void loadPortal();
+    void loadPortal(Boolean(first));
     return onDataRetry('parent', () => void loadPortal());
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only the first load depends on it
   }, [loadPortal, enabled]);
 
   // Realtime subscription is registered once on sharedParentStore below (avoids double reloads).
@@ -390,7 +402,7 @@ function useParentStoreState(enabled = true) {
     ? activeWard.attendance.map((a: any) => ({
       ...a,
       dayOfWeek: a.attendanceDate
-        ? new Date(a.attendanceDate).toLocaleDateString('en-US', { weekday: 'short' })
+        ? new Date(a.attendanceDate).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'Africa/Addis_Ababa' })
         : '',
       sessionType: a.periodNo ? `Period ${a.periodNo}` : 'Daily register',
       // Real names from the server: the course of the register and the teacher assigned to it.
@@ -408,7 +420,7 @@ function useParentStoreState(enabled = true) {
     ? activeWard.finance.invoices.map((o: any) => ({
       ...o,
       monthName: o.monthName || o.invoiceNumber || 'Tuition Invoice',
-      dueDate: o.issuedAt ? new Date(o.issuedAt).toLocaleDateString() : '—',
+      dueDate: dayText(o.issuedAt),
       amountDueEtb: Number(o.amountDueEtb ?? o.totalAmountEtb ?? 0),
       amountAllocatedEtb: o.status === 'Paid' ? Number(o.totalAmountEtb ?? 0) : 0,
     }))

@@ -19,7 +19,7 @@ const TABS = [
 export default function RefundsAdjustmentsPage() {
   const [tab, setTab] = useState<(typeof TABS)[number]['key']>('refunds');
   return (
-    <div className="space-y-6 max-w-7xl mx-auto p-4 md:p-6 pb-16">
+    <div className="space-y-6 max-w-7xl mx-auto md:p-6 pb-16">
       <div className="pb-2 border-b border-slate-200">
         <div className="flex items-center gap-2">
           <Link href="/finance" className="p-1 rounded-lg hover:bg-slate-100 text-slate-500" aria-label="Back to Finance">

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useFirstAnswer } from '@/lib/first-answers';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { invalidateClientCache, showThenRefresh } from '@/lib/client-cache';
@@ -18,7 +19,8 @@ interface StreamChoiceView {
 
 /** After passing: the student chooses the stream of the next grade; a guardian sees the choice. Hidden otherwise. */
 export function StreamChoiceCard({ studentId, onAnswered }: { studentId?: string; onAnswered?: () => void }) {
-  const [choice, setChoice] = useState<StreamChoiceView | null>(null);
+  const first = useFirstAnswer<any>(`/api/v1/students/me/stream-choice${studentId ? `?studentId=${encodeURIComponent(studentId)}` : ''}`);
+  const [choice, setChoice] = useState<StreamChoiceView | null>(first?.data?.choice ?? null);
   const [picked, setPicked] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);

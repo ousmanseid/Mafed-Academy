@@ -16,7 +16,7 @@ vi.mock('next/navigation', () => ({
   useRouter: () => stableRouter,
 }));
 
-import AuthenticatedGroupLayout from '../src/app/(authenticated)/layout';
+import { AuthenticatedShell } from '../src/components/layout/authenticated-shell';
 import { clearAuthMeCache } from '../src/lib/auth-me';
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -60,9 +60,9 @@ let root: Root;
 const flush = async (rounds = 8) => {
   for (let i = 0; i < rounds; i++) await act(async () => { await Promise.resolve(); });
 };
-async function render() {
+async function render(first: any = null) {
   await act(async () => {
-    root.render(React.createElement(AuthenticatedGroupLayout, null, React.createElement('div', { id: 'protected' }, 'PROTECTED CONTENT')));
+    root.render(React.createElement(AuthenticatedShell, { first } as any, React.createElement('div', { id: 'protected' }, 'PROTECTED CONTENT')));
   });
   await flush();
 }
@@ -220,6 +220,21 @@ describe('Authenticated layout session verification (F2)', () => {
     authMeReplies = [{ status: 200, body: { user: TEACHER } }];
     currentPath = '/teacher/grade/academics';
     await render();
+    expect(text()).toContain('Unauthorized Role Access');
+    expect(text()).not.toContain('PROTECTED CONTENT');
+  });
+
+  it('a page the server already filled in is shown at once, without asking who is signed in again', async () => {
+    authMeReplies = [{ status: 500 }];
+    await render({ session: { authenticated: true, user: DIRECTOR }, answers: {}, at: Date.now(), phone: true });
+    expect(text()).toContain('PROTECTED CONTENT');
+    expect(authMeCalls).toBe(0);
+    expect(JSON.parse(localStorage.getItem(SESSION_KEY)!).id).toBe('u-dir');
+  });
+
+  it('a page the server filled in still follows the access rules', async () => {
+    currentPath = '/admin/super';
+    await render({ session: { authenticated: true, user: DIRECTOR }, answers: {}, at: Date.now(), phone: true });
     expect(text()).toContain('Unauthorized Role Access');
     expect(text()).not.toContain('PROTECTED CONTENT');
   });

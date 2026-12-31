@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useState } from 'react';
+import { useFirstAnswer } from '@/lib/first-answers';
 import { readable } from '@/lib/display-text';
 import { StudentAcademicRecordsView } from '@/components/academics/academic-record-views';
 import { useStudentYearResults } from '@/components/academics/year-results-table';
@@ -52,7 +53,8 @@ export default function StudentDashboardPage() {
     ? `${semesterSummary.semester} rank ${semesterSummary.gradeRank}${semesterSummary.rankedGradeCount ? ` / ${semesterSummary.rankedGradeCount}` : ''}`
     : 'Rank appears when results are published';
 
-  const [streamKnown, setStreamKnown] = useState(false);
+  const firstStream = useFirstAnswer('/api/v1/students/me/stream-choice');
+  const [streamKnown, setStreamKnown] = useState(Boolean(firstStream));
   const streamAnswered = useCallback(() => setStreamKnown(true), []);
   const ready = !isLoading && streamKnown && !yearResults.loading;
 

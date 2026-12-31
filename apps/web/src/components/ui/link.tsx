@@ -10,6 +10,9 @@ import { forwardRef, useSyncExternalStore, type ComponentProps } from 'react';
  * links, so on a phone those downloads competed with the dashboard's own figures. Here they start shortly after the
  * page has finished loading, and stay off for people who asked their browser to save data. Moving between pages
  * after that is as quick as before.
+ *
+ * `true` asks for the whole page. Signed-in pages are made per request, and by default next/link would fetch only
+ * their frame, so opening one would need another trip to the server.
  */
 const WAIT_AFTER_LOAD_MS = 2500;
 
@@ -45,7 +48,7 @@ function subscribe(notify: () => void) {
 
 const Link = forwardRef<HTMLAnchorElement, ComponentProps<typeof NextLink>>(function Link({ prefetch, ...props }, ref) {
   const mayPrefetch = useSyncExternalStore(subscribe, () => ready, () => false);
-  return <NextLink ref={ref} prefetch={mayPrefetch ? prefetch : false} {...props} />;
+  return <NextLink ref={ref} prefetch={mayPrefetch ? (prefetch ?? true) : false} {...props} />;
 });
 
 export default Link;

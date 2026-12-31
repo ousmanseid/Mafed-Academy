@@ -5,6 +5,7 @@ import { fetchAuthMe } from './auth-me';
 import { expireClientCache } from './client-cache';
 import { cachedSectionJson, useOptionalPathname } from './route-scope';
 import { announceDataLoad, onDataRetry } from './section-loader';
+import { useFirstAnswer } from './first-answers';
 import { createSharedRoleStore } from './shared-role-store';
 
 export interface TelemetryData {
@@ -140,17 +141,19 @@ function getSuperAdminSlices(pathname: string | null): string[] {
 
 function useSuperAdminStoreState(enabled = true) {
   const pathname = useOptionalPathname();
-  const [telemetry, setTelemetry] = useState<TelemetryData | null>(null);
+  const firstTelemetry = useFirstAnswer<TelemetryData>('/api/v1/superadmin/telemetry');
+  const firstLockouts = useFirstAnswer<any>('/api/v1/superadmin/lockouts');
+  const [telemetry, setTelemetry] = useState<TelemetryData | null>(firstTelemetry ?? null);
   const [backups, setBackups] = useState<BackupEntry[]>([]);
   const [backupSetup, setBackupSetup] = useState<BackupSetup | null>(null);
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
   const [roles, setRoles] = useState<RoleDefinitionEntry[]>([]);
-  const [lockouts, setLockouts] = useState<LockoutEntry[]>([]);
-  const [recentFailures, setRecentFailures] = useState<any[]>([]);
+  const [lockouts, setLockouts] = useState<LockoutEntry[]>(firstLockouts?.lockedAccounts ?? []);
+  const [recentFailures, setRecentFailures] = useState<any[]>(firstLockouts?.recentFailures ?? []);
   const [sessions, setSessions] = useState<ActiveSessionEntry[]>([]);
   const [profile, setProfile] = useState<SuperAdminProfileEntry | null>(null);
   // Pages whose first load has finished. Tracked per page, so a page that is still loading never says it is empty.
-  const [settledPages, setSettledPages] = useState<ReadonlySet<string>>(new Set());
+  const [settledPages, setSettledPages] = useState<ReadonlySet<string>>(() => new Set(pathname && firstTelemetry && firstLockouts ? [pathname] : []));
   const isLoaded = settledPages.has(pathname ?? '');
   const loadedSlicesRef = useRef<Set<string>>(new Set());
 
@@ -348,7 +351,7 @@ function useSuperAdminStoreState(enabled = true) {
     roles,
     lockouts,
     /** False until the list was really read, so an empty list is never taken for "none locked". */
-    lockoutsKnown: loadedSlicesRef.current.has('lockouts'),
+    lockoutsKnown: loadedSlicesRef.current.has('lockouts') || Boolean(firstLockouts),
     recentFailures,
     sessions,
     profile,

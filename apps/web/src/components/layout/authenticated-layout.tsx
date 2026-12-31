@@ -1,6 +1,7 @@
 'use client';
 
 import { useDialogKeys } from '@/lib/use-dialog-keys';
+import { PhoneTables } from './phone-tables';
 import React, { startTransition, useMemo, useState, useEffect, useCallback, useRef } from 'react';
 import Image from 'next/image';
 import Link from '@/components/ui/link';
@@ -444,9 +445,12 @@ interface HoverTip {
 
 export function AuthenticatedLayout({
   user,
+  phone,
   children,
 }: {
   user: AuthenticatedUser;
+  /** Set when the server draws this frame: whether the visitor's device is a phone. */
+  phone?: boolean;
   children: React.ReactNode;
 }) {
   const pathname = usePathname() || '/dashboard';
@@ -556,8 +560,8 @@ export function AuthenticatedLayout({
   }, [sidebarOpen]);
 
   // Sections are fetched ahead only while their links can be seen: with the closed drawer a phone downloaded them all.
-  // (This shell is drawn in the browser only, after the session check, so the screen is known from the first moment.)
-  const [wideScreen, setWideScreen] = useState(() => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(min-width: 1024px)')?.matches));
+  // `phone` is the server's guess when it draws this frame; without it the screen is known from the first moment.
+  const [wideScreen, setWideScreen] = useState(() => phone !== undefined ? !phone : typeof window !== 'undefined' && Boolean(window.matchMedia?.('(min-width: 1024px)')?.matches));
   useEffect(() => {
     const wide = window.matchMedia?.('(min-width: 1024px)');
     const update = () => setWideScreen(Boolean(wide?.matches));
@@ -726,6 +730,7 @@ export function AuthenticatedLayout({
   return (
     <AuthenticatedUserProvider user={user}>
     <div data-print-shell className="isolate min-h-screen bg-stitch-bg flex text-slate-900 font-sans">
+      <PhoneTables />
       <AcademicBackground className={collapsed ? 'lg:left-[76px]' : 'lg:left-72'} />
       {sidebarOpen && (
         <div

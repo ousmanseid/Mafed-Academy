@@ -5,6 +5,7 @@ import { extractApiError } from './api-error';
 import { announceDataLoad, onDataRetry } from './section-loader';
 import { expireClientCache } from './client-cache';
 import { cachedSectionJson, useOptionalPathname } from './route-scope';
+import { useFirstAnswer } from './first-answers';
 import { createSharedRoleStore } from './shared-role-store';
 
 export interface DirectorOverviewData {
@@ -127,14 +128,15 @@ function getDirectorSlices(pathname: string | null): string[] {
 
 function useDirectorStoreState(enabled = true) {
   const pathname = useOptionalPathname();
-  const [loading, setLoading] = useState(true);
+  const first = useFirstAnswer<DirectorOverviewData>('/api/v1/director/overview');
+  const [loading, setLoading] = useState(!first);
   const [error, setError] = useState<string | null>(null);
   const loadedSlicesRef = useRef<Set<string>>(new Set());
   /** Slices whose data has been shown before (kept across refreshes; see `blocking` in refresh). */
-  const seenSlicesRef = useRef<Set<string>>(new Set());
+  const seenSlicesRef = useRef<Set<string>>(new Set(first ? ['overview'] : []));
   const blockingLoadsRef = useRef(0);
 
-  const [overview, setOverview] = useState<DirectorOverviewData | null>(null);
+  const [overview, setOverview] = useState<DirectorOverviewData | null>(first ?? null);
   const [analytics, setAnalytics] = useState<{
     overview: any;
     gradeDistribution: { gradeId: string; gradeName: string; gradeNumber: number; enrolledCount: number; promotedCount?: number; notPromotedCount?: number; undecidedCount?: number }[];

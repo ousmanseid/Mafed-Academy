@@ -4,9 +4,12 @@ import localFont from 'next/font/local';
  * The school's typefaces, kept in the project (src/app/fonts): no page and no build waits for Google's font server.
  * Inter, Plus Jakarta Sans, Merriweather and Noto Sans Ethiopic, all under the SIL Open Font License. The files hold
  * only the letters and weights the site uses. Only the two faces every screen shows are preloaded.
+ * Those two are 'optional': a page keeps the letters it started with instead of being laid out a second time when the
+ * files arrive late, which a phone pays for. On a slow first visit that is the look-alike system face; the files are
+ * then kept, and later pages show the school's own.
  */
-const inter = localFont({ src: './fonts/inter-latin.woff2', weight: '400 700', display: 'swap', variable: '--font-inter' });
-const jakarta = localFont({ src: './fonts/jakarta-latin.woff2', weight: '500 800', display: 'swap', variable: '--font-jakarta' });
+const inter = localFont({ src: './fonts/inter-latin.woff2', weight: '400 700', display: 'optional', variable: '--font-inter' });
+const jakarta = localFont({ src: './fonts/jakarta-latin.woff2', weight: '500 800', display: 'optional', variable: '--font-jakarta' });
 const merriweather = localFont({
   src: './fonts/merriweather-latin.woff2',
   weight: '400 900',

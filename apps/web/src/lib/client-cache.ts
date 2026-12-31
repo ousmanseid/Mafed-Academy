@@ -49,6 +49,8 @@ const MAX_ENTRIES = 80;
 
 const cache = new Map<string, CacheEntry>();
 const inFlight = new Map<string, InFlightEntry>();
+/** Answers that came with the page and that nobody has read yet: the first read takes them, even one that asks for fresh data. */
+const seeded = new Set<string>();
 let invalidationVersion = 0;
 /** What was removed so far (a save, sign-out): the URL prefix, or null for everything. */
 const removals: Array<string | null> = [];
@@ -140,6 +142,11 @@ export async function cachedJsonFetch<T>(
   const scope = getCacheScope(path);
   const key = scope ? cacheKey(scope, urlKey) : null;
   const ttlMs = Math.max(0, options.ttlMs ?? DEFAULT_TTL_MS);
+
+  if (key && seeded.delete(key)) {
+    const sent = cache.get(key);
+    if (sent && sent.expiresAt > Date.now()) return { ok: true, data: sent.data as T };
+  }
 
   if (key && !options.force) {
     const cached = cache.get(key);
@@ -282,6 +289,16 @@ export function getCachedSnapshot<T = unknown>(url: string): T | undefined {
   return entry.data as T;
 }
 
+/** Keeps an answer the server sent inside the page, as if this browser had just read it. */
+export function seedClientCache(url: string, data: unknown, ttlMs = 15_000): void {
+  const { path, key: urlKey } = normalizeUrl(url);
+  const scope = getCacheScope(path);
+  if (!scope) return;
+  const now = Date.now();
+  seeded.add(cacheKey(scope, urlKey));
+  cache.set(cacheKey(scope, urlKey), { path, fetchedAt: now, requestedAt: now, expiresAt: now + ttlMs, data });
+}
+
 /** Whether a read of this URL would be answered from memory without asking the server. */
 export function isCachedAnswerFresh(url: string): boolean {
   const { path, key: urlKey } = normalizeUrl(url);
@@ -380,5 +397,6 @@ export function clearAllClientCaches(): void {
   invalidationVersion += 1;
   removals.push(null);
   cache.clear();
+  seeded.clear();
   inFlight.clear();
 }

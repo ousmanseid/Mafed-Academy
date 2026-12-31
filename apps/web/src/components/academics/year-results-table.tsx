@@ -1,6 +1,7 @@
 'use client';
 
 import { DecisionBadge, approvalLabel, type ResultOutcome } from './outcome-badge';
+import { useFirstAnswer } from '@/lib/first-answers';
 import { readable, sectionLabel } from '@/lib/display-text';
 import { ResultSignatureBlock, useSignatures, type ResultSignatures } from '@/components/signatures/signature-block';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -506,6 +507,9 @@ interface GradeRegister {
 
 /** Results registers of the signed-in student (or of the student a guardian or staff member chose), kept up to date. */
 export function useStudentYearResults(studentId?: string) {
+  const url = `/api/v1/students/me/year-results?all=1${studentId ? `&studentId=${encodeURIComponent(studentId)}` : ''}`;
+  const first = useFirstAnswer<any>(url);
+  const known = Boolean(first);
   const [data, setData] = useState<{
     years: Array<{ id: string; name: string | null; isCurrent: boolean; enrollmentId?: string }>;
     /** The latest year. */
@@ -513,18 +517,16 @@ export function useStudentYearResults(studentId?: string) {
     annualDecision?: AnnualDecisionView | null;
     /** One per grade attended, oldest first. */
     registers?: GradeRegister[];
-  } | null>(null);
+  } | null>(first?.data ?? null);
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!known);
   const seq = useRef(0);
 
   const load = useCallback(async () => {
     const mine = ++seq.current;
-    const q = new URLSearchParams({ all: '1' });
-    if (studentId) q.set('studentId', studentId);
     try {
       const res = await showThenRefresh<any>(
-        `/api/v1/students/me/year-results?${q}`,
+        url,
         (body) => {
           if (mine !== seq.current) return;
           setData(body?.data ?? null);
@@ -539,12 +541,12 @@ export function useStudentYearResults(studentId?: string) {
     } finally {
       if (mine === seq.current) setLoading(false);
     }
-  }, [studentId]);
+  }, [url]);
 
   useEffect(() => {
-    setLoading(true);
+    if (!known) setLoading(true);
     void load();
-  }, [load]);
+  }, [load, known]);
   // A Registrar publication or previous-school entry updates the registers immediately without page refresh.
   useRealtimeSync(['results', 'academics', 'registrar', 'students', 'parents'], () => void load());
 

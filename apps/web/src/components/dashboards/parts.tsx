@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, startTransition } from 'react';
+import { useFirstMoment } from '@/lib/first-answers';
 import { flushSync } from 'react-dom';
 import Link from '@/components/ui/link';
 import { ArrowRight, Check, ChevronRight } from 'lucide-react';
@@ -156,9 +157,10 @@ export function QuickLinks({ links }: { links: Array<{ href: string; label: stri
 
 const ZONE = 'Africa/Addis_Ababa';
 
-/** The school's own clock, whatever the computer is set to. null until the page runs in the browser. */
+/** The school's own clock, whatever the computer is set to. null until the page runs in the browser, unless the server drew it. */
 export function useSchoolClock(): { day: string; minutes: number } | null {
-  const [now, setNow] = useState<Date | null>(null);
+  const drawnAt = useFirstMoment();
+  const [now, setNow] = useState<Date | null>(drawnAt === null ? null : new Date(drawnAt));
   useEffect(() => {
     setNow(new Date());
     const timer = setInterval(() => setNow(new Date()), 30_000);

@@ -2,13 +2,16 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from '@/components/ui/link';
+import { isCachedAnswerFresh } from '@/lib/client-cache';
+import { useFirstAnswer } from '@/lib/first-answers';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
-import { billingGet, ETB, PROVIDER_LABEL, type BillingSummary, type FinanceReport } from '@/components/finance/billing-client';
+import { billingGet, billingUrl, unwrap, ETB, PROVIDER_LABEL, type BillingSummary, type FinanceReport } from '@/components/finance/billing-client';
 import { EmptyNote, LoadingLines, MonthColumns, Panel, PanelLink, ValueBars, WorkList, WhenReady } from './parts';
 
 /** One billing figure set, kept current. The last known answer stays on screen while it is read again. */
 export function useBilling<T>(path: string): { data: T | null; error: string | null } {
-  const [data, setData] = useState<T | null>(null);
+  const first = useFirstAnswer(billingUrl(path));
+  const [data, setData] = useState<T | null>(() => (first ? unwrap<T>(first) : null));
   const [error, setError] = useState<string | null>(null);
   const load = useCallback(async () => {
     try {
@@ -19,8 +22,9 @@ export function useBilling<T>(path: string): { data: T | null; error: string | n
     }
   }, [path]);
   useEffect(() => {
-    void load();
-  }, [load]);
+    // The figures came with the page a moment ago: they are not asked for twice.
+    if (!isCachedAnswerFresh(billingUrl(path))) void load();
+  }, [load, path]);
   useRealtimeSync(['finance'], () => void load());
   return { data, error };
 }

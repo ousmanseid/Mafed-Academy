@@ -35,6 +35,7 @@ import { LeavingDialog } from '@/components/student-records/leaving-dialog';
 import { Badge } from '@/components/ui/badge';
 import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
 import { RegistrarSteps } from '@/components/dashboards/office-desks';
+import { useFirstAnswer } from '@/lib/first-answers';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { cachedJsonFetch, getCachedSnapshot, expireClientCache } from '@/lib/client-cache';
 import { announceDataLoad, onDataRetry } from '@/lib/section-loader';
@@ -82,8 +83,8 @@ export default function RegistrarConsolePage() {
   const [isLoading, setIsLoading] = useState(false);
 
   // Live PostgreSQL State (hydrated from client snapshot when returning to dashboard)
-  const initialRegSnap = getCachedSnapshot<any>('/api/v1/registrar/enrollments?view=desk');
-  const initialDeptSnap = getCachedSnapshot<any>('/api/v1/academics/departments');
+  const initialRegSnap = useFirstAnswer<any>('/api/v1/registrar/enrollments?view=desk');
+  const initialDeptSnap = useFirstAnswer<any>('/api/v1/academics/departments');
   const [years, setYears] = useState<AcademicYearDto[]>(() => (initialRegSnap?.success && Array.isArray(initialRegSnap.academicYears) ? initialRegSnap.academicYears : []));
   const [grades, setGrades] = useState<GradeDto[]>(() => (initialRegSnap?.success && Array.isArray(initialRegSnap.grades) ? initialRegSnap.grades : []));
   const [sections, setSections] = useState<SectionDto[]>(() => (initialRegSnap?.success && Array.isArray(initialRegSnap.sections) ? initialRegSnap.sections : []));
@@ -536,7 +537,7 @@ export default function RegistrarConsolePage() {
                 Registering creates the student ID and sends the sign-in details.
               </p>
             </div>
-            <Badge variant="neutral" className="bg-sky-50 text-sky-800 border-sky-300 text-xs">
+            <Badge variant="neutral" className="self-start bg-sky-50 text-sky-800 border-sky-300 text-xs">
               {pendingVerificationQueue.length} Ready to Register
             </Badge>
           </div>
