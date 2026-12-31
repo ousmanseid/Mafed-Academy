@@ -808,8 +808,10 @@ describe('Complete Connected Academic Management Workflow E2E', () => {
     expect(roster9A.students.map((s: any) => s.studentId)).toEqual([STU_1]);
 
     // 4. Coursework Two-Way Flow: Create assignment -> Student 1 submits 2 files -> Missing tracking -> Return for Revision -> Resubmit -> Grade + Sync to Assignment Mark!
+    // Always ahead of today: a fixed date made this test fail once that day had passed.
+    const nextWeek = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
     const createdHw = await teacherOpsService.createAssignment(
-      { teacherAssignmentId: taMath9A.id, termId: TERM_S1, title: 'Algebra Problem Set 1', instructions: 'Solve all 10 equations.', maxScore: 20, dueAt: '2026-12-30', status: 'Published' },
+      { teacherAssignmentId: taMath9A.id, termId: TERM_S1, title: 'Algebra Problem Set 1', instructions: 'Solve all 10 equations.', maxScore: 20, dueAt: nextWeek, status: 'Published' },
       teacherASess,
     );
     expect(createdHw.status).toBe('Published');
@@ -986,7 +988,7 @@ describe('Complete Connected Academic Management Workflow E2E', () => {
     await curriculumService.updateSubject(SUB_MATH, { isActive: false }, USER_REG);
     await expect(
       teacherOpsService.createAssignment(
-        { teacherAssignmentId: taMath9A.id, termId: TERM_S1, title: 'Blocked HW', instructions: 'Should fail', maxScore: 10, dueAt: '2026-12-31' },
+        { teacherAssignmentId: taMath9A.id, termId: TERM_S1, title: 'Blocked HW', instructions: 'Should fail', maxScore: 10, dueAt: nextWeek },
         teacherASess,
       ),
     ).rejects.toThrow();
