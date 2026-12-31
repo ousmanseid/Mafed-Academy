@@ -75,7 +75,7 @@ export const StudentCommunitySection: React.FC = () => {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
         {/* Section Header */}
         <div className="text-center max-w-3xl mx-auto space-y-3">
-          <span className="text-xs font-black uppercase tracking-[0.22em] text-[#540518]">
+          <span className="text-xs font-bold uppercase tracking-[0.22em] text-[#540518]">
             ACADEMIC STREAMS &amp; PATHWAYS
           </span>
           <h2 className="font-serif text-3xl sm:text-4xl font-bold text-[#0B1843] tracking-tight">
@@ -99,10 +99,10 @@ export const StudentCommunitySection: React.FC = () => {
                     <Atom className="w-6 h-6" />
                   </div>
                   <div>
-                    <span className="text-[10px] font-black uppercase tracking-widest text-[#8A5F38]">
+                    <span className="text-xs font-bold uppercase tracking-widest text-[#8A5F38]">
                       PREPARATORY TRACK 1
                     </span>
-                    <h3 className="text-xl font-serif font-black text-[#0B1843]">
+                    <h3 className="text-[22px] font-serif font-bold text-[#0B1843]">
                       Natural Science Stream
                     </h3>
                   </div>
@@ -114,10 +114,10 @@ export const StudentCommunitySection: React.FC = () => {
 
               {/* Total Figure */}
               <div className="flex items-baseline gap-3 pt-2">
-                <span className="text-4xl sm:text-5xl font-serif font-black text-[#0B1843] tracking-tight">
+                <span className="text-4xl sm:text-5xl font-serif font-bold text-[#0B1843] tracking-tight">
                   <AnimatedCounter value={nat.total} />
                 </span>
-                <span className="text-sm font-semibold text-slate-500 uppercase tracking-wider">
+                <span className="text-sm font-bold text-slate-500 uppercase tracking-wider">
                   Enrolled Students
                 </span>
               </div>
@@ -125,24 +125,24 @@ export const StudentCommunitySection: React.FC = () => {
               {/* Gender Breakdown Row */}
               <div className="grid grid-cols-2 gap-4 bg-white rounded-xl p-4 border border-[#0B1843]/5 shadow-sm">
                 <div className="space-y-1">
-                  <span className="text-[11px] font-bold uppercase text-slate-500 block">
+                  <span className="text-xs font-bold uppercase text-slate-500 block">
                     Male Students
                   </span>
-                  <div className="text-2xl font-serif font-bold text-blue-900">
+                  <div className="text-[22px] font-serif font-bold text-blue-900">
                     <AnimatedCounter value={nat.male} />
                   </div>
-                  <span className="text-xs font-medium text-blue-700">
+                  <span className="text-xs font-normal text-blue-700">
                     <AnimatedCounter value={natMalePct} suffix="%" /> of cohort
                   </span>
                 </div>
                 <div className="space-y-1 border-l border-slate-100 pl-4">
-                  <span className="text-[11px] font-bold uppercase text-slate-500 block">
+                  <span className="text-xs font-bold uppercase text-slate-500 block">
                     Female Students
                   </span>
-                  <div className="text-2xl font-serif font-bold text-purple-900">
+                  <div className="text-[22px] font-serif font-bold text-purple-900">
                     <AnimatedCounter value={nat.female} />
                   </div>
-                  <span className="text-xs font-medium text-purple-700">
+                  <span className="text-xs font-normal text-purple-700">
                     <AnimatedCounter value={natFemPct} suffix="%" /> of cohort
                   </span>
                 </div>
@@ -150,7 +150,7 @@ export const StudentCommunitySection: React.FC = () => {
 
               {/* Ratio Balance Visual Bar */}
               <div className="space-y-2">
-                <div className="flex justify-between text-xs font-semibold text-slate-600">
+                <div className="flex justify-between text-xs font-bold text-slate-600">
                   <span className="text-blue-700">Male: {natMalePct}%</span>
                   <span className="text-purple-700">Female: {natFemPct}%</span>
                 </div>
@@ -168,14 +168,14 @@ export const StudentCommunitySection: React.FC = () => {
 
               {/* Core Disciplines List */}
               <div className="pt-2 space-y-2">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-500 block">
                   Core Disciplines &amp; Laboratories:
                 </span>
                 <div className="flex flex-wrap gap-1.5">
                   {nat.keyFocus.map((f, i) => (
                     <span
                       key={i}
-                      className="px-2.5 py-1 rounded-md text-xs font-medium bg-white border border-slate-200 text-slate-700"
+                      className="px-2.5 py-1 rounded-md text-xs font-normal bg-white border border-slate-200 text-slate-700"
                     >
                       {f}
                     </span>
@@ -185,7 +185,7 @@ export const StudentCommunitySection: React.FC = () => {
             </div>
 
             <div className="mt-6 pt-4 border-t border-[#0B1843]/10 text-xs">
-              <span className="font-semibold text-[#0B1843]">Grades 11 &amp; 12</span>
+              <span className="font-bold text-[#0B1843]">Grades 11 &amp; 12</span>
             </div>
           </div>
 
@@ -199,10 +199,10 @@ export const StudentCommunitySection: React.FC = () => {
                     <Compass className="w-6 h-6 text-[#DFB478]" />
                   </div>
                   <div>
-                    <span className="text-[10px] font-black uppercase tracking-widest text-[#540518]">
+                    <span className="text-xs font-bold uppercase tracking-widest text-[#540518]">
                       PREPARATORY TRACK 2
                     </span>
-                    <h3 className="text-xl font-serif font-bold text-[#0B1843]">
+                    <h3 className="text-[22px] font-serif font-bold text-[#0B1843]">
                       Social Science Stream
                     </h3>
                   </div>
@@ -214,10 +214,10 @@ export const StudentCommunitySection: React.FC = () => {
 
               {/* Total Figure */}
               <div className="flex items-baseline gap-3 pt-2">
-                <span className="text-4xl sm:text-5xl font-serif font-black text-[#0B1843] tracking-tight">
+                <span className="text-4xl sm:text-5xl font-serif font-bold text-[#0B1843] tracking-tight">
                   <AnimatedCounter value={soc.total} />
                 </span>
-                <span className="text-sm font-semibold text-slate-500 uppercase tracking-wider">
+                <span className="text-sm font-bold text-slate-500 uppercase tracking-wider">
                   Enrolled Students
                 </span>
               </div>
@@ -225,24 +225,24 @@ export const StudentCommunitySection: React.FC = () => {
               {/* Gender Breakdown Row */}
               <div className="grid grid-cols-2 gap-4 bg-white rounded-xl p-4 border border-amber-900/5 shadow-sm">
                 <div className="space-y-1">
-                  <span className="text-[11px] font-bold uppercase text-slate-500 block">
+                  <span className="text-xs font-bold uppercase text-slate-500 block">
                     Male Students
                   </span>
-                  <div className="text-2xl font-serif font-bold text-blue-900">
+                  <div className="text-[22px] font-serif font-bold text-blue-900">
                     <AnimatedCounter value={soc.male} />
                   </div>
-                  <span className="text-xs font-medium text-blue-700">
+                  <span className="text-xs font-normal text-blue-700">
                     <AnimatedCounter value={socMalePct} suffix="%" /> of cohort
                   </span>
                 </div>
                 <div className="space-y-1 border-l border-slate-100 pl-4">
-                  <span className="text-[11px] font-bold uppercase text-slate-500 block">
+                  <span className="text-xs font-bold uppercase text-slate-500 block">
                     Female Students
                   </span>
-                  <div className="text-2xl font-serif font-bold text-purple-900">
+                  <div className="text-[22px] font-serif font-bold text-purple-900">
                     <AnimatedCounter value={soc.female} />
                   </div>
-                  <span className="text-xs font-medium text-purple-700">
+                  <span className="text-xs font-normal text-purple-700">
                     <AnimatedCounter value={socFemPct} suffix="%" /> of cohort
                   </span>
                 </div>
@@ -250,7 +250,7 @@ export const StudentCommunitySection: React.FC = () => {
 
               {/* Ratio Balance Visual Bar */}
               <div className="space-y-2">
-                <div className="flex justify-between text-xs font-semibold text-slate-600">
+                <div className="flex justify-between text-xs font-bold text-slate-600">
                   <span className="text-blue-700">Male: {socMalePct}%</span>
                   <span className="text-purple-700">Female: {socFemPct}%</span>
                 </div>
@@ -268,14 +268,14 @@ export const StudentCommunitySection: React.FC = () => {
 
               {/* Core Disciplines List */}
               <div className="pt-2 space-y-2">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-500 block">
                   Core Disciplines &amp; Research:
                 </span>
                 <div className="flex flex-wrap gap-1.5">
                   {soc.keyFocus.map((f, i) => (
                     <span
                       key={i}
-                      className="px-2.5 py-1 rounded-md text-xs font-medium bg-white border border-slate-200 text-slate-700"
+                      className="px-2.5 py-1 rounded-md text-xs font-normal bg-white border border-slate-200 text-slate-700"
                     >
                       {f}
                     </span>
@@ -285,7 +285,7 @@ export const StudentCommunitySection: React.FC = () => {
             </div>
 
             <div className="mt-6 pt-4 border-t border-amber-900/10 text-xs">
-              <span className="font-semibold text-[#0B1843]">Grades 11 &amp; 12</span>
+              <span className="font-bold text-[#0B1843]">Grades 11 &amp; 12</span>
             </div>
           </div>
         </div>

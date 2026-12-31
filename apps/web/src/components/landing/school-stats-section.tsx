@@ -69,7 +69,7 @@ export const SchoolStatsSection: React.FC = () => {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
         {/* Section Header */}
         <div className="text-center max-w-3xl mx-auto space-y-3">
-          <span className="text-xs font-black uppercase tracking-[0.22em] text-[#540518]">
+          <span className="text-xs font-bold uppercase tracking-[0.22em] text-[#540518]">
             INSTITUTIONAL METRICS
           </span>
           <h2 className="font-serif text-3xl sm:text-4xl font-bold text-[#0B1843] tracking-tight">
@@ -86,7 +86,7 @@ export const SchoolStatsSection: React.FC = () => {
           {/* Card 1: Total Enrolled Students */}
           <div className="bg-white rounded-3xl p-6 sm:p-7 border border-[#0B1843]/10 shadow-sm hover:shadow-xl hover:border-[#0B1843]/30 hover:-translate-y-1 transition-all duration-300 group flex flex-col justify-between">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
                 Total Enrolled
               </span>
               <div className="w-12 h-12 rounded-2xl bg-[#F2F4FA] text-[#0B1843] group-hover:bg-[#0B1843] group-hover:text-white transition-colors flex items-center justify-center">
@@ -94,7 +94,7 @@ export const SchoolStatsSection: React.FC = () => {
               </div>
             </div>
             <div className="mt-4">
-              <div className="text-4xl font-serif font-black text-[#0B1843] tracking-tight">
+              <div className="text-4xl font-serif font-bold text-[#0B1843] tracking-tight">
                 <AnimatedCounter value={stats.totalStudents} />
               </div>
               <p className="text-xs font-bold text-[#8A5F38] mt-1 flex items-center gap-1.5">
@@ -102,7 +102,7 @@ export const SchoolStatsSection: React.FC = () => {
                 <span>Active School Body</span>
               </p>
             </div>
-            <div className="mt-4 pt-3 border-t border-slate-100 text-[11px] text-slate-500 flex items-center justify-between">
+            <div className="mt-4 pt-3 border-t border-slate-100 text-xs text-slate-500 flex items-center justify-between">
               <span>Grades 9 through 12</span>
               <span className="font-bold text-[#0B1843]">Active Registry</span>
             </div>
@@ -111,7 +111,7 @@ export const SchoolStatsSection: React.FC = () => {
           {/* Card 2: Faculty & Teachers */}
           <div className="bg-white rounded-3xl p-6 sm:p-7 border border-[#0B1843]/10 shadow-sm hover:shadow-xl hover:border-[#0B1843]/30 hover:-translate-y-1 transition-all duration-300 group flex flex-col justify-between">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
                 Faculty &amp; Teachers
               </span>
               <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-800 group-hover:bg-blue-600 group-hover:text-white transition-colors flex items-center justify-center">
@@ -119,14 +119,14 @@ export const SchoolStatsSection: React.FC = () => {
               </div>
             </div>
             <div className="mt-4">
-              <div className="text-4xl font-serif font-black text-[#0B1843] tracking-tight">
+              <div className="text-4xl font-serif font-bold text-[#0B1843] tracking-tight">
                 <AnimatedCounter value={stats.totalTeachers ?? 0} />
               </div>
               <p className="text-xs font-bold text-blue-700 mt-1">
                 Certified Educators
               </p>
             </div>
-            <div className="mt-4 pt-3 border-t border-slate-100 text-[11px] text-slate-500 flex items-center justify-between">
+            <div className="mt-4 pt-3 border-t border-slate-100 text-xs text-slate-500 flex items-center justify-between">
               <span>Student-to-Staff Ratio</span>
               <span className="font-bold text-blue-700">
                 {stats.totalTeachers && stats.totalStudents
@@ -139,7 +139,7 @@ export const SchoolStatsSection: React.FC = () => {
           {/* Card 3: Alumni Graduates */}
           <div className="bg-white rounded-3xl p-6 sm:p-7 border border-[#0B1843]/10 shadow-sm hover:shadow-xl hover:border-[#0B1843]/30 hover:-translate-y-1 transition-all duration-300 group flex flex-col justify-between">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
                 Alumni Graduates
               </span>
               <div className="w-12 h-12 rounded-2xl bg-purple-50 text-purple-800 group-hover:bg-purple-600 group-hover:text-white transition-colors flex items-center justify-center">
@@ -147,14 +147,14 @@ export const SchoolStatsSection: React.FC = () => {
               </div>
             </div>
             <div className="mt-4">
-              <div className="text-4xl font-serif font-black text-[#0B1843] tracking-tight">
+              <div className="text-4xl font-serif font-bold text-[#0B1843] tracking-tight">
                 <AnimatedCounter value={stats.totalGraduates ?? 0} />
               </div>
               <p className="text-xs font-bold text-purple-700 mt-1">
                 University Matriculated
               </p>
             </div>
-            <div className="mt-4 pt-3 border-t border-slate-100 text-[11px] text-slate-500 flex items-center justify-between">
+            <div className="mt-4 pt-3 border-t border-slate-100 text-xs text-slate-500 flex items-center justify-between">
               <span>Higher Education Placement</span>
               <span className="font-bold text-purple-700">{stats.totalGraduates ? 'Recorded Alumni' : 'Awaiting registry'}</span>
             </div>
@@ -163,7 +163,7 @@ export const SchoolStatsSection: React.FC = () => {
           {/* Card 4: Campus */}
           <div className="bg-white rounded-3xl p-6 sm:p-7 border border-[#0B1843]/10 shadow-sm hover:shadow-xl hover:border-[#0B1843]/30 hover:-translate-y-1 transition-all duration-300 group flex flex-col justify-between">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
                 Official Campus
               </span>
               <div className="w-12 h-12 rounded-2xl bg-[#FBF3F5] text-[#540518] group-hover:bg-[#540518] group-hover:text-white transition-colors flex items-center justify-center">
@@ -171,15 +171,15 @@ export const SchoolStatsSection: React.FC = () => {
               </div>
             </div>
             <div className="mt-4">
-              <div className="text-4xl font-serif font-black text-[#0B1843] tracking-tight">
+              <div className="text-4xl font-serif font-bold text-[#0B1843] tracking-tight">
                 <AnimatedCounter value={Math.max(1, Number(stats.totalCampuses || 1))} format={false} />
               </div>
               <p className="text-xs font-bold text-[#540518] mt-1">
                 Addis Ababa, Ethiopia
               </p>
             </div>
-            <div className="mt-4 pt-3 border-t border-slate-100 text-[11px] text-slate-600 flex items-center justify-between">
-              <span className="font-medium">Bole Bulbula, Addis Ababa</span>
+            <div className="mt-4 pt-3 border-t border-slate-100 text-xs text-slate-600 flex items-center justify-between">
+              <span className="font-normal">Bole Bulbula, Addis Ababa</span>
               <span className="font-bold text-[#0B1843] bg-[#F2F4FA] px-2 py-0.5 rounded-md border border-[#D4DCF0]">
                 Main Campus
               </span>
@@ -200,7 +200,7 @@ export const SchoolStatsSection: React.FC = () => {
                   </span>
                 </div>
                 <div className="text-right">
-                  <span className="text-xl font-serif font-black text-[#0B1843]">
+                  <span className="text-[22px] font-serif font-bold text-[#0B1843]">
                     <AnimatedCounter value={stats.totalMaleStudents} />
                   </span>
                   <span className="text-xs font-bold text-blue-700 ml-2">
@@ -226,7 +226,7 @@ export const SchoolStatsSection: React.FC = () => {
                   </span>
                 </div>
                 <div className="text-right">
-                  <span className="text-xl font-serif font-black text-[#0B1843]">
+                  <span className="text-[22px] font-serif font-bold text-[#0B1843]">
                     <AnimatedCounter value={stats.totalFemaleStudents} />
                   </span>
                   <span className="text-xs font-bold text-purple-700 ml-2">

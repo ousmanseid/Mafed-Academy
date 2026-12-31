@@ -189,10 +189,10 @@ export const StudentLifeGallery: React.FC = () => {
         {/* Bottom Caption & Minimal Slide Indicators */}
         <div className="absolute bottom-0 inset-x-0 z-30 p-5 sm:p-8 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div className="max-w-2xl space-y-1.5 border-l-4 border-[#DFB478] pl-4">
-            <span className="block text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.2em] text-[#DFB478]">
+            <span className="block text-xs font-bold uppercase tracking-[0.2em] text-[#DFB478]">
               {currentItem.category}
             </span>
-            <h3 className="text-xl sm:text-2xl lg:text-3xl font-serif font-bold text-white tracking-tight leading-snug">
+            <h3 className="text-[22px] sm:text-2xl lg:text-3xl font-serif font-bold text-white tracking-tight leading-snug">
               {currentItem.title}
             </h3>
             <p className="text-xs sm:text-sm text-slate-200 leading-relaxed line-clamp-2">
