@@ -13,13 +13,36 @@ import { SmisAuthzGuard } from '../auth/guards/smis-authz.guard.js';
 import { CurrentSession, RequireActor } from '../auth/decorators/auth.decorators.js';
 import type { SmisSession } from '../auth/session.service.js';
 import { DirectorOpsService } from './director-ops.service.js';
+import { DirectorMarksService } from '../examinations/director-marks.service.js';
 import type { DisciplinaryStatus } from '../governance/disciplinary-case.service.js';
 
 @Controller('director')
 @UseGuards(SmisAuthzGuard)
 @RequireActor(ActorCode.ACT_03)
 export class DirectorOpsController {
-  constructor(private readonly directorOps: DirectorOpsService) { }
+  constructor(
+    private readonly directorOps: DirectorOpsService,
+    private readonly directorMarks: DirectorMarksService,
+  ) { }
+
+  /** Mark sheets a Department Head or Head of Grade may not decide because the marks are their own (IC-05). */
+  @Get('marks')
+  getMarks() {
+    return this.directorMarks.list();
+  }
+
+  @Get('marks/count')
+  countMarks() {
+    return this.directorMarks.count();
+  }
+
+  @Post('marks')
+  reviewMarks(
+    @Body() body: { markSubmissionId: string; decision: 'Approved' | 'Returned'; comments?: string },
+    @CurrentSession() session: SmisSession,
+  ) {
+    return this.directorMarks.review(body, session.userId);
+  }
 
   @Get('overview')
   getOverview(

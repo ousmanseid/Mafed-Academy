@@ -283,10 +283,10 @@ export default function TeacherGradeAcademicsPage() {
                         </Button>
 
                         {sub.status === 'SubjectApproved' && (
-                          sub.isSelfSubmission ? (
+                          sub.isSelfSubmission || sub.withDirector ? (
                             <div className="text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 px-3 py-2 rounded-xl flex items-center gap-2">
                               <ShieldAlert className="w-4 h-4" />
-                              <span>You cannot approve marks you entered yourself</span>
+                              <span>{sub.isSelfSubmission ? 'You entered these marks' : 'You approved these marks as Department Head'}, so the Director approves them.</span>
                             </div>
                           ) : (
                             <>

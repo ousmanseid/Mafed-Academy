@@ -10,8 +10,8 @@ import type { DirectorOverviewData } from '@/lib/use-director-store';
 import { useBilling } from './finance-money';
 import { EmptyNote, LoadingLines, MonthColumns, Panel, PanelLink, ValueBars, WorkList, type WorkItem } from './parts';
 
-type Counts = { signatures: number | null; documents: number | null; cases: number | null; fees: number | null; refunds: number | null };
-const UNKNOWN: Counts = { signatures: null, documents: null, cases: null, fees: null, refunds: null };
+type Counts = { marks: number | null; signatures: number | null; documents: number | null; cases: number | null; fees: number | null; refunds: number | null };
+const UNKNOWN: Counts = { marks: null, signatures: null, documents: null, cases: null, fees: null, refunds: null };
 
 interface SignaturesWaiting {
   results: Array<{ state: 'Waiting' | 'Changed' | 'Signed' }>;
@@ -34,6 +34,7 @@ function useApprovalCounts(): { counts: Counts; settled: boolean } {
     };
     await Promise.all([
       read('signatures', recordsApi<SignaturesWaiting>('/api/v1/signatures/waiting').then((w) => w.results.filter((r) => r.state !== 'Signed').length + w.idCards.total + w.documents.total)),
+      read('marks', recordsApi<{ total: number }>('/api/v1/director/marks/count').then((r) => r.total)),
       read('documents', recordsApi<{ total: number }>('/api/v1/student-services/documents?status=Verified&category=academic&page=1&pageSize=1').then((r) => r.total)),
       read('cases', recordsApi<{ total: number }>('/api/v1/student-cases?status=PendingApproval&kind=&page=1').then((r) => r.total)),
       read('fees', billingGet<BillingSummary>('summary').then((s) => s.tariffs.Proposed ?? 0)),
@@ -44,13 +45,14 @@ function useApprovalCounts(): { counts: Counts; settled: boolean } {
   useEffect(() => {
     void load();
   }, [load]);
-  useRealtimeSync(['finance', 'registrar', 'results', 'director'], () => void load());
+  useRealtimeSync(['finance', 'registrar', 'results', 'academics', 'director'], () => void load());
   return { counts, settled };
 }
 
 export function directorWork(dockets: DirectorOverviewData['dockets'] | null, counts: Counts): WorkItem[] {
   return [
     { key: 'hiring', label: 'New staff to approve', detail: 'Recommended by HR', count: dockets?.pendingHiringCount ?? null, href: '/director/appeals' },
+    { key: 'headMarks', label: 'Marks to approve', detail: 'Entered by a Department Head or Head of Grade', count: counts.marks, href: '/director/marks' },
     { key: 'marks', label: 'Mark corrections', count: dockets?.pendingCorrectionsCount ?? null, href: '/director/appeals' },
     { key: 'appeals', label: 'Appeals against a restriction', count: dockets?.pendingAppealsCount ?? null, href: '/director/appeals' },
     { key: 'cases', label: 'Students leaving or graduating', count: counts.cases, href: '/director/approvals' },

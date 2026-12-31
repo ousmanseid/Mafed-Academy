@@ -5,6 +5,7 @@ import { RealtimeService } from '../events/realtime.service.js';
 import { IamMailerService } from '../iam/iam-mailer.service.js';
 import { filterRecipientsByPreference } from '../notification-preferences/notification-preference.policy.js';
 import { addisTodayDateOnly } from '../common/date-only.js';
+import { directorReviewStages } from './director-review.js';
 
 /**
  * Routes each step of the marks approval chain (WF-06/WF-07) to the next responsible actor:
@@ -15,6 +16,7 @@ import { addisTodayDateOnly } from '../common/date-only.js';
  *   Head of Grade return  -> Department Head(s)
  *   Registrar return      -> Department Head(s)
  *   Registrar publish     -> students (+ verified parents) of the published enrollments, and the teachers
+ *   A step whose own reviewer may not decide it (their own marks) -> the Director
  *   The submitting teacher is also told each time their marks move on or come back (Department Head approval,
  *   Head of Grade or Registrar return), so the teacher always knows where the mark sheet is.
  *
@@ -26,7 +28,10 @@ export type MarksWorkflowStep =
   | 'DeptReturned'
   | 'GradeApproved'
   | 'GradeReturned'
-  | 'RegistrarReturned';
+  | 'RegistrarReturned'
+  | 'DirectorApprovedDept'
+  | 'DirectorApprovedGrade'
+  | 'DirectorReturned';
 
 @Injectable()
 export class MarksWorkflowNotifierService {
@@ -90,9 +95,9 @@ export class MarksWorkflowNotifierService {
       .map((u: any) => u.id as string);
   }
 
-  private async registrarUserIds(): Promise<string[]> {
+  private async roleUserIds(code: ActorCode): Promise<string[]> {
     const rows = await this.prisma.userRole.findMany({
-      where: { revokedAt: null, role: { code: ActorCode.ACT_04 }, user: { status: 'Active' } },
+      where: { revokedAt: null, role: { code }, user: { status: 'Active' } },
       select: { userId: true },
     });
     return rows.map((r) => r.userId);
@@ -152,8 +157,9 @@ export class MarksWorkflowNotifierService {
           body = `${label} was submitted and is waiting for your review.`;
           break;
         case 'DeptApproved':
+        case 'DirectorApprovedDept':
           recipients = await this.activeAppointeeUserIds({ appointmentType: 'HeadOfGrade', gradeId });
-          title = 'Marks approved by Department Head';
+          title = step === 'DeptApproved' ? 'Marks approved by Department Head' : 'Marks approved by the Director';
           body = `${label} is waiting for Head of Grade review.`;
           break;
         case 'DeptReturned':
@@ -161,10 +167,16 @@ export class MarksWorkflowNotifierService {
           title = 'Marks returned for correction';
           body = `${label} was returned by the Department Head.${note}`;
           break;
+        case 'DirectorReturned':
+          recipients = [submission.submittedByUserId];
+          title = 'Marks returned for correction';
+          body = `${label} was returned by the Director.${note}`;
+          break;
         case 'GradeApproved':
-          recipients = await this.registrarUserIds();
+        case 'DirectorApprovedGrade':
+          recipients = await this.roleUserIds(ActorCode.ACT_04);
           title = 'Results ready for final approval';
-          body = `${label} was approved by the Head of Grade and is ready for Registrar final approval.`;
+          body = `${label} was approved by the ${step === 'GradeApproved' ? 'Head of Grade' : 'Director'} and is ready for Registrar final approval.`;
           break;
         case 'GradeReturned':
         case 'RegistrarReturned':
@@ -177,19 +189,28 @@ export class MarksWorkflowNotifierService {
           body = `${label} was returned to the department for review.${note}`;
           break;
       }
+      // The head this step belongs to may not decide their own marks: the Director is told instead of them.
+      const withDirector = (await directorReviewStages(this.prisma, [markSubmissionId])).has(markSubmissionId);
+      if (withDirector) {
+        recipients = await this.roleUserIds(ActorCode.ACT_03);
+        title = 'Marks waiting for your approval';
+        body = `${label} is waiting for you, because the head who normally approves it may not approve their own work.${note}`;
+      }
       void this.emailUsers(recipients, title, body, `marks_${markSubmissionId}_${step}`);
 
       // Keep the submitting teacher informed of where their mark sheet is (DeptReturned already went to them).
       const teacherNotice: Partial<Record<MarksWorkflowStep, { title: string; body: string }>> = {
-        DeptApproved: { title: 'Your marks were approved by the Department Head', body: `${label} is now with the Head of Grade.` },
+        DeptApproved: { title: 'Your marks were approved by the Department Head', body: `${label} is now with the ${withDirector ? 'Director' : 'Head of Grade'}.` },
+        DirectorApprovedDept: { title: 'Your marks were approved by the Director', body: `${label} is now with the ${withDirector ? 'Director for the grade approval' : 'Head of Grade'}.` },
+        DirectorApprovedGrade: { title: 'Your marks were approved by the Director', body: `${label} is now with the Registrar.` },
         GradeApproved: { title: 'Your marks were approved by the Head of Grade', body: `${label} is now with the Registrar.` },
         GradeReturned: {
           title: 'Your marks were returned by the Head of Grade',
-          body: `${label} went back to the Department Head for review. They may return it to you for correction.${note}`,
+          body: `${label} went back to the ${withDirector ? 'Director' : 'Department Head'} for review. They may return it to you for correction.${note}`,
         },
         RegistrarReturned: {
           title: 'Your marks were returned by the Registrar',
-          body: `${label} went back to the Department Head for review. They may return it to you for correction.${note}`,
+          body: `${label} went back to the ${withDirector ? 'Director' : 'Department Head'} for review. They may return it to you for correction.${note}`,
         },
       };
       const notice = teacherNotice[step];

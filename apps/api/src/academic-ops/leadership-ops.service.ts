@@ -21,6 +21,8 @@ import { StudentAcademicResultsService } from '../portals/student-academic-resul
 import { ConsolidatedResultsService } from '../examinations/consolidated-results.service.js';
 import { YearResultsService } from '../examinations/year-results.service.js';
 import { ResultRegisterService, type RegisterQuery } from '../examinations/result-register.service.js';
+import { directorReviewStages } from '../examinations/director-review.js';
+import { loadMarkSheetRows } from '../examinations/mark-sheet-rows.js';
 import { eager } from './eager.js';
 
 /** Mark sheets of one section approved at the same time; small so one request never fills the connection pool. */
@@ -381,7 +383,7 @@ export class LeadershipOpsService {
 
   async listDeptModerationSubmissions(session: SmisSession, activeAppointment?: Appointment) {
     const { scope, data } = await this.withDepartmentHeadScope(session, activeAppointment, (departmentIds) =>
-      this.loadDeptModerationRows(departmentIds),
+      loadMarkSheetRows(this.prisma, { departmentIds }),
     );
     if (scope.departmentIds.length === 0) return [];
     const rows = await data();
@@ -422,98 +424,6 @@ export class LeadershipOpsService {
         approvals: s.approvals.map((a) => ({ ...a, createdAt: new Date(a.createdAt).toISOString() })),
       };
     });
-  }
-
-  /**
-   * The mark sheets of the departments' subjects with their lines, components and approvals in one round trip.
-   * Of each line's breakdown only what the review page shows is read: name, raw score and maximum.
-   */
-  private loadDeptModerationRows(departmentIds: string[]) {
-    return this.prisma.$queryRaw<
-      Array<{
-        id: string; examinationId: string; sectionId: string; subjectId: string; submittedByUserId: string; status: string;
-        submittedAt: Date | null; createdAt: Date; examinationName: string; subjectName: string; sectionName: string | null;
-        submittedByName: string | null;
-        components: Array<{ id: string; name: string; maxScore: number; weightPercent: number }>;
-        lines: Array<{
-          id: string; studentCode: string; studentName: string; totalWeightedScore: number;
-          componentBreakdown: Record<string, { name: string | null; rawScore: number | null; maxScore: number | null }> | null;
-        }>;
-        approvals: Array<{
-          id: string; approvalStage: string; decision: string; comments: string | null; approverName: string; createdAt: string;
-        }>;
-      }>
-    >`
-      SELECT
-        ms.id, ms.examination_id AS "examinationId", ms.section_id AS "sectionId",
-        ms.subject_id AS "subjectId", ms.submitted_by_user_id AS "submittedByUserId",
-        ms.status, ms.submitted_at AS "submittedAt", ms.created_at AS "createdAt",
-        ex.name AS "examinationName", sub.name AS "subjectName", g.name || '-' || sec.name AS "sectionName",
-        COALESCE(NULLIF(TRIM(CONCAT(sp.first_name, ' ', sp.last_name)), ''), su.username, 'Faculty Member') AS "submittedByName",
-        COALESCE(
-          (
-            SELECT json_agg(json_build_object('id', ac.id, 'name', ac.name, 'maxScore', ac.max_score::float8, 'weightPercent', ac.weight_percent::float8) ORDER BY ac.name)
-              FROM assessment_component ac WHERE ac.examination_id = ms.examination_id AND ac.subject_id = ms.subject_id
-          ),
-          '[]'::json
-        ) AS components,
-        COALESCE(
-          (
-            SELECT json_agg(
-              json_build_object(
-                'id', msl.id,
-                'studentCode', COALESCE(st.student_code, msl.student_enrollment_id::text),
-                'studentName', COALESCE(NULLIF(TRIM(CONCAT(stp.first_name, ' ', stp.last_name)), ''), 'Student'),
-                'totalWeightedScore', msl.total_weighted_score::double precision,
-                'componentBreakdown', CASE WHEN jsonb_typeof(msl.component_breakdown_json) = 'object' THEN (
-                  SELECT json_object_agg(b.key, json_build_object('name', b.value -> 'name', 'rawScore', b.value -> 'rawScore', 'maxScore', b.value -> 'maxScore'))
-                    FROM jsonb_each(msl.component_breakdown_json) b) END
-              )
-            )
-            FROM mark_submission_line msl
-            LEFT JOIN student_enrollment se ON se.id = msl.student_enrollment_id
-            LEFT JOIN student st ON st.id = se.student_id
-            LEFT JOIN person stp ON stp.id = st.person_id
-            WHERE msl.mark_submission_id = ms.id
-          ),
-          '[]'::json
-        ) AS lines,
-        COALESCE(
-          (
-            SELECT json_agg(
-              json_build_object(
-                'id', ma.id,
-                'approvalStage', ma.approval_stage,
-                'decision', ma.decision,
-                'comments', ma.comments,
-                'approverName', COALESCE(NULLIF(TRIM(CONCAT(ap.first_name, ' ', ap.last_name)), ''), au.username, 'Reviewer'),
-                'createdAt', ma.created_at
-              )
-              ORDER BY ma.created_at DESC
-            )
-            FROM mark_approval ma
-            LEFT JOIN user_account au ON au.id = ma.approver_user_id
-            LEFT JOIN person ap ON ap.id = au.person_id
-            WHERE ma.mark_submission_id = ms.id
-          ),
-          '[]'::json
-        ) AS approvals
-      FROM mark_submission ms
-      JOIN subject sub ON sub.id = ms.subject_id AND sub.department_id = ANY(${departmentIds}::uuid[])
-      JOIN examination ex ON ex.id = ms.examination_id
-      LEFT JOIN section sec ON sec.id = ms.section_id
-      LEFT JOIN grade g ON g.id = sec.grade_id
-      LEFT JOIN user_account su ON su.id = ms.submitted_by_user_id
-      LEFT JOIN person sp ON sp.id = su.person_id
-      -- The current version of each mark sheet only (older returned versions are history of the newer one),
-      -- for examinations of academic years that are not closed.
-      WHERE NOT EXISTS (
-          SELECT 1 FROM mark_submission n
-          WHERE n.examination_id = ms.examination_id AND n.section_id = ms.section_id
-            AND n.subject_id = ms.subject_id AND n.created_at > ms.created_at
-        )
-        AND EXISTS (SELECT 1 FROM academic_year ay WHERE ay.id = ex.academic_year_id AND ay.status <> 'Closed')
-      ORDER BY ms.created_at DESC`;
   }
 
   async reviewDeptModeration(
@@ -2585,6 +2495,7 @@ export class LeadershipOpsService {
       versionById.set(s.id, v);
     }
 
+    const directorSheets = await directorReviewStages(this.prisma, submissions.filter((s) => s.status === 'SubjectApproved').map((s) => s.id));
     const formattedSubmissions = submissions.map((s) => {
       const studentCount = Number(s.studentCount);
       const averageScore = studentCount > 0 && s.average != null ? Math.round(s.average * 10) / 10 : 0;
@@ -2602,6 +2513,7 @@ export class LeadershipOpsService {
         studentCount,
         averageScore,
         isSelfSubmission: s.submittedByUserId === session.userId,
+        withDirector: directorSheets.has(s.id),
         submittedAt: (s.submittedAt || s.createdAt).toISOString(),
         approvals: s.approvals.map((a) => ({
           id: a.id,
@@ -3097,6 +3009,7 @@ export class LeadershipOpsService {
    * The Head of Grade approves a section's consolidated results and forwards them to the Registrar: every
    * Department-Head-approved course sheet of the section moves to GradeApproved together. Refused while any
    * student of the section has a course missing or not yet approved by the Department Head.
+   * Courses this Head of Grade entered or already approved as Department Head stay behind for the Director.
    */
   async forwardGradeSectionResults(
     session: SmisSession,
@@ -3125,12 +3038,12 @@ export class LeadershipOpsService {
         'RESULTS_INCOMPLETE',
       );
     }
-    const toApprove = view.courseSheets.filter((c) => c.sheetStatus === 'SubjectApproved' && c.markSubmissionId);
-    if (toApprove.length === 0) {
+    const waiting = view.courseSheets.filter((c) => c.sheetStatus === 'SubjectApproved' && c.markSubmissionId);
+    if (waiting.length === 0) {
       throw Errors.conflict('Nothing to forward: every course of this section is already with the Registrar or published.', 'NOTHING_TO_FORWARD');
     }
-    // Separation of duties is checked for every sheet before any is approved, so the section moves as one.
-    const ids = toApprove.map((c) => c.markSubmissionId!) ;
+    // Separation of duties is checked for every sheet before any is approved.
+    const ids = waiting.map((c) => c.markSubmissionId!) ;
     const [sheets, ownDeptApproved] = await Promise.all([
       this.prisma.markSubmission.findMany({ where: { id: { in: ids } }, take: ids.length }),
       this.prisma.markApproval.findMany({
@@ -3139,10 +3052,11 @@ export class LeadershipOpsService {
       }),
     ]);
     const conflicts = new Set([...sheets.filter((x) => x.submittedByUserId === session.userId).map((x) => x.id), ...ownDeptApproved.map((x) => x.markSubmissionId)]);
-    if (conflicts.size > 0) {
-      const names = toApprove.filter((c) => conflicts.has(c.markSubmissionId!)).map((c) => c.subjectName);
+    const toApprove = waiting.filter((c) => !conflicts.has(c.markSubmissionId!));
+    const leftForDirector = waiting.filter((c) => conflicts.has(c.markSubmissionId!)).map((c) => c.subjectName);
+    if (toApprove.length === 0) {
       throw Errors.forbidden(
-        `You submitted or approved (as Department Head) these courses, so another reviewer must approve them: ${names.join(', ')}.`,
+        `You submitted or approved (as Department Head) these courses, so the Director must approve them: ${leftForDirector.join(', ')}.`,
         'SEPARATION_OF_DUTIES',
       );
     }
@@ -3170,12 +3084,12 @@ export class LeadershipOpsService {
       action: 'HEAD_OF_GRADE_SECTION_FORWARDED',
       entityType: 'Examination',
       entityId: view.examination.id,
-      details: { sectionId: dto.sectionId, courses: approved, students: readiness.students },
+      details: { sectionId: dto.sectionId, courses: approved, leftForDirector, students: readiness.students },
     });
     this.realtime?.publish({ domain: 'results', action: 'GRADE_RESULTS_FORWARDED' });
     this.realtime?.publish({ domain: 'academics', action: 'GRADE_RESULTS_FORWARDED' });
     this.realtime?.publish({ domain: 'registrar', action: 'GRADE_RESULTS_FORWARDED' });
-    return { forwarded: approved.length, courses: approved, sectionId: dto.sectionId, examinationId: view.examination.id };
+    return { forwarded: approved.length, courses: approved, leftForDirector, sectionId: dto.sectionId, examinationId: view.examination.id };
   }
 
   async reviewGradeMarkSubmission(

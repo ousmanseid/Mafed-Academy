@@ -223,6 +223,7 @@ export const DEPT_HEAD_NAV_ITEMS: NavItem[] = [
 export const DIRECTOR_NAV_ITEMS: NavItem[] = [
   { label: 'Dashboard', href: '/director', icon: Award, section: 'Overview', allowedActors: [ActorCode.ACT_03] },
   { label: 'Appeals', href: '/director/appeals', icon: Gavel, section: 'Leadership', allowedActors: [ActorCode.ACT_03] },
+  { label: 'Marks to Approve', href: '/director/marks', icon: ClipboardCheck, section: 'Leadership', allowedActors: [ActorCode.ACT_03] },
   { label: 'Student Approvals', href: '/director/approvals', icon: GraduationCap, section: 'Leadership', allowedActors: [ActorCode.ACT_03] },
   { label: 'Signatures', href: '/director/signatures', icon: PenLine, section: 'Leadership', allowedActors: [ActorCode.ACT_03] },
   { label: 'Graduation & Transfers', href: '/director/student-exit', icon: ArrowUpRight, section: 'Leadership', allowedActors: [ActorCode.ACT_03] },

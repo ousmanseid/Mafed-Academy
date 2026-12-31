@@ -310,7 +310,7 @@ export const MAFED_BASELINE_KNOWLEDGE_UNITS: PartitionedKnowledgeUnit[] = [
       '## 8. Assessment, marks, approvals and semester ranking > Promotion to the next grade',
       PROMOTION_POLICY_TEXT,
       '## 8. Assessment, marks, approvals and semester ranking > Approval chain',
-      'Teacher (enters/submits marks for assigned courses) -> Department Head (reviews department subject marks; cannot self-approve own submitted marks per IC-05) -> Head of Grade (reviews grade package and semester ranking) -> Registrar (final verification and official publication). Unapproved marks must never be shown to students or guardians.',
+      'Teacher (enters/submits marks for assigned courses) -> Department Head (reviews department subject marks; cannot self-approve own submitted marks per IC-05) -> Head of Grade (reviews grade package and semester ranking; same rule) -> Registrar (final verification and official publication). When a head entered the marks themself, or one person holds both posts for the same marks, the School Director decides that step instead. Unapproved marks must never be shown to students or guardians.',
     ].join('\n\n'),
   },
   {

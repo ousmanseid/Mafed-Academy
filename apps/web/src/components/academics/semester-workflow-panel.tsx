@@ -23,6 +23,7 @@ interface CourseSheetWorkflowItem {
   submittedLines: number;
   averageScore: number | null;
   lastReturnComment: string | null;
+  withDirector?: boolean;
 }
 
 export interface SemesterWorkflowBlock {
@@ -33,6 +34,7 @@ export interface SemesterWorkflowBlock {
   publishedCount: number;
   gradeApprovedCount: number;
   deptApprovedCount: number;
+  withDirectorCount?: number;
   awaitingDeptCount: number;
   withTeacherCount: number;
   notSubmittedCount: number;
@@ -106,14 +108,14 @@ export function SemesterWorkflowPanel({
 
   const handleForwardSemester = (b: SemesterWorkflowBlock) =>
     act(async () => {
-      const res = await postJson<{ forwarded: number }>('/api/v1/gradehead/consolidated/forward', {
+      const res = await postJson<{ forwarded: number; leftForDirector?: string[] }>('/api/v1/gradehead/consolidated/forward', {
         examinationId: b.primaryExaminationId,
         sectionId,
         gradeId,
         comments: forwardComment.trim() || undefined,
       });
       setForwardComment('');
-      return `${b.semester} results approved: ${res.forwarded} subject(s) sent to the Registrar.`;
+      return `${b.semester} results approved: ${res.forwarded} subject(s) sent to the Registrar.${res.leftForDirector?.length ? ` The Director approves: ${res.leftForDirector.join(', ')}.` : ''}`;
     }, 'The results could not be sent.');
 
   const handlePublishSemester = async (b: SemesterWorkflowBlock) => {
@@ -161,6 +163,7 @@ export function SemesterWorkflowPanel({
                 {block.gradeApprovedCount > 0 && <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-900 font-bold">{block.gradeApprovedCount} with Registrar</span>}
                 {block.deptApprovedCount > 0 && <span className="px-2 py-0.5 rounded bg-indigo-100 text-indigo-900 font-bold">{block.deptApprovedCount} with Head of Grade</span>}
                 {block.awaitingDeptCount > 0 && <span className="px-2 py-0.5 rounded bg-sky-100 text-sky-900 font-bold">{block.awaitingDeptCount} with Department Head</span>}
+                {Boolean(block.withDirectorCount) && <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 font-bold">{block.withDirectorCount} of these waiting for the Director</span>}
                 {block.withTeacherCount > 0 && <span className="px-2 py-0.5 rounded bg-rose-100 text-rose-900 font-bold">{block.withTeacherCount} with teacher</span>}
                 {block.notSubmittedCount > 0 && <span className="px-2 py-0.5 rounded bg-slate-200 text-slate-700 font-bold">{block.notSubmittedCount} not submitted</span>}
               </div>
@@ -247,10 +250,10 @@ export function SemesterWorkflowPanel({
                   </thead>
                   <tbody>
                     {block.sheets.map((sh) => {
-                      const badge = WORKFLOW_BADGE[sh.status] ?? { label: sh.status, style: 'bg-slate-100 text-slate-700' };
+                      const badge = sh.withDirector ? { label: 'With the Director', style: 'bg-amber-100 text-amber-900 border border-amber-200' } : WORKFLOW_BADGE[sh.status] ?? { label: sh.status, style: 'bg-slate-100 text-slate-700' };
                       const canReturn =
                         sh.markSubmissionId &&
-                        ((mode === 'gradehead' && sh.status === 'SubjectApproved') ||
+                        ((mode === 'gradehead' && sh.status === 'SubjectApproved' && !sh.withDirector) ||
                           (mode === 'registrar' && sh.status === 'GradeApproved'));
                       return (
                         <tr key={`${sh.sectionId}|${sh.subjectId}`}>
