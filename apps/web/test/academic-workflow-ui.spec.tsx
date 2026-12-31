@@ -61,7 +61,7 @@ const studentMock = vi.hoisted(() => ({
       title: 'Algebra Set 1',
       instructions: 'Solve all problems.',
       assignedDate: '2026-12-01',
-      dueDate: '2026-12-30T23:59:00.000Z',
+      dueDate: new Date(Date.now() + 7 * 86_400_000).toISOString(),
       maxScore: 20,
       allowLate: false,
       status: 'Published',

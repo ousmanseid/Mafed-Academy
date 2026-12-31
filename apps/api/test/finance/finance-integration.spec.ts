@@ -264,7 +264,7 @@ describe('MOD-10 Finance & Student Billing Integration Suite (WF-14, IC-07..IC-1
     mockPrisma.monthlyObligation.findMany.mockImplementationOnce(async () => createdObligations);
     mockPrisma.invoice.findUnique.mockImplementationOnce(async () => ({
       id: '00000000-0000-4000-8000-0000000001c0',
-      invoiceNumber: 'INV-2026-000001',
+      invoiceNumber: `INV-${new Date().getFullYear()}-000001`,
       studentEnrollmentId: 'enr-99',
       totalAmountEtb: new Prisma.Decimal(15000),
       status: 'Issued',
@@ -278,7 +278,7 @@ describe('MOD-10 Finance & Student Billing Integration Suite (WF-14, IC-07..IC-1
 
     expect(mockPrisma.invoice.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
-        invoiceNumber: 'INV-2026-000001',
+        invoiceNumber: `INV-${new Date().getFullYear()}-000001`,
         feeVersionId: 'fv-2026',
         studentEnrollmentId: 'enr-99',
         totalAmountEtb: new Prisma.Decimal('15000.00'),

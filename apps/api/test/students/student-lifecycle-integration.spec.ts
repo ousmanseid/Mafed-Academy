@@ -85,7 +85,7 @@ describe('Student Lifecycle Integration Suite (WF-03, WF-04, WF-18, IC-01, IC-07
           student: {
             create: vi.fn().mockResolvedValue({
               id: 'stud_1',
-              studentCode: 'MAFED/2026/0042',
+              studentCode: `MAFED/${new Date().getFullYear()}/0042`,
               personId: 'p_1',
               currentLifecycleStatus: 'Active',
             }),
@@ -162,11 +162,11 @@ describe('Student Lifecycle Integration Suite (WF-03, WF-04, WF-18, IC-01, IC-07
       enrolledByUserId: 'reg_user_1',
     });
 
-    expect(enrollmentResult.student.studentCode).toBe('MAFED/2026/0042');
+    expect(enrollmentResult.student.studentCode).toBe(`MAFED/${new Date().getFullYear()}/0042`);
     expect(outbox.emit).toHaveBeenCalledWith(
       OutboxEventType.EV_03_STUDENT_OFFICIALLY_ENROLLED,
       expect.objectContaining({
-        studentCode: 'MAFED/2026/0042',
+        studentCode: `MAFED/${new Date().getFullYear()}/0042`,
         academicYearId: 'year_2026',
       }),
       expect.anything(),
@@ -178,7 +178,7 @@ describe('Student Lifecycle Integration Suite (WF-03, WF-04, WF-18, IC-01, IC-07
       studentId: 'stud_1',
       gradeId: 'grade_9',
       academicYearId: 'year_2026',
-      student: { studentCode: 'MAFED/2026/0042' },
+      student: { studentCode: `MAFED/${new Date().getFullYear()}/0042` },
     } as never);
 
     vi.spyOn(prisma.section, 'findUnique').mockResolvedValue({
@@ -203,7 +203,7 @@ describe('Student Lifecycle Integration Suite (WF-03, WF-04, WF-18, IC-01, IC-07
       studentId: 'stud_1',
       gradeId: 'grade_11_id',
       academicYearId: 'year_2027',
-      student: { studentCode: 'MAFED/2026/0042' },
+      student: { studentCode: `MAFED/${new Date().getFullYear()}/0042` },
     } as never);
 
     vi.spyOn(prisma.grade, 'findUnique').mockResolvedValue({
@@ -232,7 +232,7 @@ describe('Student Lifecycle Integration Suite (WF-03, WF-04, WF-18, IC-01, IC-07
     vi.spyOn(prisma.grade, 'findUnique').mockResolvedValue({ id: 'grade_10_id', gradeNumber: 10, name: 'Grade 10', requiresStream: false } as never);
     vi.spyOn(prisma.student, 'findUnique').mockResolvedValue({
       id: 'stud_1',
-      studentCode: 'MAFED/2026/0042',
+      studentCode: `MAFED/${new Date().getFullYear()}/0042`,
       currentLifecycleStatus: 'Active',
       enrollments: [
         { id: 'enr_1', academicYearId: 'year_2026', status: 'Active', enrolledAt: new Date('2026-09-01') },
@@ -250,7 +250,7 @@ describe('Student Lifecycle Integration Suite (WF-03, WF-04, WF-18, IC-01, IC-07
     // 5. Disciplinary Lifecycle Suspension & Reinstatement (WF-18, BR-012, TC-015)
     vi.spyOn(prisma.student, 'findUnique').mockResolvedValue({
       id: 'stud_1',
-      studentCode: 'MAFED/2026/0042',
+      studentCode: `MAFED/${new Date().getFullYear()}/0042`,
       currentLifecycleStatus: 'Active',
     } as never);
 
@@ -266,7 +266,7 @@ describe('Student Lifecycle Integration Suite (WF-03, WF-04, WF-18, IC-01, IC-07
     // Reinstatement
     vi.spyOn(prisma.student, 'findUnique').mockResolvedValue({
       id: 'stud_1',
-      studentCode: 'MAFED/2026/0042',
+      studentCode: `MAFED/${new Date().getFullYear()}/0042`,
       currentLifecycleStatus: 'Suspended',
     } as never);
 
