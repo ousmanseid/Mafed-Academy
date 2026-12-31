@@ -52,8 +52,9 @@ describe('Role dashboards', () => {
   });
 
   it('keeps an approval it could not read as unknown, never as zero', () => {
-    const items = directorWork(null, { signatures: 2, documents: null, cases: 0, fees: null, refunds: 1 });
+    const items = directorWork(null, { marks: null, signatures: 2, documents: null, cases: 0, fees: null, refunds: 1 });
     expect(items.find((i) => i.key === 'documents')!.count).toBeNull();
+    expect(items.find((i) => i.key === 'headMarks')!.count).toBeNull();
     expect(items.find((i) => i.key === 'hiring')!.count).toBeNull();
     expect(items.find((i) => i.key === 'cases')!.count).toBe(0);
   });

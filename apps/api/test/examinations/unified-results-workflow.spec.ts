@@ -533,6 +533,8 @@ describe('Unified Student Results Workflow & Transfer Integration', () => {
             },
           ];
         }
+        // No head entered these marks themself, so none wait for the Director.
+        if (sql.includes('JOIN appointment a')) return [];
         if (sql.includes('FROM mark_submission ms')) {
           return [{ id: 'sub-a-m1', section_id: SEC_A, subject_id: SUB_MATH, status: 'SubjectApproved', submitted_at: null, teacher: 'Teacher Math', versions: 1 }];
         }

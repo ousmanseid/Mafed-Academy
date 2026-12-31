@@ -20,15 +20,16 @@ describe('ACT-03: School Director Actor Specification & Governance Integrity', (
     vi.unstubAllGlobals();
   });
 
-  it('defines the official 13 dedicated director navigation items', () => {
+  it('defines the official 14 dedicated director navigation items', () => {
     // Profile entries are merged into the shared /profile account item and Keleme is a branded
     // pinned entry (KELEME_NAV_BY_ACTOR), so neither is part of the workspace list anymore.
-    expect(DIRECTOR_NAV_ITEMS).toHaveLength(13);
+    expect(DIRECTOR_NAV_ITEMS).toHaveLength(14);
     expect(DIRECTOR_NAV_ITEMS.map((i) => i.label)).toContain('Student Approvals');
 
     const labels = DIRECTOR_NAV_ITEMS.map((item) => item.label);
     expect(labels).toContain('Dashboard');
     expect(labels).toContain('Appeals');
+    expect(labels).toContain('Marks to Approve');
     expect(labels).toContain('Signatures');
     expect(labels).toContain('Leadership Appointments');
     expect(labels).toContain('School Statistics');

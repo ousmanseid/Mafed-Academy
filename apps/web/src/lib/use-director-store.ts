@@ -122,7 +122,7 @@ function getDirectorSlices(pathname: string | null): string[] {
   if (pathname.startsWith('/director/requests')) return ['requests'];
   if (pathname.startsWith('/director/profile')) return ['profile'];
   // Fee & refund approvals load their own data from the billing API.
-  if (pathname.startsWith('/director/fees') || pathname.startsWith('/director/refunds')) return ['profile'];
+  if (pathname.startsWith('/director/marks') || pathname.startsWith('/director/fees') || pathname.startsWith('/director/refunds')) return ['profile'];
   return ['overview'];
 }
 

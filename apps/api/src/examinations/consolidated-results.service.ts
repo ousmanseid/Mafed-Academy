@@ -5,6 +5,7 @@ import { semesterForTerm } from '../academics/course-enrollment.js';
 import { canonicalGradeLabel, canonicalYearLabel } from '../portals/previous-history-slots.js';
 import { componentCategory } from './assessment-structure.js';
 import { competitionRanks, round2 } from './academic-calculation.js';
+import { directorReviewStages } from './director-review.js';
 
 const PREVIOUS_SOURCES = ['TransferHistorical', 'Transfer', 'DirectEntry', 'ExcelImport'];
 
@@ -363,12 +364,18 @@ export class ConsolidatedResultsService {
       teacherName: string | null;
       markSubmissionId: string | null;
       sheetStatus: string | null;
+      /** The Director decides the next step, because the head it belongs to may not (their own marks). */
+      withDirector: boolean;
       stage: CellStatus;
       students: number;
       submittedAt: Date | null;
       studentsWithIssues: number;
       studentsMissingFromSheet: number;
     }> = [];
+    const directorSheets = await directorReviewStages(
+      this.prisma,
+      [...sheetByKey.values()].filter((s) => ['Submitted', 'ReturnedToDeptHead', 'SubjectApproved'].includes(s.status)).map((s) => s.id),
+    );
     const sectionIdsInView = sectionFilter ? [sectionFilter] : sections.map((s) => s.id);
     for (const secId of sectionIdsInView) {
       const inSection = rows.filter((r) => r.sectionId === secId);
@@ -383,6 +390,7 @@ export class ConsolidatedResultsService {
           teacherName: teacherByKey.get(`${secId}|${subjectId}`) ?? sheet?.teacher ?? null,
           markSubmissionId: sheet?.id ?? null,
           sheetStatus: sheet?.status ?? null,
+          withDirector: Boolean(sheet && directorSheets.has(sheet.id)),
           stage: cellStatusFor(sheet?.status),
           students: inSection.filter((r) => r.cells[subjectId]).length,
           submittedAt: sheet?.submitted_at ?? null,
@@ -402,12 +410,13 @@ export class ConsolidatedResultsService {
         sectionName: sectionById.get(secId)?.name ?? '',
         students: inSection.length,
         completeStudents: inSection.filter((r) => r.complete).length,
-        sheetsAwaitingHeadOfGrade: own.filter((c) => c.sheetStatus === 'SubjectApproved').length,
+        sheetsAwaitingHeadOfGrade: own.filter((c) => c.sheetStatus === 'SubjectApproved' && !c.withDirector).length,
+        sheetsWithDirector: own.filter((c) => c.withDirector).length,
         sheetsWithRegistrar: own.filter((c) => c.sheetStatus === 'GradeApproved').length,
         sheetsPublished: own.filter((c) => c.sheetStatus === 'Published').length,
         sheetsNotReady: own.filter((c) => !c.sheetStatus || !APPROVED_SHEET.has(c.sheetStatus)).length,
         /** Head of Grade can forward: every student complete and at least one sheet still waiting for them. */
-        readyToForward: allApproved && own.some((c) => c.sheetStatus === 'SubjectApproved'),
+        readyToForward: allApproved && own.some((c) => c.sheetStatus === 'SubjectApproved' && !c.withDirector),
         /** Registrar can publish: every sheet of the section is Head-of-Grade-approved (or already published). */
         readyToPublish:
           allApproved &&

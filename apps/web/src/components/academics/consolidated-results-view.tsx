@@ -63,6 +63,7 @@ export interface ConsolidatedResults {
     teacherName: string | null;
     markSubmissionId: string | null;
     sheetStatus: string | null;
+    withDirector?: boolean;
     stage: CellStatus;
     students: number;
     studentsWithIssues?: number;
@@ -75,6 +76,7 @@ export interface ConsolidatedResults {
     students: number;
     completeStudents: number;
     sheetsAwaitingHeadOfGrade: number;
+    sheetsWithDirector?: number;
     sheetsWithRegistrar: number;
     sheetsPublished: number;
     sheetsNotReady: number;
@@ -285,13 +287,13 @@ export function ConsolidatedResultsView({
     if (!data || !sectionId) return;
     setBusy(true);
     try {
-      const res = await postJson<{ forwarded: number }>('/api/v1/gradehead/consolidated/forward', {
+      const res = await postJson<{ forwarded: number; leftForDirector?: string[] }>('/api/v1/gradehead/consolidated/forward', {
         examinationId: data.examination.id,
         sectionId,
         gradeId: gradeId || undefined,
         comments: comments.trim() || undefined,
       });
-      toast.success(`Section results approved: ${res.forwarded} course(s) forwarded to the Registrar.`);
+      toast.success(`Section results approved: ${res.forwarded} course(s) forwarded to the Registrar.${res.leftForDirector?.length ? ` The Director approves: ${res.leftForDirector.join(', ')}.` : ''}`);
       setComments('');
       await load(true);
     } catch (err) {
@@ -497,7 +499,7 @@ export function ConsolidatedResultsView({
                       <td>{c.teacherName ?? 'No teacher assigned'}</td>
                       <td className="num">{c.students}</td>
                       <td>
-                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${STAGE_STYLE[c.stage]}`}>{STAGE_TEXT[c.stage]}</span>
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${STAGE_STYLE[c.stage]}`}>{c.withDirector ? 'With the Director' : STAGE_TEXT[c.stage]}</span>
                         {(c.studentsWithIssues ?? 0) > 0 && (
                           <span className="ml-1 px-2 py-0.5 rounded text-[10px] font-bold bg-red-100 text-red-800">
                             {c.studentsWithIssues} incomplete
@@ -506,7 +508,7 @@ export function ConsolidatedResultsView({
                       </td>
                       {mode === 'gradehead' && (
                         <td>
-                          {c.sheetStatus === 'SubjectApproved' && c.markSubmissionId ? (
+                          {c.sheetStatus === 'SubjectApproved' && !c.withDirector && c.markSubmissionId ? (
                             <button
                               type="button"
                               disabled={busy}
@@ -664,14 +666,18 @@ export function ConsolidatedResultsView({
                 <p className="text-[11px] text-slate-500">
                   {readiness.completeStudents < readiness.students
                     ? 'The Department Head has not approved every course yet.'
-                    : 'Nothing is waiting for you in this section.'}
+                    : readiness.sheetsWithDirector
+                      ? `${readiness.sheetsWithDirector} course(s) are waiting for the Director.`
+                      : 'Nothing is waiting for you in this section.'}
                 </p>
               )}
               {mode === 'registrar' && !readiness.readyToPublish && (
                 <p className="text-[11px] text-slate-500">
                   {readiness.sheetsPublished > 0 && readiness.sheetsWithRegistrar === 0 && readiness.sheetsAwaitingHeadOfGrade === 0 && readiness.sheetsNotReady === 0
                     ? 'This section is already published.'
-                    : 'The Head of Grade has not approved every course yet.'}
+                    : readiness.sheetsWithDirector
+                      ? `${readiness.sheetsWithDirector} course(s) are waiting for the Director.`
+                      : 'The Head of Grade has not approved every course yet.'}
                 </p>
               )}
             </div>

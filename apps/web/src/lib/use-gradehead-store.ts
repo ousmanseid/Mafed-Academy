@@ -109,6 +109,8 @@ function useGradeHeadStoreState(enabled = true) {
       studentCount: number;
       averageScore: number;
       isSelfSubmission: boolean;
+      /** The Director decides this sheet, because this Head of Grade may not. */
+      withDirector?: boolean;
       submittedAt: string;
       lines?: {
         id: string;

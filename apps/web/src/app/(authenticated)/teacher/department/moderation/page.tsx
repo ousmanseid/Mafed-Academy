@@ -1,6 +1,5 @@
 'use client';
 
-import { readable } from '@/lib/display-text';
 import React, { useMemo, useState } from 'react';
 import Link from '@/components/ui/link';
 import { useDeptHeadStore } from '@/lib/use-depthead-store';
@@ -20,6 +19,7 @@ import { FilterBar, matchesSearch, optionsFrom, useFilters } from '@/components/
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { MarkSheetDetails, prepareSheet } from '@/components/academics/mark-sheet-table';
 import { toast } from '@/lib/toast';
 
 const STATUS_TEXT: Record<string, string> = {
@@ -30,30 +30,6 @@ const STATUS_TEXT: Record<string, string> = {
   GradeApproved: 'Approved by the Head of Grade — with the Registrar',
   Published: 'Published',
 };
-
-type Batch = ReturnType<typeof useDeptHeadStore>['moderationBatches'][number];
-
-function componentRank(name: string): number {
-  const n = name.toLowerCase();
-  return n.includes('final') ? 2 : n.includes('assign') ? 1 : n.includes('test') ? 0 : 3;
-}
-
-/** Test, Assignment, Final Examination — from the sheet's components, else from the first line's breakdown. */
-function sortedComponents(batch: Batch): { id: string; name: string; maxScore: number }[] {
-  const fromSetup = batch.components ?? [];
-  const fromLine = Object.entries(batch.lines?.[0]?.componentBreakdown ?? {}).map(([id, b]) => ({
-    id,
-    name: b.name ?? 'Component',
-    maxScore: Number(b.maxScore ?? 0),
-  }));
-  const list = fromLine.length > 0 ? fromLine : fromSetup;
-  return [...list].sort((a, b) => componentRank(a.name) - componentRank(b.name));
-}
-
-function cellFor(line: NonNullable<Batch['lines']>[number], componentId: string, name: string): number | null {
-  const b = line.componentBreakdown?.[componentId] ?? Object.values(line.componentBreakdown ?? {}).find((x) => x.name === name);
-  return b && b.rawScore !== undefined && b.rawScore !== null ? Number(b.rawScore) : null;
-}
 
 export default function TeacherDepartmentModerationPage() {
   const { moderationBatches, loading, error, reviewModerationBatch } = useDeptHeadStore();
@@ -74,18 +50,14 @@ export default function TeacherDepartmentModerationPage() {
     );
   }, [moderationBatches, filters.applied]);
   const preparedBatches = useMemo(() => {
-    const all = visible.map((batch) => {
-      const comps = sortedComponents(batch);
-      const lines = [...(batch.lines ?? [])].sort((a, b) => a.studentName.localeCompare(b.studentName));
-      const incomplete = lines.filter((l) => comps.some((c) => cellFor(l, c.id, c.name) === null)).length;
-      return { batch, comps, lines, incomplete };
-    });
+    const all = visible.map((batch) => ({ batch, ...prepareSheet(batch) }));
     return {
-      pending: all.filter((item) => ['Submitted', 'ReturnedToDeptHead'].includes(item.batch.status)),
+      pending: all.filter((item) => ['Submitted', 'ReturnedToDeptHead'].includes(item.batch.status) && !item.batch.isSelfSubmission),
+      withDirector: all.filter((item) => ['Submitted', 'ReturnedToDeptHead'].includes(item.batch.status) && item.batch.isSelfSubmission),
       reviewed: all.filter((item) => !['Submitted', 'ReturnedToDeptHead'].includes(item.batch.status)),
     };
   }, [visible]);
-  const { pending, reviewed } = preparedBatches;
+  const { pending, withDirector, reviewed } = preparedBatches;
 
   const handleApprove = async (id: string) => {
     setSubmitting(true);
@@ -182,6 +154,7 @@ export default function TeacherDepartmentModerationPage() {
         <div className="space-y-6">
           {[
             { title: `Awaiting your review (${pending.length})`, list: pending, empty: 'Nothing is waiting for your review.' },
+            ...(withDirector.length > 0 ? [{ title: `Your own marks, with the Director (${withDirector.length})`, list: withDirector, empty: '' }] : []),
             { title: `Reviewed (${reviewed.length})`, list: reviewed, empty: 'No reviewed mark sheets yet.' },
           ].map((group) => (
             <section key={group.title} className="space-y-3">
@@ -201,7 +174,7 @@ export default function TeacherDepartmentModerationPage() {
                               {batch.subjectName} · {batch.sectionName}
                             </span>
                             <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
-                              {STATUS_TEXT[batch.status] ?? batch.status}
+                              {isPending && batch.isSelfSubmission ? 'With the Director' : STATUS_TEXT[batch.status] ?? batch.status}
                             </span>
                             <span
                               className={`text-[10px] font-bold px-2 py-0.5 rounded ${incomplete === 0 ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-700'
@@ -236,7 +209,7 @@ export default function TeacherDepartmentModerationPage() {
                             (batch.isSelfSubmission ? (
                               <div className="text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 px-3 py-2 rounded-xl flex items-center gap-2">
                                 <ShieldAlert className="w-4 h-4 shrink-0" />
-                                <span>You submitted these marks, so another reviewer must approve them.</span>
+                                <span>You submitted these marks, so the Director approves them.</span>
                               </div>
                             ) : (
                               <>
@@ -271,59 +244,7 @@ export default function TeacherDepartmentModerationPage() {
                         </div>
                       </div>
 
-                      {isExpanded && (
-                        <div className="pt-3 border-t border-slate-100 space-y-3 text-xs">
-                          {lines.length > 0 ? (
-                            <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
-                              <table className="register-table">
-                                <thead>
-                                  <tr>
-                                    <th>Student ID</th>
-                                    <th>Name</th>
-                                    {comps.map((c) => (
-                                      <th key={c.id} className="num">
-                                        {c.name} ({c.maxScore})
-                                      </th>
-                                    ))}
-                                    <th className="num">Total</th>
-                                  </tr>
-                                </thead>
-                                <tbody>
-                                  {lines.map((line) => (
-                                    <tr key={line.id}>
-                                      <td className="font-bold">{line.studentCode}</td>
-                                      <td>{line.studentName}</td>
-                                      {comps.map((c) => {
-                                        const v = cellFor(line, c.id, c.name);
-                                        return (
-                                          <td key={c.id} className={`num ${v === null ? 'text-red-600 font-bold' : ''}`}>
-                                            {v === null ? 'Missing' : v}
-                                          </td>
-                                        );
-                                      })}
-                                      <td className="num font-bold text-[#0B1843]">{line.totalWeightedScore}</td>
-                                    </tr>
-                                  ))}
-                                </tbody>
-                              </table>
-                            </div>
-                          ) : (
-                            <p className="text-slate-500">This sheet has no student marks.</p>
-                          )}
-
-                          {batch.approvals.length > 0 && (
-                            <div className="bg-slate-50 p-3 rounded-lg space-y-1">
-                              <p className="font-bold text-slate-700">Review history</p>
-                              {batch.approvals.map((app, aIdx) => (
-                                <p key={app.id || aIdx} className="text-[11px] text-slate-600">
-                                  <strong>{readable(app.approvalStage)}</strong> ({app.approverName || 'Reviewer'}): <strong>{app.decision}</strong>
-                                  {app.comments ? ` — "${app.comments}"` : ''} · {new Date(app.createdAt).toLocaleString()}
-                                </p>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      )}
+                      {isExpanded && <MarkSheetDetails comps={comps} lines={lines} approvals={batch.approvals} />}
                     </Card>
                   );
                 })

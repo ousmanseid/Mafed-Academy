@@ -13,6 +13,7 @@ import { ExaminationSetupService } from './examination-setup.service.js';
 import { MarksLockService } from './marks-lock.service.js';
 import { MarksAuditAdjustmentService } from './marks-audit-adjustment.service.js';
 import { StudentReportCardService } from './student-report-card.service.js';
+import { DirectorMarksService } from './director-marks.service.js';
 import { ConsolidatedResultsService } from './consolidated-results.service.js';
 import { ExaminationsController } from './examinations.controller.js';
 import { PreliminaryResultsController } from './preliminary-results.controller.js';
@@ -48,6 +49,7 @@ import { AcademicProgressionController } from './academic-progression.controller
     MarksAuditAdjustmentService,
     StudentReportCardService,
     ConsolidatedResultsService,
+    DirectorMarksService,
     PreliminaryResultsService,
     AcademicProgressionService,
     DecisionRefreshService,
@@ -57,6 +59,7 @@ import { AcademicProgressionController } from './academic-progression.controller
     StudentCaseService,
   ],
   exports: [
+    DirectorMarksService,
     MarksWorkflowNotifierService,
     AssessmentWeightingService,
     GradeScaleService,

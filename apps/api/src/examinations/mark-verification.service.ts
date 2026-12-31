@@ -5,6 +5,7 @@ import { AuditLogService } from '../audit/audit-log.service.js';
 import { LeadershipAppointmentService } from '../staff/leadership-appointment.service.js';
 import { MarksWorkflowNotifierService } from './marks-workflow-notifier.service.js';
 import { Errors } from '@mafed/shared';
+import { directorReviewStages } from './director-review.js';
 import { bumpSyncEpoch } from '../common/sync-epoch.js';
 import { addisTodayDateOnly } from '../common/date-only.js';
 
@@ -42,6 +43,8 @@ export interface ReviewGradeMarksDto {
  *   (Department Head: subject's department; Head of Grade: section's grade) — enforced here, so
  *   no route can bypass it (IC-11).
  * - Separation of duties: a reviewer can never approve marks they submitted (IC-05, SC-06).
+ * - When that leaves nobody for a step (the head entered the marks, or one person is both heads), the Director
+ *   decides that step instead; a Director's return goes straight to the teacher.
  * - Status transitions are compare-and-set, so two concurrent reviewers cannot both act.
  * - Only a return to the teacher unlocks the student marks for editing.
  */
@@ -170,7 +173,7 @@ export class MarkVerificationService {
     // Separation of Duties IC-05 & SC-06: Approver cannot approve own marks (TC-037, UAT-04)
     if (submission.submittedByUserId === approverUserId) {
       throw Errors.forbidden(
-        'Separation of duties violation: Department Head cannot approve their own submitted marks (IC-05, SC-06).',
+        'Separation of duties violation: Department Head cannot approve their own submitted marks (IC-05, SC-06). The Director approves them.',
       );
     }
 
@@ -267,14 +270,14 @@ export class MarkVerificationService {
 
     if (submission.submittedByUserId === approverUserId) {
       throw Errors.forbidden(
-        'Separation of duties violation: Head of Grade cannot approve their own submitted marks (IC-05, SC-06).',
+        'Separation of duties violation: Head of Grade cannot approve their own submitted marks (IC-05, SC-06). The Director approves them.',
       );
     }
 
     // Also block dual-appointment self-review: the user who approved Stage 1 (DepartmentHead) cannot also approve Stage 2 (HeadOfGrade).
     if (priorStageApproval) {
       throw Errors.forbidden(
-        'Separation of duties violation: the Department Head who approved Stage 1 cannot also approve Stage 2 as Head of Grade on the same submission (IC-05).',
+        'Separation of duties violation: the Department Head who approved Stage 1 cannot also approve Stage 2 as Head of Grade on the same submission (IC-05). The Director approves it.',
       );
     }
 
@@ -326,6 +329,66 @@ export class MarkVerificationService {
       dto.markSubmissionId,
       dto.decision === 'Approved' ? 'GradeApproved' : 'GradeReturned',
       dto.comments,
+    );
+    bumpSyncEpoch('academics');
+    bumpSyncEpoch('results');
+    return result;
+  }
+
+  /**
+   * The Director decides a step whose own reviewer may not (IC-05): the Department Head's or the Head of Grade's.
+   * An approval moves the sheet on exactly as that reviewer's would; a return goes to the teacher who entered it.
+   */
+  async reviewAsDirector(dto: { markSubmissionId: string; decision: 'Approved' | 'Returned'; comments?: string }, directorUserId: string) {
+    assertSubmissionId(dto.markSubmissionId);
+    if (dto.decision !== 'Approved' && dto.decision !== 'Returned') throw Errors.validation('Choose to approve or return the marks.');
+    const comments = typeof dto.comments === 'string' ? dto.comments.trim() : '';
+    if (dto.decision === 'Returned' && !comments) throw Errors.validation('Write what the teacher must correct.');
+    const [submission, stages] = await Promise.all([
+      this.prisma.markSubmission.findUnique({ where: { id: dto.markSubmissionId } }),
+      directorReviewStages(this.prisma, [dto.markSubmissionId]),
+    ]);
+    if (!submission) throw Errors.notFound('This mark sheet was not found.');
+    if (submission.submittedByUserId === directorUserId) {
+      throw Errors.forbidden('You entered these marks yourself, so you cannot approve them (IC-05, SC-06).');
+    }
+    const stage = stages.get(submission.id);
+    if (!stage) {
+      throw Errors.conflict('These marks are not waiting for the Director. Refresh and try again.', 'NOT_WAITING_FOR_DIRECTOR');
+    }
+
+    const forDepartment = stage === 'DepartmentHead';
+    const newStatus = dto.decision === 'Returned' ? 'ReturnedToTeacher' : forDepartment ? 'SubjectApproved' : 'GradeApproved';
+    const result = await this.prisma.$transaction(async (tx) => {
+      const updated = await this.transition(tx, submission, [submission.status], newStatus);
+      const approval = await tx.markApproval.create({
+        data: {
+          markSubmissionId: submission.id,
+          // Its own stage, so the Director is never shown or printed as the Department Head or Head of Grade.
+          approvalStage: forDepartment ? 'DirectorForDepartment' : 'DirectorForGrade',
+          approverUserId: directorUserId,
+          decision: dto.decision,
+          comments: comments || null,
+        },
+      });
+      if (dto.decision === 'Returned') await this.unlockMarksForTeacher(tx, submission);
+      await this.audit.log(
+        {
+          actorUserId: directorUserId,
+          action: `DIRECTOR_MARKS_${dto.decision.toUpperCase()}`,
+          entityType: 'MarkSubmission',
+          entityId: submission.id,
+          details: { previousStatus: submission.status, newStatus, decision: dto.decision, comments: comments || null, insteadOf: stage },
+        },
+        tx,
+      );
+      return { submission: updated, approval };
+    });
+    this.logger.log(`Director ${directorUserId} ${dto.decision} submission ${submission.id} instead of the ${stage}`);
+    void this.notifier?.notifyStep(
+      submission.id,
+      dto.decision === 'Returned' ? 'DirectorReturned' : forDepartment ? 'DirectorApprovedDept' : 'DirectorApprovedGrade',
+      comments || null,
     );
     bumpSyncEpoch('academics');
     bumpSyncEpoch('results');

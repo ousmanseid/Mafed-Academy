@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { Errors } from '@mafed/shared';
 import { PrismaService } from '../database/prisma.service.js';
 import { EpochCache } from '../common/epoch-cache.js';
+import { directorReviewStages } from './director-review.js';
 import { semesterForTerm } from '../academics/course-enrollment.js';
 import { annualCourseResults, competitionRanks, isMathSubject, mean, round2 } from './academic-calculation.js';
 import { FINAL_EXAM_MAX, componentCategory } from './assessment-structure.js';
@@ -116,6 +117,8 @@ export interface CourseSheetWorkflowItem {
   submittedLines: number;
   averageScore: number | null;
   lastReturnComment: string | null;
+  /** The Director decides the next step, because the head it belongs to may not (their own marks). */
+  withDirector?: boolean;
 }
 
 export interface SemesterWorkflowBlock {
@@ -126,6 +129,8 @@ export interface SemesterWorkflowBlock {
   publishedCount: number;
   gradeApprovedCount: number;
   deptApprovedCount: number;
+  /** Sheets the Director decides; also counted at the step they are waiting for. */
+  withDirectorCount: number;
   awaitingDeptCount: number;
   withTeacherCount: number;
   notSubmittedCount: number;
@@ -278,7 +283,7 @@ function buildWorkflowBlock(
       } else if (sh.status === 'ReturnedToTeacher') {
         blockingReasons.push(`${sh.subjectName} (${sh.sectionName}) — returned to teacher for correction${sh.teacherName ? ` (${sh.teacherName})` : ''}`);
       } else if (sh.status === 'Submitted' || sh.status === 'ReturnedToDeptHead') {
-        blockingReasons.push(`${sh.subjectName} (${sh.sectionName}) — awaiting Department Head approval`);
+        blockingReasons.push(`${sh.subjectName} (${sh.sectionName}) — awaiting ${sh.withDirector ? 'the Director\'s' : 'Department Head'} approval`);
       } else if (sh.submittedLines < sh.expectedStudents) {
         blockingReasons.push(`${sh.subjectName} (${sh.sectionName}) — missing marks for ${sh.expectedStudents - sh.submittedLines} student(s)`);
       }
@@ -312,7 +317,7 @@ function buildWorkflowBlock(
     totalStudents > 0 &&
     completeStudents === totalStudents &&
     allDeptApprovedOrLater &&
-    deptApprovedCount > 0;
+    sheets.some((s) => s.status === 'SubjectApproved' && !s.withDirector);
   const readyToPublish =
     Boolean(primaryExam) &&
     totalStudents > 0 &&
@@ -339,6 +344,7 @@ function buildWorkflowBlock(
     publishedCount,
     gradeApprovedCount,
     deptApprovedCount,
+    withDirectorCount: sheets.filter((s) => s.withDirector).length,
     awaitingDeptCount,
     withTeacherCount,
     notSubmittedCount,
@@ -1146,9 +1152,14 @@ export class YearResultsService {
         );
         if (filtered.size > 0) regMap.set(key, filtered);
       }
+      const sheets1 = buildSheetsForSem('Semester 1');
+      const sheets2 = buildSheetsForSem('Semester 2');
+      const undecided = [...sheets1, ...sheets2].filter((s) => s.markSubmissionId && ['Submitted', 'ReturnedToDeptHead', 'SubjectApproved'].includes(s.status));
+      const directorSheets = await directorReviewStages(this.prisma, undecided.map((s) => s.markSubmissionId!));
+      for (const s of undecided) if (directorSheets.has(s.markSubmissionId!)) s.withDirector = true;
       semesters = {
-        semester1: buildWorkflowBlock('Semester 1', examsBySem.get('Semester 1') ?? [], buildSheetsForSem('Semester 1'), rows, regMap),
-        semester2: buildWorkflowBlock('Semester 2', examsBySem.get('Semester 2') ?? [], buildSheetsForSem('Semester 2'), rows, regMap),
+        semester1: buildWorkflowBlock('Semester 1', examsBySem.get('Semester 1') ?? [], sheets1, rows, regMap),
+        semester2: buildWorkflowBlock('Semester 2', examsBySem.get('Semester 2') ?? [], sheets2, rows, regMap),
       };
       const outTable: YearResultsTable = {
         ...empty,
