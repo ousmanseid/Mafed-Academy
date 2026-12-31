@@ -121,7 +121,7 @@ export const NewsBody: React.FC<{ body: string }> = ({ body }) => (
           <dl key={index} className="divide-y divide-[#E4E9F5] border-y border-[#D4DCF0] text-[15px] leading-relaxed">
             {block.rows.map(([label, value], i) => (
               <div key={i} className="grid gap-1 py-3 sm:grid-cols-[13rem_1fr] sm:gap-6">
-                <dt className="font-semibold text-[#0B1843]">{label}</dt>
+                <dt className="font-bold text-[#0B1843]">{label}</dt>
                 <dd className="min-w-0 break-words">{value}</dd>
               </div>
             ))}

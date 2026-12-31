@@ -22,10 +22,10 @@ export const AdmissionsBanner: React.FC = () => {
               <GraduationCap className="w-9 h-9 stroke-[2.2]" />
             </div>
             <div>
-              <span className="block text-[11px] font-bold uppercase tracking-[0.22em] text-[#DFB478] mb-1">
+              <span className="block text-xs font-bold uppercase tracking-[0.22em] text-[#DFB478] mb-1">
                 {isAdmissionOpen ? 'Admissions Open' : 'Admissions Notice'}
               </span>
-              <h3 className="text-2xl sm:text-3xl font-serif font-bold text-white tracking-tight leading-tight">
+              <h3 className="text-[22px] sm:text-3xl font-serif font-bold text-white tracking-tight leading-tight">
                 {isAdmissionOpen ? 'Student Admissions & Enrollment' : 'Admissions Registration Update'}
               </h3>
             </div>
@@ -45,20 +45,20 @@ export const AdmissionsBanner: React.FC = () => {
             {isAdmissionOpen ? (
               <Link
                 href="/admissions/apply"
-                className="inline-flex items-center gap-2.5 bg-[#DFB478] hover:bg-[#caa065] text-[#0B1843] font-black text-xs uppercase tracking-[0.16em] px-8 py-4 rounded-lg transition-colors shadow-xl cursor-pointer"
+                className="inline-flex items-center gap-2.5 bg-[#DFB478] hover:bg-[#caa065] text-[#0B1843] font-bold text-xs uppercase tracking-[0.16em] px-8 py-4 rounded-lg transition-colors shadow-xl cursor-pointer"
               >
                 <span>Apply Now</span>
                 <ArrowRight className="w-4 h-4 stroke-[2.5]" />
               </Link>
             ) : (
               <div className="flex flex-col sm:flex-row items-center gap-3">
-                <div className="inline-flex items-center gap-2 bg-white/10 text-[#DFB478] border border-[#DFB478]/35 font-semibold text-xs px-5 py-3 rounded-lg select-none">
+                <div className="inline-flex items-center gap-2 bg-white/10 text-[#DFB478] border border-[#DFB478]/35 font-bold text-xs px-5 py-3 rounded-lg select-none">
                   <Lock className="w-4 h-4 text-[#DFB478]" />
                   <span>Admissions Currently Closed</span>
                 </div>
                 <a
                   href={SCHOOL_EMAIL_MAILTO}
-                  className="inline-flex items-center gap-1.5 text-xs text-white/90 hover:text-[#DFB478] underline font-medium"
+                  className="inline-flex items-center gap-1.5 text-xs text-white/90 hover:text-[#DFB478] underline font-normal"
                 >
                   <Mail className="w-3.5 h-3.5" />
                   <span>Contact Admissions</span>

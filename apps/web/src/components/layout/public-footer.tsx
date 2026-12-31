@@ -42,10 +42,10 @@ export const PublicFooter: React.FC = () => {
                 />
               </div>
               <div className="flex flex-col">
-                <span className="text-xl font-serif font-bold tracking-wider text-white leading-none">
+                <span className="text-[22px] font-serif font-bold tracking-wider text-white leading-none">
                   MAFED
                 </span>
-                <span className="text-[10px] font-bold uppercase tracking-[0.24em] text-[#DFB478] leading-tight mt-0.5">
+                <span className="text-xs font-bold uppercase tracking-[0.24em] text-[#DFB478] leading-tight mt-0.5">
                   Academy
                 </span>
               </div>
@@ -63,7 +63,7 @@ export const PublicFooter: React.FC = () => {
             <h2 className="text-xs font-bold uppercase tracking-[0.2em] text-[#DFB478]">
               Quick Links
             </h2>
-            <ul className="space-y-1 text-[13px]">
+            <ul className="space-y-1 text-xs">
               <li>
                 <Link href="/" className="inline-block py-1 hover:text-white transition-colors">
                   Home
@@ -107,7 +107,7 @@ export const PublicFooter: React.FC = () => {
             <h2 className="text-xs font-bold uppercase tracking-[0.2em] text-[#DFB478]">
               Information
             </h2>
-            <ul className="space-y-1 text-[13px]">
+            <ul className="space-y-1 text-xs">
               <li>
                 <Link href="/#about" className="inline-block py-1 hover:text-white transition-colors">
                   Our Campus
@@ -145,26 +145,26 @@ export const PublicFooter: React.FC = () => {
               <div className="flex items-start gap-2.5">
                 <MapPin className="w-4 h-4 text-[#DFB478] shrink-0 mt-0.5" />
                 <div>
-                  <span className="block font-medium text-white">Bole Bulbula</span>
-                  <span className="text-[11px] text-slate-400 block">Addis Ababa, Ethiopia</span>
+                  <span className="block font-normal text-white">Bole Bulbula</span>
+                  <span className="text-xs text-slate-400 block">Addis Ababa, Ethiopia</span>
                 </div>
               </div>
               <div className="flex items-start gap-2.5 pt-1">
                 <Mail className="w-4 h-4 text-[#DFB478] shrink-0 mt-0.5" />
                 <div className="min-w-0">
-                  <span className="text-[10px] uppercase tracking-wider text-slate-400 block font-semibold">
+                  <span className="text-xs uppercase tracking-wider text-slate-400 block font-bold">
                     Official Email
                   </span>
                   <a
                     href={`mailto:${OFFICIAL_EMAIL}`}
-                    className="text-white hover:text-[#DFB478] font-semibold transition-colors block break-all"
+                    className="text-white hover:text-[#DFB478] font-bold transition-colors block break-all"
                   >
                     {OFFICIAL_EMAIL}
                   </a>
                   <div className="pt-2">
                     <Link
                       href="/contact"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#540518] hover:bg-[#3D0311] text-white font-bold text-[10px] uppercase tracking-wider transition-colors border border-white/15"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#540518] hover:bg-[#3D0311] text-white font-bold text-xs uppercase tracking-wider transition-colors border border-white/15"
                     >
                       <Mail className="w-3 h-3 text-[#DFB478]" />
                       <span>Contact Page</span>

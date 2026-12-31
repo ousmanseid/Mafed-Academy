@@ -81,7 +81,7 @@ export const FacilitiesSection: React.FC = () => {
                     <div className="w-10 h-10 rounded-lg bg-[#0B1843] text-[#DFB478] group-hover:bg-[#540518] group-hover:text-white flex items-center justify-center shrink-0 shadow-xs transition-colors">
                       <Icon className="w-5 h-5 stroke-[2]" />
                     </div>
-                    <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#540518] leading-tight">
+                    <span className="text-xs font-bold uppercase tracking-[0.18em] text-[#540518] leading-tight">
                       {facility.category}
                     </span>
                   </div>

@@ -76,12 +76,12 @@ export const SiteDialog: React.FC<SiteDialogProps> = ({ title, eyebrow, onClose,
       <div className="flex max-h-[calc(100dvh-2rem)] flex-col">
         <div className="flex items-start justify-between gap-4 border-b-4 border-[#540518] bg-[#0B1843] px-5 py-4 sm:px-7">
           <div className="min-w-0">
-            {eyebrow && <p className="text-xs font-semibold text-[#DFB478]">{eyebrow}</p>}
+            {eyebrow && <p className="text-xs font-bold text-[#DFB478]">{eyebrow}</p>}
             <h2
               ref={titleRef}
               id={titleId}
               tabIndex={-1}
-              className="font-serif text-xl font-bold leading-snug text-white focus:outline-none sm:text-2xl"
+              className="font-serif text-[22px] font-bold leading-snug text-white focus:outline-none sm:text-2xl"
             >
               {title}
             </h2>

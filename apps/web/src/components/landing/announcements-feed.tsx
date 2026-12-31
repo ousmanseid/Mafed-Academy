@@ -52,7 +52,7 @@ export const AnnouncementsFeed: React.FC<AnnouncementsFeedProps> = ({ currentLan
           </div>
           <Link
             href="/news"
-            className="inline-flex shrink-0 items-center gap-2 self-start border-b-2 border-[#540518] pb-1 text-sm font-semibold text-[#0B1843] transition-colors hover:text-[#540518]"
+            className="inline-flex shrink-0 items-center gap-2 self-start border-b-2 border-[#540518] pb-1 text-sm font-bold text-[#0B1843] transition-colors hover:text-[#540518]"
           >
             All news
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -65,7 +65,7 @@ export const AnnouncementsFeed: React.FC<AnnouncementsFeedProps> = ({ currentLan
             <button
               type="button"
               onClick={() => void load()}
-              className="mt-4 inline-flex min-h-[44px] items-center rounded-lg border border-[#0B1843] px-5 text-sm font-semibold text-[#0B1843] hover:bg-[#0B1843] hover:text-white"
+              className="mt-4 inline-flex min-h-[44px] items-center rounded-lg border border-[#0B1843] px-5 text-sm font-bold text-[#0B1843] hover:bg-[#0B1843] hover:text-white"
             >
               Try again
             </button>

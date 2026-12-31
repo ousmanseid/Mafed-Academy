@@ -63,7 +63,7 @@ export const NewsletterForm: React.FC<{ onOpenPrivacy?: () => void }> = ({ onOpe
   return (
     <>
       <form onSubmit={submit} noValidate className="space-y-3">
-        <label htmlFor={`${id}-email`} className="block text-xs font-medium text-slate-200">
+        <label htmlFor={`${id}-email`} className="block text-xs font-normal text-slate-200">
           Email address
         </label>
         <input

@@ -122,8 +122,8 @@ export const CampusLocationContent: React.FC = () => {
           Find Our Campus &amp; Get in Touch
         </h2>
         <p className="text-sm sm:text-base text-slate-600 leading-relaxed font-sans max-w-2xl mx-auto">
-          Welcome to <strong className="text-[#0B1843] font-semibold">MAFED Academy</strong> at{' '}
-          <strong className="text-[#0B1843] font-semibold">Bole Bulbula</strong>, Addis Ababa, Ethiopia.
+          Welcome to <strong className="text-[#0B1843] font-bold">MAFED Academy</strong> at{' '}
+          <strong className="text-[#0B1843] font-bold">Bole Bulbula</strong>, Addis Ababa, Ethiopia.
         </p>
       </div>
 
@@ -139,7 +139,7 @@ export const CampusLocationContent: React.FC = () => {
                 Bole Bulbula Campus
               </span>
             </div>
-            <span className="text-[11px] font-semibold text-[#DFB478] hidden sm:inline">
+            <span className="text-xs font-bold text-[#DFB478] hidden sm:inline">
               Addis Ababa, Ethiopia
             </span>
           </div>
@@ -162,7 +162,7 @@ export const CampusLocationContent: React.FC = () => {
               className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-full group cursor-pointer focus:outline-none z-20"
             >
               <div className="relative flex flex-col items-center">
-                <div className="px-3 py-1 rounded-lg bg-[#0B1843] text-[#DFB478] text-[11px] font-bold shadow-lg border border-white/25 whitespace-nowrap mb-1">
+                <div className="px-3 py-1 rounded-lg bg-[#0B1843] text-[#DFB478] text-xs font-bold shadow-lg border border-white/25 whitespace-nowrap mb-1">
                   <span>MAFED Academy</span>
                 </div>
                 <div className="w-9 h-9 rounded-full bg-[#540518] border-2 border-white shadow-xl flex items-center justify-center text-[#DFB478]">
@@ -176,13 +176,13 @@ export const CampusLocationContent: React.FC = () => {
               <div className="absolute bottom-4 left-4 right-4 sm:right-auto sm:max-w-sm bg-white/95 backdrop-blur-md rounded-xl p-4 sm:p-5 border border-[#D4DCF0] shadow-xl z-30">
                 <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-3">
                   <div>
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#540518]">
+                    <span className="text-xs font-bold uppercase tracking-wider text-[#540518]">
                       OFFICIAL CAMPUS LOCATION
                     </span>
                     <h3 className="font-serif font-bold text-[#0B1843] text-base leading-tight mt-0.5">
                       MAFED Academy
                     </h3>
-                    <p className="text-xs text-slate-600 font-medium">{CAMPUS_ADDRESS}</p>
+                    <p className="text-xs text-slate-600 font-normal">{CAMPUS_ADDRESS}</p>
                   </div>
                   <button
                     type="button"
@@ -199,7 +199,7 @@ export const CampusLocationContent: React.FC = () => {
                     <Mail className="w-3.5 h-3.5 text-[#540518] shrink-0" />
                     <a
                       href={`mailto:${OFFICIAL_EMAIL}`}
-                      className="text-[#0B1843] font-semibold hover:underline"
+                      className="text-[#0B1843] font-bold hover:underline"
                     >
                       {OFFICIAL_EMAIL}
                     </a>
@@ -211,7 +211,7 @@ export const CampusLocationContent: React.FC = () => {
                     href={googleMapsDirectionsUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-[#0B1843] hover:bg-[#540518] text-white text-[11px] font-bold uppercase tracking-wider transition-colors shadow-xs"
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-[#0B1843] hover:bg-[#540518] text-white text-xs font-bold uppercase tracking-wider transition-colors shadow-xs"
                   >
                     <Navigation className="w-3 h-3 text-[#DFB478]" />
                     <span>Get Directions</span>
@@ -223,7 +223,7 @@ export const CampusLocationContent: React.FC = () => {
 
           {/* Bottom Map Bar */}
           <div className="p-4 sm:p-5 bg-[#FAF9F6] border-t border-[#D4DCF0] flex flex-col sm:flex-row items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 text-xs text-[#0B1843] font-semibold">
+            <div className="flex items-center gap-2.5 text-xs text-[#0B1843] font-bold">
               <MapPin className="w-4 h-4 text-[#540518] shrink-0" />
               <span>{CAMPUS_ADDRESS}</span>
             </div>
@@ -254,10 +254,10 @@ export const CampusLocationContent: React.FC = () => {
         <div className="lg:col-span-5 flex flex-col justify-between space-y-6">
           <div className="bg-white rounded-2xl p-6 sm:p-8 border border-[#D4DCF0] border-t-4 border-t-[#540518] shadow-sm space-y-6 flex-1">
             <div className="border-b border-slate-100 pb-4">
-              <span className="text-[10px] font-bold uppercase tracking-widest text-[#540518]">
+              <span className="text-xs font-bold uppercase tracking-widest text-[#540518]">
                 MAIN ACADEMY CAMPUS
               </span>
-              <h3 className="font-serif text-2xl font-bold text-[#0B1843] mt-1">
+              <h3 className="font-serif text-[22px] font-bold text-[#0B1843] mt-1">
                 Bole Bulbula
               </h3>
               <p className="text-xs text-slate-600 mt-1">
@@ -271,7 +271,7 @@ export const CampusLocationContent: React.FC = () => {
                   <MapPin className="w-4 h-4" />
                 </div>
                 <div>
-                  <span className="font-bold text-[#0B1843] text-[13px] block">
+                  <span className="font-bold text-[#0B1843] text-xs block">
                     Campus Location
                   </span>
                   <span className="text-slate-600 block mt-0.5 leading-relaxed">
@@ -285,7 +285,7 @@ export const CampusLocationContent: React.FC = () => {
                   <Mail className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
-                  <span className="font-bold text-[#0B1843] text-[13px] block">
+                  <span className="font-bold text-[#0B1843] text-xs block">
                     Official School Email
                   </span>
                   <a
@@ -298,7 +298,7 @@ export const CampusLocationContent: React.FC = () => {
               </div>
 
               <div className="space-y-3 pt-2">
-                <span className="font-bold text-[#0B1843] text-[13px] block">Follow the school</span>
+                <span className="font-bold text-[#0B1843] text-xs block">Follow the school</span>
                 <SocialLinks />
               </div>
             </div>
@@ -324,7 +324,7 @@ export const CampusLocationContent: React.FC = () => {
           <span className="text-xs font-bold uppercase tracking-[0.22em] text-[#540518]">
             OFFICIAL INQUIRIES
           </span>
-          <h3 className="font-serif text-2xl sm:text-3xl font-bold text-[#0B1843] tracking-tight mt-1.5">
+          <h3 className="font-serif text-[22px] sm:text-3xl font-bold text-[#0B1843] tracking-tight mt-1.5">
             Contact MAFED Academy
           </h3>
           <p className="text-sm text-slate-600 leading-relaxed mt-2">
@@ -341,7 +341,7 @@ export const CampusLocationContent: React.FC = () => {
                   <Mail className="w-5 h-5" />
                 </div>
                 <div className="min-w-0">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500 block">
                     Administration &amp; Admissions
                   </span>
                   <a
@@ -412,7 +412,7 @@ export const CampusLocationContent: React.FC = () => {
                 {submitError && (
                   <div
                     role="alert"
-                    className="p-3.5 rounded-lg bg-red-50 border border-red-200 text-red-800 text-xs font-medium flex items-start gap-2"
+                    className="p-3.5 rounded-lg bg-red-50 border border-red-200 text-red-800 text-xs font-normal flex items-start gap-2"
                   >
                     <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
                     <span>{submitError}</span>
@@ -421,7 +421,7 @@ export const CampusLocationContent: React.FC = () => {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label htmlFor="contact-name" className="block font-semibold text-slate-700 mb-1">
+                    <label htmlFor="contact-name" className="block font-bold text-slate-700 mb-1">
                       Your Full Name
                     </label>
                     <input
@@ -435,7 +435,7 @@ export const CampusLocationContent: React.FC = () => {
                     />
                   </div>
                   <div>
-                    <label htmlFor="contact-email" className="block font-semibold text-slate-700 mb-1">
+                    <label htmlFor="contact-email" className="block font-bold text-slate-700 mb-1">
                       Your Email Address
                     </label>
                     <input
@@ -451,7 +451,7 @@ export const CampusLocationContent: React.FC = () => {
                 </div>
 
                 <div>
-                  <label htmlFor="contact-subject" className="block font-semibold text-slate-700 mb-1">
+                  <label htmlFor="contact-subject" className="block font-bold text-slate-700 mb-1">
                     Subject / Topic
                   </label>
                   <input
@@ -466,7 +466,7 @@ export const CampusLocationContent: React.FC = () => {
                 </div>
 
                 <div>
-                  <label htmlFor="contact-message" className="block font-semibold text-slate-700 mb-1">
+                  <label htmlFor="contact-message" className="block font-bold text-slate-700 mb-1">
                     Your Message
                   </label>
                   <textarea
@@ -481,7 +481,7 @@ export const CampusLocationContent: React.FC = () => {
                 </div>
 
                 <div className="pt-1 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <span className="text-[11px] text-slate-500">
+                  <span className="text-xs text-slate-500">
                     Delivered to <strong className="text-[#0B1843]">{OFFICIAL_EMAIL}</strong>
                   </span>
                   <button

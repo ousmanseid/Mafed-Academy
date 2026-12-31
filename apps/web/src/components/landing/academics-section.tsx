@@ -98,7 +98,7 @@ export const AcademicsSection: React.FC = () => {
 
             {/* Bottom Crest Navy & Crimson Content Panel */}
             <div className="flex-1 bg-gradient-to-b from-[#0B1843] via-[#0B1843] to-[#540518]/90 p-7 sm:p-8 text-white flex flex-col items-center justify-center text-center space-y-3.5 border-t-4 border-[#540518]">
-              <h3 className="text-2xl sm:text-3xl font-serif font-bold text-white tracking-tight">
+              <h3 className="text-[22px] sm:text-3xl font-serif font-bold text-white tracking-tight">
                 Holistic Growth
               </h3>
               <span className="block text-xs font-bold uppercase tracking-[0.25em] text-[#DFB478]">
@@ -107,7 +107,7 @@ export const AcademicsSection: React.FC = () => {
               <p className="text-xs sm:text-sm text-[#E4E9F5] leading-relaxed font-normal max-w-xs mx-auto">
                 Fostering intellectual vigor alongside moral responsibility to build tomorrow&apos;s leaders.
               </p>
-              <div className="pt-2 flex flex-wrap justify-center gap-1.5 text-[11px] font-semibold text-slate-200">
+              <div className="pt-2 flex flex-wrap justify-center gap-1.5 text-xs font-bold text-slate-200">
                 <span className="px-2.5 py-1 rounded bg-white/10 border border-white/20">STEM Rigor</span>
                 <span className="px-2.5 py-1 rounded bg-white/10 border border-white/20">Civic Ethics</span>
                 <span className="px-2.5 py-1 rounded bg-white/10 border border-white/20">Leadership</span>

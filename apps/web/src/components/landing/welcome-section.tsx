@@ -26,7 +26,7 @@ export const WelcomeSection: React.FC = () => {
 
               {/* Top Campus Badge */}
               <div className="absolute top-5 left-5 z-10">
-                <div className="px-3.5 py-1.5 rounded-lg bg-[#07102E]/90 border border-[#DFB478]/35 text-white flex items-center gap-2 text-xs font-semibold shadow-lg">
+                <div className="px-3.5 py-1.5 rounded-lg bg-[#07102E]/90 border border-[#DFB478]/35 text-white flex items-center gap-2 text-xs font-bold shadow-lg">
                   <MapPin className="w-3.5 h-3.5 text-[#DFB478]" />
                   <span>Bole Bulbula, Addis Ababa, Ethiopia</span>
                 </div>
@@ -34,10 +34,10 @@ export const WelcomeSection: React.FC = () => {
 
               {/* Bottom Infrastructure Caption */}
               <div className="absolute bottom-6 left-6 right-6 text-white z-10 space-y-1.5">
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-[#540518] border border-[#DFB478]/35 text-[10px] font-black uppercase tracking-[0.2em] text-[#DFB478]">
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-[#540518] border border-[#DFB478]/35 text-xs font-bold uppercase tracking-[0.2em] text-[#DFB478]">
                   <span>CAMPUS INFRASTRUCTURE</span>
                 </div>
-                <h3 className="text-xl sm:text-2xl font-serif font-bold text-white tracking-tight drop-shadow-sm">
+                <h3 className="text-[22px] sm:text-2xl font-serif font-bold text-white tracking-tight drop-shadow-sm">
                   Modern Multi-Story Campus Facility
                 </h3>
                 <p className="text-xs text-slate-200/90 font-sans line-clamp-2">
@@ -53,7 +53,7 @@ export const WelcomeSection: React.FC = () => {
             <div>
               <div className="inline-flex items-center gap-2.5 mb-3">
                 <span className="h-0.5 w-7 bg-[#540518]" />
-                <span className="text-[11px] font-black uppercase tracking-[0.22em] text-[#540518]">
+                <span className="text-xs font-bold uppercase tracking-[0.22em] text-[#540518]">
                   WELCOME TO MAFED ACADEMY
                 </span>
               </div>
@@ -76,40 +76,40 @@ export const WelcomeSection: React.FC = () => {
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5 py-3">
               {/* Stat 1: MoE */}
               <div className="p-3.5 rounded-xl bg-[#FAF9F6] border border-[#D4DCF0] hover:border-[#0B1843] transition-colors">
-                <span className="block text-2xl sm:text-3xl font-serif font-bold text-[#0B1843]">
+                <span className="block text-[22px] sm:text-3xl font-serif font-bold text-[#0B1843]">
                   MoE
                 </span>
-                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mt-1">
+                <span className="text-xs font-bold text-slate-500 uppercase tracking-wider block mt-1">
                   National Curriculum
                 </span>
               </div>
 
               {/* Stat 2: 1:20 */}
               <div className="p-3.5 rounded-xl bg-[#FAF9F6] border border-[#D4DCF0] hover:border-[#0B1843] transition-colors">
-                <span className="block text-2xl sm:text-3xl font-serif font-bold text-[#0B1843]">
+                <span className="block text-[22px] sm:text-3xl font-serif font-bold text-[#0B1843]">
                   1:<AnimatedCounter value={20} format={false} />
                 </span>
-                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mt-1">
+                <span className="text-xs font-bold text-slate-500 uppercase tracking-wider block mt-1">
                   Teacher Ratio
                 </span>
               </div>
 
               {/* Stat 3: 10+ */}
               <div className="p-3.5 rounded-xl bg-[#FAF9F6] border border-[#D4DCF0] hover:border-[#0B1843] transition-colors">
-                <span className="block text-2xl sm:text-3xl font-serif font-bold text-[#0B1843]">
+                <span className="block text-[22px] sm:text-3xl font-serif font-bold text-[#0B1843]">
                   <AnimatedCounter value={10} suffix="+" format={false} />
                 </span>
-                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mt-1">
+                <span className="text-xs font-bold text-slate-500 uppercase tracking-wider block mt-1">
                   Years of Excellence
                 </span>
               </div>
 
               {/* Stat 4: 100% */}
               <div className="p-3.5 rounded-xl bg-[#FAF9F6] border border-[#D4DCF0] hover:border-[#0B1843] transition-colors">
-                <span className="block text-2xl sm:text-3xl font-serif font-bold text-[#0B1843]">
+                <span className="block text-[22px] sm:text-3xl font-serif font-bold text-[#0B1843]">
                   <AnimatedCounter value={100} suffix="%" format={false} />
                 </span>
-                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mt-1">
+                <span className="text-xs font-bold text-slate-500 uppercase tracking-wider block mt-1">
                   Commitment
                 </span>
               </div>

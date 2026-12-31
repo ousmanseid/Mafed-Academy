@@ -180,3 +180,13 @@ The layout check ran on the build just before the last change (attendance button
 - Super Admin is slightly above 200 ms blocking time; Home and Director were in one of two runs.
 - Login has 96 in best practices: on a very first visit one speed report is refused and then repeated successfully.
 - Reaction to a touch (INP) is not measured. The live site's distance and network are not part of these numbers.
+
+## 10. Lighter home page (2026-12-31, not online yet)
+
+- **Cause of rare low phone scores on the live home page (82 to 84):** two different things. Files that stalled on the way from India, and one long text layout (about 0.3 s, up to 0.6 s) on the phone.
+- **Server:** the network method BBR is on since 2026-12-31. Eight live phone runs each: 92 to 99 before, 97 to 99 with one 83 after.
+- **Text styles:** the home page used 48 combinations of typeface, size, thickness and spacing; now 27. Each new size or thickness makes the browser prepare the letters again. 10, 11 and 13 px became 12 px, near-identical thicknesses and two serif sizes were merged.
+- **Measured, 26 runs each in turns, processor at quarter speed, page without scripts:** blocking work 741 and 770 ms before, 598 and 608 ms after. A normal Lighthouse run on this PC gives 97 for both.
+- **Tried and not used:** styles inside the page (appears earlier, but scores 87 to 97), drawing lower sections in steps, shorter font lists.
+- **Repaired:** since the speed pass of 2026-12-30 the headline of the home page switched without being typed. It is typed again; test/hero-headline.spec.tsx watches this.
+- **Checks:** types clean, 560 website tests passed, 4 public pages at 13 widths without sideways scrolling.

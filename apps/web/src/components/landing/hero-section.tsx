@@ -133,6 +133,11 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ currentLang = 'en' }) 
       window.removeEventListener('load', onLoad);
     };
   }, []);
+  // Only the headline the page opens with is complete at once. After the first change every headline is typed.
+  const [hasMoved, setHasMoved] = useState(false);
+  useEffect(() => {
+    if (activeSlide !== 0) setHasMoved(true);
+  }, [activeSlide]);
   const advanceSlide = useCallback(() => setActiveSlide((prev) => (prev + 1) % HERO_SLIDES.length), []);
 
   const handlePrev = () => {
@@ -224,7 +229,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ currentLang = 'en' }) 
             <TypewriterHeadline
               lines={headlineLines}
               onCycleComplete={advanceSlide}
-              firstHold={6000}
+              firstHold={activeSlide === 0 && !hasMoved ? 6000 : undefined}
               className="font-serif text-4xl sm:text-5xl lg:text-[54px] font-bold text-white tracking-tight leading-[1.15] [text-shadow:0_2px_12px_rgba(0,0,0,0.65)] break-words"
             />
 
@@ -238,7 +243,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ currentLang = 'en' }) 
               {isAdmissionOpen ? (
                 <Link
                   href="/admissions/apply"
-                  className="inline-flex items-center gap-2.5 bg-[#DFB478] hover:bg-[#caa065] text-[#0B1843] font-extrabold text-xs sm:text-sm uppercase tracking-wider px-6 sm:px-7 py-3.5 rounded-lg transition-colors shadow-lg cursor-pointer"
+                  className="inline-flex items-center gap-2.5 bg-[#DFB478] hover:bg-[#caa065] text-[#0B1843] font-bold text-xs sm:text-sm uppercase tracking-wider px-6 sm:px-7 py-3.5 rounded-lg transition-colors shadow-lg cursor-pointer"
                 >
                   <span>{currentLang === 'am' ? 'አሁን ይመዝገቡ' : 'Apply for Admission'}</span>
                   <ArrowRight className="w-4 h-4 text-[#0B1843] stroke-[2.5]" />
@@ -298,7 +303,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ currentLang = 'en' }) 
                     <IconComp className="w-5 h-5 text-[#0B1843]" />
                   </div>
                   <div>
-                    <h2 className="text-[13px] sm:text-sm font-bold text-[#0B1843] font-sans tracking-tight">
+                    <h2 className="text-xs sm:text-sm font-bold text-[#0B1843] font-sans tracking-tight">
                       {title}
                     </h2>
                     <p className="text-xs text-slate-600 font-sans leading-tight mt-0.5">
