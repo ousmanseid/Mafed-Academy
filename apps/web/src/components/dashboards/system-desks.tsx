@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { isCachedAnswerFresh } from '@/lib/client-cache';
+import { useFirstAnswer, useFirstMoment } from '@/lib/first-answers';
 import Link from '@/components/ui/link';
 import { AlertTriangle, CheckCircle, HelpCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -21,6 +23,8 @@ interface SecurityChecks {
   keys: Array<{ state: 'Ready' | 'Development value' | 'Missing' }>;
   checks: Array<{ passed: boolean }>;
 }
+
+const SECURITY_URL = '/api/v1/superadmin/security-status';
 
 export interface HealthLine {
   key: string;
@@ -59,11 +63,12 @@ export function healthLines(t: TelemetryData | null, locked: number | null, secu
 }
 
 export function SystemHealth({ telemetry, locked, isSuperAdmin, figures }: { telemetry: TelemetryData | null; locked: number | null; isSuperAdmin: boolean; figures: Array<{ label: string; value: string }> }) {
-  const [security, setSecurity] = useState<SecurityChecks | null>(null);
-  const [now, setNow] = useState(0);
+  const first = useFirstAnswer<any>(SECURITY_URL);
+  const [security, setSecurity] = useState<SecurityChecks | null>(first ? (first.data ?? first) : null);
+  const [now, setNow] = useState(useFirstMoment() ?? 0);
   const load = useCallback(async () => {
     try {
-      setSecurity(await recordsApi<SecurityChecks>('/api/v1/superadmin/security-status'));
+      setSecurity(await recordsApi<SecurityChecks>(SECURITY_URL));
     } catch {
       setSecurity(null);
     }
@@ -73,7 +78,8 @@ export function SystemHealth({ telemetry, locked, isSuperAdmin, figures }: { tel
   const seen = useRef<TelemetryData | null | undefined>(undefined);
   useEffect(() => {
     setNow(Date.now());
-    const firstReading = telemetry !== null && seen.current === null; // undefined: the page has just opened
+    // undefined: the page has just opened; then the checks may have come with it.
+    const firstReading = seen.current === undefined ? isCachedAnswerFresh(SECURITY_URL) : telemetry !== null && seen.current === null;
     seen.current = telemetry;
     if (isSuperAdmin && !firstReading) void load();
   }, [isSuperAdmin, load, telemetry]);

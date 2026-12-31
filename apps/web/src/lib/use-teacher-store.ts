@@ -5,6 +5,7 @@ import { extractApiError } from './api-error';
 import { announceDataLoad, onDataRetry } from './section-loader';
 import { cachedJsonFetch, expireClientCache, getCachedSnapshot } from './client-cache';
 import { cachedSectionJson, useOptionalPathname } from './route-scope';
+import { useFirstAnswer } from './first-answers';
 import { createSharedRoleStore } from './shared-role-store';
 
 export interface TeacherAssignmentSummary {
@@ -360,18 +361,19 @@ function gradebookUrl(params?: GradebookParams): string {
 
 function useTeacherStoreState(enabled = true) {
   const pathname = useOptionalPathname();
-  const [loading, setLoading] = useState(true);
+  const first = useFirstAnswer<TeacherOverviewData>('/api/v1/teacher/overview');
+  const [loading, setLoading] = useState(!first);
   const [error, setError] = useState<string | null>(null);
   const loadedSlicesRef = useRef<Set<string>>(new Set());
   /** Slices whose data has been shown before (kept across refreshes; see `blocking` in refresh). */
-  const seenSlicesRef = useRef<Set<string>>(new Set());
+  const seenSlicesRef = useRef<Set<string>>(new Set(first ? ['overview'] : []));
   const blockingLoadsRef = useRef(0);
   const assignmentSignatureRef = useRef<string | null>(null);
-  const [overview, setOverview] = useState<TeacherOverviewData | null>(null);
+  const [overview, setOverview] = useState<TeacherOverviewData | null>(first ?? null);
   const [timetable, setTimetable] = useState<TeacherScheduleSlot[]>([]);
   const [timetableConflicts, setTimetableConflicts] = useState<TeacherTimetableConflict[]>([]);
   const [coursework, setCoursework] = useState<TeacherCourseworkItem[]>([]);
-  const [teacherAssignments, setTeacherAssignments] = useState<TeacherAssignmentSummary[]>([]);
+  const [teacherAssignments, setTeacherAssignments] = useState<TeacherAssignmentSummary[]>(Array.isArray(first?.assignments) ? first.assignments : []);
   const [submissions, setSubmissions] = useState<TeacherSubmissionItem[]>([]);
   const [lessonPlans, setLessonPlans] = useState<TeacherLessonPlanItem[]>([]);
   const [materials, setMaterials] = useState<TeacherMaterialItem[]>([]);

@@ -16,7 +16,7 @@ export class BillingError extends Error {
   }
 }
 
-function unwrap<T>(body: any): T {
+export function unwrap<T>(body: any): T {
   return (body && typeof body === 'object' && 'data' in body ? body.data : body) as T;
 }
 
@@ -30,7 +30,7 @@ function errorMessage(body: any, status: number): { message: string; subCode?: s
 
 type BillingQuery = Record<string, string | number | undefined | null>;
 
-function billingUrl(path: string, query?: BillingQuery): string {
+export function billingUrl(path: string, query?: BillingQuery): string {
   const qs = new URLSearchParams();
   for (const [k, v] of Object.entries(query ?? {})) if (v !== undefined && v !== null && v !== '') qs.set(k, String(v));
   return `/api/v1/finance/billing/${path}${qs.size ? `?${qs}` : ''}`;

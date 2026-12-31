@@ -100,6 +100,7 @@ export const ApplicantWizard: React.FC<ApplicantWizardProps> = ({
         <h1 className="text-3xl sm:text-4xl font-serif font-black text-[#0B1843] tracking-tight">
           New Student Online Admission
         </h1>
+        <h2 className="sr-only">{WIZARD_STEPS.find((s) => s.step === currentStep)?.title}</h2>
 
       </div>
 
@@ -125,7 +126,6 @@ export const ApplicantWizard: React.FC<ApplicantWizardProps> = ({
                   isUpcoming && 'opacity-50 cursor-not-allowed border border-transparent'
                 )}
                 aria-current={isActive ? 'step' : undefined}
-                aria-label={`Step ${stepItem.step}: ${stepItem.title}`}
               >
                 {/* Step Number / Icon Badge */}
                 <div

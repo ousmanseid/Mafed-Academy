@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import { isCachedAnswerFresh } from '@/lib/client-cache';
+import { useFirstAnswer } from '@/lib/first-answers';
 import Link from '@/components/ui/link';
 import { Check, ChevronRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -21,6 +23,10 @@ export function resultsToPublish(data: ResultPackages): number {
   return data.examinations.reduce((n, e) => n + e.sections.filter((s) => s.readyToPublish && !s.published).length, 0);
 }
 
+const PACKAGES_URL = '/api/v1/registrar/results/packages';
+const REQUESTS_URL = '/api/v1/student-services/documents?page=1&pageSize=1';
+const openRequests = (d: { counts: Record<string, number> }) => (d.counts.Submitted ?? 0) + (d.counts.Processing ?? 0);
+
 export interface RegistrarStep {
   key: string;
   title: string;
@@ -33,18 +39,21 @@ export interface RegistrarStep {
 
 /** The Registrar's work in the order a student meets it. `ready` and `withoutSection` come with the desk itself. */
 export function RegistrarSteps({ ready, withoutSection, onOpenReady }: { ready: number | null; withoutSection: number | null; onOpenReady: () => void }) {
-  const [results, setResults] = useState<number | null>(null);
-  const [requests, setRequests] = useState<number | null>(null);
+  const firstResults = useFirstAnswer<any>(PACKAGES_URL);
+  const firstRequests = useFirstAnswer<any>(REQUESTS_URL);
+  const [results, setResults] = useState<number | null>(() => (firstResults ? resultsToPublish(firstResults.data ?? firstResults) : null));
+  const [requests, setRequests] = useState<number | null>(() => (firstRequests ? openRequests(firstRequests.data ?? firstRequests) : null));
   const load = useCallback(async () => {
     await Promise.all([
-      recordsApi<ResultPackages>('/api/v1/registrar/results/packages').then((d) => setResults(resultsToPublish(d))).catch(() => setResults(null)),
-      recordsApi<{ counts: Record<string, number> }>('/api/v1/student-services/documents?page=1&pageSize=1')
-        .then((d) => setRequests((d.counts.Submitted ?? 0) + (d.counts.Processing ?? 0)))
+      recordsApi<ResultPackages>(PACKAGES_URL).then((d) => setResults(resultsToPublish(d))).catch(() => setResults(null)),
+      recordsApi<{ counts: Record<string, number> }>(REQUESTS_URL)
+        .then((d) => setRequests(openRequests(d)))
         .catch(() => setRequests(null)),
     ]);
   }, []);
   useEffect(() => {
-    void load();
+    // Both numbers came with the page a moment ago: they are not asked for twice.
+    if (!(isCachedAnswerFresh(PACKAGES_URL) && isCachedAnswerFresh(REQUESTS_URL))) void load();
   }, [load]);
   useRealtimeSync(['registrar', 'results'], () => void load());
 

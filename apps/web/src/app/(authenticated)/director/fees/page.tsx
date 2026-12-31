@@ -9,7 +9,7 @@ import { TariffBoard } from '@/components/finance/tariff-board';
  */
 export default function DirectorFeeApprovalsPage() {
   return (
-    <div className="space-y-6 max-w-7xl mx-auto p-4 md:p-6 pb-16">
+    <div className="space-y-6 max-w-7xl mx-auto md:p-6 pb-16">
       <div className="pb-2 border-b border-slate-200">
         <div className="flex items-center gap-2">
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 font-serif">Fee Tariff Approvals</h1>

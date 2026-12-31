@@ -72,6 +72,11 @@ export function primeAuthMeCache(user: unknown): void {
     : null;
 }
 
+/** The complete answer of /auth/me that the server read a moment ago and sent inside the page. */
+export function primeAuthMeAnswer(data: unknown): void {
+  lastSuccess = { at: Date.now(), result: { ok: true, status: 200, data } };
+}
+
 export const setAuthMeCache = primeAuthMeCache;
 
 export function fetchAuthMe(options: { force?: boolean } = {}): Promise<AuthMeResult> {

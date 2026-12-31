@@ -629,7 +629,7 @@ export default function StudentInvoicesPage() {
   };
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto p-4 md:p-6 pb-16">
+    <div className="space-y-6 max-w-7xl mx-auto md:p-6 pb-16">
       <div className="flex flex-col 2xl:flex-row 2xl:items-center justify-between gap-4 pb-2 border-b border-slate-200">
         <div>
           <div className="flex items-center gap-2">

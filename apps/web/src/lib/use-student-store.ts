@@ -1,6 +1,7 @@
 'use client';
 
 import { cachedJsonFetch } from './client-cache';
+import { useFirstAnswer } from './first-answers';
 import { announceDataLoad, onDataRetry } from './section-loader';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { notifyNotificationsChanged } from '@/lib/notification-badge';
@@ -334,6 +335,20 @@ function mapRequest(r: any): ServiceRequestItem {
   };
 }
 
+/** The profile with what the student's own record says. */
+function withProfile(prev: StudentProfile, json: any): StudentProfile {
+  const payload = json.data || json;
+  const found = json.profile || payload.profile || json.student;
+  if (!found) return prev;
+  return {
+    ...prev,
+    ...found,
+    studentIdNumber: found.studentCode || found.studentIdNumber || prev.studentIdNumber,
+    cardSerial: found.cardSerial || payload.digitalIdCard?.cardSerial || prev.cardSerial,
+    accountManagementMode: found.accountManagementMode || prev.accountManagementMode || 'Guardian',
+  };
+}
+
 type StudentSlice = 'assignments' | 'timetable' | 'announcements' | 'notifications' | 'requests' | 'feeTotals' | 'profile';
 const ALL_SLICES: StudentSlice[] = ['profile', 'feeTotals', 'timetable', 'assignments', 'announcements', 'notifications', 'requests'];
 /** What each page shows. The rest is loaded when its page is opened: browsers send only a few requests at a time. */
@@ -356,16 +371,17 @@ function useStudentStoreState(enabled = true) {
   const pathnameRef = useRef(pathname);
   pathnameRef.current = pathname;
   const loadedSlices = useRef<Set<StudentSlice>>(new Set());
-  const [profile, setProfileState] = useState<StudentProfile>(getInitialProfile);
-  const [timetable, setTimetableState] = useState<TimetablePeriod[]>(() =>
-    getStored('timetable', [])
-  );
+  // What the server sent with the page; the reads below replace it as always.
+  const firstRecord = useFirstAnswer<any>('/api/v1/students/me');
+  const firstTimetable = useFirstAnswer<any>('/api/v1/students/me/timetable');
+  const firstAssignments = useFirstAnswer<any>('/api/v1/students/me/assignments');
+  const record = firstRecord?.success ? firstRecord : null;
+  const [profile, setProfileState] = useState<StudentProfile>(() => (record ? withProfile(getInitialProfile(), record) : getInitialProfile()));
+  const [timetable, setTimetableState] = useState<TimetablePeriod[]>(() => (firstTimetable ? (unwrapList(firstTimetable) ?? []) : []));
   const [attendance, setAttendanceState] = useState<AttendanceRecordItem[]>(() =>
     getStored('attendance', [])
   );
-  const [assignments, setAssignmentsState] = useState<AssignmentItem[]>(() =>
-    getStored('assignments', [])
-  );
+  const [assignments, setAssignmentsState] = useState<AssignmentItem[]>(() => (firstAssignments ? (unwrapList(firstAssignments) ?? []).map(mapAssignment) : []));
   const [results, setResultsState] = useState<PublishedResultItem[]>(() =>
     getStored('results', [])
   );
@@ -398,7 +414,7 @@ function useStudentStoreState(enabled = true) {
   const [digitalIdCard, setDigitalIdCard] = useState<any | null>(null);
   const [mustChangePassword, setMustChangePassword] = useState(false);
   const [feeTotals, setFeeTotals] = useState<{ outstandingEtb: number; paidEtb: number } | null>(null);
-  const [attendanceSummary, setAttendanceSummary] = useState(NO_ATTENDANCE);
+  const [attendanceSummary, setAttendanceSummary] = useState(() => record?.attendanceSummary || record?.data?.attendanceSummary || NO_ATTENDANCE);
   const [isLoading, setIsLoading] = useState(false);
   const [isLoaded, setIsLoaded] = useState(false);
   const reloadRef = useRef<Partial<Record<StudentSlice, () => Promise<void>>> | null>(null);
@@ -408,7 +424,7 @@ function useStudentStoreState(enabled = true) {
     if (!enabled || typeof window === 'undefined') return;
     let active = true;
     clearAllStudentState();
-    setIsLoading(true);
+    if (!record) setIsLoading(true);
     // Which parts could not be read; they are named on screen instead of looking empty.
     const failed = new Set<string>();
     const settle = (label: string, ok: boolean) => {
@@ -433,13 +449,7 @@ function useStudentStoreState(enabled = true) {
           const payload = json.data || json;
           const profilePayload = json.profile || payload.profile || json.student;
           if (profilePayload) {
-            setProfileState((prev) => ({
-              ...prev,
-              ...profilePayload,
-              studentIdNumber: profilePayload.studentCode || profilePayload.studentIdNumber || prev.studentIdNumber,
-              cardSerial: profilePayload.cardSerial || payload.digitalIdCard?.cardSerial || prev.cardSerial,
-              accountManagementMode: profilePayload.accountManagementMode || prev.accountManagementMode || 'Guardian',
-            }));
+            setProfileState((prev) => withProfile(prev, json));
             setMustChangePassword(Boolean(profilePayload.mustChangePassword));
           }
           const attendanceList = json.attendance || payload.attendance;

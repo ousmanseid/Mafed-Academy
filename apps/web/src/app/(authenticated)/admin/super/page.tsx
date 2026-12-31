@@ -130,7 +130,7 @@ export default function SuperAdminConsolePage() {
   const [selectedStatusFilter, setSelectedStatusFilter] = useState('ALL');
   // Server-side search/filter/paging: the full account list was 4 MB at ~7,200 accounts.
   const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [actorLimit, setActorLimit] = useState(200);
+  const [actorLimit, setActorLimit] = useState(50);
   const [actorTotal, setActorTotal] = useState<number | null>(null);
   const [roleCounts, setRoleCounts] = useState<Record<string, number> | null>(null);
   useEffect(() => {
@@ -730,7 +730,7 @@ export default function SuperAdminConsolePage() {
               </span>
               <button
                 type="button"
-                onClick={() => setActorLimit((n) => Math.min(n + 200, 1000))}
+                onClick={() => setActorLimit((n) => Math.min(n < 200 ? 200 : n + 200, 1000))}
                 disabled={actorLimit >= 1000 || isLoading}
                 className="font-bold text-blue-700 underline disabled:opacity-50"
               >

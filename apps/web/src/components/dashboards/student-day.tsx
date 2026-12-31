@@ -64,7 +64,8 @@ export function StudentDay({ timetable, loading }: { timetable: TimetablePeriod[
   );
 }
 
-const dayNumber = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86_400_000;
+/** The day on the school's clock (UTC+3 all year), whatever the computer is set to. */
+const dayNumber = (d: Date) => Math.floor((d.getTime() + 3 * 3_600_000) / 86_400_000);
 
 /** How far away a due date is, in the words a student would use. */
 export function dueIn(dueDate: string, now: Date): { text: string; tone: 'late' | 'soon' | 'later' } {

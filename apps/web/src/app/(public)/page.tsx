@@ -1,4 +1,5 @@
 import React, { Suspense } from 'react';
+import { WhenSeen } from '../../components/ui/when-seen';
 import { HeroSection } from '../../components/landing/hero-section';
 import { WelcomeSection } from '../../components/landing/welcome-section';
 import { AcademicsSection } from '../../components/landing/academics-section';
@@ -11,7 +12,7 @@ import { AnnouncementsFeed } from '../../components/landing/announcements-feed';
 import { CampusLocationSection } from '../../components/landing/campus-location-section';
 import { KelemeFloatingBot } from '../../components/landing/keleme-floating-bot';
 
-/** Each interactive section stands in its own <Suspense>: React then starts them one at a time instead of all at once. */
+/** Each interactive section stands in its own <Suspense>: React then starts them one at a time, and those further down only when the reader comes near them. */
 export default function PublicLandingPage() {
   return (
     <div className="space-y-0 bg-[#FAF9F6] relative min-h-screen">
@@ -35,32 +36,32 @@ export default function PublicLandingPage() {
 
       {/* 5. Mafed School at a Glance (Restored Section: Total students, male, female, campuses) */}
       <div className="below-fold">
-        <Suspense><SchoolStatsSection /></Suspense>
+        <WhenSeen name="stats"><SchoolStatsSection /></WhenSeen>
       </div>
 
       {/* 6. Our Student Community (Restored Section: Natural Science & Social Science Stream Breakdown) */}
       <div className="below-fold">
-        <Suspense><StudentCommunitySection /></Suspense>
+        <WhenSeen name="community"><StudentCommunitySection /></WhenSeen>
       </div>
 
       {/* 7. Student Life / Gallery Section (Learning Beyond Classrooms + 6 Photo Cards) */}
       <div id="gallery" className="below-fold">
-        <Suspense><StudentLifeSection /></Suspense>
+        <WhenSeen name="life"><StudentLifeSection /></WhenSeen>
       </div>
 
       {/* 8. Admissions Banner Ribbon (Dynamic Admissions Open / Closed Control) */}
       <div id="admissions-callout" className="below-fold">
-        <Suspense><AdmissionsBanner /></Suspense>
+        <WhenSeen name="admissions"><AdmissionsBanner /></WhenSeen>
       </div>
 
       {/* 10. Institutional Announcements Noticeboard (Latest News & Announcements) */}
       <div id="announcements" className="below-fold">
-        <Suspense><AnnouncementsFeed /></Suspense>
+        <WhenSeen name="news"><AnnouncementsFeed /></WhenSeen>
       </div>
 
       {/* 11. Campus Location & Interactive Map Section (Restored Section: Map, Address, Directions) */}
       <div id="contact" className="below-fold">
-        <Suspense><CampusLocationSection /></Suspense>
+        <WhenSeen name="campus"><CampusLocationSection /></WhenSeen>
       </div>
 
       {/* 12. Keleme AI Grounded Floating Chatbot (Floating at bottom-right corner across scroll) */}
