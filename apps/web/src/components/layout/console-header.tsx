@@ -2,6 +2,7 @@
 
 import { useLanguage } from '@/lib/i18n';
 import { LanguageSwitch } from './language-switch';
+import { NightChoice } from './night-mode';
 import React, { useState, useEffect, useRef } from 'react';
 import Link from '@/components/ui/link';
 import { Bell, Calendar, MapPin, CheckCircle2, Clock, ChevronDown, UserCircle, LogOut, Menu } from 'lucide-react';
@@ -185,6 +186,8 @@ export function ConsoleHeader({
                 <UserCircle className="w-4 h-4 text-stitch-primary" />
                 <span>{tr('Profile')}</span>
               </Link>
+              {/* Like the language button: student and parent pages only. */}
+              {choose && <NightChoice />}
               {onLogout && (
                 <button
                   type="button"

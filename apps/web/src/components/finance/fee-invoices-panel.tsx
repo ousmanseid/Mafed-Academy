@@ -455,18 +455,18 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
               </ul>
             )}
             {(selected.openPeriods ?? []).length > 1 && (
-              <fieldset className="space-y-1.5 text-xs">
+              <fieldset className="min-w-0 space-y-1.5 text-xs">
                 <legend className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">{tr('How much to pay')}</legend>
                 <label className="flex items-center gap-2">
                   <input type="radio" name="pay-scope" checked={periods === 0} onChange={() => setPeriods(0)} />
                   {tr('Whole balance ·')}{' '}<strong className="tabular-nums">{tr(etb(selected.remainingEtb))}</strong>
                 </label>
-                <label className="flex items-center gap-2">
+                <label className="flex flex-wrap items-center gap-2">
                   <input type="radio" name="pay-scope" checked={periods > 0} onChange={() => setPeriods(1)} />
                   {tr('Next')}
                   <select
                     aria-label={tr('Number of periods to pay')}
-                    className="border border-slate-200 rounded px-1 py-0.5"
+                    className="min-w-0 max-w-full border border-slate-200 rounded px-1 py-0.5"
                     value={periods || 1}
                     onChange={(e) => setPeriods(Number(e.target.value))}
                   >

@@ -1259,4 +1259,9 @@ export const am: Readonly<Record<string, string>> = {
   'New password must be at least 12 characters with upper/lower/number/special character.': 'አዲሱ የይለፍ ቃል ቢያንስ 12 ፊደላት ሆኖ ትልቅ ፊደል፣ ትንሽ ፊደል፣ ቁጥር እና ልዩ ምልክት ሊኖረው ይገባል።',
   'Could not update password.': 'የይለፍ ቃሉን መቀየር አልተቻለም።',
   'Failed to contact authentication server.': 'የመግቢያ አገልግሎቱን ማግኘት አልተቻለም።',
+  // Night mode
+  'Screen colours': 'የገጽ ቀለም',
+  'Day': 'ቀን',
+  'Night': 'ማታ',
+  'Same as my phone': 'እንደ ስልኬ',
 };

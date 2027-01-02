@@ -33,7 +33,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className={fontVariables}>
+    <html lang="en" className={fontVariables} suppressHydrationWarning>
       <body className="min-h-screen bg-stitch-surface text-stitch-slate antialiased">
         {/* Only in the test copy (scripts/test-copy.mjs), so nobody mistakes it for the real school. */}
         {process.env.NEXT_PUBLIC_MAFED_TEST_COPY === 'true' && (

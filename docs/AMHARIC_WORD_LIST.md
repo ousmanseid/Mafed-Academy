@@ -1274,3 +1274,12 @@ For the person who checks the Amharic of Mafed (sign-in, student and parent page
 | 1251 | New password must be at least 12 characters with upper/lower/number/special character. | አዲሱ የይለፍ ቃል ቢያንስ 12 ፊደላት ሆኖ ትልቅ ፊደል፣ ትንሽ ፊደል፣ ቁጥር እና ልዩ ምልክት ሊኖረው ይገባል። | |
 | 1252 | Could not update password. | የይለፍ ቃሉን መቀየር አልተቻለም። | |
 | 1253 | Failed to contact authentication server. | የመግቢያ አገልግሎቱን ማግኘት አልተቻለም። | |
+
+## Night mode (account menu)
+
+| No. | English | Amharic | Correction |
+|---|---|---|---|
+| 1254 | Screen colours | የገጽ ቀለም | |
+| 1255 | Day | ቀን | |
+| 1256 | Night | ማታ | |
+| 1257 | Same as my phone | እንደ ስልኬ | |

@@ -1,3 +1,6 @@
+/* Named here because night.css names another one, and Tailwind would otherwise keep using that for this file. */
+@config "../../tailwind.config.ts";
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;

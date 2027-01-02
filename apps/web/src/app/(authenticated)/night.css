@@ -1,0 +1,125 @@
+@config "../../../tailwind.night.config.ts";
+
+/*
+ * Night mode of the student and parent pages. Everything here waits for `html.dark`
+ * (components/layout/night-mode.tsx), and for a screen: what is printed keeps the day colours.
+ */
+@media screen {
+  html.dark {
+    color-scheme: dark;
+    background: #0b1120;
+    --stitch-surface: #0b1120;
+    --stitch-slate: #e2e8f0;
+    --stitch-border: #2b3959;
+    --ui-focus-ring: #dfb478;
+  }
+  /* Weak on purpose: every colour class still wins over these. */
+  :where(html.dark) *,
+  :where(html.dark) ::before,
+  :where(html.dark) ::after {
+    border-color: #2b3959;
+  }
+  :where(html.dark) :is(h1, h2, h3, h4, h5, h6) {
+    color: #dbe4ff;
+  }
+  :where(html.dark) :is(input, select, textarea)::placeholder {
+    color: #9caac2;
+  }
+  /* A field without a background class would get the grey of the browser. */
+  :where(html.dark) :where(select, textarea, input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'])) {
+    background-color: #1b2642;
+  }
+  html.dark input:is([type='checkbox'], [type='radio']) {
+    accent-color: #7f9cf0;
+  }
+
+  @tailwind utilities;
+  @tailwind variants;
+
+  html.dark body {
+    background-color: #0b1120;
+    color: #e2e8f0;
+  }
+  html.dark #main-menu {
+    background-color: #0a1124;
+  }
+  /* The logo, a QR code, a photo or a signature was made for white paper. */
+  html.dark .bg-white:has(> img, > svg[shape-rendering]),
+  html.dark img[alt^='Signature'] {
+    background-color: #fff;
+  }
+  /* Dark writing stays dark on gold and amber. */
+  html.dark :is(.bg-stitch-gold, .bg-amber-400, .bg-amber-500, .bg-\[\#DFB478\]):is([class*='text-slate-900'], [class*='text-[#0B1843]'], [class*='text-stitch-primary']) {
+    color: #0b1843;
+  }
+
+  /* Result and record tables (globals.css, .register-table). */
+  html.dark .register-table {
+    border-color: #4a5d8a;
+    background: #141d33;
+    color: #e2e8f0;
+  }
+  :where(html.dark .register-table) :where(th, td) {
+    background: #141d33;
+    border-color: #2f3e61;
+  }
+  :where(html.dark .register-table) :where(thead th) {
+    background: #24325a;
+    color: #dbe4ff;
+    border-color: #4a5d8a;
+  }
+  :where(html.dark .register-table) :where(tfoot th, tfoot td) {
+    background: #1f2b4c;
+  }
+  :where(html.dark .register-table:not([data-grouped])) :where(tbody tr:nth-child(even) > *),
+  :where(html.dark .register-table[data-grouped]) :where(tbody tr[data-band] > *) {
+    background: #18233e;
+  }
+  html.dark .register-table :is(.sem, .avg) {
+    border-left-color: #4a5d8a;
+  }
+  html.dark .register-table .avg {
+    background: #1d2a4b;
+  }
+  html.dark .register-table thead .avg {
+    background: #2c3c6b;
+  }
+  html.dark .register-table tbody tr[data-total] > * {
+    background: #24325a;
+    color: #dbe4ff;
+  }
+  html.dark .register-table tbody tr[data-first] > *,
+  html.dark .register-table tbody tr[data-student]:not(:first-child) > * {
+    border-top-color: #4a5d8a;
+  }
+  html.dark .register-table tbody tr:is([data-total='section'], [data-total='grade']) > * {
+    background: #3a3222;
+  }
+}
+
+@media screen and (max-width: 639px) {
+  html.dark table[data-cards],
+  html.dark table[data-cards] thead :is(tr, th),
+  html.dark table[data-cards] :is(tbody, tfoot) tr > :is(td, th) {
+    background: transparent;
+  }
+  html.dark table[data-cards] :is(tbody, tfoot) tr {
+    border-color: #2f3e61 !important;
+    background: #141d33;
+  }
+  html.dark table[data-cards] :is(td, th)[data-title] {
+    color: #f1f5f9;
+  }
+  html.dark table[data-cards] [data-label]::before {
+    color: #b4c0d4;
+  }
+}
+
+@media screen and (max-width: 767px) {
+  html.dark .page-head {
+    background: transparent;
+  }
+  html.dark [data-phone-shell] main :is(.page-head h1, h1:not(.text-white)) {
+    color: #dbe4ff;
+  }
+}

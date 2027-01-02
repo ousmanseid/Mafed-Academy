@@ -7,6 +7,7 @@ import { ActorCode, getActorDisplayName } from '@mafed/shared';
 import { ShieldAlert, ArrowLeft, LogOut, Loader2, WifiOff, RefreshCw } from 'lucide-react';
 import { fetchAuthMe, primeAuthMeAnswer } from '@/lib/auth-me';
 import { LanguageProvider, rememberLanguage, type Language, type Words } from '@/lib/i18n';
+import { NightMode, NightWhileWaiting } from './night-mode';
 import { seedClientCache } from '@/lib/client-cache';
 import { FirstAnswersProvider } from '@/lib/first-answers';
 import type { FirstAnswers } from '@/lib/server/first-answers';
@@ -70,6 +71,8 @@ const ROUTE_ACCESS_RULES: RouteAccessRule[] = [
   { pathPrefix: '/profile', allowedActors: Object.values(ActorCode), title: 'Account Profile' },
   { pathPrefix: '/messages', allowedActors: Object.values(ActorCode), title: 'Messages' },
 ];
+
+const FAMILY: ActorCode[] = [ActorCode.ACT_11, ActorCode.ACT_12];
 
 /** The signed-in person as the console uses it, from the user in the answer of /auth/me. */
 function toConsoleUser(serverUser: any): AuthenticatedUser {
@@ -246,6 +249,14 @@ export function AuthenticatedShell({ first, words = null, children }: { first: F
     setRetryNonce((n) => n + 1);
   };
 
+  // Only the student and parent pages exist in Amharic and have night colours; staff pages stay as they are whatever
+  // the device remembers.
+  const translated = currentUser !== null && FAMILY.includes(currentUser.actorCode);
+  useEffect(() => {
+    if (isLoaded && !translated) document.documentElement.classList.remove('dark');
+  }, [isLoaded, translated]);
+  useEffect(() => () => document.documentElement.classList.remove('dark'), []);
+
   // The server sends the words of the chosen language with the page.
   const chooseLanguage = useCallback(
     (language: Language) => {
@@ -264,6 +275,7 @@ export function AuthenticatedShell({ first, words = null, children }: { first: F
   if (!isLoaded) {
     return (
       <div className="min-h-screen bg-stitch-bg flex items-center justify-center">
+        <NightWhileWaiting actors={FAMILY} />
         <script dangerouslySetInnerHTML={{ __html: earlyReadScript(['/api/v1/auth/me', ...firstPageReads(pathname)], true) }} />
         <div className="flex flex-col items-center gap-3">
           <Loader2 className="w-8 h-8 animate-spin text-stitch-primary" />
@@ -425,10 +437,9 @@ export function AuthenticatedShell({ first, words = null, children }: { first: F
     );
   }
 
-  // Only the student and parent pages exist in Amharic; staff pages stay in English whatever the device remembers.
-  const translated = currentUser.actorCode === ActorCode.ACT_11 || currentUser.actorCode === ActorCode.ACT_12;
   return (
     <LanguageProvider language={translated && words ? 'am' : 'en'} words={translated ? words : null} choose={translated ? chooseLanguage : undefined}>
+      {translated && <NightMode />}
       <FirstAnswersProvider answers={first?.answers ?? NO_ANSWERS} at={first?.at ?? null}>
         <AuthenticatedLayout user={currentUser} phone={first?.phone}>
           {connectionBanner}
