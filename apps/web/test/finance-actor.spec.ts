@@ -30,7 +30,7 @@ describe('ACT-07: Accountant / Finance Officer Specification & Fiduciary Ledger'
     expect(labels).toContain('Dashboard');
     expect(labels).toContain('Fee Tariffs');
     expect(labels).toContain('Student Invoices');
-    expect(labels).toContain('Payment Verification');
+    expect(labels).toContain('Payments');
     expect(labels).toContain('Official Receipts');
     expect(labels).toContain('Refunds & Adjustments');
     expect(labels).toContain('Student Balances');

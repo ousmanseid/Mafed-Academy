@@ -12,7 +12,7 @@ export default function DirectorFeeApprovalsPage() {
     <div className="space-y-6 max-w-7xl mx-auto md:p-6 pb-16">
       <div className="pb-2 border-b border-slate-200">
         <div className="flex items-center gap-2">
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 font-serif">Fee Tariff Approvals</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 font-serif">Fee Approvals</h1>
         </div>
         <p className="text-sm text-slate-500 mt-1">
           Once approved, a tariff sets what students are billed and cannot be changed.

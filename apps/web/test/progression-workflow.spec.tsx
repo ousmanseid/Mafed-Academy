@@ -212,7 +212,7 @@ describe('Registrar Progression & Student Annual Decision UI', () => {
     await act(async () => root.render(<RegistrarProgressionPage />));
     await flush();
 
-    expect(container.textContent).toContain('Student Promotion and Re-registration');
+    expect(container.textContent).toContain('Promotion and Re-registration');
     expect(container.textContent).toContain('Eligible for Promotion (1)');
     expect(container.textContent).toContain('Failed / Not Eligible for Promotion (1)');
     expect(container.textContent).toContain('Pending Results (1)');

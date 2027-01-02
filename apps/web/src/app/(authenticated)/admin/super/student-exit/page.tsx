@@ -33,7 +33,7 @@ export default function StudentExitRulesPage() {
   };
   return (
     <div className="mx-auto max-w-3xl space-y-6 pb-12">
-      <h1 className="font-heading text-2xl font-extrabold text-slate-900">Graduation and Transfer Approval</h1>
+      <h1 className="font-heading text-2xl font-extrabold text-slate-900">Graduation Approval</h1>
       <Card className="space-y-4 border-stitch-border bg-white p-5">
         {error && <p role="alert" className="text-xs text-rose-700">{error}</p>}
         <fieldset disabled={!data || saving} className="space-y-3">

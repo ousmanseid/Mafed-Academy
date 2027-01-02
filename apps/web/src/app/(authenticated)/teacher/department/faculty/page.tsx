@@ -507,7 +507,7 @@ export default function TeacherDepartmentFacultyPage() {
             <ArrowLeft className="w-3.5 h-3.5" /> Department Head Desk
           </Link>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900">
-            Teacher, Subject, Grade &amp; Section Assignments
+            Teachers
           </h1>
           <p className="text-xs sm:text-sm text-slate-600 mt-1">
             {assignmentOptions?.departmentName && (

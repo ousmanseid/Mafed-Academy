@@ -37,7 +37,7 @@ export default function SectionCapacityRosterPage() {
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
       {/* Header */}
       <div>
-        <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Section Capacity & Rosters</h1>
+        <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Sections</h1>
       </div>
 
       {loadError && (

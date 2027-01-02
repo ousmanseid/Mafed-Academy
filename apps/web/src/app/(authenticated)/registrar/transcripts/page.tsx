@@ -47,7 +47,7 @@ export default function RegistrarTranscriptsPage() {
   return (
     <div className="space-y-5 max-w-7xl mx-auto pb-12">
       <div>
-        <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Transcripts and academic records</h1>
+        <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Transcripts &amp; Results</h1>
         <p className="text-sm text-slate-500 mt-1">Choose a student to see their records or print their official transcript.</p>
       </div>
       <FilterBar

@@ -636,7 +636,7 @@ export default function StudentInvoicesPage() {
             <Link href="/finance" className="p-1 rounded-lg hover:bg-slate-100 text-slate-500" aria-label="Back to finance">
               <ArrowLeft className="w-5 h-5" />
             </Link>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900 font-serif">Student Invoices &amp; Billing</h1>
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900 font-serif">Student Invoices</h1>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">

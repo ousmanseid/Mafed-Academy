@@ -14,7 +14,7 @@ export default function AssetIssuancePage() {
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
       <div>
-        <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Equipment Register</h1>
+        <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Equipment</h1>
       </div>
 
       <Card className="p-6 bg-white border-stitch-border flex items-start gap-3 text-xs text-slate-600">

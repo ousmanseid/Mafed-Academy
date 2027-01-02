@@ -11,7 +11,6 @@ import {
   Boxes,
   Layers,
   Megaphone,
-  ArrowRight,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { SchoolYearLine } from '@/components/dashboards/system-desks';
@@ -64,13 +63,6 @@ export default function AdministratorConsolePage() {
                 Active Institutional Announcements
               </h2>
             </div>
-            <Link
-              href="/admin/announcements"
-              className="text-xs font-bold text-stitch-primary hover:underline flex items-center gap-1"
-            >
-              <span>Manage All</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </Link>
           </div>
 
           <div className="divide-y divide-slate-100">

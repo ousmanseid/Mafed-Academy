@@ -124,7 +124,7 @@ export default function ApiIntegrationsPage() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Integrations
+            Connected Services
           </h1>
         </div>
         <button

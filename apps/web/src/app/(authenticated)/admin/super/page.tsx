@@ -5,9 +5,6 @@ import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import {
   Shield,
   RefreshCw,
-  FileText,
-  Users,
-  Activity,
   UserX,
   UserCheck,
   UserPlus,
@@ -32,7 +29,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ActorCode, getActorDisplayName, isValidEthiopianPhone, ETHIOPIAN_PHONE_FORMAT_MESSAGE } from '@mafed/shared';
 import { PhoneInput } from '@/components/ui/phone-input';
-import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache, showThenRefresh, expireClientCache } from '@/lib/client-cache';
+import { getCachedSnapshot, invalidateClientCache, showThenRefresh, expireClientCache } from '@/lib/client-cache';
 import { toast } from '@/lib/toast';
 import { readable } from '@/lib/display-text';
 
@@ -110,7 +107,6 @@ export default function SuperAdminConsolePage() {
   const viewer = useAuthenticatedUser();
   const canCreate = viewer?.actorCode === ActorCode.ACT_01;
   const { telemetry, lockouts, lockoutsKnown, refresh: refreshHealth } = useSuperAdminStore();
-  const [activeTab, setActiveTab] = useState<'actors' | 'audit' | 'roles' | 'overview'>('actors');
   const [actors, setActors] = useState<ActorAccount[]>([]);
   const [metrics, setMetrics] = useState<SystemMetrics>({
     totalActors: 0,
@@ -121,7 +117,6 @@ export default function SuperAdminConsolePage() {
     systemHealth: 'OPERATIONAL',
     lastSyncedAt: new Date().toISOString(),
   });
-  const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
   const [isLoading, setIsLoading] = useState(false);
 
   // Filters
@@ -132,7 +127,6 @@ export default function SuperAdminConsolePage() {
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [actorLimit, setActorLimit] = useState(50);
   const [actorTotal, setActorTotal] = useState<number | null>(null);
-  const [roleCounts, setRoleCounts] = useState<Record<string, number> | null>(null);
   useEffect(() => {
     const t = setTimeout(() => setDebouncedSearch(searchQuery.trim()), 300);
     return () => clearTimeout(t);
@@ -168,7 +162,6 @@ export default function SuperAdminConsolePage() {
   const [editPhone, setEditPhone] = useState('');
   const [editDepartment, setEditDepartment] = useState('');
   const [editRoleCode, setEditRoleCode] = useState<string>('');
-  const [editRoleTitle, setEditRoleTitle] = useState('');
 
   // Success credential display card
   const [credentialCard, setCredentialCard] = useState<{
@@ -202,7 +195,6 @@ export default function SuperAdminConsolePage() {
       // The API returns the primary role as roleCode; the page reads actorCode.
       setActors(rawActors.map((a: any) => ({ ...a, actorCode: a.actorCode ?? a.roleCode ?? '' })));
       setActorTotal(typeof data?.total === 'number' ? data.total : rawActors.length);
-      setRoleCounts(data?.roleCounts ?? null);
       if (summary) {
         setMetrics((prev) => ({
           ...prev,
@@ -230,34 +222,12 @@ export default function SuperAdminConsolePage() {
     }
   }, [actorsUrl]);
 
-  // Fetch real audit logs
-  const fetchAuditLogs = useCallback(async (force = false) => {
-    try {
-      if (force) expireClientCache('/api/v1/superadmin/audit');
-      const { ok, data } = await cachedJsonFetch<any>('/api/v1/superadmin/audit?limit=100', {
-        ttlMs: 15_000,
-        force,
-      });
-      if (ok && data) {
-        setAuditLogs(data.logs || data.data || []);
-      }
-    } catch {
-      // ignore
-    }
-  }, []);
-
   useEffect(() => {
     fetchActorsAndMetrics();
   }, [fetchActorsAndMetrics]);
-  useEffect(() => {
-    if (activeTab === 'audit') {
-      void fetchAuditLogs();
-    }
-  }, [activeTab, fetchAuditLogs]);
   // Accounts and roles changed by another administrator appear without a reload.
   useRealtimeSync(['admin', 'hr'], () => {
     void fetchActorsAndMetrics(true);
-    if (activeTab === 'audit') void fetchAuditLogs(true);
   });
 
   // Handle role change in create modal
@@ -354,7 +324,6 @@ export default function SuperAdminConsolePage() {
         invalidateClientCache('/api/v1/superadmin/');
         // Confirmed by the server: the list reloads behind the closed dialog.
         void fetchActorsAndMetrics(true);
-        if (activeTab === 'audit') void fetchAuditLogs(true);
       } else {
         toast.error(extractErrorMessage(data, 'Failed to create user account.'));
       }
@@ -372,7 +341,6 @@ export default function SuperAdminConsolePage() {
     setEditPhone(actor.phone);
     setEditDepartment(actor.department || '');
     setEditRoleCode(actor.actorCode);
-    setEditRoleTitle(actor.roleTitle);
     setIsEditModalOpen(true);
   };
 
@@ -407,7 +375,6 @@ export default function SuperAdminConsolePage() {
         invalidateClientCache('/api/v1/superadmin/');
         // Confirmed by the server: the list reloads behind the closed dialog.
         void fetchActorsAndMetrics(true);
-        if (activeTab === 'audit') void fetchAuditLogs(true);
       } else {
         toast.error(extractErrorMessage(data, 'Failed to update user.'));
       }
@@ -447,7 +414,6 @@ export default function SuperAdminConsolePage() {
         invalidateClientCache('/api/v1/superadmin/');
         // Confirmed by the server: the list reloads behind the closed dialog.
         void fetchActorsAndMetrics(true);
-        if (activeTab === 'audit') void fetchAuditLogs(true);
       } else {
         toast.error(extractErrorMessage(data, 'Failed to update user status.'));
       }
@@ -497,7 +463,6 @@ export default function SuperAdminConsolePage() {
         invalidateClientCache('/api/v1/superadmin/');
         // Confirmed by the server: the list reloads behind the closed dialog.
         void fetchActorsAndMetrics(true);
-        if (activeTab === 'audit') void fetchAuditLogs(true);
       } else {
         toast.error(extractErrorMessage(data, 'Failed to issue password recovery.'));
       }
@@ -537,7 +502,6 @@ export default function SuperAdminConsolePage() {
         invalidateClientCache('/api/v1/superadmin/');
         // Confirmed by the server: the list reloads behind the closed dialog.
         void fetchActorsAndMetrics(true);
-        if (activeTab === 'audit') void fetchAuditLogs(true);
       } else {
         toast.error(extractErrorMessage(data, 'Failed to delete user.'));
       }
@@ -590,7 +554,6 @@ export default function SuperAdminConsolePage() {
               onClick={() => {
                 void fetchActorsAndMetrics(true);
                 void refreshHealth(true);
-                if (activeTab === 'audit') void fetchAuditLogs(true);
               }}
               disabled={isLoading}
               className="text-xs flex items-center gap-1.5 border-slate-300 bg-white"
@@ -683,46 +646,9 @@ export default function SuperAdminConsolePage() {
         ]}
       />
 
-      {/* Navigation Tabs */}
-      <div className="flex overflow-x-auto border-b border-slate-200 gap-2 [&>*]:shrink-0">
-        <button
-          onClick={() => setActiveTab('actors')}
-          className={`pb-3 px-4 text-xs font-bold border-b-2 flex items-center gap-2 transition-colors ${activeTab === 'actors'
-            ? 'border-stitch-primary text-stitch-primary'
-            : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-        >
-          <Users className="w-4 h-4" />
-          <span>User Management ({actorTotal ?? actors.length})</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('audit')}
-          className={`pb-3 px-4 text-xs font-bold border-b-2 flex items-center gap-2 transition-colors ${activeTab === 'audit'
-            ? 'border-stitch-primary text-stitch-primary'
-            : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-        >
-          <FileText className="w-4 h-4" />
-          <span>Audit log ({auditLogs.length})</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('roles')}
-          className={`pb-3 px-4 text-xs font-bold border-b-2 flex items-center gap-2 transition-colors ${activeTab === 'roles'
-            ? 'border-stitch-primary text-stitch-primary'
-            : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-        >
-          <Shield className="w-4 h-4" />
-          <span>Roles</span>
-        </button>
-      </div>
-
       <SoonAfter>
-      {/* TAB 1: ACTOR MANAGEMENT */}
-      {activeTab === 'actors' && (
         <div className="space-y-4">
+          <h2 className="font-heading text-lg font-extrabold text-slate-900">User accounts ({actorTotal ?? actors.length})</h2>
           {actorTotal !== null && actorTotal > actors.length && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 text-xs text-slate-600">
               <span>
@@ -779,16 +705,6 @@ export default function SuperAdminConsolePage() {
                   <option value="SUSPENDED">Suspended</option>
                 </select>
 
-                {canCreate && (
-                  <Button
-                    onClick={() => setIsCreateModalOpen(true)}
-                    size="sm"
-                    className="bg-stitch-primary hover:bg-stitch-primary-700 text-white text-xs font-bold px-3 py-1.5 rounded-lg flex items-center gap-1.5"
-                  >
-                    <UserPlus className="w-3.5 h-3.5" />
-                    <span>Create Admin</span>
-                  </Button>
-                )}
               </div>
             </div>
           </Card>
@@ -945,105 +861,6 @@ export default function SuperAdminConsolePage() {
             </div>
           </Card>
         </div>
-      )}
-
-      {/* TAB 2: FORENSIC AUDIT TRAIL */}
-      {activeTab === 'audit' && (
-        <Card className="bg-white border-slate-200 overflow-hidden shadow-2xs rounded-xl">
-          <div className="p-4 border-b border-slate-100">
-            <h2 className="text-sm font-bold text-slate-900 font-heading">
-              Audit log
-            </h2>
-          </div>
-          <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
-                <tr>
-                  <th className="py-2.5 px-4">Timestamp</th>
-                  <th className="py-2.5 px-4">User</th>
-                  <th className="py-2.5 px-4">Action</th>
-                  <th className="py-2.5 px-4">Entity</th>
-                  <th className="py-2.5 px-4">Details</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 font-mono text-[11px]">
-                {auditLogs.length === 0 ? (
-                  <tr>
-                    <td colSpan={5} className="py-8 text-center text-slate-500 font-sans">
-                      No audit entries yet.
-                    </td>
-                  </tr>
-                ) : (
-                  auditLogs.map((log) => (
-                    <tr key={log.id} className="hover:bg-slate-50/70">
-                      <td className="py-2.5 px-4 text-slate-500 whitespace-nowrap">
-                        {new Date((log as any).createdAt ?? log.timestamp).toLocaleString()}
-                      </td>
-                      <td className="py-2.5 px-4">
-                        <span className="font-bold text-slate-900">{log.actorName || 'System'}</span>{' '}
-                        {((log as any).actorRole ?? log.actorCode) && (
-                          <span className="text-slate-500">[{getActorDisplayName((log as any).actorRole ?? log.actorCode, (log as any).actorRole ?? log.actorCode)}]</span>
-                        )}
-                      </td>
-                      <td className="py-2.5 px-4">
-                        <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-800 font-bold">
-                          {readable(log.action)}
-                        </span>
-                      </td>
-                      <td className="py-2.5 px-4 text-slate-600">
-                        <span className="font-semibold">{readable((log as any).targetEntity ?? log.entityType) || '—'}</span>
-                        {(log as any).targetLabel ? <span className="block text-[10px] text-slate-500">{(log as any).targetLabel}</span> : null}
-                      </td>
-                      <td className="py-2.5 px-4 font-sans text-slate-700">
-                        {(log as any).summary ?? log.details ?? '—'}
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </Card>
-      )}
-
-      {/* TAB 3: ROLE & PERMISSION MATRIX */}
-      {activeTab === 'roles' && (
-        <Card className="p-6 bg-white border-slate-200 shadow-2xs rounded-xl">
-          <h2 className="text-sm font-bold text-slate-900 font-heading mb-4">
-            Roles
-          </h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
-            {SYSTEM_ROLE_OPTIONS.map((role) => (
-              <div key={role.code} className="p-4 rounded-xl border border-slate-200 bg-slate-50/50">
-                <div className="flex items-center justify-between mb-2">
-                  <span className="font-bold text-stitch-primary text-sm">{getActorDisplayName(role.code)}</span>
-                </div>
-                <h3 className="font-bold text-slate-900 text-sm">{role.title}</h3>
-                <p className="text-slate-500 text-[11px] mt-1">Department: {role.dept}</p>
-                <div className="mt-3 pt-3 border-t border-slate-200/80 flex items-center justify-between">
-                  <span className="text-[10px] text-slate-500">
-                    Accounts: {roleCounts?.[role.code] ?? actors.filter((a) => a.actorCode === role.code).length}
-                  </span>
-                  {canCreate && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCreateRoleCode(role.code);
-                        setCreateRoleTitle(role.title);
-                        setCreateDepartment(role.dept);
-                        setIsCreateModalOpen(true);
-                      }}
-                      className="text-stitch-primary font-bold hover:underline text-[11px] flex items-center gap-1"
-                    >
-                      <span>+ Add {role.title}</span>
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        </Card>
-      )}
       </SoonAfter>
 
       {/* ========================================================================= */}

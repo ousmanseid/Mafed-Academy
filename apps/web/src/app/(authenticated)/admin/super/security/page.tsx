@@ -54,7 +54,7 @@ export default function SecurityStatusPage() {
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Encryption &amp; Keys</h1>
+          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Security</h1>
         </div>
         <button
           type="button"

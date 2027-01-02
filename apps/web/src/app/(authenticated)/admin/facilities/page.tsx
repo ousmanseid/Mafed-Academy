@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Building, Plus } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { readable } from '@/lib/display-text';
 import { Card } from '@/components/ui/card';
 import { useAdminStore } from '@/lib/use-admin-store';
@@ -57,7 +57,7 @@ export default function CampusFacilitiesPage() {
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Rooms & Laboratories</h1>
+          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Rooms and Facilities</h1>
         </div>
         <button
           type="button"

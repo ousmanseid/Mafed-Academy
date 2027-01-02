@@ -5,7 +5,6 @@ import { readable } from '@/lib/display-text';
 import Link from '@/components/ui/link';
 import { ArrowLeft } from 'lucide-react';
 import { Card } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
 import { useBoardStore } from '@/lib/use-board-store';
 
 export default function BoardAcademicsPage() {
@@ -23,7 +22,7 @@ export default function BoardAcademicsPage() {
             </Link>
           </div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Academic performance
+            Academic Standards
           </h1>
         </div>
 

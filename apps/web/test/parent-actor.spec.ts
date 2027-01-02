@@ -32,10 +32,10 @@ describe('ACT-12: Parent / Guardian Actor Specification & Data Integrity', () =>
     expect(labels).toContain('Dashboard');
     expect(labels).toContain('My Children');
     expect(labels).toContain('Attendance');
-    expect(labels).toContain('Academic Reports');
-    expect(labels).toContain('Tuition & Fees');
+    expect(labels).toContain('Results');
+    expect(labels).toContain('Fees');
     expect(labels).toContain('Announcements');
-    expect(labels).toContain('Alerts & Messages');
+    expect(labels).toContain('Notifications');
     expect(labels).toContain('Requests & Inquiries');
     expect(labels).toContain('Class Timetable');
     expect(labels.some((l) => /keleme/i.test(l))).toBe(false);

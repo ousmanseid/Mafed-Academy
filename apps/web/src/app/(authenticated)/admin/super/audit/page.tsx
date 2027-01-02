@@ -123,7 +123,7 @@ export default function ForensicAuditTrailPage() {
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4" data-print-hide>
         <div>
-          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Audit log</h1>
+          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Activity History</h1>
         </div>
         <div className="flex items-center gap-2">
           <button type="button" onClick={() => void load(false)} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold hover:bg-slate-50">

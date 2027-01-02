@@ -16,7 +16,6 @@ import {
 import { FilterBar, useFilters } from '@/components/ui/filter-bar';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { extractApiError } from '@/lib/api-error';
 import { showThenRefresh } from '@/lib/client-cache';
 import { SCHOOL_EMAIL } from '@/lib/school-contact';
 import { toast } from '@/lib/toast';
@@ -256,7 +255,7 @@ export default function AdmissionsRequestsPage() {
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900">Website Inquiries</h1>
+          <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900">Applicant Inquiries</h1>
         </div>
           <button
             type="button"

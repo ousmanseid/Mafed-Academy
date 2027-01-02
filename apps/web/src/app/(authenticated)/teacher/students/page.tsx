@@ -5,7 +5,6 @@ import React, { useState } from 'react';
 import { usePagedRows } from '@/lib/use-paged-rows';
 import { useTeacherStore } from '@/lib/use-teacher-store';
 import {
-  Users,
   Search,
   MessageSquarePlus,
   AlertTriangle,
@@ -66,7 +65,7 @@ export default function TeacherStudentsPage() {
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="border-b border-slate-200 pb-5">
         <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
-          Assigned Students &amp; Pastoral Notes
+          Student Notes
         </h1>
       </div>
 

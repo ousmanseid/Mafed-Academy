@@ -3,7 +3,7 @@
 import React from 'react';
 import Link from '@/components/ui/link';
 import { useDeptHeadStore } from '@/lib/use-depthead-store';
-import { Clock, MapPin, ArrowLeft, AlertTriangle, Loader2 } from 'lucide-react';
+import { MapPin, ArrowLeft, AlertTriangle, Loader2 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 
 const DAYS = ['', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -18,7 +18,7 @@ export default function TeacherDepartmentTimetablesPage() {
           <ArrowLeft className="w-3.5 h-3.5" /> Department Head Overview
         </Link>
         <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900">
-          Department Teaching Timetables
+          Department Timetables
         </h1>
       </div>
 

@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { toast } from '@/lib/toast';
-import { ArrowRightLeft, CheckCircle, RefreshCw } from 'lucide-react';
+import { ArrowRightLeft, RefreshCw } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
@@ -106,7 +106,7 @@ export default function RegistrarSectionsPage() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Sections and capacity
+            Section Placement
           </h1>
         </div>
 

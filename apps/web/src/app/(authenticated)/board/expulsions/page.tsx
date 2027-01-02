@@ -118,7 +118,7 @@ export default function BoardExpulsionsPage() {
               <span>Board</span>
             </Link>
           </div>
-          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Expulsion decisions</h1>
+          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Expulsion Appeals</h1>
         </div>
 
         <span className="text-xs font-bold px-3 py-1.5 rounded-lg bg-amber-50 text-amber-700 border border-amber-200 flex items-center gap-1.5 self-start md:self-center">

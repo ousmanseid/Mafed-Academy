@@ -178,7 +178,7 @@ export default function StudentObligationLedgersPage() {
             <Link aria-label="Back to Finance" href="/finance" className="p-1 rounded-lg hover:bg-slate-100 text-slate-500">
               <ArrowLeft className="w-5 h-5" />
             </Link>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900 font-serif">Student ledgers</h1>
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900 font-serif">Student Balances</h1>
           </div>
         </div>
 

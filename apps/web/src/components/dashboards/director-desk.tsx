@@ -101,7 +101,7 @@ export function DirectorDecisions({ overview, loading }: { overview: DirectorOve
   const corrections = overview?.pendingCorrectionsPreview ?? [];
 
   return (
-    <Panel title="Waiting for your decision" action={<PanelLink href="/director/appeals">Appeals</PanelLink>}>
+    <Panel title="Waiting for your decision">
       {unread === 0 && (
         <p className="-mt-2 mb-3 text-sm text-slate-600">{total === 0 ? 'Nothing is waiting for you.' : `${total.toLocaleString()} waiting in total.`}</p>
       )}
