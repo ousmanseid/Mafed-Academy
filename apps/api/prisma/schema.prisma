@@ -74,6 +74,7 @@ model UserAccount {
   smsMessages             SmsMessage[]
   signatures              UserSignature[]
   recordSignatures        RecordSignature[]
+  feeClearanceExceptions FeeClearanceException[]
 
   @@index([email])
   @@index([status, createdAt])
@@ -379,6 +380,7 @@ model Student {
   statusCases         StudentStatusCase[]
   transferRequests    StudentTransferRequest[]
   officialDocuments   OfficialDocument[]
+  feeClearanceExceptions FeeClearanceException[]
 
   @@index([currentLifecycleStatus, createdAt])
   @@map("student")
@@ -2494,6 +2496,26 @@ model StudentTransferRequest {
   @@index([studentId, createdAt(sort: Desc)])
   @@index([enrollmentId])
   @@map("student_transfer_request")
+}
+
+/// The Director lets a student leave, graduate or come back with open school fees. The fees stay owed. It covers the
+/// amount open when it was given and ends when the student comes back.
+model FeeClearanceException {
+  id               String    @id @default(uuid()) @db.Uuid
+  studentId        String    @map("student_id") @db.Uuid
+  purpose          String    @db.VarChar(20) // Leaving, Returning
+  amountEtb        Decimal   @map("amount_etb") @db.Decimal(12, 2)
+  reason           String    @db.Text
+  approvedByUserId String    @map("approved_by_user_id") @db.Uuid
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  endedAt          DateTime? @map("ended_at") @db.Timestamptz
+
+  student    Student     @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  approvedBy UserAccount @relation(fields: [approvedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([studentId, createdAt(sort: Desc)])
+  @@index([approvedByUserId])
+  @@map("fee_clearance_exception")
 }
 
 /// An issued transcript or graduation certificate exactly as approved. Never edited or deleted (trigger in 000057).

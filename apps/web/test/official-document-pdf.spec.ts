@@ -59,6 +59,31 @@ describe('official document PDF', () => {
     });
   });
 
+  it('opens a transfer document with the letter, which is there alone when no results are published', async () => {
+    const d = doc('Transcript');
+    d.content.docType = 'TransferTranscript';
+    d.content.transfer = { requestNumber: 'TRF-2026-000001', destinationSchool: 'Hawassa School', transferDate: '2027-01-10', lastGrade: 'Grade 11', feesPaid: true };
+    const pdf = await renderOfficialDocument(d);
+    if (process.env.MAFED_LETTER_DUMP) writeFileSync(process.env.MAFED_LETTER_DUMP, pdf);
+    const pages = textOf(pdf);
+    for (const text of ['TRANSFER LETTER', 'Hawassa School', 'Selam Bekele Tadesse', 'Grade 11', '10 January 2027', 'no unpaid fees']) expect(pages[0]!.replace(/\n/g, ' ')).toContain(text);
+    expect(pages[0]).not.toContain('Mathematics');
+    expect(pages[1]).toContain('OFFICIAL TRANSFER TRANSCRIPT');
+    pages.forEach((p, i) => expect(p).toContain(`Page ${i + 1} of ${pages.length}`));
+
+    // With the Director's exception nothing is said about fees.
+    d.content.transfer.feesPaid = false;
+    d.content.years = [];
+    d.content.previousSchools = [];
+    const alone = textOf(await renderOfficialDocument(d));
+    expect(alone).toHaveLength(1);
+    expect(alone[0]).not.toMatch(/fees|transcript of the student/);
+    // A document issued before the letter existed prints as it was.
+    const old = doc('Transcript');
+    old.content.transfer = { requestNumber: 'TRF-2026-000001', destinationSchool: 'Hawassa School', transferDate: '2027-01-10', lastGrade: 'Grade 11' };
+    expect(textOf(await renderOfficialDocument(old)).join()).not.toContain('TRANSFER LETTER');
+  });
+
   it('prints a certificate that is not a transcript, and refuses letters it cannot print', async () => {
     const certificate = doc('GraduationCertificate');
     const [page, ...more] = textOf(await renderOfficialDocument(certificate));

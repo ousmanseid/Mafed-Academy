@@ -7,11 +7,12 @@ import { ExaminationsModule } from '../examinations/examinations.module.js';
 import { PortalsModule } from '../portals/portals.module.js';
 import { StudentExitController } from './student-exit.controller.js';
 import { StudentExitService } from './student-exit.service.js';
+import { StudentReturnService } from './student-return.service.js';
 import { StudentTransferService } from './student-transfer.service.js';
 
 @Module({
   imports: [DatabaseModule, AuditModule, AuthModule, EventsModule, ExaminationsModule, PortalsModule],
   controllers: [StudentExitController],
-  providers: [StudentExitService, StudentTransferService],
+  providers: [StudentExitService, StudentTransferService, StudentReturnService],
 })
 export class StudentExitModule {}

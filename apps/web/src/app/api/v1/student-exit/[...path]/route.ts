@@ -5,8 +5,8 @@ export const dynamic = 'force-dynamic';
 
 /** Graduation, transfer requests, former students and document fees. The API decides who may read or do each. */
 const ID = '[0-9a-fA-F-]{36}';
-const GET_PATHS = new RegExp(`^(summary|graduation|graduation/${ID}/check|former|documents|fees|record|settings|transfers|transfers/mine)$`);
-const POST_PATHS = new RegExp(`^(settings|transfers|transfers/${ID}/(transcript|cancel|review|approve|reject|complete))$`);
+const GET_PATHS = new RegExp(`^(summary|graduation|graduation/${ID}/check|former|documents|fees|record|settings|clearance|returns/check|transfers|transfers/mine)$`);
+const POST_PATHS = new RegExp(`^(settings|clearance/exception|returns|transfers|transfers/${ID}/(transcript|cancel|review|approve|reject|complete))$`);
 type Context = { params: { path: string[] } };
 
 export async function GET(request: Request, { params }: Context) {

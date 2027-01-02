@@ -38,7 +38,7 @@ export default function ParentKelemePage() {
   return (
     <div className="space-y-6">
 
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-[#0B1843] p-5 sm:p-6 rounded-2xl">
+      <div className="page-head flex flex-col md:flex-row md:items-center justify-between gap-4 bg-[#0B1843] p-5 sm:p-6 rounded-2xl">
         <div>
           <h1 className="text-2xl font-bold text-white tracking-tight">Keleme</h1>
         </div>

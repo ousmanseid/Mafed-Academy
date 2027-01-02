@@ -575,7 +575,7 @@ export default function RegistrarProgressionPage() {
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
       {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-stitch-border shadow-xs">
+      <div className="page-head flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-stitch-border shadow-xs">
         <div className="min-w-0">
           <h1 title="A student is promoted when the Mathematics annual average and the overall annual average are both above 50, with the results of both semesters. Missing marks are never counted as zero." className="text-2xl font-extrabold text-slate-900 font-heading">
             Student Promotion and Re-registration

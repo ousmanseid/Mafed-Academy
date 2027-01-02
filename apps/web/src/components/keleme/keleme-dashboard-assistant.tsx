@@ -202,7 +202,7 @@ export function KelemeDashboardAssistant({ user, guest = false, fullPageHref, fo
 
   return (
     <>
-      <div
+      <div data-keleme-launcher
         className={cn(
           'fixed bottom-5 right-5 sm:bottom-6 sm:right-6 z-[45] flex items-center gap-3 transition-all duration-200',
           isOpen ? 'pointer-events-none opacity-0 translate-y-2' : 'opacity-100 translate-y-0',

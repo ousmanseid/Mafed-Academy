@@ -56,9 +56,9 @@ import {
   EnrollmentRegistrationModal,
   ExcelImportModal,
 } from '@/components/registrar/enrollment-and-import-panels';
+import { ReturningStudentsPanel } from '@/components/registrar/returning-panel';
 import {
   StudentRecordsModal,
-  ReturningAndWithdrawnPanel,
 } from '@/components/registrar/student-records-modal';
 import {
   AddAcademicYearModal,
@@ -860,12 +860,11 @@ export default function RegistrarConsolePage() {
 
       {/* TAB 4: WITHDRAWN & RETURNING STUDENTS */}
       {activeTab === 'RETURNING' && (
-        <ReturningAndWithdrawnPanel
+        <ReturningStudentsPanel
           years={years}
           grades={grades}
           sections={sections}
           streams={streams}
-          onNotice={notify}
           onRefreshRoster={() => refreshAll()}
         />
       )}

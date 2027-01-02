@@ -69,6 +69,7 @@
     "staff/staff-profile.service.ts": 6,
     "staff/teacher-subject-assignment.service.ts": 1,
     "storage/file.controller.ts": 1,
+    "student-records/student-record-policy.ts": 1,
     "student-services/digital-student-card.service.ts": 6,
     "student-services/student-services.service.ts": 4,
     "students/stream-placement.service.ts": 1
@@ -94,6 +95,7 @@
     "staff/hr-workflow.service.ts": 3,
     "staff/public-recruitment.service.ts": 3,
     "staff/staff-profile.service.ts": 3,
+    "student-records/student-record-policy.ts": 3,
     "student-services/digital-student-card.service.ts": 1
   },
   "_raised_2026_12_29": {

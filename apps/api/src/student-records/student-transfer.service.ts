@@ -9,7 +9,7 @@ import type { SmisSession } from '../auth/session.service.js';
 import { closeUnpaidDocumentFeeTx, ensureDocumentFeeInvoiceTx, isTransferFeePaid, TRANSCRIPT_FEE_ETB } from '../finance/document-fee.js';
 import { StudentCaseService } from '../examinations/student-case.service.js';
 import { StudentAcademicResultsService } from '../portals/student-academic-results.service.js';
-import { hasLeftSchool, notify, readStudentRecordPolicy } from './student-record-policy.js';
+import { feesOpenMessage, hasLeftSchool, notify, readClearance, readStudentRecordPolicy } from './student-record-policy.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PAGE = 25;
@@ -25,8 +25,6 @@ export interface CreateTransferInput {
   studentId?: string;
   destinationSchool: string;
   reason: string;
-  /** Asks for the official transfer transcript, which has a document fee. Default: yes. */
-  transcript?: boolean;
 }
 
 const dayStart = (d: Date) => new Date(d.toISOString().slice(0, 10));
@@ -40,8 +38,9 @@ const text = (value: unknown, label: string, min: number, max: number): string =
 
 /**
  * Transfer to another school, asked for by the student or a guardian (or filed by the Registrar for them).
- * Request -> document fee, when the official transcript is asked for -> Registrar approves -> transcript issued ->
- * Registrar completes. Only completing changes the student, through StudentCaseService.
+ * Request -> document fee of the transfer letter and transcript -> school fees up to the leaving month -> Registrar
+ * approves -> letter and transcript issued -> Registrar completes. Only completing changes the student, through
+ * StudentCaseService.
  */
 @Injectable()
 export class StudentTransferService {
@@ -56,7 +55,6 @@ export class StudentTransferService {
   async create(input: CreateTransferInput, session: SmisSession) {
     const destinationSchool = text(input?.destinationSchool, 'The name of the new school', 2, 200);
     const reason = text(input?.reason, 'The reason', 10, 1000);
-    const transcript = input.transcript !== false;
     if (session.actorCode === ActorCode.ACT_12 && !input.studentId) throw Errors.validation('Choose the student.');
     // Own record, a verified child with academic access, or any student for the Registrar; refused otherwise.
     const studentId = await this.results.resolveStudentForSession(session, input.studentId);
@@ -89,12 +87,12 @@ export class StudentTransferService {
               requesterRole: session.actorCode === ActorCode.ACT_11 ? 'Student' : session.actorCode === ActorCode.ACT_12 ? 'Guardian' : 'Registrar',
               destinationSchool,
               reason,
-              transcriptRequested: transcript,
-              status: transcript ? 'PAYMENT_PENDING' : 'REQUESTED',
+              transcriptRequested: true,
+              status: 'PAYMENT_PENDING',
             },
           });
-          if (transcript) await this.addTranscriptTx(tx, created, session);
-          await this.log(tx, created.id, 'TRANSFER_REQUESTED', session, { afterState: { status: created.status, requestNumber: created.requestNumber, studentId, destinationSchool, transcript } });
+          await this.addTranscriptTx(tx, created, session);
+          await this.log(tx, created.id, 'TRANSFER_REQUESTED', session, { afterState: { status: created.status, requestNumber: created.requestNumber, studentId, destinationSchool } });
           await emitStudentNewsTx(tx, [{ studentEnrollmentId: enrollment.id, news: 'TransferRequested', transferRequestId: created.id, destinationSchool }]);
           return created;
         },
@@ -111,12 +109,8 @@ export class StudentTransferService {
     return this.one(row.id);
   }
 
-  /** The transcript request with its fee. The invoice is found or created under one lock, so it is billed once. */
+  /** The request for the transfer letter and transcript, with its fee. The invoice is found or created under one lock, so it is billed once. */
   private async addTranscriptTx(tx: Tx, request: { id: string; studentId: string; enrollmentId: string; destinationSchool: string }, session: SmisSession) {
-    // Nobody pays for a transcript that would be empty.
-    if (!(await tx.publishedResult.findFirst({ where: { studentEnrollment: { studentId: request.studentId } }, select: { id: true } }))) {
-      throw Errors.conflict('No results of this student are published yet, so there is nothing to print. Send the request without the transcript; you can ask for it later.', 'NO_RESULTS_TO_PRINT');
-    }
     const invoice = await ensureDocumentFeeInvoiceTx(tx, { transferRequestId: request.id }, { studentEnrollmentId: request.enrollmentId, userId: session.userId });
     const open = await tx.documentRequest.findFirst({ where: { studentId: request.studentId, docType: 'TransferTranscript', status: { in: ['Submitted', 'Processing', 'Verified'] } }, select: { id: true } });
     if (!open) {
@@ -131,13 +125,13 @@ export class StudentTransferService {
     return invoice;
   }
 
-  /** The official transcript for a request that was made without it, also after the student has left. */
+  /** The letter and transcript for an older request that was made without them, also after the student has left. */
   async addTranscript(id: string, session: SmisSession) {
     const request = await this.authorized(id, session);
     await this.prisma.$transaction(
       async (tx) => {
         const now = await this.lock(tx, id);
-        if (now.transcriptRequested) throw Errors.conflict('The transcript was already asked for.', 'TRANSCRIPT_ALREADY_REQUESTED');
+        if (now.transcriptRequested) throw Errors.conflict('The transfer letter was already asked for.', 'TRANSCRIPT_ALREADY_REQUESTED');
         if (['REJECTED', 'CANCELLED'].includes(now.status)) throw Errors.conflict('This transfer request is closed.', 'TRANSFER_CLOSED');
         const status = ['REQUESTED', 'UNDER_REVIEW'].includes(now.status) ? 'PAYMENT_PENDING' : now.status;
         await tx.studentTransferRequest.update({ where: { id }, data: { transcriptRequested: true, status } });
@@ -166,9 +160,12 @@ export class StudentTransferService {
       session,
       'TRANSFER_APPROVED',
       async (tx, now) => {
-        if (now.transcriptRequested && !(await isTransferFeePaid(tx, id))) {
+        if (!now.transcriptRequested) throw Errors.conflict('Add the transfer letter to this request first.', 'TRANSFER_LETTER_MISSING');
+        if (!(await isTransferFeePaid(tx, id))) {
           throw Errors.conflict(`The document fee of ETB ${TRANSCRIPT_FEE_ETB} is not paid yet.`, 'DOCUMENT_FEE_UNPAID');
         }
+        const clearance = await readClearance(tx, now.studentId, { leavingOn: effectiveDate });
+        if (clearance.blocks) throw Errors.conflict(feesOpenMessage(clearance), 'CLEARANCE_REQUIRED');
         return { status: 'APPROVED', approvedByUserId: session.userId, approvedAt: new Date(), effectiveDate, decisionNote: body.note?.trim().slice(0, 1000) || null };
       },
       { news: 'TransferApproved' },

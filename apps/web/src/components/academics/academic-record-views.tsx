@@ -371,7 +371,7 @@ export function StudentAcademicRecordsView({ studentId, results }: { studentId?:
         </section>
       )}
       <section className="space-y-3">
-        <h2 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+        <h2 className="text-sm font-bold text-slate-900 flex items-center gap-1.5 max-sm:hidden print:flex">
           <BookOpen className="w-4 h-4 text-[#0B1843]" /> Academic results
         </h2>
         <StudentYearResultsView studentId={studentId} results={results} />

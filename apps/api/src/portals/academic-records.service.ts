@@ -10,12 +10,13 @@ import { assertRecordFitsPlan, canonicalGradeLabel, canonicalYearLabel, computeP
 import { reportCardPromotion } from '../examinations/academic-calculation.js';
 import { AcademicProgressionService } from '../examinations/academic-progression.service.js';
 import { PrismaService, runWithConcurrency } from '../database/prisma.service.js';
-import { assertStudying } from '../student-records/student-record-policy.js';
+import { assertStudying, restoreMonthsTx } from '../student-records/student-record-policy.js';
+import { readReturn } from '../student-records/student-return.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { IamMailerService } from '../iam/iam-mailer.service.js';
 import { RealtimeService } from '../events/realtime.service.js';
 import { bumpSyncEpoch } from '../common/sync-epoch.js';
-import { billEnrollmentAfterCommit } from '../finance/enrollment-billing.js';
+import { billEnrollmentAfterCommit, linkReturningInvoicesTx } from '../finance/enrollment-billing.js';
 import type { SmisSession } from '../auth/session.service.js';
 
 export interface NumericalSubjectScoreInput {
@@ -1415,6 +1416,12 @@ export class AcademicRecordsService {
       throw Errors.conflict('This student was in another grade in that academic year. Choose that grade or another year.', 'STUDENT_ALREADY_ENROLLED_IN_YEAR');
     }
     if (!grade) throw Errors.notFound('Target grade not found.');
+    // Old fees, the grade and the first payment of the new year are checked here too, whatever screen asked.
+    const back = await readReturn(this.prisma, { studentId: student.id, academicYearId: dto.targetAcademicYearId, gradeId: dto.targetGradeId });
+    if (back.problems.length > 0) throw Errors.conflict(back.problems.join(' '), 'RETURN_NOT_ALLOWED');
+    if (!back.return) throw Errors.conflict('Start the return of this student first, so that the first payment can be made.', 'RETURNING_CASE_REQUIRED');
+    if (!back.ready) throw Errors.conflict(`The first payment of ETB ${back.return.requiredNowEtb.toFixed(2)} is not made yet.`, 'FINANCE_CLEARANCE_REQUIRED');
+    const returningCaseId = back.return.id;
 
     if (dto.targetSectionId) {
       if (!section || !section.isActive) {
@@ -1497,6 +1504,11 @@ export class AcademicRecordsService {
         courses: plannedCourses,
       });
 
+      await linkReturningInvoicesTx(tx, returningCaseId, enrollment.id);
+      await tx.returningCase.update({ where: { id: returningCaseId }, data: { registrarStatus: 'Confirmed', status: 'Enrolled' } });
+      const restoredEtb = await restoreMonthsTx(tx, { studentId: student.id, studentEnrollmentId: enrollment.id, from: new Date(), userId: caller.userId });
+      await tx.feeClearanceException.updateMany({ where: { studentId: student.id, endedAt: null }, data: { endedAt: new Date() } });
+
       await this.audit.log(
         {
           entityType: 'Student',
@@ -1509,13 +1521,15 @@ export class AcademicRecordsService {
             targetAcademicYearId: dto.targetAcademicYearId,
             targetGrade: grade.name,
             targetSectionId: dto.targetSectionId || null,
+            returningCaseId,
+            ...(restoredEtb > 0 ? { monthsOwedAgainEtb: restoredEtb } : {}),
           },
         },
         tx,
       );
 
       return enrollment;
-    });
+    }, { timeout: 20_000 });
 
     // The reactivated student is billed for the year's approved fees not yet invoiced to this enrollment.
     await billEnrollmentAfterCommit(this.prisma, result.id, (m) =>

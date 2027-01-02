@@ -11,7 +11,7 @@ import { FeeInvoicesPanel } from '@/components/finance/fee-invoices-panel';
 export default function StudentFinancePage() {
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
-      <div className="bg-white p-6 rounded-2xl border border-stitch-border shadow-xs">
+      <div className="page-head bg-white p-6 rounded-2xl border border-stitch-border shadow-xs">
         <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Fees &amp; payments</h1>
       </div>
 

@@ -19,12 +19,30 @@ export interface CreateExaminationDto {
   academicYearId: string;
   termId: string;
   gradeId: string;
-  name: string;
+  /** Written by Mafed when it is left out: "Grade 9 – Semester 1 – 2026/2027". */
+  name?: string;
   examWindowStart: string;
   examWindowEnd: string;
   /** Assessments the examination uses (default: Test, Assignment and Final Examination). */
   assessments?: string[];
 }
+
+/** Mark entry of one semester for some or all grades. */
+export interface SemesterMarkEntryDto {
+  academicYearId: string;
+  semester: number;
+  gradeIds: string[];
+  action: 'open' | 'close';
+  opensAt?: string;
+  closesAt?: string;
+  /** For grades that open for the first time: the assessments, and the marks of the test when it is shared. */
+  assessments?: string[];
+  testMax?: number;
+  /** Needed to open a grade again after its mark entry ended. */
+  reason?: string;
+}
+
+const entryName = (grade: string, semester: string, year: string) => `${grade} – ${semester} – ${year}`.slice(0, 120);
 
 const ASSESSMENT_LABEL: Record<AssessmentCategory, string> = { test: 'Test', assignment: 'Assignment', final: 'Final Examination' };
 
@@ -166,8 +184,8 @@ export class ExaminationSetupService {
   }
 
   async create(dto: CreateExaminationDto, userId: string) {
-    const name = (dto?.name ?? '').replace(/\s+/g, ' ').trim();
-    if (name.length < 3 || name.length > 120) throw Errors.validation('Examination name must be 3–120 characters.');
+    const typed = (dto?.name ?? '').replace(/\s+/g, ' ').trim();
+    if (typed && (typed.length < 3 || typed.length > 120)) throw Errors.validation('Examination name must be 3–120 characters.');
     if (!dto.academicYearId || !dto.termId || !dto.gradeId) {
       throw Errors.validation('Academic year, term and grade are required.');
     }
@@ -176,21 +194,18 @@ export class ExaminationSetupService {
     if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end < start) {
       throw Errors.validation('Provide a valid examination window (end on or after start).');
     }
-    const [year, term, grade, duplicate] = await Promise.all([
-      this.prisma.academicYear.findUnique({ where: { id: dto.academicYearId }, select: { id: true, status: true } }),
+    const [year, term, grade] = await Promise.all([
+      this.prisma.academicYear.findUnique({ where: { id: dto.academicYearId }, select: { id: true, status: true, name: true, code: true } }),
       this.prisma.term.findUnique({ where: { id: dto.termId }, select: { id: true, academicYearId: true, name: true, sequenceNo: true } }),
-      this.prisma.grade.findUnique({ where: { id: dto.gradeId }, select: { id: true, isActive: true } }),
-      this.prisma.examination.findFirst({
-        where: { academicYearId: dto.academicYearId, termId: dto.termId, gradeId: dto.gradeId, name: { equals: name, mode: 'insensitive' } },
-        select: { id: true },
-      }),
+      this.prisma.grade.findUnique({ where: { id: dto.gradeId }, select: { id: true, isActive: true, name: true } }),
     ]);
     if (!year) throw Errors.notFound('Academic year not found.');
     if (year.status === 'Closed' || year.status === 'Archived') {
       throw Errors.conflict('Examinations cannot be added to a closed academic year.');
     }
     if (!term || term.academicYearId !== year.id) throw Errors.validation('The term does not belong to this academic year.');
-    if (!semesterForTerm(term)) throw Errors.validation('The term must map to Semester 1 or Semester 2.');
+    const semester = semesterForTerm(term);
+    if (!semester) throw Errors.validation('The term must map to Semester 1 or Semester 2.');
     if (!grade || !grade.isActive) throw Errors.validation('Grade not found or inactive.');
     let assessments: AssessmentCategory[];
     try {
@@ -198,11 +213,14 @@ export class ExaminationSetupService {
     } catch (err) {
       throw Errors.validation((err as Error).message);
     }
-
-
-    if (duplicate) throw Errors.conflict('An examination with this name already exists for this grade and term.');
+    const name = typed || entryName(grade.name, semester, year.name || year.code);
 
     return await this.prisma.$transaction(async (tx) => {
+      // One mark entry for each grade and semester, so two in an academic year; two requests at once make one.
+      if (typeof tx.$executeRaw === 'function') await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`mark-entry:${term.id}:${grade.id}`}, 0))`;
+      if (await tx.examination.findFirst({ where: { academicYearId: year.id, termId: term.id, gradeId: grade.id }, select: { id: true } })) {
+        throw Errors.conflict(`${grade.name} already has its ${semester} mark entry. Open that one again instead.`, 'SEMESTER_ENTRY_EXISTS');
+      }
       const exam = await tx.examination.create({
         data: {
           academicYearId: year.id,
@@ -456,7 +474,7 @@ export class ExaminationSetupService {
    * and an end time. Each row is upserted; a type the examination does not use is refused. Teachers' gradebooks
    * refresh live, and every save path enforces these periods on the server.
    */
-  async setEntryWindows(examinationId: string, body: unknown, userId: string) {
+  async setEntryWindows(examinationId: string, body: unknown, userId: string, reason?: string) {
     const rows = Array.isArray((body as any)?.windows) ? ((body as any).windows as unknown[]) : null;
     if (!rows || rows.length === 0) throw Errors.validation('Send at least one mark-entry period.');
     const [exam, windowsBefore] = await Promise.all([
@@ -507,6 +525,7 @@ export class ExaminationSetupService {
           actorUserId: userId,
           actorCode: ActorCode.ACT_04,
           action: 'MARK_ENTRY_PERIODS_SET',
+          reason,
           entityType: 'Examination',
           entityId: examinationId,
           beforeState: before
@@ -522,5 +541,103 @@ export class ExaminationSetupService {
     this.realtime?.publish({ domain: 'academics', action: 'MARK_ENTRY_PERIODS_SET' });
     const after = (await loadEntryWindows(this.prisma, [examinationId])).get(examinationId);
     return { examinationId, entryWindows: describeWindows(after, used) };
+  }
+
+  /**
+   * Opens or closes the mark entry of one semester for several grades at once. Each grade has one mark entry per
+   * semester: the first opening makes it (named by Mafed, with its assessments), later ones use the same. Opening a
+   * grade again after its time ended needs a reason. One grade that cannot be changed does not stop the others.
+   */
+  async setSemesterEntry(dto: SemesterMarkEntryDto, userId: string) {
+    const wanted = Number(dto?.semester) === 1 ? 'Semester 1' : Number(dto?.semester) === 2 ? 'Semester 2' : null;
+    if (!wanted) throw Errors.validation('Choose Semester 1 or Semester 2.');
+    if (dto.action !== 'open' && dto.action !== 'close') throw Errors.validation("action must be 'open' or 'close'.");
+    const gradeIds = [...new Set(Array.isArray(dto.gradeIds) ? dto.gradeIds.map(String) : [])];
+    if (gradeIds.length === 0 || gradeIds.length > 20) throw Errors.validation('Choose at least one grade.');
+    const opening = dto.action === 'open';
+    const [opensAt, closesAt] = [new Date(String(dto.opensAt ?? '')), new Date(String(dto.closesAt ?? ''))];
+    if (opening) {
+      if (Number.isNaN(opensAt.getTime()) || Number.isNaN(closesAt.getTime())) throw Errors.validation('Give both a start and an end date and time.');
+      if (closesAt <= opensAt) throw Errors.validation('The end must be after the start.');
+      if (closesAt <= new Date()) throw Errors.validation('The end must be in the future.');
+    }
+    const reason = String(dto.reason ?? '').trim().slice(0, 500);
+    const [year, terms, grades, exams, taughtGrades] = await Promise.all([
+      this.prisma.academicYear.findUnique({ where: { id: String(dto.academicYearId) }, select: { id: true, name: true, code: true, status: true } }),
+      this.prisma.term.findMany({ where: { academicYearId: String(dto.academicYearId) }, orderBy: { sequenceNo: 'asc' }, select: { id: true, name: true, sequenceNo: true }, take: 10 }),
+      this.prisma.grade.findMany({ where: { id: { in: gradeIds }, isActive: true }, orderBy: { gradeNumber: 'asc' }, select: { id: true, name: true }, take: 20 }),
+      this.prisma.examination.findMany({ where: { academicYearId: String(dto.academicYearId), gradeId: { in: gradeIds } }, orderBy: { createdAt: 'desc' } }),
+      this.prisma.curriculum.groupBy({ by: ['gradeId'], where: { academicYearId: String(dto.academicYearId), gradeId: { in: gradeIds }, isActive: true, semester: { in: [wanted, 'Both'] }, subject: { isActive: true } } }),
+    ]);
+    if (!year) throw Errors.notFound('Academic year not found.');
+    if (opening && ['Closed', 'Archived'].includes(year.status)) throw Errors.conflict('This academic year is closed.');
+    const term = terms.find((t) => semesterForTerm(t) === wanted);
+    if (!term) throw Errors.conflict(`This academic year has no ${wanted} yet. Add the semesters first.`, 'SEMESTER_MISSING');
+    if (grades.length !== gradeIds.length) throw Errors.validation('Grade not found or inactive.');
+    const rank = ['Active', 'Draft', 'Completed', 'Closed'];
+    const entryOf = (gradeId: string) => exams.filter((e) => e.gradeId === gradeId && e.termId === term.id).sort((a, b) => rank.indexOf(a.status) - rank.indexOf(b.status))[0];
+    const windows = await loadEntryWindows(this.prisma, exams.map((e) => e.id));
+    const isAgain = (e: (typeof exams)[number]) => {
+      const set = [...(windows.get(e.id)?.values() ?? [])];
+      return ['Completed', 'Closed'].includes(e.status) || (set.length > 0 && set.every((w) => !w.isActive || w.closesAt < new Date()));
+    };
+    if (opening && reason.length < 5) {
+      const again = grades.filter((g) => entryOf(g.id) && isAgain(entryOf(g.id)!));
+      if (again.length > 0) throw Errors.conflict(`The ${wanted} mark entry of ${again.map((g) => g.name).join(', ')} has ended. Write why it is opened again (at least 5 characters).`, 'REASON_REQUIRED');
+    }
+
+    const results: Array<{ gradeId: string; gradeName: string; done: boolean; outcome: string }> = [];
+    for (const grade of grades) {
+      const say = (done: boolean, outcome: string) => results.push({ gradeId: grade.id, gradeName: grade.name, done, outcome });
+      try {
+        let exam = entryOf(grade.id);
+        if (!opening) {
+          const open = exam ? [...(windows.get(exam.id)?.values() ?? [])].filter((w) => w.isActive && w.closesAt > new Date()) : [];
+          if (!exam || open.length === 0) {
+            say(false, 'Mark entry is not open.');
+            continue;
+          }
+          await this.setEntryWindows(exam.id, { windows: open.map((w) => ({ ...w, opensAt: w.opensAt.toISOString(), closesAt: w.closesAt.toISOString(), isActive: false })) }, userId);
+          say(true, 'Closed');
+          continue;
+        }
+        if (!taughtGrades.some((t) => t.gradeId === grade.id)) {
+          say(false, 'No subjects are set for this grade and semester.');
+          continue;
+        }
+        const first = !exam;
+        exam ??= await this.create(
+          { academicYearId: year.id, termId: term.id, gradeId: grade.id, examWindowStart: opensAt.toISOString(), examWindowEnd: closesAt.toISOString(), assessments: dto.assessments },
+          userId,
+        );
+        const used = examAssessments(exam.requiredAssessments);
+        const shared = used.includes('test') && used.includes('assignment');
+        // Subjects that already have their assessments are left as they are.
+        await this.applyStandardComponentPreset({ examinationId: exam.id, ...(shared && first && dto.testMax !== undefined ? { testMax: dto.testMax } : {}) }, userId).catch((err) => {
+          if (!['Completed', 'Closed'].includes(exam!.status)) throw err;
+        });
+        if (exam.status !== 'Active') await this.reopen(exam.id, exam.status, reason, userId);
+        await this.setEntryWindows(exam.id, { windows: used.map((category) => ({ category, opensAt: opensAt.toISOString(), closesAt: closesAt.toISOString(), isActive: true })) }, userId, first ? undefined : reason || undefined);
+        say(true, opensAt > new Date() ? 'Scheduled' : 'Open');
+      } catch (err) {
+        say(false, err instanceof Error ? err.message : 'It could not be changed.');
+      }
+    }
+    return { semester: wanted, results };
+  }
+
+  /** Any earlier state back to open for marks. The reason is kept in the audit log. */
+  private async reopen(examinationId: string, from: string, reason: string, userId: string) {
+    await this.prisma.$transaction(async (tx) => {
+      const done = await tx.examination.updateMany({ where: { id: examinationId, status: from }, data: { status: 'Active' } });
+      if (done.count !== 1) throw Errors.conflict('The mark entry was changed by someone else. Refresh and try again.');
+      await this.audit.log(
+        { actorUserId: userId, actorCode: ActorCode.ACT_04, action: from === 'Draft' ? 'EXAMINATION_STATUS_CHANGED' : 'MARK_ENTRY_REOPENED', entityType: 'Examination', entityId: examinationId, reason: reason || undefined, details: { from, to: 'Active' } },
+        tx,
+      );
+    });
+    bumpSyncEpoch('academics');
+    bumpSyncEpoch('results');
+    this.realtime?.publish({ domain: 'results', action: 'EXAMINATION_STATUS_CHANGED' });
   }
 }

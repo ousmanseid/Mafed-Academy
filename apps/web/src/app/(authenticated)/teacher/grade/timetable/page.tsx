@@ -305,7 +305,7 @@ export default function GradeTimetablePage() {
 
   return (
     <div className="space-y-5 max-w-7xl mx-auto pb-12">
-      <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
+      <div className="page-head bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
         <h1 className="text-2xl font-extrabold text-slate-900">Grade timetable</h1>
       </div>
 

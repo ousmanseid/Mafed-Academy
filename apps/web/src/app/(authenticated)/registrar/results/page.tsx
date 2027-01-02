@@ -16,6 +16,7 @@ import {
   describeAssessments,
   type AssessmentCategory,
 } from '@/components/registrar/exam-assessments';
+import { SemesterMarkEntry } from '@/components/registrar/semester-mark-entry';
 import { MarkEntryPeriodsPanel, type EntryWindowView } from '@/components/registrar/mark-entry-periods';
 
 interface SetupData {
@@ -110,8 +111,6 @@ export default function RegistrarResultsPage() {
   const [busy, setBusy] = useState(false);
   const [lines, setLines] = useState<{ id: string; data: any } | null>(null);
 
-  const [form, setForm] = useState({ termId: '', gradeId: '', name: '', examWindowStart: '', examWindowEnd: '' });
-  const [newAssessments, setNewAssessments] = useState<AssessmentCategory[]>(['test', 'assignment', 'final']);
   const [comp, setComp] = useState({ subjectId: '', name: '', maxScore: '' });
   const [presetTest, setPresetTest] = useState('20');
 
@@ -200,7 +199,7 @@ export default function RegistrarResultsPage() {
       <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
         {[
           { key: 'register', label: 'Results: review and publish' },
-          { key: 'setup', label: 'Examinations and mark entry periods' },
+          { key: 'setup', label: 'Open and close mark entry' },
           { key: 'packages', label: 'Submitted marks' },
         ].map((t) => (
           <button
@@ -236,13 +235,35 @@ export default function RegistrarResultsPage() {
       {activeTab !== 'register' && !loading && !setup?.academicYearId && (
         <Card className="p-6 text-xs text-slate-600">There is no academic year yet. Create one first.</Card>
       )}
+      {activeTab === 'packages' && setup?.academicYearId && setup.examinations.length === 0 && (
+        <Card className="p-6 text-xs text-slate-600">No mark entry was opened in this academic year yet.</Card>
+      )}
 
-      {(activeTab === 'setup' || activeTab === 'packages') && setup?.academicYearId && (
+      {activeTab === 'setup' && setup?.academicYearId && (setup.terms.some((t) => t.semester) ? (
+        <SemesterMarkEntry
+          key={setup.academicYearId}
+          academicYearId={setup.academicYearId}
+          yearName={setup.years?.find((y) => y.id === setup.academicYearId)?.name ?? ''}
+          grades={setup.grades}
+          entries={setup.examinations}
+          onChanged={() => void load()}
+        />
+      ) : (
+        <Card className="space-y-2 border-amber-200 bg-amber-50 p-4 text-xs text-amber-950">
+          <p>This academic year has no semesters yet.</p>
+          <Button size="sm" disabled={busy} onClick={() => void run(() => send(`/api/v1/academics/years/${setup.academicYearId}?action=semesters`, 'POST', { action: 'semesters' }), 'Semester 1 and Semester 2 added.')}>
+            <Plus className="mr-1 h-3 w-3" /> Add Semester 1 &amp; Semester 2
+          </Button>
+        </Card>
+      ))}
+
+      {activeTab === 'setup' && (setup?.examinations.length ?? 0) > 0 && <h2 className="text-sm font-bold text-slate-900">Details of one grade</h2>}
+
+      {(activeTab === 'setup' || activeTab === 'packages') && setup?.academicYearId && setup.examinations.length > 0 && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <Card className="lg:col-span-5 p-4 space-y-4 text-xs">
-            <h2 className="font-bold text-slate-900 text-sm">Examinations</h2>
+            <h3 className="font-bold text-slate-900 text-sm">Mark entry by grade and semester</h3>
             <div className="space-y-1.5 max-h-80 overflow-y-auto">
-              {setup.examinations.length === 0 && <p className="text-slate-500">No examinations in this academic year.</p>}
               {setup.examinations.map((e) => (
                 <button
                   key={e.id}
@@ -261,79 +282,6 @@ export default function RegistrarResultsPage() {
               ))}
             </div>
 
-            <form
-              className="space-y-2 border-t border-slate-100 pt-3"
-              onSubmit={(ev) => {
-                ev.preventDefault();
-                void run(
-                  () => send('/api/v1/registrar/examinations', 'POST', { ...form, assessments: newAssessments, academicYearId: setup.academicYearId }),
-                  `Examination "${form.name}" created.`,
-                ).then(() => setForm({ termId: '', gradeId: '', name: '', examWindowStart: '', examWindowEnd: '' }));
-              }}
-            >
-              <h3 className="font-bold text-slate-800 flex items-center gap-1"><Plus className="w-3.5 h-3.5" /> New examination</h3>
-              {setup.terms.length === 0 && (
-                <div className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 space-y-2 text-[11px] text-amber-950">
-                  <p>This academic year has no semesters yet.</p>
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={busy}
-                    onClick={() =>
-                      void run(
-                        () => send(`/api/v1/academics/years/${setup.academicYearId}?action=semesters`, 'POST', { action: 'semesters' }),
-                        'Semester 1 and Semester 2 added.',
-                      )
-                    }
-                    className="bg-[#0B1843] text-white text-[11px] font-bold"
-                  >
-                    <Plus className="w-3 h-3 mr-1" /> Add Semester 1 &amp; Semester 2
-                  </Button>
-                </div>
-              )}
-              <input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Name, e.g. Semester 1 Final Examination" className={`${input} w-full`} />
-              <div className="grid grid-cols-2 gap-2">
-                <select aria-label="Term…" required value={form.termId} onChange={(e) => setForm({ ...form, termId: e.target.value })} className={input}>
-                  <option value="">Term…</option>
-                  {setup.terms.map((t) => (
-                    <option key={t.id} value={t.id} disabled={!t.semester}>{t.name}{t.semester ? ` (${t.semester})` : ''}</option>
-                  ))}
-                </select>
-                <select aria-label="Grade…" required value={form.gradeId} onChange={(e) => setForm({ ...form, gradeId: e.target.value })} className={input}>
-                  <option value="">Grade…</option>
-                  {setup.grades.map((g) => (
-                    <option key={g.id} value={g.id}>{g.name}</option>
-                  ))}
-                </select>
-                <label className="space-y-0.5"><span className="text-[10px] text-slate-500">First day</span>
-                  <input required type="date" value={form.examWindowStart} onChange={(e) => setForm({ ...form, examWindowStart: e.target.value })} className={`${input} w-full`} />
-                </label>
-                <label className="space-y-0.5"><span className="text-[10px] text-slate-500">Last day</span>
-                  <input required type="date" value={form.examWindowEnd} onChange={(e) => setForm({ ...form, examWindowEnd: e.target.value })} className={`${input} w-full`} />
-                </label>
-              </div>
-              <div className="space-y-1">
-                <span className="text-[10px] text-slate-500">Assessments</span>
-                <div className="flex flex-wrap gap-3">
-                  {(['test', 'assignment', 'final'] as AssessmentCategory[]).map((c) => (
-                    <label key={c} className="inline-flex items-center gap-1.5 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={newAssessments.includes(c)}
-                        onChange={(e) =>
-                          setNewAssessments((prev) =>
-                            (['test', 'assignment', 'final'] as AssessmentCategory[]).filter((o) => (o === c ? e.target.checked : prev.includes(o))),
-                          )
-                        }
-                      />
-                      {c === 'test' ? 'Test' : c === 'assignment' ? 'Assignment' : 'Final Examination'}
-                    </label>
-                  ))}
-                </div>
-                <p className="text-[10px] text-slate-500">{newAssessments.length ? describeAssessments(newAssessments) : 'Choose at least one assessment.'}</p>
-              </div>
-              <Button type="submit" disabled={busy || newAssessments.length === 0} className="w-full bg-[#0B1843] text-white text-xs font-bold">Create examination</Button>
-            </form>
           </Card>
 
           <div className="lg:col-span-7 space-y-6">

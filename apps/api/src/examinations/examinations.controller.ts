@@ -3,6 +3,8 @@ import {
   Controller,
   Delete,
   Get,
+  HttpCode,
+  HttpStatus,
   Optional,
   Param,
   ParseUUIDPipe,
@@ -27,7 +29,7 @@ import {
   type CreateAssessmentComponentDto,
 } from './assessment-weighting.service.js';
 import { GradeScaleService } from './grade-scale.service.js';
-import { ExaminationSetupService, type CreateExaminationDto } from './examination-setup.service.js';
+import { ExaminationSetupService, type CreateExaminationDto, type SemesterMarkEntryDto } from './examination-setup.service.js';
 import {
   MarkEntryService,
   type SaveDraftMarksDto,
@@ -137,6 +139,14 @@ export class ExaminationsController {
   @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02)
   async createExamination(@Body() dto: CreateExaminationDto, @CurrentSession() session: SmisSession) {
     return await this.examSetup.create(dto, session.userId);
+  }
+
+  /** Opens or closes the mark entry of one semester for some or all grades. */
+  @Post('setup/semester')
+  @HttpCode(HttpStatus.OK)
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02)
+  async setSemesterEntry(@Body() dto: SemesterMarkEntryDto, @CurrentSession() session: SmisSession) {
+    return { success: true, data: await this.examSetup.setSemesterEntry(dto, session.userId) };
   }
 
   @Patch('setup/:id/status')

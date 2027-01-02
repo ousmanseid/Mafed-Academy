@@ -1,13 +1,14 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { ActorCode, Errors } from '@mafed/shared';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import type { SmisSession } from '../auth/session.service.js';
+import { RealtimeService } from '../events/realtime.service.js';
 import { SETTLED_PAYMENT_STATUSES } from '../finance/invoice-builder.js';
 import { StudentAcademicResultsService } from '../portals/student-academic-results.service.js';
 import { documentTypeLabel, isOfficialDocumentType } from '../student-services/document-request-workflow.js';
-import { hasLeftSchool, outstandingFees, POLICY_KEYS, readStudentRecordPolicy } from './student-record-policy.js';
+import { hasLeftSchool, notify, outstandingFees, POLICY_KEYS, readClearance, readStudentRecordPolicy } from './student-record-policy.js';
 
 const PAGE = 25;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -83,7 +84,7 @@ const GRADUATION_ROWS = Prisma.sql`
 const FEE_ROWS = Prisma.sql`
   SELECT i.id AS "invoiceId", i.invoice_number AS "invoiceNumber", i.issued_at AS "issuedAt", i.total_amount_etb::float8 AS "amountEtb",
          COALESCE(t.request_number, 'DOC-' || upper(left(dq.id::text, 8))) AS "requestNumber", t.destination_school AS "destinationSchool",
-         COALESCE(t.status, dq.status) AS "requestStatus", CASE WHEN t.id IS NULL THEN 'Official transcript' ELSE 'Transfer transcript' END AS "documentLabel",
+         COALESCE(t.status, dq.status) AS "requestStatus", CASE WHEN t.id IS NULL THEN 'Official transcript' ELSE 'Transfer letter and transcript' END AS "documentLabel",
          s.id AS "studentId", s.student_code AS "studentCode", ${NAME} AS "studentName",
          pay.collected::float8 AS "collectedEtb", pay.refunded::float8 AS "refundedEtb",
          CASE
@@ -112,6 +113,7 @@ export class StudentExitService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditLogService,
     private readonly results: StudentAcademicResultsService,
+    @Optional() private readonly realtime?: RealtimeService,
   ) {}
 
   async summary() {
@@ -275,6 +277,52 @@ export class StudentExitService {
       contact: { phone: student.person.primaryPhone, email: student.person.primaryEmail, dateOfBirth: student.person.dateOfBirth, gender: student.person.gender },
       guardians: student.parentStudentLinks.map((l) => ({ name: nameOf(l.guardian.person), relationship: l.relationshipType, isPrimary: l.isPrimary })),
     };
+  }
+
+  /**
+   * What a student has to pay before leaving, graduating or coming back: for the family and the offices. The Director and
+   * the Registrar may name the student by ID.
+   */
+  async clearance(session: SmisSession, query: { studentId?: string; date?: string; purpose?: string }) {
+    const office = session.actorCode !== ActorCode.ACT_11 && session.actorCode !== ActorCode.ACT_12;
+    const code = query.studentId?.trim();
+    const byCode = office && code && !UUID_RE.test(code) ? await this.prisma.student.findFirst({ where: { studentCode: { equals: code, mode: 'insensitive' } }, select: { id: true } }) : null;
+    if (office && code && !UUID_RE.test(code) && !byCode) throw Errors.notFound('No student has this student ID.');
+    const studentId = await this.results.resolveStudentForSession(session, byCode?.id ?? code);
+    const student = await this.prisma.student.findUniqueOrThrow({ where: { id: studentId }, select: { studentCode: true, currentLifecycleStatus: true, person: { select: { firstName: true, middleName: true, lastName: true } } } });
+    const leavingOn = query.date ? new Date(`${query.date.slice(0, 10)}T00:00:00Z`) : null;
+    if (leavingOn && Number.isNaN(leavingOn.getTime())) throw Errors.validation('The date is not valid.');
+    const purpose = query.purpose === 'Returning' ? 'Returning' as const : 'Leaving' as const;
+    return {
+      studentId,
+      studentCode: student.studentCode,
+      studentName: [student.person.firstName, student.person.middleName, student.person.lastName].filter(Boolean).join(' '),
+      studentStatus: student.currentLifecycleStatus,
+      purpose,
+      ...(await readClearance(this.prisma, studentId, { leavingOn, purpose })),
+    };
+  }
+
+  /** The Director lets a student leave, graduate or come back although fees are open. The fees stay owed. */
+  async allowOpenFees(body: { studentId?: string; date?: string; purpose?: string; reason?: string }, session: SmisSession) {
+    if (session.actorCode !== ActorCode.ACT_03) throw Errors.forbidden('Only the Director makes this exception.');
+    const reason = String(body?.reason ?? '').trim().slice(0, 1000);
+    if (reason.length < 10) throw Errors.validation('Write the reason (at least 10 characters).');
+    if (!body?.studentId) throw Errors.validation('Choose the student.');
+    const now = await this.clearance(session, body);
+    if (now.outstandingEtb <= 0) throw Errors.conflict('This student has no open school fees, so no exception is needed.', 'NOTHING_OPEN');
+    await this.prisma.$transaction(async (tx) => {
+      // The newest one counts; an earlier one for the same purpose is closed.
+      await tx.feeClearanceException.updateMany({ where: { studentId: now.studentId, purpose: now.purpose, endedAt: null }, data: { endedAt: new Date() } });
+      const row = await tx.feeClearanceException.create({ data: { studentId: now.studentId, purpose: now.purpose, amountEtb: now.outstandingEtb, reason, approvedByUserId: session.userId } });
+      await this.audit.log(
+        { actorUserId: session.userId, actorCode: session.actorCode, action: 'FEE_CLEARANCE_EXCEPTION', entityType: 'Student', entityId: now.studentId, reason, afterState: { exceptionId: row.id, purpose: now.purpose, amountEtb: now.outstandingEtb } },
+        tx,
+      );
+    });
+    this.realtime?.publish({ domain: 'registrar', action: 'FEE_CLEARANCE_EXCEPTION', targetStudentId: now.studentId });
+    void notify(this.prisma, this.realtime, { actor: ActorCode.ACT_04 }, 'The Director made a fee exception', `${now.studentName} (${now.studentCode}) may ${now.purpose === 'Returning' ? 'come back' : 'leave'} with ETB ${now.outstandingEtb.toFixed(2)} of school fees open.`, now.studentId);
+    return this.clearance(session, body);
   }
 
   settings() {

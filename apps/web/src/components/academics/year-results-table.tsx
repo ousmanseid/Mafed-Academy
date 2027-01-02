@@ -7,6 +7,7 @@ import { ResultSignatureBlock, useSignatures, type ResultSignatures } from '@/co
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { showThenRefresh } from '@/lib/client-cache';
 import { Loader2 } from 'lucide-react';
+import { PhoneResults } from './phone-results';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 
 /**
@@ -562,6 +563,8 @@ export function StudentYearResults({ studentId }: { studentId?: string }) {
 export function StudentYearResultsView({ results, studentId }: { results: ReturnType<typeof useStudentYearResults>; studentId?: string }) {
   const signatures = useSignatures<Record<string, ResultSignatures>>(`results${studentId ? `?studentId=${encodeURIComponent(studentId)}` : ''}`);
   const { data, error, loading, reload } = results;
+  // A phone shows one grade at a time, the newest first; wider screens and print show them all.
+  const [chosen, setChosen] = useState<string | null>(null);
   if (loading && !data) return <p key="waiting" role="status" className="min-h-[80vh] text-xs text-slate-600 py-3 flex items-start gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading results…</p>;
   if (error && !data) {
     return (
@@ -572,23 +575,33 @@ export function StudentYearResultsView({ results, studentId }: { results: Return
     );
   }
   const registers = data?.registers ?? (data?.table ? [{ enrollmentId: data.table.student?.enrollmentId ?? 'latest', table: data.table, annualDecision: data.annualDecision }] : []);
+  const shown = registers.find((r) => r.enrollmentId === chosen) ?? registers.at(-1);
   return (
     <div className="space-y-8" data-testid="student-year-results">
+      {registers.length > 1 && (
+        <div role="group" aria-label="Grade" className="flex flex-wrap gap-2 sm:hidden print:hidden">
+          {[...registers].reverse().map((r) => (
+            <button key={r.enrollmentId} type="button" aria-pressed={r === shown} onClick={() => setChosen(r.enrollmentId)} className={`min-h-10 rounded-full border px-4 text-sm ${r === shown ? 'border-stitch-primary bg-stitch-primary font-bold text-white' : 'border-slate-300 bg-white font-medium text-slate-700'}`}>
+              {r.table?.gradeName ?? 'Grade'}
+            </button>
+          ))}
+        </div>
+      )}
       {registers.length === 0 && <p className="text-xs text-slate-500">No enrollment found.</p>}
-      {registers.map((r) => <GradeRegisterView key={r.enrollmentId} register={r} signatures={signatures.data?.[r.enrollmentId]} signaturesFailed={signatures.failed} />)}
+      {registers.map((r) => <GradeRegisterView key={r.enrollmentId} register={r} onPhone={r === shown} signatures={signatures.data?.[r.enrollmentId]} signaturesFailed={signatures.failed} />)}
     </div>
   );
 }
 
 const LEFT_DURING_YEAR: Record<string, string> = { Withdrawn: 'Left the school during this year', TransferredOut: 'Transferred to another school during this year' };
 
-function GradeRegisterView({ register, signatures, signaturesFailed }: { register: GradeRegister; signatures?: ResultSignatures; signaturesFailed: boolean }) {
+function GradeRegisterView({ register, onPhone, signatures, signaturesFailed }: { register: GradeRegister; onPhone: boolean; signatures?: ResultSignatures; signaturesFailed: boolean }) {
   const t = register.table;
   if (!t) return null;
   const st = t.student;
   const left = LEFT_DURING_YEAR[register.enrollmentStatus ?? ''];
   return (
-    <section className="space-y-3 break-inside-avoid" data-testid="grade-register" aria-label={`${t.gradeName} results, ${t.academicYearName}`}>
+    <section className={`space-y-3 break-inside-avoid ${onPhone ? '' : 'max-sm:hidden print:block'}`} data-testid="grade-register" aria-label={`${t.gradeName} results, ${t.academicYearName}`}>
       <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
         <h3 className="text-sm font-bold text-slate-900">{t.gradeName} results</h3>
         <span>{t.academicYearName}{st?.sectionName ? ` · ${sectionLabel(st.sectionName)}` : ''}</span>
@@ -598,9 +611,16 @@ function GradeRegisterView({ register, signatures, signaturesFailed }: { registe
         })}
         {left && <span className="px-2 py-0.5 rounded-full border border-slate-300 bg-slate-100 text-[11px] font-bold text-slate-700">{left}</span>}
       </div>
+      {st && st.subjects.length > 0 && (
+        <div className="sm:hidden print:hidden">
+          <PhoneResults row={st} subjects={t.subjects} sectionSize={t.sectionSize} gradeSize={t.gradeCohortSize} decision={register.annualDecision} />
+        </div>
+      )}
       <AnnualStandingCard decision={register.annualDecision} />
       {st && st.subjects.length > 0 ? (
-        <StudentYearTable row={st} subjects={t.subjects} sectionSize={t.sectionSize} gradeSize={t.gradeCohortSize} showComponents />
+        <div className="max-sm:hidden print:block">
+          <StudentYearTable row={st} subjects={t.subjects} sectionSize={t.sectionSize} gradeSize={t.gradeCohortSize} showComponents />
+        </div>
       ) : (
         <p className="text-xs text-slate-500">No approved results or registered subjects for this year yet.</p>
       )}
