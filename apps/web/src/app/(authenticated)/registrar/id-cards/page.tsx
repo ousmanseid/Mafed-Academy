@@ -298,7 +298,7 @@ export default function RegistrarIdCardsPage() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 print:hidden" data-print-hide>
         <div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Student ID cards
+            Digital ID Cards
           </h1>
         </div>
 

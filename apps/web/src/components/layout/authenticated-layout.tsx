@@ -172,7 +172,7 @@ export const CONSOLE_NAV_ITEMS: NavItem[] = [
 
 export const ADMIN_NAV_ITEMS: NavItem[] = [
   { label: 'Dashboard', href: '/admin', icon: Building, section: 'Overview', allowedActors: [ActorCode.ACT_02] },
-  { label: 'Grades, Subjects and Years', href: '/admin/master-data', icon: Layers, section: 'Academic Setup', allowedActors: [ActorCode.ACT_02] },
+  { label: 'Courses', href: '/admin/master-data', icon: Layers, section: 'Academic Setup', allowedActors: [ActorCode.ACT_02] },
   { label: 'Academic Calendar', href: '/admin/calendar', icon: CalendarDays, section: 'Academic Setup', allowedActors: [ActorCode.ACT_02] },
   { label: 'Timetables', href: '/admin/timetables', icon: CalendarClock, section: 'Academic Setup', allowedActors: [ActorCode.ACT_02] },
   { label: 'Rooms and Facilities', href: '/admin/facilities', icon: Building2, section: 'Campus & Rosters', allowedActors: [ActorCode.ACT_02] },
@@ -186,7 +186,7 @@ export const ADMIN_NAV_ITEMS: NavItem[] = [
   { label: 'Roles and Permissions', href: '/admin/super/roles', icon: KeyRound, section: 'System Administration', allowedActors: [ActorCode.ACT_02] },
   { label: 'System Health', href: '/admin/super/telemetry', icon: Gauge, section: 'System Administration', allowedActors: [ActorCode.ACT_02] },
   { label: 'Connected Services', href: '/admin/super/integrations', icon: Plug, section: 'System Administration', allowedActors: [ActorCode.ACT_02] },
-  { label: 'Sent Emails', href: '/admin/super/emails', icon: Megaphone, section: 'System Administration', allowedActors: [ActorCode.ACT_02] },
+  { label: 'Email', href: '/admin/super/emails', icon: Megaphone, section: 'System Administration', allowedActors: [ActorCode.ACT_02] },
 ];
 
 export const ADMISSIONS_NAV_ITEMS: NavItem[] = [
@@ -201,12 +201,12 @@ export const ADMISSIONS_NAV_ITEMS: NavItem[] = [
 
 export const BOARD_NAV_ITEMS: NavItem[] = [
   { label: 'Dashboard', href: '/board', icon: LayoutDashboard, section: 'Overview', allowedActors: [ActorCode.ACT_15] },
-  { label: 'Budget', href: '/board/fiduciary', icon: Landmark, section: 'Oversight', allowedActors: [ActorCode.ACT_15] },
+  { label: 'Fee Collection', href: '/board/fiduciary', icon: Landmark, section: 'Oversight', allowedActors: [ActorCode.ACT_15] },
   { label: 'Academic Standards', href: '/board/academics', icon: GraduationCap, section: 'Oversight', allowedActors: [ActorCode.ACT_15] },
   { label: 'Resolutions', href: '/board/governance', icon: Gavel, section: 'Governance', allowedActors: [ActorCode.ACT_15] },
   { label: 'Policies', href: '/board/policies', icon: Scale, section: 'Governance', allowedActors: [ActorCode.ACT_15] },
   { label: 'Expulsion Appeals', href: '/board/expulsions', icon: ShieldAlert, section: 'Governance', allowedActors: [ActorCode.ACT_15] },
-  { label: 'Strategic Initiatives', href: '/board/strategic', icon: Target, section: 'Governance', allowedActors: [ActorCode.ACT_15] },
+  { label: 'Capital Projects', href: '/board/strategic', icon: Target, section: 'Governance', allowedActors: [ActorCode.ACT_15] },
   { label: 'Accreditation', href: '/board/accreditation', icon: BadgeCheck, section: 'Governance', allowedActors: [ActorCode.ACT_15] },
 ];
 
@@ -231,7 +231,7 @@ export const DIRECTOR_NAV_ITEMS: NavItem[] = [
   { label: 'Leadership Appointments', href: '/director/appointments', icon: UserCheck, section: 'Leadership', allowedActors: [ActorCode.ACT_03] },
   { label: 'School Statistics', href: '/director/analytics', icon: ChartColumn, section: 'Academic & Staff Oversight', allowedActors: [ActorCode.ACT_03] },
   { label: 'Curriculum', href: '/director/curriculum', icon: BookMarked, section: 'Academic & Staff Oversight', allowedActors: [ActorCode.ACT_03] },
-  { label: 'Teachers', href: '/director/faculty', icon: Users, section: 'Academic & Staff Oversight', allowedActors: [ActorCode.ACT_03] },
+  { label: 'Staff and Payroll', href: '/director/faculty', icon: Users, section: 'Academic & Staff Oversight', allowedActors: [ActorCode.ACT_03] },
   { label: 'Announcements', href: '/director/circulars', icon: Megaphone, section: 'Academic & Staff Oversight', allowedActors: [ActorCode.ACT_03] },
   { label: 'Fee Approvals', href: '/director/fees', icon: Coins, section: 'Financial Approvals', allowedActors: [ActorCode.ACT_03] },
   { label: 'Refund Approvals', href: '/director/refunds', icon: RotateCcw, section: 'Financial Approvals', allowedActors: [ActorCode.ACT_03] },
@@ -243,7 +243,7 @@ export const FINANCE_NAV_ITEMS: NavItem[] = [
   { label: 'Fee Tariffs', href: '/finance/tariffs', icon: Coins, section: 'Billing', allowedActors: [ActorCode.ACT_07] },
   { label: 'Student Invoices', href: '/finance/invoices', icon: FileText, section: 'Billing', allowedActors: [ActorCode.ACT_07] },
   { label: 'Document Fees', href: '/finance/document-fees', icon: Receipt, section: 'Billing', allowedActors: [ActorCode.ACT_07] },
-  { label: 'Payment Verification', href: '/finance/payments', icon: CreditCard, section: 'Payments', allowedActors: [ActorCode.ACT_07] },
+  { label: 'Payments', href: '/finance/payments', icon: CreditCard, section: 'Payments', allowedActors: [ActorCode.ACT_07] },
   { label: 'Official Receipts', href: '/finance/receipts', icon: Receipt, section: 'Payments', allowedActors: [ActorCode.ACT_07] },
   { label: 'Refunds & Adjustments', href: '/finance/refunds', icon: RotateCcw, section: 'Payments', allowedActors: [ActorCode.ACT_07] },
   { label: 'Student Balances', href: '/finance/ledgers', icon: BookOpen, section: 'Reporting', allowedActors: [ActorCode.ACT_07] },
@@ -289,11 +289,11 @@ export const PARENT_NAV_ITEMS: NavItem[] = [
   { label: 'My Children', href: '/parent/children', icon: Users, section: 'My Children', allowedActors: [ActorCode.ACT_12] },
   { label: 'Attendance', href: '/parent/attendance', icon: ClipboardList, section: 'My Children', allowedActors: [ActorCode.ACT_12] },
   { label: 'Class Timetable', href: '/parent/timetable', icon: CalendarClock, section: 'My Children', allowedActors: [ActorCode.ACT_12] },
-  { label: 'Academic Reports', href: '/parent/results', icon: Award, section: 'My Children', allowedActors: [ActorCode.ACT_12] },
+  { label: 'Results', href: '/parent/results', icon: Award, section: 'My Children', allowedActors: [ActorCode.ACT_12] },
   { label: 'Documents & Transfer', href: '/parent/documents', icon: FileText, section: 'My Children', allowedActors: [ActorCode.ACT_12] },
-  { label: 'Tuition & Fees', href: '/parent/finance', icon: Wallet, section: 'Fees & Payments', allowedActors: [ActorCode.ACT_12] },
+  { label: 'Fees', href: '/parent/finance', icon: Wallet, section: 'Fees & Payments', allowedActors: [ActorCode.ACT_12] },
   { label: 'Announcements', href: '/parent/announcements', icon: Megaphone, section: 'Communication', allowedActors: [ActorCode.ACT_12] },
-  { label: 'Alerts & Messages', href: '/parent/notifications', icon: Bell, section: 'Communication', allowedActors: [ActorCode.ACT_12] },
+  { label: 'Notifications', href: '/parent/notifications', icon: Bell, section: 'Communication', allowedActors: [ActorCode.ACT_12] },
   { label: 'Requests & Inquiries', href: '/parent/requests', icon: MessagesSquare, section: 'Communication', allowedActors: [ActorCode.ACT_12] },
 ];
 
@@ -346,7 +346,7 @@ export const SUPER_ADMIN_NAV_ITEMS: NavItem[] = [
   { label: 'System Health', href: '/admin/super/telemetry', icon: Gauge, section: 'Platform Operations', allowedActors: [ActorCode.ACT_01] },
   { label: 'Sign-ins and Locked Accounts', href: '/admin/super/sessions', icon: Monitor, section: 'Platform Operations', allowedActors: [ActorCode.ACT_01] },
   { label: 'Connected Services', href: '/admin/super/integrations', icon: Plug, section: 'Platform Operations', allowedActors: [ActorCode.ACT_01] },
-  { label: 'Sent Emails', href: '/admin/super/emails', icon: Megaphone, section: 'Platform Operations', allowedActors: [ActorCode.ACT_01] },
+  { label: 'Email', href: '/admin/super/emails', icon: Megaphone, section: 'Platform Operations', allowedActors: [ActorCode.ACT_01] },
   { label: 'SMS', href: '/admin/super/sms', icon: MessageSquare, section: 'Platform Operations', allowedActors: [ActorCode.ACT_01] },
   { label: 'Graduation Approval', href: '/admin/super/student-exit', icon: GraduationCap, section: 'Platform Operations', allowedActors: [ActorCode.ACT_01] },
 ];

@@ -159,7 +159,7 @@ export default function FinancialReportsPage() {
             <Link href="/finance" className="p-1 rounded-lg hover:bg-slate-100 text-slate-500 print:hidden" aria-label="Back to Finance">
               <ArrowLeft className="w-5 h-5" />
             </Link>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900 font-serif">Financial report</h1>
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900 font-serif">Financial Reports</h1>
           </div>
         </div>
         <div className="flex min-w-0 flex-wrap items-center gap-2 print:hidden">

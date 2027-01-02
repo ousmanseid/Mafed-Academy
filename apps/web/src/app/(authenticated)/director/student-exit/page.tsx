@@ -21,7 +21,7 @@ export default function DirectorStudentExitPage() {
   return (
     <div className="mx-auto max-w-7xl space-y-6 pb-12">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-heading text-2xl font-extrabold text-slate-900">Graduation and Transfers</h1>
+        <h1 className="font-heading text-2xl font-extrabold text-slate-900">Graduation &amp; Transfers</h1>
         <Button size="sm" variant="outline" onClick={() => setAllowing(true)}>Allow with open fees</Button>
       </div>
       {allowing && <FeeExceptionDialog onClose={() => setAllowing(false)} />}

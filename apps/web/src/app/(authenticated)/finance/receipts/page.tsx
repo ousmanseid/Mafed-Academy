@@ -96,7 +96,7 @@ export default function OfficialReceiptsRegisterPage() {
               <ArrowLeft className="w-5 h-5" />
             </Link>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900 font-serif">
-              Receipts
+              Official Receipts
             </h1>
           </div>
         </div>

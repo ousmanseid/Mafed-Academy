@@ -33,7 +33,7 @@ describe('ACT-01: Super Administrator Specification & Security Governance', () =
     expect(labels).toContain('System Health');
     expect(labels).toContain('Sign-ins and Locked Accounts');
     expect(labels).toContain('Connected Services');
-    expect(labels).toContain('Sent Emails');
+    expect(labels).toContain('Email');
     expect(labels).toContain('SMS');
     expect(labels.some((l) => /keleme/i.test(l))).toBe(false);
     expect(KELEME_NAV_BY_ACTOR[ActorCode.ACT_01]?.href).toBe('/admin/super/keleme');

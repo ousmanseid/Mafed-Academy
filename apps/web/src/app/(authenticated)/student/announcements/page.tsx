@@ -7,11 +7,6 @@ import {
   Calendar,
   User,
   Languages,
-  CheckCircle,
-  FileText,
-  Building,
-  ChevronRight,
-  Filter,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -35,7 +30,7 @@ export default function StudentAnnouncementsPage() {
       <div className="page-head flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-stitch-border shadow-xs">
         <div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            School announcements
+            Announcements
           </h1>
         </div>
 

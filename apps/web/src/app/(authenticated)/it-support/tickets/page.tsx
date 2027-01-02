@@ -62,7 +62,7 @@ export default function ItSupportTicketsPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
-            Support tickets
+            Helpdesk Tickets
           </h1>
         </div>
 

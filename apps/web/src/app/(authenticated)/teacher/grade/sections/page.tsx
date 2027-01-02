@@ -44,7 +44,7 @@ export default function TeacherGradeSectionsPage() {
           <ArrowLeft className="w-3.5 h-3.5" /> Grade Overview
         </Link>
         <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900">
-          Section Balancing &amp; Cohort Rosters
+          Sections
         </h1>
       </div>
 

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, CheckCircle, Clock, Database, FileCheck2, HardDrive, Loader2, Plus, RotateCcw, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle, Clock, FileCheck2, HardDrive, Loader2, Plus, RotateCcw, XCircle } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { confirmDialog } from '@/components/ui/confirm-dialog';
 import { useSuperAdminStore, type BackupEntry } from '@/lib/use-superadmin-store';
@@ -72,7 +72,7 @@ export default function DatabaseBackupsPage() {
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Database backups</h1>
+          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Backups</h1>
           <p className="text-xs text-slate-500 mt-1">
             Uploaded files are not included in snapshots.
           </p>

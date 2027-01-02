@@ -17,7 +17,7 @@ export default function TeacherDepartmentAnalyticsPage() {
           <ArrowLeft className="w-3.5 h-3.5" /> Department Head Overview
         </Link>
         <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900">
-          Department Assessment Analytics
+          Results Analysis
         </h1>
       </div>
 

@@ -34,7 +34,7 @@ describe('ACT-03: School Director Actor Specification & Governance Integrity', (
     expect(labels).toContain('Leadership Appointments');
     expect(labels).toContain('School Statistics');
     expect(labels).toContain('Curriculum');
-    expect(labels).toContain('Teachers');
+    expect(labels).toContain('Staff and Payroll');
     expect(labels).toContain('Announcements');
     expect(labels).toContain('Requests');
     expect(labels.some((l) => /keleme/i.test(l))).toBe(false);

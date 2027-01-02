@@ -4,7 +4,6 @@ import { readable } from '@/lib/display-text';
 import { promptDialog } from '@/components/ui/confirm-dialog';
 import React, { useState, useEffect, useCallback } from 'react';
 import { toast } from '@/lib/toast';
-import Link from '@/components/ui/link';
 import {
   ShieldCheck,
   FileText,
@@ -451,7 +450,7 @@ export default function RegistrarGuardiansPage() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Guardians
+            Guardian Links
           </h1>
         </div>
 

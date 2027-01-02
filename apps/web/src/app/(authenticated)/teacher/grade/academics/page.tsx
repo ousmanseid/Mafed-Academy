@@ -97,7 +97,7 @@ export default function TeacherGradeAcademicsPage() {
           <ArrowLeft className="w-3.5 h-3.5" /> Grade Overview
         </Link>
         <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900">
-          Grade Results Review
+          Grade Results
         </h1>
       </div>
 

@@ -63,7 +63,7 @@ export default function AdmissionsDecisionsPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900">
-            Admission decisions
+            Decisions
           </h1>
         </div>
         <Button variant="outline" size="sm" onClick={() => void loadApplications(false, true)} className="text-xs self-start">

@@ -33,7 +33,7 @@ const BY_ACTOR: Partial<Record<ActorCode, PhoneTab[]>> = {
   [ActorCode.ACT_11]: STUDENT,
   [ActorCode.ACT_12]: tabs('/parent', ['Results', '/parent/results', Trophy], ['Fees', '/parent/finance', Wallet], ['Timetable', '/parent/timetable', CalendarClock]),
   [ActorCode.ACT_14]: tabs('/it-support', ['Tickets', '/it-support/tickets', ClipboardList], ['Accounts', '/it-support/passwords', KeyRound], ['Computers', '/it-support/workstations', Laptop]),
-  [ActorCode.ACT_15]: tabs('/board', ['Budget', '/board/fiduciary', Landmark], ['Resolutions', '/board/governance', Gavel], ['Policies', '/board/policies', Scale]),
+  [ActorCode.ACT_15]: tabs('/board', ['Fees', '/board/fiduciary', Landmark], ['Resolutions', '/board/governance', Gavel], ['Policies', '/board/policies', Scale]),
 };
 const DEPARTMENT: PhoneTab = { label: 'Department', href: '/teacher/department', icon: Users };
 const GRADE: PhoneTab = { label: 'My grade', href: '/teacher/grade', icon: Shield };

@@ -8,7 +8,6 @@ import {
   CreditCard,
   Search,
   FileSpreadsheet,
-  Building2,
   Send,
   UserCheck,
   RefreshCw,
@@ -16,7 +15,6 @@ import {
   FolderOpen,
   FileCheck2,
   Download,
-  RotateCcw,
   Wallet,
 } from 'lucide-react';
 import { toast } from '@/lib/toast';
@@ -28,7 +26,7 @@ import { DocumentViewer, ViewableDocumentItem } from '@/components/documents/doc
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { getCachedSnapshot, invalidateClientCache, showThenRefresh, expireClientCache } from '@/lib/client-cache';
 import { FinanceMoney } from '@/components/dashboards/finance-money';
-import { QuickLinks, SoonAfter } from '@/components/dashboards/parts';
+import { SoonAfter } from '@/components/dashboards/parts';
 import { announceDataLoad, onDataRetry } from '@/lib/section-loader';
 import {
   normalizeApplicationRecord,
@@ -408,14 +406,6 @@ export default function FinanceOfficerConsolePage() {
             </Link>
           </div>
         }
-      />
-
-      <QuickLinks
-        links={[
-          { href: '/finance/invoices', label: 'Student invoices', icon: Receipt },
-          { href: '/finance/payments', label: 'Payments', icon: Building2 },
-          { href: '/finance/refunds', label: 'Refunds and adjustments', icon: RotateCcw },
-        ]}
       />
 
       <FinanceMoney

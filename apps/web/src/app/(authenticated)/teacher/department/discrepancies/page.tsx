@@ -17,7 +17,7 @@ export default function TeacherDepartmentDiscrepanciesPage() {
           <ArrowLeft className="w-3.5 h-3.5" /> Department Head Overview
         </Link>
         <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900">
-          Academic Discrepancies &amp; Corrections
+          Mark Corrections
         </h1>
       </div>
 

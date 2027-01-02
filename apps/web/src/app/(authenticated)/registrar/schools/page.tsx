@@ -204,7 +204,7 @@ export default function RegistrarSchoolsPage() {
     <div className="max-w-6xl mx-auto sm:px-4 sm:py-8 space-y-6 text-xs">
       <div>
         <h1 className="text-2xl font-serif font-bold text-[#0B1843] flex items-center gap-2">
-          <Building className="w-6 h-6" /> Previous School List
+          <Building className="w-6 h-6" /> Previous Schools
         </h1>
       </div>
 

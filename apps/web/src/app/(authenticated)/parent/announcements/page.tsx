@@ -27,7 +27,7 @@ export default function ParentAnnouncementsPage() {
       <div className="page-head flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-stitch-border shadow-xs">
         <div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            School circulars
+            Announcements
           </h1>
         </div>
       </div>

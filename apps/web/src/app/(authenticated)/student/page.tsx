@@ -9,12 +9,10 @@ import Link from '@/components/ui/link';
 import {
   GraduationCap,
   QrCode,
-  DollarSign,
   CheckCircle,
   FileText,
   AlertCircle,
   MapPin,
-  Sparkles,
   Send,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
@@ -22,7 +20,7 @@ import { Button } from '@/components/ui/button';
 import { StreamChoiceCard } from '@/components/academics/stream-choice-card';
 import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
 import { StudentDay, StudentDueWork, StudentStanding } from '@/components/dashboards/student-day';
-import { EmptyNote, LoadingLines, Panel, PanelLink, QuickLinks, SoonAfter, WhenReady } from '@/components/dashboards/parts';
+import { EmptyNote, LoadingLines, Panel, PanelLink, SoonAfter, WhenReady } from '@/components/dashboards/parts';
 import { useStudentStore, STUDENT_UPLOAD_ACCEPT, STUDENT_UPLOAD_HINT } from '@/lib/use-student-store';
 
 export default function StudentDashboardPage() {
@@ -208,8 +206,7 @@ export default function StudentDashboardPage() {
         />
       </div>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <Panel title="Announcements" className="lg:col-span-2" action={<PanelLink href="/student/announcements">View all</PanelLink>}>
+        <Panel title="Announcements" action={<PanelLink href="/student/announcements">View all</PanelLink>}>
           {recentAnnouncements.length === 0 ? (
             isLoading ? <LoadingLines rows={2} /> : <EmptyNote>No announcements yet.</EmptyNote>
           ) : (
@@ -224,17 +221,6 @@ export default function StudentDashboardPage() {
             </ul>
           )}
         </Panel>
-        <Panel title="Quick links">
-          <QuickLinks
-            links={[
-              { href: '/profile', label: 'Profile', icon: GraduationCap },
-              { href: '/student/requests', label: 'Requests', icon: AlertCircle },
-              { href: '/student/finance', label: 'Fees', icon: DollarSign },
-              { href: '/student/keleme', label: 'Keleme', icon: Sparkles },
-            ]}
-          />
-        </Panel>
-      </div>
 
       {/* Registered Courses (with Registrar-approved marks) & Academic History */}
       <SoonAfter>

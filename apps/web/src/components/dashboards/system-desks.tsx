@@ -45,12 +45,13 @@ export function backupAge(createdAt: string | null | undefined, now: number): { 
 
 export function healthLines(t: TelemetryData | null, locked: number | null, security: SecurityChecks | null | undefined, now: number): HealthLine[] {
   const backup = t ? backupAge(t.latestBackup?.createdAt, now) : null;
+  // The SMS page, like the security checks, is open to the Super Admin only.
   const lines: HealthLine[] = [
     { key: 'database', label: 'Database', ok: t ? t.databaseConnected : null, detail: t ? (t.databaseConnected ? 'Connected' : 'Not connected') : '…', href: '/admin/super/telemetry' },
     { key: 'backup', label: 'Last backup made in Mafed', ok: backup?.ok ?? null, detail: backup?.text ?? '…', href: '/admin/super/backups' },
     { key: 'audit', label: 'Activity history', ok: t ? t.immutableAuditTriggerActive : null, detail: t ? (t.immutableAuditTriggerActive ? 'Protected from changes' : 'Not protected') : '…', href: '/admin/super/audit' },
     { key: 'email', label: 'Email', ok: t ? t.mailerConfigured : null, detail: t ? (t.mailerConfigured ? 'Set up' : 'Not set up') : '…', href: '/admin/super/integrations' },
-    { key: 'sms', label: 'SMS', ok: t ? t.smsState === 'ON' : null, detail: t ? smsStateLabel(t.smsState) : '…', href: '/admin/super/telemetry' },
+    { key: 'sms', label: 'SMS', ok: t ? t.smsState === 'ON' : null, detail: t ? smsStateLabel(t.smsState) : '…', href: security !== undefined ? '/admin/super/sms' : '/admin/super/telemetry' },
     { key: 'keleme', label: 'Keleme', ok: t ? t.kelemeAiConfigured : null, detail: t ? (t.kelemeAiConfigured ? 'Set up' : 'Not set up') : '…', href: '/admin/super/integrations' },
     { key: 'locked', label: 'Locked accounts', ok: locked === null ? null : locked === 0, detail: locked === null ? '…' : locked === 0 ? 'None' : `${locked} locked`, href: '/admin/super/sessions' },
   ];

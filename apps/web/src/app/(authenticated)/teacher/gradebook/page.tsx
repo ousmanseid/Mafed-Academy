@@ -557,7 +557,7 @@ export default function TeacherGradebookPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900">Mark Entry</h1>
+          <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900">Gradebook</h1>
           <p className="text-xs sm:text-sm text-slate-600 mt-1">Test and Assignment 40 · Final Examination 60</p>
         </div>
 

@@ -94,7 +94,7 @@ export default function TeacherDepartmentCurriculumPage() {
             <ArrowLeft className="w-3.5 h-3.5" /> Department Head Overview
           </Link>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900">
-            Department Curriculum &amp; Syllabi
+            Curriculum
           </h1>
         </div>
 

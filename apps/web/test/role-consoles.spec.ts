@@ -81,7 +81,7 @@ describe('C266 - Institutional Role Consoles & Interactive Modals Suite (ACT-01.
       expect(html).toContain('Welcome back');
       // Visible text never shows raw actor codes (attribute values such as <option value> may).
       expect(html.replace(/<[^>]+>/g, ' ')).not.toMatch(/ACT-\d{2}/);
-      expect(html).toContain('<span>Students ');
+      expect(html).not.toContain('<span>Students ');
     });
 
     it('renders Admissions Officer Portal with applicant screening docket', () => {
@@ -123,7 +123,7 @@ describe('C266 - Institutional Role Consoles & Interactive Modals Suite (ACT-01.
       expect(html).toContain('Welcome back');
       // Visible text never shows raw actor codes (attribute values such as <option value> may).
       expect(html.replace(/<[^>]+>/g, ' ')).not.toMatch(/ACT-\d{2}/);
-      expect(html).toContain('Mark moderation');
+      expect(html).toContain('Mark sheets waiting for you');
     });
 
     it('renders integrated Head of Grade Workspace with pastoral care & cohort metrics', () => {
@@ -131,7 +131,7 @@ describe('C266 - Institutional Role Consoles & Interactive Modals Suite (ACT-01.
       expect(html).toContain('Welcome back');
       // Visible text never shows raw actor codes (attribute values such as <option value> may).
       expect(html.replace(/<[^>]+>/g, ' ')).not.toMatch(/ACT-\d{2}/);
-      expect(html).toContain('Mark approvals');
+      expect(html).toContain('Needs your attention');
     });
 
     it('renders Student Learning Portal with report card and ID link', () => {
@@ -140,7 +140,7 @@ describe('C266 - Institutional Role Consoles & Interactive Modals Suite (ACT-01.
       expect(html).toContain('Welcome back');
       // Visible text never shows raw actor codes (attribute values such as <option value> may).
       expect(html.replace(/<[^>]+>/g, ' ')).not.toMatch(/ACT-\d{2}/);
-      expect(html).toContain('Quick links');
+      expect(html).not.toContain('Quick links');
       expect(html).not.toContain('Kaleb');
     });
 

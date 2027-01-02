@@ -23,7 +23,7 @@ export default function DirectorFacultyPage() {
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="border-b border-slate-200 pb-5">
         <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
-          Staff &amp; payroll
+          Staff and Payroll
         </h1>
       </div>
 

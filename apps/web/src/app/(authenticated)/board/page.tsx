@@ -2,21 +2,12 @@
 
 import React, { useState } from 'react';
 import {
-  FileText,
-  Award,
-  DollarSign,
   Download,
   CheckCircle,
-  Building,
-  Shield,
-  ShieldAlert,
-  Sparkles,
-  User,
   Scale,
 } from 'lucide-react';
 import { readable } from '@/lib/display-text';
 import { BoardDecisions, BoardFees, BoardStudents } from '@/components/dashboards/system-desks';
-import { QuickLinks } from '@/components/dashboards/parts';
 import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
 import { useBoardStore } from '@/lib/use-board-store';
 
@@ -95,20 +86,6 @@ export default function SchoolBoardConsolePage() {
         <div className="flex justify-between gap-4"><dt className="text-slate-600">{benchmarks[0]?.title || 'Average attendance'}</dt><dd className="font-bold text-slate-900">{benchmarks[0]?.currentValue || (isLoaded ? 'None recorded yet' : '…')}</dd></div>
         <div className="flex justify-between gap-4"><dt className="text-slate-600">Accreditation</dt><dd className="text-right font-bold text-slate-900">{accreditation.regulatoryBody ? `${readable(accreditation.standing)} · ${accreditation.regulatoryBody}` : isLoaded ? 'No record on file' : '…'}</dd></div>
       </dl>
-
-      <QuickLinks
-        links={[
-          { label: 'Fee Billing & Collection', href: '/board/fiduciary', icon: DollarSign },
-          { label: 'Academic Benchmarks', href: '/board/academics', icon: Award },
-          { label: 'Resolutions & Minutes', href: '/board/governance', icon: FileText },
-          { label: 'Policy Ratification', href: '/board/policies', icon: CheckCircle },
-          { label: 'Expulsion Ratifications', href: '/board/expulsions', icon: ShieldAlert },
-          { label: 'Capital Projects', href: '/board/strategic', icon: Building },
-          { label: 'Accreditation Standing', href: '/board/accreditation', icon: Shield },
-          { label: 'Keleme', href: '/board/keleme', icon: Sparkles },
-          { label: 'Profile', href: '/profile', icon: User },
-        ]}
-      />
     </div>
   );
 }

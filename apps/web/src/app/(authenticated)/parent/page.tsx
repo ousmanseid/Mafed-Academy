@@ -5,7 +5,6 @@ import { readable } from '@/lib/display-text';
 import { toast } from '@/lib/toast';
 import Link from '@/components/ui/link';
 import {
-  Award,
   HeartHandshake,
   DollarSign,
   MessageSquare,
@@ -222,7 +221,6 @@ export default function ParentPortalPage() {
             </div>
             <QuickLinks
               links={[
-                { href: '/parent/results', label: 'Results', icon: Award },
                 { href: '/parent/attendance', label: 'Attendance', icon: UserCheck },
                 { href: '/parent/finance', label: 'Fees', icon: DollarSign },
                 ...(activeWard.digitalIdCard?.verifyUrl ? [{ href: activeWard.digitalIdCard.verifyUrl, label: 'Check ID card', icon: QrCode, newTab: true }] : []),

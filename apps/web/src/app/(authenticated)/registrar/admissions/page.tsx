@@ -5,7 +5,6 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { toast } from '@/lib/toast';
 import Link from '@/components/ui/link';
 import {
-  CheckCircle,
   Key,
   FolderOpen,
   RefreshCw,
@@ -95,7 +94,7 @@ export default function RegistrarAdmissionsPage() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Admissions intake
+            New Student Registration
           </h1>
         </div>
 

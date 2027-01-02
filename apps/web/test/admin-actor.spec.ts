@@ -32,7 +32,7 @@ describe('ACT-02: System & Operational Administrator Specification', () => {
 
     const labels = ADMIN_NAV_ITEMS.map((item) => item.label);
     expect(labels).toContain('Dashboard');
-    expect(labels).toContain('Grades, Subjects and Years');
+    expect(labels).toContain('Courses');
     expect(labels).toContain('Academic Calendar');
     expect(labels).toContain('Timetables');
     expect(labels).toContain('Rooms and Facilities');

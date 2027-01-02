@@ -3,7 +3,6 @@
 import React, { useMemo, useState } from 'react';
 import Link from '@/components/ui/link';
 import { useDeptHeadStore } from '@/lib/use-depthead-store';
-import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import {
   ClipboardCheck,
   CheckCircle2,
@@ -94,7 +93,7 @@ export default function TeacherDepartmentModerationPage() {
           <ArrowLeft className="w-3.5 h-3.5" /> Department Head Overview
         </Link>
         <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900">
-          Mark Sheet Review
+          Mark Approval
         </h1>
       </div>
 

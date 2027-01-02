@@ -4,7 +4,6 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { showThenRefresh } from '@/lib/client-cache';
 import { Card } from '@/components/ui/card';
 import { useAdminStore } from '@/lib/use-admin-store';
-import { extractApiError } from '@/lib/api-error';
 import type { TimetableSlotItem } from '@/lib/admin-data';
 
 const DAY_NAMES = ['', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -90,7 +89,7 @@ export default function MasterTimetablesPage() {
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Weekly timetable</h1>
+          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Timetables</h1>
         </div>
         <label className="flex min-w-0 items-center gap-2">
           <span className="shrink-0 text-xs font-bold text-slate-700">Section:</span>

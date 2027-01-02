@@ -69,7 +69,7 @@ export default function BoardGovernancePage() {
               <span>Board</span>
             </Link>
           </div>
-          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Board decisions</h1>
+          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Resolutions</h1>
         </div>
 
         <div className="flex items-center gap-2 self-start md:self-center">

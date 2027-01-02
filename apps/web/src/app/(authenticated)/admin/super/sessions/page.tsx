@@ -47,7 +47,7 @@ export default function AccountLockoutsPage() {
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
       <div>
         <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-          Lockouts &amp; sessions
+          Sign-ins and Locked Accounts
         </h1>
       </div>
 

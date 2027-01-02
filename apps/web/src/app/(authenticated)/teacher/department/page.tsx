@@ -1,20 +1,12 @@
 'use client';
 
 import React from 'react';
-import Link from '@/components/ui/link';
 import { useDeptHeadStore } from '@/lib/use-depthead-store';
 import {
-  Users,
   ClipboardCheck,
-  BookOpen,
-  FileSearch,
-  Activity,
-  Shield,
   AlertTriangle,
 } from 'lucide-react';
-import { Button } from '@/components/ui/button';
 import { DepartmentSheets, DepartmentTeaching } from '@/components/dashboards/leadership-desks';
-import { QuickLinks } from '@/components/dashboards/parts';
 import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
 
 export default function TeacherDepartmentOverviewPage() {
@@ -30,14 +22,6 @@ export default function TeacherDepartmentOverviewPage() {
         meta={<>
           <span className="font-semibold text-slate-700" title={dept ? `Appointed ${dept.startDate} to ${dept.endDate}` : undefined}>{dept?.departmentName || 'Department'}</span>
         </>}
-        actions={
-          <Link href="/teacher/department/moderation">
-            <Button className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl text-xs font-bold cursor-pointer">
-              <ClipboardCheck className="w-4 h-4 mr-1.5 text-[#D9A574]" />
-              Mark moderation ({metrics?.pendingModerationCount ?? '…'})
-            </Button>
-          </Link>
-        }
       />
 
       {error && (
@@ -55,17 +39,6 @@ export default function TeacherDepartmentOverviewPage() {
           <DepartmentTeaching metrics={metrics ?? null} />
         </div>
       </div>
-
-      <QuickLinks
-        links={[
-          { label: 'Mark Moderation', href: '/teacher/department/moderation', icon: ClipboardCheck },
-          { label: 'Lesson Plan Reviews', href: '/teacher/department/lesson-reviews', icon: FileSearch },
-          { label: 'Curriculum & Syllabi', href: '/teacher/department/curriculum', icon: BookOpen },
-          { label: 'Department Faculty', href: '/teacher/department/faculty', icon: Users },
-          { label: 'Assessment Analytics', href: '/teacher/department/analytics', icon: Activity },
-          { label: 'Academic Discrepancies', href: '/teacher/department/discrepancies', icon: Shield },
-        ]}
-      />
     </div>
   );
 }

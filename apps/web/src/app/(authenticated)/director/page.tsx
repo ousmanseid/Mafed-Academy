@@ -1,13 +1,11 @@
 'use client';
 
 import React from 'react';
-import Link from '@/components/ui/link';
 import { useDirectorStore } from '@/lib/use-director-store';
-import { Activity, AlertTriangle, Award, Landmark, Megaphone, Shield, Users } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { AlertTriangle, Landmark } from 'lucide-react';
 import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
 import { DirectorDecisions, EnrollmentByGrade, IncomeByMonth, SchoolBand } from '@/components/dashboards/director-desk';
-import { QuickLinks, WhenReady } from '@/components/dashboards/parts';
+import { WhenReady } from '@/components/dashboards/parts';
 
 export default function SchoolDirectorOverviewPage() {
   const { overview, loading, error } = useDirectorStore();
@@ -17,22 +15,6 @@ export default function SchoolDirectorOverviewPage() {
       <DashboardWelcome
         icon={Landmark}
         accent="bronze"
-        actions={
-          <div className="flex flex-wrap gap-2">
-            <Link href="/director/appeals">
-              <Button className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl text-xs font-bold cursor-pointer">
-                <Shield className="w-4 h-4 mr-1.5 text-[#D9A574]" />
-                Review Appeals &amp; Approvals
-              </Button>
-            </Link>
-            <Link href="/director/appointments">
-              <Button variant="outline" className="rounded-xl text-xs font-bold border-slate-200 cursor-pointer">
-                <Award className="w-4 h-4 mr-1.5 text-[#0B1843]" />
-                Leadership Appointments
-              </Button>
-            </Link>
-          </div>
-        }
       />
 
       {error && (
@@ -52,14 +34,6 @@ export default function SchoolDirectorOverviewPage() {
           <IncomeByMonth />
         </div>
       </div>
-
-      <QuickLinks
-        links={[
-          { href: '/director/analytics', label: 'School statistics', icon: Activity },
-          { href: '/director/circulars', label: 'Announcements', icon: Megaphone },
-          { href: '/director/faculty', label: 'Teachers', icon: Users },
-        ]}
-      />
       </WhenReady>
     </div>
   );

@@ -25,7 +25,7 @@ export default function BoardPoliciesPage() {
               <span>Board</span>
             </Link>
           </div>
-          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Approved policies</h1>
+          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Policies</h1>
         </div>
       </div>
 
