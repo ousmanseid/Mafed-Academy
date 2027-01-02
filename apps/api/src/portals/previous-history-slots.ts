@@ -8,6 +8,7 @@ import { Errors } from '@mafed/shared';
  *    (entry grade − 1 down to Grade 9). Grade 8 is never a report card (Ministry only).
  *  - Second-semester admission: a student who joined in Semester 2 of their entry grade also has that grade's
  *    Semester 1 from the previous school (e.g. Grade 9 Semester 1 for a Grade 9 student joining in Semester 2).
+ *  - A student who left for another school: the grade they left in and the grades after it, until they came back.
  *  - Grades studied at MAFED are never "previous history" (they come from approved results), and grades above
  *    the current grade never appear.
  *
@@ -27,6 +28,8 @@ export interface HistorySlot {
   reason: string;
   /** Academic year the record must belong to, when it is fixed (second-semester admission). */
   fixedAcademicYear: string | null;
+  /** Studied at another school after leaving MAFED: the record is from this academic year or a later one. */
+  leftInYear?: string | null;
   saved: boolean;
   /** Ids of the saved records of this slot (for edit / delete). */
   recordIds: string[];
@@ -212,7 +215,7 @@ export async function computePreviousHistoryPlan(
     saved: ministryRecords.length > 0,
     recordIds: ministryRecords.map((r) => r.id),
   });
-  const reportCard = (g: number, semester: HistorySemester, reason: string, fixedAcademicYear: string | null) => {
+  const reportCard = (g: number, semester: HistorySemester, reason: string, fixedAcademicYear: string | null, leftInYear?: string | null) => {
     const saved = external.filter((r) => r.sourceType !== 'MinistryExam' && gradeNumberOf(r.grade) === g && r.semester === semester);
     slots.push({
       key: `grade${g}-${semester === 'Semester 1' ? 's1' : 's2'}`,
@@ -222,6 +225,7 @@ export async function computePreviousHistoryPlan(
       semester,
       reason,
       fixedAcademicYear,
+      ...(leftInYear ? { leftInYear } : {}),
       saved: saved.length > 0,
       recordIds: saved.map((r) => r.id),
     });
@@ -234,6 +238,19 @@ export async function computePreviousHistoryPlan(
     }
     if (admissionSemester === 2 && entryGrade >= 9) {
       reportCard(entryGrade, 'Semester 1', `Joined MAFED in Grade ${entryGrade} Semester 2: Semester 1 was completed at the previous school`, entryYearLabel);
+    }
+  }
+  for (const [i, left] of enrollments.entries()) {
+    if (!['TransferredOut', 'Withdrawn'].includes(left.status)) continue;
+    const from = gradeNo.get(left.gradeId);
+    const next = enrollments[i + 1] && gradeNo.get(enrollments[i + 1]!.gradeId);
+    const year = years.find((y) => y.id === left.academicYearId);
+    if (!from || !year) continue;
+    for (let g = Math.max(9, from); g <= (next ?? 12) - 1; g++) {
+      for (const sem of HISTORY_SEMESTERS) {
+        if (slots.some((s) => s.kind === 'ReportCard' && s.gradeNumber === g && s.semester === sem)) continue;
+        reportCard(g, sem, `Grade ${g} at another school after leaving MAFED`, null, String(year.code || year.name));
+      }
     }
   }
   return {
@@ -275,7 +292,13 @@ export function assertRecordFitsPlan(
           : `Grade ${g ?? '?'} ${semester} is not part of this student's previous academic history.`;
     throw Errors.validation(msg, undefined, 'HISTORY_GRADE_NOT_PREVIOUS');
   }
-  if (record.academicYear) {
+  if (record.academicYear && slot.leftInYear) {
+    const start = academicYearStart(record.academicYear);
+    const left = academicYearStart(slot.leftInYear);
+    if (start === null || (left !== null && start < left) || start > new Date().getFullYear()) {
+      throw Errors.validation(`"${record.academicYear}" must be ${slot.leftInYear}, when the student left MAFED, or a later year.`, undefined, 'HISTORY_YEAR_INVALID');
+    }
+  } else if (record.academicYear) {
     assertPreviousAcademicYear(record.academicYear, plan.entryAcademicYear, { mustEqualEntryYear: Boolean(slot.fixedAcademicYear) });
   }
   return slot;

@@ -178,6 +178,7 @@ describe.skipIf(!isIsolatedLocalDb)('student graduation, transfer and former stu
     expect(doc.content.transfer).toMatchObject({ destinationSchool: 'Hawassa School', lastGrade: 'Grade 11', requestNumber: t.requestNumber });
     expect(doc.content.years[0]!.semester1.value).toBe(65);
     expect(doc.content.issuedByRole).toBe('Registrar');
+    expect(doc.content.transfer!.feesPaid).toBe(true);
     if (process.env.MAFED_DOC_DUMP) (await import('node:fs')).writeFileSync(`${process.env.MAFED_DOC_DUMP}/transfer.json`, JSON.stringify(doc));
 
     const done = await Promise.allSettled([transfers.complete(t.id, {}, registrar), transfers.complete(t.id, {}, registrar)]);
@@ -212,22 +213,15 @@ describe.skipIf(!isIsolatedLocalDb)('student graduation, transfer and former stu
     expect((await prisma.auditLog.findMany({ where: { targetId: t.id }, select: { action: true } })).map((a) => a.action)).toEqual(expect.arrayContaining(['TRANSFER_REQUESTED', 'TRANSFER_FEE_PAID', 'TRANSFER_APPROVED', 'TRANSFER_COMPLETED']));
   }, 90_000);
 
-  it('lets only the right guardian ask, adds the transcript later, and closes an unpaid fee with the request', async () => {
+  it('lets only the right guardian ask, and closes an unpaid fee with the request', async () => {
     const s = await newStudent(10);
     const [mother, blocked] = [await guardianOf(s.id), await guardianOf(s.id, false)];
     const stranger = await guardianOf((await newStudent(10)).id);
     for (const who of [blocked, stranger]) await expect(transfers.create({ ...input, studentId: s.id }, who)).rejects.toThrow(/academic access/);
-    const t = await transfers.create({ ...input, studentId: s.id, transcript: false }, mother);
-    expect(t).toMatchObject({ status: 'REQUESTED', requesterRole: 'Guardian', transcript: null });
-    expect(await liveInvoices(t.id)).toHaveLength(0);
+    const t = await transfers.create({ ...input, studentId: s.id }, mother);
+    expect(t).toMatchObject({ status: 'PAYMENT_PENDING', requesterRole: 'Guardian', transcript: { feeEtb: 100 } });
     await expect(transfers.cancel(t.id, undefined, stranger)).rejects.toThrow();
     await expect(exit.record(stranger, s.id)).rejects.toThrow();
-    await transfers.review(t.id, registrar);
-    // Nothing is published yet: no fee for an empty transcript.
-    await expect(transfers.addTranscript(t.id, mother)).rejects.toThrow(/nothing to print/);
-    expect(await liveInvoices(t.id)).toHaveLength(0);
-    await publish(s.enrollmentId, 10, 1, [60, 70]);
-    expect(await transfers.addTranscript(t.id, mother)).toMatchObject({ status: 'PAYMENT_PENDING' });
     await expect(transfers.addTranscript(t.id, mother)).rejects.toThrow(/already/);
     expect(await liveInvoices(t.id)).toHaveLength(1);
     await transfers.reject(t.id, 'Please bring the letter first', registrar);
@@ -236,7 +230,7 @@ describe.skipIf(!isIsolatedLocalDb)('student graduation, transfer and former stu
     expect(await prisma.documentRequest.count({ where: { transferRequestId: t.id, status: 'Rejected' } })).toBe(1);
     // The student is unchanged and may ask again.
     expect((await prisma.student.findUniqueOrThrow({ where: { id: s.id } })).currentLifecycleStatus).toBe('Active');
-    const again = await transfers.create({ ...input, studentId: s.id, transcript: false }, mother);
+    const again = await transfers.create({ ...input, studentId: s.id }, mother);
     expect(await transfers.cancel(again.id, undefined, mother)).toMatchObject({ status: 'CANCELLED' });
     await expect(requests.requestDocument({ studentId: s.id, docType: 'TransferTranscript' } as any, mother)).rejects.toThrow(/transfer request/);
   }, 60_000);

@@ -434,7 +434,7 @@ export default function EmailDeliveryPage() {
 
   return (
     <div className="space-y-5 max-w-7xl mx-auto pb-12">
-      <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-3">
+      <div className="page-head bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-3">
         <div className="flex flex-col md:flex-row md:items-start justify-between gap-3">
           <div>
             <h1 className="text-2xl font-extrabold text-slate-900">Email</h1>

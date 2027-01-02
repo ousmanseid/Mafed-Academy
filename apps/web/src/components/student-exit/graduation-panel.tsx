@@ -116,7 +116,7 @@ function GraduationList({ state, directorApproval, onChanged }: { state: Exclude
 
 /** Final results and history, with every rule checked again on the server. */
 function CheckDialog({ row, onClose, onApprove }: { row: Row; onClose: () => void; onApprove: () => void }) {
-  const { data, error } = useExitRead<{ issues: string[]; clearance: { outstandingEtb: number; blocks: boolean } }>(`${EXIT_API}/graduation/${row.decisionId}/check`);
+  const { data, error } = useExitRead<{ issues: string[]; clearance: { outstandingEtb: number; blocks: boolean; exception: { byName: string } | null } }>(`${EXIT_API}/graduation/${row.decisionId}/check`);
   const ready = data && data.issues.length === 0 && !data.clearance.blocks;
   return (
     <ExitDialog title={`${row.studentName}, ${row.studentCode}`} wide onClose={onClose}>
@@ -125,7 +125,7 @@ function CheckDialog({ row, onClose, onApprove }: { row: Row; onClose: () => voi
         {!data && !error && <p className="text-slate-500">Checking the graduation rules…</p>}
         {data && data.issues.length > 0 && <ul role="alert" className="list-disc rounded-lg border border-rose-200 bg-rose-50 py-2 pl-6 pr-3 text-rose-800">{data.issues.map((i) => <li key={i}>{i}</li>)}</ul>}
         {data && data.issues.length === 0 && <p className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 font-semibold text-emerald-800">All graduation rules are met.</p>}
-        {data && data.clearance.outstandingEtb > 0 && <p className="mt-2 text-amber-900">Open school fees: {money(data.clearance.outstandingEtb)}{data.clearance.blocks ? '. School policy asks for clearance first.' : ''}</p>}
+        {data && data.clearance.outstandingEtb > 0 && <p className="mt-2 text-amber-900">Open school fees: {money(data.clearance.outstandingEtb)}{data.clearance.blocks ? '. They must be paid first, or the Director makes an exception.' : data.clearance.exception ? `. The Director allowed this (${data.clearance.exception.byName}).` : ''}</p>}
       </div>
       <StudentAcademicRecordsPanel studentId={row.studentId} />
       <div className="flex justify-end gap-2"><Button variant="outline" size="sm" onClick={onClose}>Close</Button><Button size="sm" disabled={!ready} onClick={onApprove}>Continue to approval</Button></div>

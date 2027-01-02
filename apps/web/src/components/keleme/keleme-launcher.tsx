@@ -10,7 +10,7 @@ const loadAssistant = () => import('./keleme-dashboard-assistant').then((m) => m
 
 function LauncherButton({ busy = false, onClick, onIntent }: { busy?: boolean; onClick?: () => void; onIntent?: () => void }) {
   return (
-    <div className="fixed bottom-5 right-5 sm:bottom-6 sm:right-6 z-[45] flex items-center gap-3">
+    <div data-keleme-launcher className="fixed bottom-5 right-5 sm:bottom-6 sm:right-6 z-[45] flex items-center gap-3">
       <button
         type="button"
         onClick={onClick}

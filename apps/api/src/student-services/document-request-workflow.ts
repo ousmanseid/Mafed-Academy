@@ -33,7 +33,7 @@ export const DOCUMENT_TYPE_LABELS: Record<AcademicDocumentType, string> = {
   GraduationCertificate: 'Graduation certificate',
   EnrollmentCertificate: 'Enrollment certificate',
   Recommendation: 'Recommendation letter',
-  TransferTranscript: 'Official transfer transcript',
+  TransferTranscript: 'Transfer letter and transcript',
 };
 
 const ALLOWED_TRANSITIONS: Record<DocumentRequestStatus, readonly DocumentRequestStatus[]> = {

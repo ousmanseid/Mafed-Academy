@@ -64,7 +64,7 @@ export interface IssuedDocument {
     /** Absent on documents issued before the Registrar could issue them: those were approved by the Director. */
     issuedByRole?: 'Registrar' | 'Director';
     /** Transfer transcripts only. */
-    transfer?: { requestNumber: string; destinationSchool: string; transferDate: string | null; lastGrade: string | null } | null;
+    transfer?: { requestNumber: string; destinationSchool: string; transferDate: string | null; lastGrade: string | null; feesPaid?: boolean } | null;
   };
 }
 
@@ -150,6 +150,62 @@ function drawQr(page: ReturnType<PdfDocument['addPage']>, value: string, x: numb
   for (let row = 0; row < modules.size; row++)
     for (let col = 0; col < modules.size; col++)
       if (modules.data[row * modules.size + col]) page.box(x + col * cell, y + row * cell, cell + 0.05, cell + 0.05, { fill: [0, 0, 0] });
+}
+
+/** The school's letter to the new school: one page, in front of the transcript. */
+function transferLetter(pdf: PdfDocument, doc: IssuedDocument) {
+  const { content: c } = doc;
+  const t = c.transfer!;
+  const [L, R] = [60, 535];
+  const page = pdf.addPage();
+  page.image(L, 44, 54, 66.5);
+  page.text(SCHOOL_NAME, 128, 68, { size: 22, font: 'bold', color: NAVY });
+  page.text(SCHOOL_ADDRESS, 128, 86, { size: 9, color: GREY });
+  page.text(`${SCHOOL_PHONE}  ·  ${SCHOOL_EMAIL}`, 128, 99, { size: 9, color: GREY });
+  page.line(L, 124, R, 124, 1.5, NAVY);
+  page.text(`Ref. ${doc.documentNumber}`, L, 148, { size: 10 });
+  page.text(`Date: ${day(doc.issuedAt)}`, R, 148, { size: 10, align: 'right' });
+  page.text('To:', L, 186, { size: 11 });
+  page.text(fit(t.destinationSchool, R - L - 30, 11, 'bold'), L + 26, 186, { size: 11, font: 'bold' });
+  page.text('TRANSFER LETTER', (L + R) / 2, 226, { size: 16, font: 'bold', color: NAVY, align: 'center' });
+
+  let y = 262;
+  const paragraph = (text: string) => {
+    let line = '';
+    const put = () => { page.text(line, L, y, { size: 11 }); y += 17; };
+    for (const word of text.split(/\s+/)) {
+      const longer = line ? `${line} ${word}` : word;
+      if (line && textWidth(longer, 11) > R - L) { put(); line = word; } else line = longer;
+    }
+    if (line) put();
+    y += 9;
+  };
+  paragraph(`This is to certify that the student named below studied at ${SCHOOL_NAME} until ${day(t.transferDate)} and is transferred to your school at the request of the family.`);
+  const last = c.years.at(-1);
+  const facts: Array<[string, string]> = [
+    ['Student', c.student.fullName],
+    ['Student ID', c.student.studentCode],
+    ['Date of birth', day(c.student.dateOfBirth)],
+    ['Gender', c.student.gender || '—'],
+    ['Last grade', t.lastGrade || last?.grade || '—'],
+    ['Leaving date', day(t.transferDate)],
+    ['New school', t.destinationSchool],
+  ];
+  y += 2;
+  for (const [label, value] of facts) {
+    page.box(L, y - 14, 130, 22, { fill: TINT });
+    page.box(L, y - 14, R - L, 22, { stroke: RULE, width: 0.5 });
+    page.text(label, L + 8, y + 1, { size: 10, color: GREY });
+    page.text(fit(value, R - L - 150, 10.5, 'bold'), L + 140, y + 1, { size: 10.5, font: 'bold' });
+    y += 22;
+  }
+  y += 20;
+  if (t.feesPaid) paragraph(`All school fees up to the leaving month are paid. The student has no unpaid fees at ${SCHOOL_NAME}.`);
+  if (c.years.length || c.previousSchools.length) paragraph('The official transcript of the student follows on the next page.');
+  paragraph('We ask you to admit the student, and we wish them success in their studies.');
+  signatures(pdf, page, doc, [[L, 225], [245, 410]], 690);
+  drawQr(page, doc.verificationUrl, 455, 632, 80);
+  page.text('Scan to verify', 495, 724, { size: 7.5, color: GREY, align: 'center' });
 }
 
 function transcript(pdf: PdfDocument, doc: IssuedDocument) {
@@ -252,6 +308,10 @@ function transcript(pdf: PdfDocument, doc: IssuedDocument) {
   signatures(pdf, page, doc, [[L, 195], [215, 370]], y);
   drawQr(page, doc.verificationUrl, 470, y - 48, 80);
   page.text('Scan to verify', 510, y + 44, { size: 7.5, color: GREY, align: 'center' });
+}
+
+function footers(pdf: PdfDocument, doc: IssuedDocument) {
+  const [L, R] = [40, 555];
   pdf.pages.forEach((p, i) => {
     p.line(L, 804, R, 804, 0.4, RULE);
     p.text(`Verification code ${doc.verificationCode}  ·  valid only with signatures and the school stamp`, L, 816, { size: 7.5, color: GREY });
@@ -309,8 +369,14 @@ function certificate(pdf: PdfDocument, doc: IssuedDocument) {
 export async function renderOfficialDocument(doc: IssuedDocument): Promise<Buffer> {
   const isTranscript = doc.content.docType !== 'GraduationCertificate';
   const [crest, stamp] = await Promise.all([loadPicture('mafed-crest.png'), loadPicture('mafed-stamp.png')]);
-  const pdf = new PdfDocument(`${doc.content.transfer ? 'Transfer transcript' : isTranscript ? 'Transcript' : 'Graduation certificate'} ${doc.documentNumber}`, crest);
-  if (isTranscript) transcript(pdf, doc);
+  const pdf = new PdfDocument(`${doc.content.transfer ? 'Transfer letter and transcript' : isTranscript ? 'Transcript' : 'Graduation certificate'} ${doc.documentNumber}`, crest);
+  if (isTranscript) {
+    // Documents issued before the letter existed print as they were.
+    const letter = doc.content.transfer?.feesPaid !== undefined;
+    if (letter) transferLetter(pdf, doc);
+    if (!letter || doc.content.years.length || doc.content.previousSchools.length) transcript(pdf, doc);
+    footers(pdf, doc);
+  }
   else certificate(pdf, doc);
   // The school stamp in the centre of every page, like ink on paper.
   const number = pdf.addPicture(stamp);

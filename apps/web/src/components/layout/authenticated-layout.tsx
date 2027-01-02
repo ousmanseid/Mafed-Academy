@@ -2,6 +2,7 @@
 
 import { useDialogKeys } from '@/lib/use-dialog-keys';
 import { PhoneTables } from './phone-tables';
+import { PhoneTabBar, phoneTabs } from './phone-tab-bar';
 import React, { startTransition, useMemo, useState, useEffect, useCallback, useRef } from 'react';
 import Image from 'next/image';
 import Link from '@/components/ui/link';
@@ -531,7 +532,8 @@ export function AuthenticatedLayout({
   useEffect(() => {
     if (!sidebarOpen) return;
     const aside = asideRef.current;
-    const button = menuButtonRef.current;
+    // The button that opened it: the one in the header, or More at the bottom of a phone.
+    const opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : menuButtonRef.current;
     aside?.querySelector<HTMLElement>('[aria-label="Close sidebar"]')?.focus();
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -556,7 +558,7 @@ export function AuthenticatedLayout({
       document.body.style.overflow = previousOverflow;
       document.removeEventListener('keydown', onKey);
       wide?.removeEventListener?.('change', onWide);
-      button?.focus();
+      opener?.focus();
     };
   }, [sidebarOpen]);
 
@@ -684,6 +686,7 @@ export function AuthenticatedLayout({
   const profileActive = pathname === PROFILE_NAV_ITEM.href || pathname.startsWith(`${PROFILE_NAV_ITEM.href}/`);
   const messagesActive = pathname === MESSAGES_NAV_ITEM.href || pathname.startsWith(`${MESSAGES_NAV_ITEM.href}/`);
   const roleLabel = describeUserRole(user);
+  const tabs = phoneTabs(user.actorCode, user.studentStatus, allowedNavItems.map((item) => item.href));
   const primaryHome = WORKSPACE_HOME_BY_ACTOR[user.actorCode];
 
   const handleLogout = async () => {
@@ -730,9 +733,9 @@ export function AuthenticatedLayout({
 
   return (
     <AuthenticatedUserProvider user={user}>
-    <div data-print-shell className="isolate min-h-screen bg-stitch-bg flex text-slate-900 font-sans">
+    <div data-print-shell data-phone-shell data-phone-tabs={tabs ? '' : undefined} className="isolate min-h-screen bg-stitch-bg flex text-slate-900 font-sans">
       <PhoneTables />
-      <AcademicBackground className={collapsed ? 'lg:left-[76px]' : 'lg:left-72'} />
+      <AcademicBackground className={`${collapsed ? 'lg:left-[76px]' : 'lg:left-72'} max-md:hidden`} />
       {sidebarOpen && (
         <div
           data-print-hide
@@ -976,6 +979,7 @@ export function AuthenticatedLayout({
             onOpenMenu={openMenu}
             menuOpen={sidebarOpen}
             menuButtonRef={menuButtonRef}
+            menuBelow={Boolean(tabs)}
           />
         </div>
 
@@ -984,6 +988,8 @@ export function AuthenticatedLayout({
           {children}
         </main>
       </div>
+
+      {tabs && <PhoneTabBar tabs={tabs} pathname={pathname} menuOpen={sidebarOpen} onMore={openMenu} />}
 
       <div data-print-hide className="contents">
       <KelemeLauncher

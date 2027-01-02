@@ -13,7 +13,7 @@ import { emitStudentNewsTx } from '../events/student-news-event.js';
 import { documentFeeState, isTransferFeePaid, TRANSCRIPT_FEE_ETB } from '../finance/document-fee.js';
 import { autoSigningDirector } from '../signatures/director-auto-sign.js';
 import { signatureLines } from '../signatures/signature-lines.js';
-import { assertMayFinalize, familyAccounts, notify, readClearance, readStudentRecordPolicy, type Clearance } from './student-record-policy.js';
+import { assertMayFinalize, familyAccounts, feesOpenMessage, hasLeftSchool, notify, readClearance, readStudentRecordPolicy, type Clearance } from './student-record-policy.js';
 
 type Transcript = Awaited<ReturnType<StudentAcademicResultsService['getTranscript']>>;
 
@@ -27,8 +27,8 @@ export interface OfficialDocumentContent {
   passMark: number;
   studentStatus: string;
   graduatedAt: string | null;
-  /** On a transfer transcript only. */
-  transfer?: { requestNumber: string; destinationSchool: string; transferDate: string | null; lastGrade: string | null };
+  /** With a transfer only. `feesPaid`: the document opens with the transfer letter (not on those issued before it). */
+  transfer?: { requestNumber: string; destinationSchool: string; transferDate: string | null; lastGrade: string | null; feesPaid?: boolean };
 }
 /** What is stored when a document is issued: the content and who signed it. No role: issued by the Director. */
 type IssuedContent = OfficialDocumentContent & { verifiedByName: string; issuedByName: string; issuedByRole?: 'Registrar' | 'Director' };
@@ -69,7 +69,8 @@ export class OfficialDocumentsService {
 
   /** The document as it would be issued now, and everything that stands in the way. Published results only. */
   private async prepare({ id, studentId, docType, transferRequestId }: { id: string; studentId: string; docType: OfficialDocumentType; transferRequestId: string | null }) {
-    const [transcript, graduation, openCorrections, clearance, transfer, fee] = await Promise.all([
+    const transfer = docType === 'TransferTranscript' && transferRequestId ? await this.transferOf(transferRequestId) : null;
+    const [transcript, graduation, openCorrections, clearance, fee] = await Promise.all([
       this.results.getTranscript(studentId),
       this.prisma.annualAcademicDecision.findFirst({
         where: { studentId, status: 'Graduated', grade: { gradeNumber: 12 } },
@@ -78,8 +79,7 @@ export class OfficialDocumentsService {
       this.prisma.correctionRequest.count({
         where: { status: { notIn: ['Rejected', 'Published', 'Closed', 'Cancelled'] }, studentEnrollment: { studentId } },
       }),
-      readClearance(this.prisma, studentId),
-      docType === 'TransferTranscript' && transferRequestId ? this.transferOf(transferRequestId) : null,
+      readClearance(this.prisma, studentId, { leavingOn: transfer?.leavingOn }),
       documentFeeState(this.prisma, { documentRequestId: id }),
     ]);
     const certificate = docType === 'GraduationCertificate';
@@ -99,7 +99,7 @@ export class OfficialDocumentsService {
       passMark: transcript.passMark,
       studentStatus: transcript.student.status,
       graduatedAt: (graduation?.studentEnrollment.graduatedAt ?? graduation?.progressedAt)?.toISOString() ?? null,
-      ...(transfer ? { transfer: transfer.printed } : {}),
+      ...(transfer ? { transfer: { ...transfer.printed, feesPaid: clearance.outstandingEtb <= 0 } } : {}),
     };
 
     const issues: string[] = [];
@@ -108,9 +108,11 @@ export class OfficialDocumentsService {
     if (certificate) {
       if (transcript.student.status !== 'Graduated' || !graduation) issues.push('Graduation has not been approved for this student.');
       else if (!years[0]?.complete || years[0].outcome !== 'Pass') issues.push('The Grade 12 results are not complete and passed.');
-    } else if (years.length === 0) issues.push('This student has no published results yet.');
+    } else if (years.length === 0 && docType === 'Transcript') issues.push('This student has no published results yet.');
     if (openCorrections > 0) issues.push('A mark correction of this student is still open. Finish it first.');
-    if (clearance.blocks) issues.push(`School policy asks for fee clearance first. Open balance: ETB ${clearance.outstandingEtb.toFixed(2)}.`);
+    // A student who goes on studying here may get a transcript while later school months are still open.
+    const leaving = docType !== 'Transcript' || hasLeftSchool(transcript.student.status);
+    if (clearance.blocks && leaving) issues.push(feesOpenMessage(clearance));
     const texts = [
       content.student.fullName,
       ...years.flatMap((y) => [y.grade, y.section ?? '', y.academicYear, y.semester1.previousSchool?.schoolName ?? '', y.semester2.previousSchool?.schoolName ?? '', ...y.subjects.map((s) => s.name)]),
@@ -124,7 +126,7 @@ export class OfficialDocumentsService {
       for (const y of years) if (!y.complete) warnings.push(`${y.grade} (${y.academicYear}) is not complete: only its published results are printed.`);
       for (const y of transcript.yearsWithoutResults) warnings.push(`${y.grade} (${y.academicYear}) has no published results and is left out.`);
     }
-    if (clearance.policy !== 'Off' && !clearance.blocks && clearance.outstandingEtb > 0) warnings.push(`Open fee balance: ETB ${clearance.outstandingEtb.toFixed(2)}.`);
+    if (clearance.policy !== 'Off' && !(clearance.blocks && leaving) && clearance.outstandingEtb > 0) warnings.push(`Open fee balance: ETB ${clearance.outstandingEtb.toFixed(2)}.`);
     return { content, issues, warnings, clearance };
   }
 
@@ -141,6 +143,7 @@ export class OfficialDocumentsService {
     if (t.documentRequests.length > 0) issues.push('The transcript of this transfer was already issued. Use Correct and reissue on that document.');
     return {
       issues,
+      leavingOn: t.effectiveDate,
       printed: { requestNumber: t.requestNumber, destinationSchool: t.destinationSchool, transferDate: t.effectiveDate?.toISOString().slice(0, 10) ?? null, lastGrade: grade?.name ?? null },
     };
   }

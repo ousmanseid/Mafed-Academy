@@ -40,7 +40,7 @@ export function DataLoadAlert() {
   return (
     <div
       data-print-hide
-      className="fixed bottom-4 left-4 right-24 z-[100] flex max-w-md flex-col gap-2 sm:left-1/2 sm:right-auto sm:w-full sm:-translate-x-1/2"
+      data-above-tabs className="fixed bottom-4 left-4 right-24 z-[100] flex max-w-md flex-col gap-2 sm:left-1/2 sm:right-auto sm:w-full sm:-translate-x-1/2"
       aria-live="polite"
     >
       {entries.map(([source, sections]) => (

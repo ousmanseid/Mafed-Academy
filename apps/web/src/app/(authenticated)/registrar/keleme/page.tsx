@@ -31,7 +31,7 @@ export default function RegistrarKelemePage() {
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-stitch-primary-950 p-6 rounded-2xl border border-stitch-primary-800 text-white">
+      <div className="page-head flex flex-col md:flex-row md:items-center justify-between gap-4 bg-stitch-primary-950 p-6 rounded-2xl border border-stitch-primary-800 text-white">
         <div>
           <h1 className="text-2xl font-bold font-heading text-white">Keleme</h1>
         </div>

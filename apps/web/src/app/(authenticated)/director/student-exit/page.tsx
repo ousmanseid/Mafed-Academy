@@ -3,6 +3,8 @@
 import { useState } from 'react';
 import { Card } from '@/components/ui/card';
 import { yearLabel } from '@/lib/display-text';
+import { Button } from '@/components/ui/button';
+import { FeeExceptionDialog } from '@/components/student-exit/fee-clearance';
 import { DocumentFeesPanel } from '@/components/student-exit/document-fees-panel';
 import { FormerPanel } from '@/components/student-exit/former-panel';
 import type { ExitSummary } from '@/components/student-exit/graduation-panel';
@@ -15,9 +17,14 @@ const TABS = [['overview', 'Overview'], ['transfers', 'Transfers'], ['former', '
 /** Director: watches graduation, transfers and document fees. Decisions waiting for the Director are in Student Approvals. */
 export default function DirectorStudentExitPage() {
   const [tab, setTab] = useState<(typeof TABS)[number][0]>('overview');
+  const [allowing, setAllowing] = useState(false);
   return (
     <div className="mx-auto max-w-7xl space-y-6 pb-12">
-      <h1 className="font-heading text-2xl font-extrabold text-slate-900">Graduation and Transfers</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="font-heading text-2xl font-extrabold text-slate-900">Graduation and Transfers</h1>
+        <Button size="sm" variant="outline" onClick={() => setAllowing(true)}>Allow with open fees</Button>
+      </div>
+      {allowing && <FeeExceptionDialog onClose={() => setAllowing(false)} />}
       <Tabs label="View" tabs={TABS} value={tab} onChange={setTab} />
       {tab === 'overview' && <Overview />}
       {tab === 'transfers' && <TransfersPanel readOnly />}

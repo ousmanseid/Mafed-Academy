@@ -70,7 +70,7 @@ export default function ParentTimetablePage() {
 
   return (
     <div className="space-y-5 max-w-7xl mx-auto pb-12">
-      <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
+      <div className="page-head bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
         <div className="flex items-center gap-2 text-xs font-bold text-amber-700 uppercase tracking-wider mb-1">
           <CalendarClock className="w-4 h-4" /> Class timetable
         </div>

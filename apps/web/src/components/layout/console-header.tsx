@@ -15,6 +15,7 @@ export function ConsoleHeader({
   onOpenMenu,
   menuOpen: sidebarOpen = false,
   menuButtonRef,
+  menuBelow = false,
 }: {
   user: AuthenticatedUser;
   unreadNotificationsCount?: number;
@@ -23,6 +24,8 @@ export function ConsoleHeader({
   onOpenMenu?: () => void;
   menuOpen?: boolean;
   menuButtonRef?: React.Ref<HTMLButtonElement>;
+  /** The menu is opened from the bar at the bottom of a phone. */
+  menuBelow?: boolean;
 }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -91,7 +94,7 @@ export function ConsoleHeader({
             aria-label="Open menu"
             aria-expanded={sidebarOpen}
             aria-controls="main-menu"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 lg:hidden"
+            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 lg:hidden ${menuBelow ? 'max-md:hidden' : ''}`}
           >
             <Menu className="h-5 w-5" aria-hidden="true" />
           </button>

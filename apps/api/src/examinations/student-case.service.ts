@@ -5,7 +5,7 @@ import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { RealtimeService } from '../events/realtime.service.js';
 import { emitStudentNewsTx } from '../events/student-news-event.js';
-import { assertMayFinalize, familyAccounts, hasLeftSchool, notify, readClearance, readStudentRecordPolicy } from '../student-records/student-record-policy.js';
+import { assertMayFinalize, cancelLaterMonthsTx, familyAccounts, feesOpenMessage, hasLeftSchool, notify, readClearance, readStudentRecordPolicy } from '../student-records/student-record-policy.js';
 import { YearResultsService } from './year-results.service.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -131,7 +131,7 @@ export class StudentCaseService {
           transferRequests: { where: { status: { notIn: ['COMPLETED', 'REJECTED', 'CANCELLED'] } }, take: 1, select: { id: true, requestNumber: true } },
         },
       }),
-      readClearance(this.prisma, input.studentId),
+      readClearance(this.prisma, input.studentId, { leavingOn: effectiveDate }),
     ]);
     if (!student) throw Errors.notFound('Student not found.');
     if (hasLeftSchool(student.currentLifecycleStatus)) throw Errors.conflict('This student has already left the school.', 'STUDENT_ALREADY_LEFT');
@@ -139,10 +139,8 @@ export class StudentCaseService {
     if (request && request.id !== transferRequestId) {
       throw Errors.conflict(`Transfer request ${request.requestNumber} of this student is open. Complete, reject or cancel it in Transfers.`, 'TRANSFER_REQUEST_OPEN');
     }
-    if (clearance.blocks) {
-      throw Errors.conflict(`School policy asks for fee clearance first. Open balance: ETB ${clearance.outstandingEtb.toFixed(2)}.`, 'CLEARANCE_REQUIRED');
-    }
-    if (clearance.policy !== 'Off' && clearance.outstandingEtb > 0 && input.clearanceReviewed !== true) {
+    if (clearance.blocks && input.kind === 'Transfer') throw Errors.conflict(feesOpenMessage(clearance), 'CLEARANCE_REQUIRED');
+    if (clearance.policy !== 'Off' && !clearance.exception && clearance.outstandingEtb > 0 && input.clearanceReviewed !== true) {
       throw Errors.conflict(`This student has an open balance of ETB ${clearance.outstandingEtb.toFixed(2)}. Confirm that you reviewed it.`, 'CLEARANCE_REVIEW_REQUIRED');
     }
 
@@ -201,7 +199,7 @@ export class StudentCaseService {
               const { decision, issues } = await this.graduationIssues(id);
               if (issues.length > 0) return { ...who, success: false, outcome: null, reason: issues.join(' ') };
               const clearance = await readClearance(this.prisma, decision!.studentId);
-              if (clearance.blocks) return { ...who, success: false, outcome: null, reason: `Fee clearance is required first (ETB ${clearance.outstandingEtb.toFixed(2)} open).` };
+              if (clearance.blocks) return { ...who, success: false, outcome: null, reason: feesOpenMessage(clearance) };
               if (input.graduationDate && graduationDate < decision!.studentEnrollment.enrolledAt) {
                 return { ...who, success: false, outcome: null, reason: 'The graduation date is before the student was registered in Grade 12.' };
               }
@@ -312,6 +310,11 @@ export class StudentCaseService {
       const { issues } = await this.graduationIssues(found.annualDecisionId!);
       if (issues.length > 0) throw Errors.conflict(`Graduation cannot be approved. ${issues.join(' ')}`, 'GRADUATION_REQUIREMENTS_NOT_MET');
     }
+    if (outcome === 'Approved' && found.kind !== 'Withdrawal') {
+      // Checked again: a payment may have been refunded since the Registrar verified it.
+      const clearance = await readClearance(this.prisma, found.studentId, found.kind === 'Transfer' ? { leavingOn: found.effectiveDate } : {});
+      if (clearance.blocks) throw Errors.conflict(feesOpenMessage(clearance), 'CLEARANCE_REQUIRED');
+    }
     const policy = await readStudentRecordPolicy(this.prisma);
 
     const student = await this.prisma.$transaction(async (tx) => {
@@ -328,6 +331,12 @@ export class StudentCaseService {
         after = found.kind === 'Graduation' ? 'Graduated' : found.kind === 'Transfer' ? 'Transferred_Out' : 'Withdrawn';
         if (found.kind === 'Graduation') await this.graduate(tx, found, caller, now);
         else await this.leave(tx, found);
+        if (found.kind === 'Transfer') {
+          const cancelledMonths = await cancelLaterMonthsTx(tx, { studentId: found.studentId, leavingOn: found.effectiveDate, userId: caller.userId });
+          if (cancelledMonths.length > 0) {
+            await tx.studentStatusCase.update({ where: { id: caseId }, data: { clearanceJson: { ...(found.clearanceJson as Prisma.JsonObject), cancelledMonths } as unknown as Prisma.InputJsonObject } });
+          }
+        }
         await tx.student.update({ where: { id: before.id }, data: { currentLifecycleStatus: after } });
         await tx.$executeRaw`
           UPDATE digital_id_card SET status = 'Revoked', revoked_at = ${now}, revoked_reason = ${`Student ${after === 'Graduated' ? 'graduated' : 'left the school'}`}, updated_at = ${now}
