@@ -39,6 +39,7 @@ interface RouteAccessRule {
 const ROUTE_ACCESS_RULES: RouteAccessRule[] = [
   // Admins use the Super Admin console too (no account creation, roles, keys or backups; enforced by the API).
   { pathPrefix: '/admin/super/security', allowedActors: [ActorCode.ACT_01], title: 'Security' },
+  { pathPrefix: '/admin/super/translations', allowedActors: [ActorCode.ACT_01, ActorCode.ACT_02], title: 'Translations' },
   { pathPrefix: '/admin/super/sms', allowedActors: [ActorCode.ACT_01], title: 'SMS' },
   { pathPrefix: '/admin/super/student-exit', allowedActors: [ActorCode.ACT_01], title: 'Graduation and Transfer Approval' },
   { pathPrefix: '/admin/super/backups', allowedActors: [ActorCode.ACT_01], title: 'Database Backups' },
@@ -101,7 +102,7 @@ function toConsoleUser(serverUser: any): AuthenticatedUser {
 }
 
 /** The frame of every signed-in page. `first`: what the server already read for this page, when it did. */
-export function AuthenticatedShell({ first, words = null, children }: { first: FirstAnswers | null; words?: Words | null; children: React.ReactNode }) {
+export function AuthenticatedShell({ first, language = 'en', words = null, children }: { first: FirstAnswers | null; language?: Language; words?: Words | null; children: React.ReactNode }) {
   const pathname = usePathname() || '/dashboard';
   const router = useRouter();
   const [currentUser, setCurrentUser] = useState<AuthenticatedUser | null>(() => {
@@ -249,7 +250,7 @@ export function AuthenticatedShell({ first, words = null, children }: { first: F
     setRetryNonce((n) => n + 1);
   };
 
-  // Only the student and parent pages exist in Amharic and have night colours; staff pages stay as they are whatever
+  // Only the student and parent pages exist in other languages and have night colours; staff pages stay as they are whatever
   // the device remembers.
   const translated = currentUser !== null && FAMILY.includes(currentUser.actorCode);
   useEffect(() => {
@@ -259,8 +260,8 @@ export function AuthenticatedShell({ first, words = null, children }: { first: F
 
   // The server sends the words of the chosen language with the page.
   const chooseLanguage = useCallback(
-    (language: Language) => {
-      rememberLanguage(language);
+    (chosen: Language) => {
+      rememberLanguage(chosen);
       startTransition(() => router.refresh());
     },
     [router],
@@ -438,7 +439,7 @@ export function AuthenticatedShell({ first, words = null, children }: { first: F
   }
 
   return (
-    <LanguageProvider language={translated && words ? 'am' : 'en'} words={translated ? words : null} choose={translated ? chooseLanguage : undefined}>
+    <LanguageProvider language={translated ? language : 'en'} words={translated ? words : null} choose={translated ? chooseLanguage : undefined}>
       {translated && <NightMode />}
       <FirstAnswersProvider answers={first?.answers ?? NO_ANSWERS} at={first?.at ?? null}>
         <AuthenticatedLayout user={currentUser} phone={first?.phone}>

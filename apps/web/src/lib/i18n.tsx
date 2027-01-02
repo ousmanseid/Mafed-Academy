@@ -2,6 +2,9 @@
 
 import React, { createContext, useContext, useEffect, useMemo } from 'react';
 import { LANGUAGE_COOKIE } from './language-cookie';
+import { asLanguage, type Language, type Words } from './languages';
+
+export { LANGUAGES, type Language, type Words } from './languages';
 
 /**
  * Mafed in another language. Every text stays written in English where it is used, `tr('Pay now')`, and the English
@@ -12,17 +15,8 @@ import { LANGUAGE_COOKIE } from './language-cookie';
  *   tr('{0} results', [grade])
  *   tr(status)                       // a value from the server: translated when the dictionary knows it
  */
-export type Language = 'en' | 'am';
-export type Words = Readonly<Record<string, string>>;
 type Value = string | number | boolean | null | undefined;
 export type Translate = <T>(text: T, values?: readonly Value[]) => T extends string ? string : T;
-
-export const LANGUAGES: ReadonlyArray<{ code: Language; name: string }> = [
-  { code: 'en', name: 'English' },
-  { code: 'am', name: 'አማርኛ' },
-];
-
-export const asLanguage = (value: string | null | undefined): Language => (value === 'am' ? 'am' : 'en');
 
 export function readLanguage(): Language {
   return typeof document === 'undefined' ? 'en' : asLanguage(new RegExp(`(?:^|; )${LANGUAGE_COOKIE}=([a-z]+)`).exec(document.cookie)?.[1]);

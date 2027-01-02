@@ -73,6 +73,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   PenLine,
+  Languages,
 } from 'lucide-react';
 import { useT } from '@/lib/i18n';
 import { AcademicBackground } from './academic-background';
@@ -188,6 +189,7 @@ export const ADMIN_NAV_ITEMS: NavItem[] = [
   { label: 'System Health', href: '/admin/super/telemetry', icon: Gauge, section: 'System Administration', allowedActors: [ActorCode.ACT_02] },
   { label: 'Connected Services', href: '/admin/super/integrations', icon: Plug, section: 'System Administration', allowedActors: [ActorCode.ACT_02] },
   { label: 'Email', href: '/admin/super/emails', icon: Megaphone, section: 'System Administration', allowedActors: [ActorCode.ACT_02] },
+  { label: 'Translations', href: '/admin/super/translations', icon: Languages, section: 'System Administration', allowedActors: [ActorCode.ACT_02] },
 ];
 
 export const ADMISSIONS_NAV_ITEMS: NavItem[] = [
@@ -349,6 +351,7 @@ export const SUPER_ADMIN_NAV_ITEMS: NavItem[] = [
   { label: 'Connected Services', href: '/admin/super/integrations', icon: Plug, section: 'Platform Operations', allowedActors: [ActorCode.ACT_01] },
   { label: 'Email', href: '/admin/super/emails', icon: Megaphone, section: 'Platform Operations', allowedActors: [ActorCode.ACT_01] },
   { label: 'SMS', href: '/admin/super/sms', icon: MessageSquare, section: 'Platform Operations', allowedActors: [ActorCode.ACT_01] },
+  { label: 'Translations', href: '/admin/super/translations', icon: Languages, section: 'Platform Operations', allowedActors: [ActorCode.ACT_01] },
   { label: 'Graduation Approval', href: '/admin/super/student-exit', icon: GraduationCap, section: 'Platform Operations', allowedActors: [ActorCode.ACT_01] },
 ];
 

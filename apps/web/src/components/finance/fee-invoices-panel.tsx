@@ -327,7 +327,7 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
                   </td>
                   <td className="py-2.5 pr-3 whitespace-nowrap font-mono text-[11px]">{inv.invoiceNumber}</td>
                   <td className="py-2.5 pr-3">{tr(inv.academicYear) ?? '—'}</td>
-                  <td className="py-2.5 pr-3 max-w-[260px]">
+                  <td className="py-2.5 pr-3 min-w-[190px] max-w-[260px]">
                     {(inv.lines ?? []).length > 0 ? (
                       <ul className="space-y-1" data-testid="invoice-fee-lines">
                         {(inv.lines ?? []).map((l, i) => (
