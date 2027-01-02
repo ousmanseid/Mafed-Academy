@@ -1,5 +1,6 @@
 'use client';
 
+import { useT } from '@/lib/i18n';
 import React from 'react';
 import { Printer } from 'lucide-react';
 import { Card } from '@/components/ui/card';
@@ -9,19 +10,20 @@ import { StudentAcademicRecordsPanel } from '@/components/academics/academic-rec
 import { SchoolStamp } from '@/components/signatures/school-stamp';
 
 export default function StudentResultsPage() {
+  const tr = useT();
   const { profile } = useStudentStore();
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
       <div className="page-head flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-stitch-border shadow-xs">
         <div>
-          <p className="hidden text-sm font-bold text-slate-900 print:block">Mafed Academy</p>
+          <p className="hidden text-sm font-bold text-slate-900 print:block">{tr('Mafed Academy')}</p>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            My results
+            {tr('My results')}
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            <strong className="text-slate-900">{profile.fullName || 'Student'}</strong> · {profile.studentIdNumber || ''} ·{' '}
-            {profile.section ? `${profile.grade} (${profile.section})` : profile.grade}
+            <strong className="text-slate-900">{profile.fullName || tr('Student')}</strong> · {profile.studentIdNumber || ''} ·{' '}
+            {profile.section ? `${tr(profile.grade)} (${tr(profile.section)})` : profile.grade}
           </p>
         </div>
 
@@ -30,7 +32,7 @@ export default function StudentResultsPage() {
           className="max-sm:self-start max-sm:border max-sm:border-slate-300 max-sm:bg-white max-sm:text-stitch-primary max-sm:hover:bg-slate-50 bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-700"
         >
           <Printer className="w-4 h-4 mr-1.5" />
-          Print
+          {tr('Print')}
         </Button>
       </div>
 

@@ -1,5 +1,6 @@
 'use client';
 
+import { useT } from '@/lib/i18n';
 import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { showThenRefresh } from '@/lib/client-cache';
 import { CalendarClock, Loader2, Lock } from 'lucide-react';
@@ -23,6 +24,7 @@ const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'
 
 /** The selected child's class timetable: the same published record the student sees. */
 export default function ParentTimetablePage() {
+  const tr = useT();
   const { activeWard, wards, selectChild, isAcademicAccessAllowed } = useParentStore();
   const [periods, setPeriods] = useState<Period[]>([]);
   const [loading, setLoading] = useState(false);
@@ -72,14 +74,14 @@ export default function ParentTimetablePage() {
     <div className="space-y-5 max-w-7xl mx-auto pb-12">
       <div className="page-head bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
         <div className="flex items-center gap-2 text-xs font-bold text-amber-700 uppercase tracking-wider mb-1">
-          <CalendarClock className="w-4 h-4" /> Class timetable
+          <CalendarClock className="w-4 h-4" />{' '}{tr('Class timetable')}
         </div>
-        <h1 className="text-2xl font-extrabold text-slate-900">{activeWard.fullName || 'Your child'}&apos;s timetable</h1>
+        <h1 className="text-2xl font-extrabold text-slate-900">{tr('{0}\'s timetable', [activeWard.fullName || tr('Your child')])}</h1>
         {wards.length > 1 ? (
           <label className="mt-3 flex items-center gap-2 text-xs font-semibold text-slate-600">
-            <span>Student</span>
+            <span>{tr('Student')}</span>
             <select
-              aria-label="Choose the child whose timetable to show"
+              aria-label={tr('Choose the child whose timetable to show')}
               data-testid="parent-timetable-ward"
               value={activeWard.studentCode}
               onChange={(e) => selectChild(e.target.value)}
@@ -97,22 +99,22 @@ export default function ParentTimetablePage() {
 
       {!isAcademicAccessAllowed ? (
         <Card className="p-6 bg-white border-slate-200 text-sm text-slate-600 flex items-center gap-2">
-          <Lock className="w-4 h-4" /> Academic information appears once the Registrar has verified your link to this child.
+          <Lock className="w-4 h-4" />{' '}{tr('Academic information appears once the Registrar has verified your link to this child.')}
         </Card>
       ) : loading ? (
         <div className="p-8 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
-          <Loader2 className="w-4 h-4 animate-spin" /> Loading the timetable…
+          <Loader2 className="w-4 h-4 animate-spin" />{' '}{tr('Loading the timetable…')}
         </div>
       ) : error ? (
-        <Card role="alert" className="p-4 bg-red-50 border-red-200 text-xs font-bold text-red-700">{error}</Card>
+        <Card role="alert" className="p-4 bg-red-50 border-red-200 text-xs font-bold text-red-700">{tr(error)}</Card>
       ) : periods.length === 0 ? (
-        <Card className="p-6 bg-white border-slate-200 text-sm text-slate-600">No timetable has been published for this class yet.</Card>
+        <Card className="p-6 bg-white border-slate-200 text-sm text-slate-600">{tr('No timetable has been published for this class yet.')}</Card>
       ) : (
-        <div className="overflow-x-auto bg-white border border-slate-200 rounded-xl" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
+        <div className="overflow-x-auto bg-white border border-slate-200 rounded-xl" tabIndex={0} role="group" aria-label={tr('Table, scrolls sideways')}>
           <table className="w-full text-xs" data-testid="parent-timetable">
             <thead className="bg-slate-50 text-[10px] uppercase text-slate-500">
               <tr>
-                <th className="py-2 px-2 text-left">Time</th>
+                <th className="py-2 px-2 text-left">{tr('Time')}</th>
                 {days.map((d) => (
                   <th key={d} className="py-2 px-2 text-left">{d}</th>
                 ))}
@@ -130,7 +132,7 @@ export default function ParentTimetablePage() {
                       <td key={d} className="py-1.5 px-2 align-top">
                         {p ? (
                           <>
-                            <p className="font-bold text-slate-900">{p.subjectName}</p>
+                            <p className="font-bold text-slate-900">{tr(p.subjectName)}</p>
                             <p className="text-[10px] text-slate-600">{p.teacherName}</p>
                             <p className="text-[10px] text-slate-500">{p.classroom}</p>
                           </>

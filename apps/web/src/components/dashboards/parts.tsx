@@ -1,5 +1,6 @@
 'use client';
 
+import { useT } from '@/lib/i18n';
 import React, { useEffect, useState, startTransition } from 'react';
 import { useFirstMoment } from '@/lib/first-answers';
 import { flushSync } from 'react-dom';
@@ -10,10 +11,11 @@ import { cn } from '@/lib/utils';
 /** Pieces shared by the role dashboards. Every figure passed in is a real one; null means "not known". */
 
 export function Panel({ title, action, className, children, id }: { title: string; action?: React.ReactNode; className?: string; children: React.ReactNode; id?: string }) {
+  const tr = useT();
   return (
     <section id={id} className={cn('min-w-0 rounded-xl border border-stitch-border bg-white p-5 shadow-stitch-card', className)}>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-base font-bold text-slate-900">{title}</h2>
+        <h2 className="text-base font-bold text-slate-900">{tr(title)}</h2>
         {action}
       </div>
       {children}
@@ -34,8 +36,9 @@ export function EmptyNote({ children }: { children: React.ReactNode }) {
 }
 
 export function LoadingLines({ rows = 3 }: { rows?: number }) {
+  const tr = useT();
   return (
-    <div className="space-y-3 motion-safe:animate-pulse" role="status" aria-label="Loading">
+    <div className="space-y-3 motion-safe:animate-pulse" role="status" aria-label={tr('Loading')}>
       {Array.from({ length: rows }, (_, i) => (
         <div key={i} className="h-10 rounded-lg bg-slate-100" />
       ))}
@@ -49,6 +52,7 @@ export function LoadingLines({ rows = 3 }: { rows?: number }) {
  * never hides the page: after four seconds it is shown as it is.
  */
 export function WhenReady({ ready, children }: { ready: boolean; children: React.ReactNode }) {
+  const tr = useT();
   const [shown, setShown] = useState(ready);
   useEffect(() => {
     if (shown) return;
@@ -61,7 +65,7 @@ export function WhenReady({ ready, children }: { ready: boolean; children: React
   }, [ready, shown]);
   if (shown || ready) return <>{children}</>;
   return (
-    <div key="waiting" className="min-h-[70vh] space-y-5 motion-safe:animate-pulse" role="status" aria-label="Loading your dashboard">
+    <div key="waiting" className="min-h-[70vh] space-y-5 motion-safe:animate-pulse" role="status" aria-label={tr('Loading your dashboard')}>
       <div className="h-40 rounded-xl bg-slate-200/70" />
       <div className="grid gap-5 lg:grid-cols-2">
         <div className="h-64 rounded-xl bg-slate-200/50" />
@@ -109,6 +113,7 @@ export interface WorkItem {
 
 /** What waits for this person: open work first, finished work ticked. */
 export function WorkList({ items }: { items: WorkItem[] }) {
+  const tr = useT();
   const rank = (i: WorkItem) => (i.count === 0 ? 1 : 0);
   return (
     <ul className="divide-y divide-slate-100">
@@ -123,11 +128,11 @@ export function WorkList({ items }: { items: WorkItem[] }) {
                 done ? 'bg-slate-100 text-slate-500' : item.count === null ? 'bg-slate-100 text-slate-500' : 'bg-amber-100 text-amber-900',
               )}
             >
-              {done ? <Check className="h-4 w-4" aria-label="Nothing waiting" /> : item.count === null ? <span aria-label="Not known yet">…</span> : item.count.toLocaleString()}
+              {done ? <Check className="h-4 w-4" aria-label={tr('Nothing waiting')} /> : item.count === null ? <span aria-label={tr('Not known yet')}>…</span> : item.count.toLocaleString()}
             </span>
             <span className="min-w-0 flex-1">
-              <span className={cn('block text-sm', done ? 'text-slate-500' : 'font-semibold text-slate-900')}>{item.label}</span>
-              {item.detail && <span className="block text-xs text-slate-500">{item.detail}</span>}
+              <span className={cn('block text-sm', done ? 'text-slate-500' : 'font-semibold text-slate-900')}>{tr(item.label)}</span>
+              {item.detail && <span className="block text-xs text-slate-500">{tr(item.detail)}</span>}
             </span>
             <ChevronRight className="h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
           </>
@@ -143,12 +148,13 @@ export function WorkList({ items }: { items: WorkItem[] }) {
 }
 
 export function QuickLinks({ links }: { links: Array<{ href: string; label: string; icon: React.ElementType; newTab?: boolean }> }) {
+  const tr = useT();
   return (
-    <nav aria-label="Go to" className="flex flex-wrap gap-2">
+    <nav aria-label={tr('Go to')} className="flex flex-wrap gap-2">
       {links.map(({ href, label, icon: Icon, newTab }) => (
         <Link key={href} href={href} target={newTab ? '_blank' : undefined} className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:border-[#0B1843]">
           <Icon className="h-4 w-4 text-[#8A5F38]" aria-hidden="true" />
-          {label}
+          {tr(label)}
         </Link>
       ))}
     </nav>
@@ -199,11 +205,12 @@ const compact = (n: number) => new Intl.NumberFormat('en-US', { notation: 'compa
 
 /** Money collected per month (one series, so one colour and no legend). Hover or focus a column for its exact amount. */
 export function MonthColumns({ rows }: { rows: Array<{ month: string; amountEtb: number }> }) {
+  const tr = useT();
   const data = fillMonths(rows);
   const max = Math.max(0, ...data.map((d) => d.amountEtb));
-  if (max <= 0) return <EmptyNote>No verified payment this academic year yet.</EmptyNote>;
+  if (max <= 0) return <EmptyNote>{tr('No verified payment this academic year yet.')}</EmptyNote>;
   return (
-    <ol className="flex h-52 items-stretch" aria-label="Collected per month">
+    <ol className="flex h-52 items-stretch" aria-label={tr('Collected per month')}>
       {data.map((d) => {
         const [year, month] = d.month.split('-');
         const name = `${MONTHS[Number(month) - 1]} ${year}`;
@@ -229,13 +236,14 @@ export function MonthColumns({ rows }: { rows: Array<{ month: string; amountEtb:
 
 /** Horizontal bars for comparing amounts, each with its exact value written beside it. */
 export function ValueBars({ rows, format = (n) => n.toLocaleString() }: { rows: Array<{ label: string; value: number; note?: string }>; format?: (n: number) => string }) {
+  const tr = useT();
   const max = Math.max(0, ...rows.map((r) => r.value));
   return (
     <ul className="space-y-3">
       {rows.map((r) => (
         <li key={r.label}>
           <div className="mb-1 flex items-baseline justify-between gap-3 text-sm">
-            <span className="min-w-0 text-slate-700">{r.label}{r.note && <span className="text-xs text-slate-500"> · {r.note}</span>}</span>
+            <span className="min-w-0 text-slate-700">{tr(r.label)}{r.note && <span className="text-xs text-slate-500"> · {tr(r.note)}</span>}</span>
             <span className="shrink-0 font-semibold tabular-nums text-slate-900">{format(r.value)}</span>
           </div>
           <div className="h-2.5 rounded bg-slate-100" aria-hidden="true">

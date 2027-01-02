@@ -1,5 +1,6 @@
 'use client';
 
+import { useT } from '@/lib/i18n';
 import { readable } from '@/lib/display-text';
 import React, { useCallback, useEffect, useState } from 'react';
 import { FileText, PlusCircle, RefreshCw, Download, X } from 'lucide-react';
@@ -77,6 +78,7 @@ function itemsOf(json: any): MyDocumentRequest[] {
 
 /** `wards`: the students a guardian may ask for. A student asks for themself and passes nothing. */
 export function AcademicDocumentRequests({ wards }: { wards?: Array<{ studentId: string; fullName: string }> } = {}) {
+  const tr = useT();
   const router = useRouter();
   const payHref = (r: { feeInvoiceId?: string | null; studentId: string }) =>
     wards ? `/parent/finance?pay=${r.feeInvoiceId}&student=${r.studentId}` : `/student/finance?pay=${r.feeInvoiceId}`;
@@ -131,14 +133,14 @@ export function AcademicDocumentRequests({ wards }: { wards?: Array<{ studentId:
       setFormOpen(false);
       if (created?.feeInvoiceId) {
         expireClientCache(BASE);
-        toast.success(`Request ${created.reference} saved.`, { description: `Pay ${money(created.feeEtb)} to send it to the Registrar.` });
+        toast.success(tr('Request {0} saved.', [created.reference]), { description: tr('Pay {0} to send it to the Registrar.', [money(created.feeEtb)]) });
         router.push(payHref(created));
         return;
       }
-      toast.success(`Request ${created?.reference ?? ''} submitted.`, { description: 'The Registrar was notified.' });
+      toast.success(tr('Request {0} submitted.', [created?.reference ?? '']), { description: tr('The Registrar was notified.') });
       await load(true);
     } catch {
-      setFormError('Your request could not be submitted. Check your connection and try again.');
+      setFormError(tr('Your request could not be submitted. Check your connection and try again.'));
     } finally {
       setSubmitting(false);
     }
@@ -156,16 +158,16 @@ export function AcademicDocumentRequests({ wards }: { wards?: Array<{ studentId:
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div>
           <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-            <FileText className="w-4 h-4 text-stitch-gold-700" /> Academic document requests
+            <FileText className="w-4 h-4 text-stitch-gold-700" />{' '}{tr('Academic document requests')}
           </h2>
         </div>
         <div className="flex gap-2">
-          <Button aria-label="Refresh" variant="outline" size="sm" className="text-xs" onClick={() => void load(true)} disabled={loading}>
+          <Button aria-label={tr('Refresh')} variant="outline" size="sm" className="text-xs" onClick={() => void load(true)} disabled={loading}>
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
           </Button>
           <Button size="sm" className="text-xs" onClick={() => { setFormOpen((o) => !o); setFormError(null); }}>
             {formOpen ? <X className="w-3.5 h-3.5 mr-1" /> : <PlusCircle className="w-3.5 h-3.5 mr-1" />}
-            {formOpen ? 'Cancel' : 'Request a document'}
+            {formOpen ? tr('Cancel') : tr('Request a document')}
           </Button>
         </div>
       </div>
@@ -174,15 +176,15 @@ export function AcademicDocumentRequests({ wards }: { wards?: Array<{ studentId:
         <form onSubmit={submit} className="space-y-2 rounded-lg border border-slate-200 bg-slate-50/50 p-3">
           {wards && (
             <label className="block text-[11px] font-semibold text-slate-700">
-              Child
+              {tr('Child')}
               <select value={studentId ?? ''} onChange={(e) => setChosenWard(e.target.value)} className="mt-1 w-full text-xs border border-slate-200 rounded-md px-2 py-2 bg-white">
-                {wards.length === 0 && <option value="">No linked child</option>}
+                {wards.length === 0 && <option value="">{tr('No linked child')}</option>}
                 {wards.map((w) => <option key={w.studentId} value={w.studentId}>{w.fullName}</option>)}
               </select>
             </label>
           )}
           <label className="block text-[11px] font-semibold text-slate-700">
-            Document
+            {tr('Document')}
             <select
               value={docType}
               onChange={(e) => setDocType(e.target.value)}
@@ -190,33 +192,33 @@ export function AcademicDocumentRequests({ wards }: { wards?: Array<{ studentId:
             >
               {DOC_TYPES.map((d) => (
                 <option key={d.value} value={d.value} disabled={openTypes.has(d.value)}>
-                  {d.label}{openTypes.has(d.value) ? ' (already requested)' : ''}
+                  {tr(d.label)}{openTypes.has(d.value) ? tr(' (already requested)') : ''}
                 </option>
               ))}
             </select>
           </label>
           <label className="block text-[11px] font-semibold text-slate-700">
-            Purpose (optional)
+            {tr('Purpose (optional)')}
             <textarea
               value={purpose}
               onChange={(e) => setPurpose(e.target.value)}
               maxLength={500}
               rows={2}
-              placeholder="e.g. University application, scholarship, embassy visa"
+              placeholder={tr('e.g. University application, scholarship, embassy visa')}
               className="mt-1 w-full text-xs border border-slate-200 rounded-md p-2 bg-white"
             />
           </label>
-          {docType === 'Transcript' && <p className="text-xs text-slate-700">The document fee is <strong>{money(TRANSCRIPT_FEE_ETB)}</strong>. The Registrar starts on the transcript after it is paid.</p>}
-          {formError && <div role="alert" className="text-[11px] text-red-700">{formError}</div>}
+          {docType === 'Transcript' && <p className="text-xs text-slate-700">{tr('The document fee is')}{' '}<strong>{money(TRANSCRIPT_FEE_ETB)}</strong>{tr('. The Registrar starts on the transcript after it is paid.')}</p>}
+          {formError && <div role="alert" className="text-[11px] text-red-700">{tr(formError)}</div>}
           <Button type="submit" size="sm" className="text-xs" disabled={submitting || openTypes.has(docType) || (wards !== undefined && !studentId)}>
-            {submitting ? 'Submitting…' : docType === 'Transcript' ? 'Continue to payment' : 'Submit request'}
+            {submitting ? tr('Submitting…') : docType === 'Transcript' ? tr('Continue to payment') : tr('Submit request')}
           </Button>
         </form>
       )}
 
       {items.length === 0 ? (
         <div className="text-xs text-slate-500 py-4 text-center">
-          {loading ? 'Loading your requests…' : 'You have not requested any academic documents yet.'}
+          {loading ? tr('Loading your requests…') : tr('You have not requested any academic documents yet.')}
         </div>
       ) : (
         <ul className="divide-y divide-slate-100">
@@ -224,34 +226,34 @@ export function AcademicDocumentRequests({ wards }: { wards?: Array<{ studentId:
             <li key={r.id} className="py-2.5 flex flex-col sm:flex-row sm:items-start justify-between gap-2 text-xs">
               <div className="min-w-0">
                 <div className="font-semibold text-slate-900">
-                  {r.docTypeLabel} <span className="font-mono text-[10px] text-slate-500">{r.reference}</span>
+                  {tr(r.docTypeLabel)} <span className="font-mono text-[10px] text-slate-500">{r.reference}</span>
                 </div>
                 {wards && <div className="text-slate-600">{r.studentName}</div>}
-                {r.feeInvoiceId && <div className="text-slate-600">Document fee {money(r.feeEtb ?? 0)}: {r.feePaidAt ? 'paid' : 'not paid yet'}</div>}
-                {r.status === 'Verified' && <div className="text-slate-600">Verified by the Registrar, waiting for the Director.</div>}
-                {r.documentNumber && <div className="text-slate-600">Document number {r.documentNumber}{r.documentStatus === 'Revoked' ? ' (revoked)' : ''}</div>}
-                {r.purpose && <div className="text-slate-600">Purpose: {r.purpose}</div>}
+                {r.feeInvoiceId && <div className="text-slate-600">{tr('Document fee {0}: {1}', [money(r.feeEtb ?? 0), r.feePaidAt ? tr('paid') : tr('not paid yet')])}</div>}
+                {r.status === 'Verified' && <div className="text-slate-600">{tr('Verified by the Registrar, waiting for the Director.')}</div>}
+                {r.documentNumber && <div className="text-slate-600">{tr('Document number {0}{1}', [r.documentNumber, r.documentStatus === 'Revoked' ? tr(' (revoked)') : ''])}</div>}
+                {r.purpose && <div className="text-slate-600">{tr('Purpose: {0}', [r.purpose])}</div>}
                 {r.decisionNote && (
                   <div className={r.status === 'Rejected' ? 'text-red-700' : 'text-slate-600'}>
-                    {r.status === 'Rejected' ? 'Reason: ' : 'Registrar: '}
+                    {r.status === 'Rejected' ? tr('Reason: ') : tr('Registrar: ')}
                     {r.decisionNote}
                   </div>
                 )}
                 <div className="text-[10px] text-slate-500">
-                  Requested {new Date(r.createdAt).toLocaleString()} · updated {new Date(r.updatedAt).toLocaleString()}
+                  {tr('Requested {0} · updated {1}', [new Date(r.createdAt).toLocaleString(), new Date(r.updatedAt).toLocaleString()])}
                 </div>
               </div>
               <div className="flex items-center gap-2 shrink-0">
                 {r.officialDocumentId && r.documentStatus === 'Valid' && (
-                  <a href={pdfUrl(r.officialDocumentId, true)} className="inline-flex items-center gap-1 text-xs font-semibold text-[#0B1843] underline"><Download className="w-3.5 h-3.5" /> Download PDF</a>
+                  <a href={pdfUrl(r.officialDocumentId, true)} className="inline-flex items-center gap-1 text-xs font-semibold text-[#0B1843] underline"><Download className="w-3.5 h-3.5" />{' '}{tr('Download PDF')}</a>
                 )}
                 {r.status === 'Issued' && r.hasIssuedFile && (
                   <Button variant="outline" size="sm" className="text-xs" onClick={() => void openFile(r.id)}>
-                    <Download className="w-3.5 h-3.5 mr-1" /> Download
+                    <Download className="w-3.5 h-3.5 mr-1" />{' '}{tr('Download')}
                   </Button>
                 )}
-                {awaitingFee(r) && <Link href={payHref(r)} className="rounded-lg bg-[#0B1843] px-3 py-2 font-bold text-white">Pay {money(r.feeEtb ?? 0)}</Link>}
-                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${STATUS_STYLE[r.status] ?? ''}`}>{awaitingFee(r) ? 'Waiting for payment' : readable(r.status)}</span>
+                {awaitingFee(r) && <Link href={payHref(r)} className="rounded-lg bg-[#0B1843] px-3 py-2 font-bold text-white">{tr('Pay {0}', [money(r.feeEtb ?? 0)])}</Link>}
+                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${STATUS_STYLE[r.status] ?? ''}`}>{awaitingFee(r) ? tr('Waiting for payment') : tr(readable(r.status))}</span>
               </div>
             </li>
           ))}

@@ -1,11 +1,12 @@
 'use client';
 
-import React, { startTransition, useEffect, useRef, useState } from 'react';
+import React, { startTransition, useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { AuthenticatedLayout, AuthenticatedUser } from '@/components/layout/authenticated-layout';
 import { ActorCode, getActorDisplayName } from '@mafed/shared';
 import { ShieldAlert, ArrowLeft, LogOut, Loader2, WifiOff, RefreshCw } from 'lucide-react';
 import { fetchAuthMe, primeAuthMeAnswer } from '@/lib/auth-me';
+import { LanguageProvider, rememberLanguage, type Language, type Words } from '@/lib/i18n';
 import { seedClientCache } from '@/lib/client-cache';
 import { FirstAnswersProvider } from '@/lib/first-answers';
 import type { FirstAnswers } from '@/lib/server/first-answers';
@@ -97,7 +98,7 @@ function toConsoleUser(serverUser: any): AuthenticatedUser {
 }
 
 /** The frame of every signed-in page. `first`: what the server already read for this page, when it did. */
-export function AuthenticatedShell({ first, children }: { first: FirstAnswers | null; children: React.ReactNode }) {
+export function AuthenticatedShell({ first, words = null, children }: { first: FirstAnswers | null; words?: Words | null; children: React.ReactNode }) {
   const pathname = usePathname() || '/dashboard';
   const router = useRouter();
   const [currentUser, setCurrentUser] = useState<AuthenticatedUser | null>(() => {
@@ -244,6 +245,15 @@ export function AuthenticatedShell({ first, children }: { first: FirstAnswers | 
     failedAttemptsRef.current = 0;
     setRetryNonce((n) => n + 1);
   };
+
+  // The server sends the words of the chosen language with the page.
+  const chooseLanguage = useCallback(
+    (language: Language) => {
+      rememberLanguage(language);
+      startTransition(() => router.refresh());
+    },
+    [router],
+  );
 
   const handleSignOutAndSwitch = async () => {
     await performServerLogoutAndCleanup();
@@ -415,12 +425,16 @@ export function AuthenticatedShell({ first, children }: { first: FirstAnswers | 
     );
   }
 
+  // Only the student and parent pages exist in Amharic; staff pages stay in English whatever the device remembers.
+  const translated = currentUser.actorCode === ActorCode.ACT_11 || currentUser.actorCode === ActorCode.ACT_12;
   return (
-    <FirstAnswersProvider answers={first?.answers ?? NO_ANSWERS} at={first?.at ?? null}>
-      <AuthenticatedLayout user={currentUser} phone={first?.phone}>
-        {connectionBanner}
-        {children}
-      </AuthenticatedLayout>
-    </FirstAnswersProvider>
+    <LanguageProvider language={translated && words ? 'am' : 'en'} words={translated ? words : null} choose={translated ? chooseLanguage : undefined}>
+      <FirstAnswersProvider answers={first?.answers ?? NO_ANSWERS} at={first?.at ?? null}>
+        <AuthenticatedLayout user={currentUser} phone={first?.phone}>
+          {connectionBanner}
+          {children}
+        </AuthenticatedLayout>
+      </FirstAnswersProvider>
+    </LanguageProvider>
   );
 }

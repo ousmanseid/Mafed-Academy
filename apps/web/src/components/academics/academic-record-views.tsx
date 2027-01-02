@@ -1,5 +1,6 @@
 'use client';
 
+import { useT } from '@/lib/i18n';
 import { readable, sectionLabel } from '@/lib/display-text';
 import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { showThenRefresh } from '@/lib/client-cache';
@@ -100,17 +101,18 @@ function rankLabel(r: { rank: number | string | null; cohortSize?: number | null
 
 /** Total, average and rank of an earlier year, as recorded (a previous school) or as calculated then (MAFED). */
 export function HistorySummaryRows({ entry }: { entry: HistoryEntry }) {
+  const tr = useT();
   const columns = [entry.semester1, entry.semester2, entry.yearly];
   const lines = [
-    { key: 'total', label: 'TOTAL', of: (t: HistoryTotals | null) => fmt(t?.total) },
-    { key: 'average', label: 'AVERAGE', of: (t: HistoryTotals | null) => fmt(t?.average) },
-    { key: 'grade', label: 'RANK', of: (t: HistoryTotals | null) => rankLabel(t) },
+    { key: 'total', label: tr('TOTAL'), of: (t: HistoryTotals | null) => fmt(t?.total) },
+    { key: 'average', label: tr('AVERAGE'), of: (t: HistoryTotals | null) => fmt(t?.average) },
+    { key: 'grade', label: tr('RANK'), of: (t: HistoryTotals | null) => rankLabel(t) },
   ];
   return (
     <>
       {lines.map((l, i) => (
         <tr key={l.key} data-total={l.key} {...(i === 0 ? { 'data-first': '' } : {})}>
-          <th scope="row">{l.label}</th>
+          <th scope="row">{tr(l.label)}</th>
           {columns.map((t, n) => <td key={n} className={`num ${n === 2 ? 'avg' : 'sem'}`}>{l.of(t) ?? dash}</td>)}
         </tr>
       ))}
@@ -131,9 +133,10 @@ export function AcademicHistoryList({
   /** Registrar only: opens an external record (or the Ministry result) for correction. */
   onEdit?: (entry: HistoryEntry) => void;
 }) {
-  if (isLoading && !entries) return <p className="text-xs text-slate-500 py-4">Loading academic history…</p>;
+  const tr = useT();
+  if (isLoading && !entries) return <p className="text-xs text-slate-500 py-4">{tr('Loading academic history…')}</p>;
   if (!entries || entries.length === 0) {
-    return <p className="text-xs text-slate-500 py-2">No previous academic records have been recorded.</p>;
+    return <p className="text-xs text-slate-500 py-2">{tr('No previous academic records have been recorded.')}</p>;
   }
   return (
     <div className="space-y-4">
@@ -144,11 +147,11 @@ export function AcademicHistoryList({
           return (
             <div key={e.key} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-slate-800" data-testid="year-table-record">
               <span>
-                <strong>{e.gradeName} · {e.academicYear}</strong>: {semesters} marks from {e.schoolName || 'the previous school'} are part of the results table of that year.
+                <strong>{tr(e.gradeName)} · {e.academicYear}</strong>{tr(': {0} marks from {1} are part of the results table of that year.', [semesters, e.schoolName || tr('the previous school')])}
               </span>
               <span className="flex gap-3">
-                {onEdit && <button type="button" onClick={() => onEdit(e)} className="font-bold text-[#0B1843] hover:underline" data-testid="edit-history">Edit marks</button>}
-                {onDelete && <button type="button" onClick={() => onDelete(e)} className="font-bold text-rose-700 hover:underline">Remove</button>}
+                {onEdit && <button type="button" onClick={() => onEdit(e)} className="font-bold text-[#0B1843] hover:underline" data-testid="edit-history">{tr('Edit marks')}</button>}
+                {onDelete && <button type="button" onClick={() => onDelete(e)} className="font-bold text-rose-700 hover:underline">{tr('Remove')}</button>}
               </span>
             </div>
           );
@@ -159,7 +162,7 @@ export function AcademicHistoryList({
             <Card key={e.key} className="p-4 border-slate-200 text-xs" data-testid="ministry-record">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <div className="font-bold text-sm text-slate-900">Grade 8 Ministry Examination</div>
+                  <div className="font-bold text-sm text-slate-900">{tr('Grade 8 Ministry Examination')}</div>
                   <div className="text-[11px] text-slate-500">
                     {e.academicYear}
                     {e.schoolName ? ` · ${e.schoolName}` : ''}
@@ -170,23 +173,23 @@ export function AcademicHistoryList({
                     <div className="text-xl font-black font-mono text-slate-900" data-testid="ministry-score">
                       {m.score !== null ? `${fmt(m.score)} / ${fmt(m.maxScore)}` : dash}
                     </div>
-                    {m.rank && <div className="text-[11px] text-slate-500">Rank {m.rank}</div>}
+                    {m.rank && <div className="text-[11px] text-slate-500">{tr('Rank {0}', [m.rank])}</div>}
                   </div>
                   {onEdit && (
                     <button type="button" onClick={() => onEdit(e)} className="text-[11px] font-bold text-[#0B1843] hover:underline" data-testid="edit-ministry">
-                      Edit
+                      {tr('Edit')}
                     </button>
                   )}
                   {onDelete && (
                     <button type="button" onClick={() => onDelete(e)} className="text-[11px] font-bold text-rose-700 hover:underline">
-                      Remove
+                      {tr('Remove')}
                     </button>
                   )}
                 </div>
               </div>
               {m.score === null && (
                 <p className="mt-2 text-[11px] text-amber-800">
-                  Entered per subject{m.legacySubjectAverage !== null && m.legacySubjectAverage !== undefined ? ` (average ${fmt(m.legacySubjectAverage)})` : ''}. Enter the single result out of 100.
+                  {tr('Entered per subject{0}. Enter the single result out of 100.', [m.legacySubjectAverage !== null && m.legacySubjectAverage !== undefined ? tr(' (average {0})', [fmt(m.legacySubjectAverage)]) : ''])}
                 </p>
               )}
             </Card>
@@ -197,17 +200,17 @@ export function AcademicHistoryList({
             <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-2">
               <div>
                 <div className="font-bold text-sm text-slate-900">
-                  {e.gradeName} · {e.academicYear}
+                  {tr(e.gradeName)} · {e.academicYear}
                 </div>
                 <div className="text-[11px] text-slate-500">
-                  {e.schoolName || 'School not recorded'}
-                  {e.sectionName ? ` · ${sectionLabel(e.sectionName)}` : ''}
+                  {e.schoolName || tr('School not recorded')}
+                  {e.sectionName ? ` · ${tr(sectionLabel(e.sectionName))}` : ''}
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 {e.origin === 'External' && (
                   <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-950 border border-amber-300">
-                    Previous school
+                    {tr('Previous school')}
                   </span>
                 )}
                 <span
@@ -215,40 +218,40 @@ export function AcademicHistoryList({
                     e.origin === 'MAFED' ? 'bg-[#0B1843] text-white' : 'bg-slate-100 text-slate-700'
                   }`}
                 >
-                  {e.sourceLabel}
+                  {tr(e.sourceLabel)}
                 </span>
                 {onEdit && e.origin === 'External' && (
                   <button type="button" onClick={() => onEdit(e)} className="text-[11px] font-bold text-[#0B1843] hover:underline" data-testid="edit-history">
-                    Edit
+                    {tr('Edit')}
                   </button>
                 )}
                 {onDelete && e.origin === 'External' && (
                   <button type="button" onClick={() => onDelete(e)} className="text-[11px] font-bold text-rose-700 hover:underline">
-                    Remove
+                    {tr('Remove')}
                   </button>
                 )}
               </div>
             </div>
-            <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
+            <div className="overflow-x-auto" tabIndex={0} role="group" aria-label={tr('Table, scrolls sideways')}>
               <table className="register-table min-w-[520px]">
                 <thead>
                   <tr>
-                    <th>Subject</th>
+                    <th>{tr('Subject')}</th>
                     {showSemesters ? (
                       <>
-                        <th className="mid sem">Semester 1</th>
-                        <th className="mid sem">Semester 2</th>
-                        <th className="mid avg">Annual Average</th>
+                        <th className="mid sem">{tr('Semester 1')}</th>
+                        <th className="mid sem">{tr('Semester 2')}</th>
+                        <th className="mid avg">{tr('Annual Average')}</th>
                       </>
                     ) : (
-                      <th className="num">Score</th>
+                      <th className="num">{tr('Score')}</th>
                     )}
                   </tr>
                 </thead>
                 <tbody>
                   {e.subjects.map((s) => (
                     <tr key={s.subjectName}>
-                      <td className="font-medium text-slate-800">{s.subjectName}</td>
+                      <td className="font-medium text-slate-800">{tr(s.subjectName)}</td>
                       {showSemesters ? (
                         <>
                           <td className="num">
@@ -273,7 +276,7 @@ export function AcademicHistoryList({
                 </tbody>
               </table>
             </div>
-            {e.promotionStatus && <p className="text-[11px] text-slate-600">{readable(e.promotionStatus)}</p>}
+            {e.promotionStatus && <p className="text-[11px] text-slate-600">{tr(readable(e.promotionStatus))}</p>}
           </Card>
         );
       })}
@@ -284,6 +287,7 @@ export function AcademicHistoryList({
 /** Loads only the Academic History (earlier years and external report cards), refreshed in real time. */
 /** Which previous records the student's admission needs (by entry grade), and whether each is on file. */
 export function HistoryRequirementsList({ items }: { items: HistoryRequirement[] | null | undefined }) {
+  const tr = useT();
   if (!items || items.length === 0) return null;
   return (
     <ul className="space-y-1 text-[11px]" data-testid="history-requirements">
@@ -294,9 +298,9 @@ export function HistoryRequirementsList({ items }: { items: HistoryRequirement[]
               r.satisfied ? 'bg-emerald-100 text-emerald-900' : r.required ? 'bg-rose-100 text-rose-900' : 'bg-slate-100 text-slate-600'
             }`}
           >
-            {r.satisfied ? 'Recorded' : r.required ? 'Missing' : 'Optional'}
+            {r.satisfied ? tr('Recorded') : r.required ? tr('Missing') : tr('Optional')}
           </span>
-          <span className="text-slate-700">{r.label}</span>
+          <span className="text-slate-700">{tr(r.label)}</span>
         </li>
       ))}
     </ul>
@@ -304,6 +308,7 @@ export function HistoryRequirementsList({ items }: { items: HistoryRequirement[]
 }
 
 export function useStudentAcademicHistory(studentId?: string) {
+  const tr = useT();
   const [history, setHistory] = useState<HistoryEntry[] | null>(null);
   const [requirements, setRequirements] = useState<HistoryRequirement[] | null>(null);
   const [plan, setPlan] = useState<PreviousHistoryPlan | null>(null);
@@ -327,7 +332,7 @@ export function useStudentAcademicHistory(studentId?: string) {
       { fresh: true, fallbackError: 'Academic history could not be loaded.' },
     );
     if (mine !== seq.current) return;
-    if (!res.ok) setError(res.error || 'Academic history could not be loaded.');
+    if (!res.ok) setError(res.error || tr('Academic history could not be loaded.'));
     setIsLoading(false);
   }, [studentId]);
 
@@ -350,6 +355,7 @@ export function StudentAcademicRecordsPanel({ studentId }: { studentId?: string 
 
 /** The same panel for a page that already reads the year results. */
 export function StudentAcademicRecordsView({ studentId, results }: { studentId?: string; results: ReturnType<typeof useStudentYearResults> }) {
+  const tr = useT();
   const { history, error, isLoading, reload } = useStudentAcademicHistory(studentId);
   const elsewhere = useEntriesOutsideYearTable(history, results.data?.years);
   return (
@@ -358,21 +364,21 @@ export function StudentAcademicRecordsView({ studentId, results }: { studentId?:
         <section className="space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-              <History className="w-4 h-4 text-[#0B1843]" /> Before Mafed Academy
+              <History className="w-4 h-4 text-[#0B1843]" />{' '}{tr('Before Mafed Academy')}
             </h2>
             {error && (
               <button type="button" onClick={() => void reload()} className="text-[11px] text-slate-500 hover:text-slate-900 inline-flex items-center gap-1">
-                <RefreshCw className="w-3 h-3" /> Retry
+                <RefreshCw className="w-3 h-3" />{' '}{tr('Retry')}
               </button>
             )}
           </div>
-          {error && <p className="text-xs text-rose-700">{error}</p>}
+          {error && <p className="text-xs text-rose-700">{tr(error)}</p>}
           <AcademicHistoryList entries={elsewhere ? [...elsewhere].reverse() : null} isLoading={isLoading} />
         </section>
       )}
       <section className="space-y-3">
         <h2 className="text-sm font-bold text-slate-900 flex items-center gap-1.5 max-sm:hidden print:flex">
-          <BookOpen className="w-4 h-4 text-[#0B1843]" /> Academic results
+          <BookOpen className="w-4 h-4 text-[#0B1843]" />{' '}{tr('Academic results')}
         </h2>
         <StudentYearResultsView studentId={studentId} results={results} />
       </section>

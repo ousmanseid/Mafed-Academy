@@ -1,5 +1,6 @@
 'use client';
 
+import { useT } from '@/lib/i18n';
 import React, { useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -57,6 +58,7 @@ export function KelemeConversationToolbar({
   onRenameConversation?: (id: string, title: string) => void | Promise<void>;
   onClearHistory?: () => void | Promise<void>;
 }) {
+  const tr = useT();
   const [open, setOpen] = useState(false);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameText, setRenameText] = useState('');
@@ -86,7 +88,7 @@ export function KelemeConversationToolbar({
           className="inline-flex min-w-0 items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-700 cursor-pointer"
         >
           <History className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-          <span className="truncate max-w-[190px]">{active ? active.title : 'History'}</span>
+          <span className="truncate max-w-[190px]">{active ? tr(active.title) : tr('History')}</span>
           <span className="text-slate-500 font-normal">({historyLoading && conversations.length === 0 ? '…' : conversations.length})</span>
           {open ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
         </button>
@@ -100,16 +102,16 @@ export function KelemeConversationToolbar({
           className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-700 cursor-pointer"
         >
           <MessageSquarePlus className="w-3.5 h-3.5 text-[#0B1843]" />
-          <span>New chat</span>
+          <span>{tr('New chat')}</span>
         </button>
       </div>
 
       {open && (
         <div id="keleme-history-list" className="mt-2 rounded-xl border border-slate-200 bg-white shadow-sm">
           {historyLoading && conversations.length === 0 ? (
-            <p className="px-3 py-3 text-slate-500">Loading your conversations…</p>
+            <p className="px-3 py-3 text-slate-500">{tr('Loading your conversations…')}</p>
           ) : conversations.length === 0 ? (
-            <p className="px-3 py-3 text-slate-500">No saved conversations yet.</p>
+            <p className="px-3 py-3 text-slate-500">{tr('No saved conversations yet.')}</p>
           ) : (
             <ul className="max-h-56 overflow-y-auto divide-y divide-slate-100" data-testid="keleme-history-items">
               {conversations.map((c) => {
@@ -136,13 +138,13 @@ export function KelemeConversationToolbar({
                           onKeyDown={(e) => {
                             if (e.key === 'Escape') setRenamingId(null);
                           }}
-                          aria-label="Conversation name"
+                          aria-label={tr('Conversation name')}
                           className="flex-1 min-w-0 h-7 rounded-md border border-slate-300 px-2 text-[11.5px]"
                         />
-                        <button type="submit" disabled={busy || !renameText.trim()} className="p-1 rounded-md text-emerald-700 hover:bg-emerald-50 disabled:opacity-40 cursor-pointer" aria-label="Save name">
+                        <button type="submit" disabled={busy || !renameText.trim()} className="p-1 rounded-md text-emerald-700 hover:bg-emerald-50 disabled:opacity-40 cursor-pointer" aria-label={tr('Save name')}>
                           <Check className="w-3.5 h-3.5" />
                         </button>
-                        <button type="button" onClick={() => setRenamingId(null)} className="p-1 rounded-md text-slate-500 hover:bg-slate-100 cursor-pointer" aria-label="Cancel rename">
+                        <button type="button" onClick={() => setRenamingId(null)} className="p-1 rounded-md text-slate-500 hover:bg-slate-100 cursor-pointer" aria-label={tr('Cancel rename')}>
                           <X className="w-3.5 h-3.5" />
                         </button>
                       </form>
@@ -152,7 +154,7 @@ export function KelemeConversationToolbar({
                 if (confirmDeleteId === c.id) {
                   return (
                     <li key={c.id} className="px-2.5 py-2 bg-red-50/70 flex items-center justify-between gap-2">
-                      <span className="text-red-800 min-w-0 truncate">Delete “{c.title}” permanently?</span>
+                      <span className="text-red-800 min-w-0 truncate">{tr('Delete “{0}” permanently?', [tr(c.title)])}</span>
                       <span className="flex shrink-0 gap-1">
                         <button
                           type="button"
@@ -166,10 +168,10 @@ export function KelemeConversationToolbar({
                           }
                           className="px-2 py-0.5 rounded-md bg-red-700 text-white font-semibold hover:bg-red-800 disabled:opacity-50 cursor-pointer"
                         >
-                          Delete
+                          {tr('Delete')}
                         </button>
                         <button type="button" onClick={() => setConfirmDeleteId(null)} className="px-2 py-0.5 rounded-md border border-slate-300 bg-white text-slate-700 cursor-pointer">
-                          Cancel
+                          {tr('Cancel')}
                         </button>
                       </span>
                     </li>
@@ -184,11 +186,11 @@ export function KelemeConversationToolbar({
                         onSelectConversation(c.id);
                       }}
                       className="flex-1 min-w-0 text-left px-1.5 py-2 cursor-pointer"
-                      title={c.title}
+                      title={tr(c.title)}
                     >
-                      <span className={`block truncate ${isActive ? 'font-semibold text-[#0B1843]' : 'text-slate-800'}`}>{c.title}</span>
+                      <span className={`block truncate ${isActive ? 'font-semibold text-[#0B1843]' : 'text-slate-800'}`}>{tr(c.title)}</span>
                       <span className="block text-[10px] text-slate-500">
-                        {formatWhen(c.lastMessageAt)} · {c.messageCount ?? 0} messages
+                        {tr('{0} · {1} messages', [formatWhen(c.lastMessageAt), c.messageCount ?? 0])}
                       </span>
                     </button>
                     {onRenameConversation && (
@@ -200,8 +202,8 @@ export function KelemeConversationToolbar({
                           setRenameText(c.title);
                         }}
                         className="p-1 rounded-md text-slate-500 hover:text-[#0B1843] hover:bg-white cursor-pointer"
-                        aria-label={`Rename ${c.title}`}
-                        title="Rename"
+                        aria-label={tr('Rename {0}', [tr(c.title)])}
+                        title={tr('Rename')}
                       >
                         <Pencil className="w-3.5 h-3.5" />
                       </button>
@@ -213,8 +215,8 @@ export function KelemeConversationToolbar({
                         setConfirmDeleteId(c.id);
                       }}
                       className="p-1 rounded-md text-slate-500 hover:text-red-700 hover:bg-white cursor-pointer"
-                      aria-label={`Delete ${c.title}`}
-                      title="Delete"
+                      aria-label={tr('Delete {0}', [tr(c.title)])}
+                      title={tr('Delete')}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -228,7 +230,7 @@ export function KelemeConversationToolbar({
             <div className="border-t border-slate-100 px-2.5 py-2">
               {confirmClear ? (
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-red-800">Delete all {conversations.length} conversations permanently? This cannot be undone.</span>
+                  <span className="text-red-800">{tr('Delete all {0} conversations permanently? This cannot be undone.', [conversations.length])}</span>
                   <span className="flex shrink-0 gap-1">
                     <button
                       type="button"
@@ -243,10 +245,10 @@ export function KelemeConversationToolbar({
                       }
                       className="px-2 py-0.5 rounded-md bg-red-700 text-white font-semibold hover:bg-red-800 disabled:opacity-50 cursor-pointer"
                     >
-                      Clear all
+                      {tr('Clear all')}
                     </button>
                     <button type="button" onClick={() => setConfirmClear(false)} className="px-2 py-0.5 rounded-md border border-slate-300 bg-white text-slate-700 cursor-pointer">
-                      Cancel
+                      {tr('Cancel')}
                     </button>
                   </span>
                 </div>
@@ -258,7 +260,7 @@ export function KelemeConversationToolbar({
                   className="inline-flex items-center gap-1 text-red-700 hover:underline cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
-                  Clear history
+                  {tr('Clear history')}
                 </button>
               )}
             </div>
@@ -271,12 +273,13 @@ export function KelemeConversationToolbar({
 
 /** Shows the latest problem (AI offline, history could not load, …) with a dismiss button. */
 export function KelemeErrorBanner({ message, onDismiss }: { message: string | null; onDismiss: () => void }) {
+  const tr = useT();
   if (!message) return null;
   return (
     <div role="alert" data-testid="keleme-error-banner" className="mb-2 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[11.5px] text-red-900">
       <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-      <span className="flex-1">{message}</span>
-      <button type="button" onClick={onDismiss} className="p-0.5 rounded text-red-700 hover:bg-red-100 cursor-pointer" aria-label="Dismiss">
+      <span className="flex-1">{tr(message)}</span>
+      <button type="button" onClick={onDismiss} className="p-0.5 rounded text-red-700 hover:bg-red-100 cursor-pointer" aria-label={tr('Dismiss')}>
         <X className="w-3.5 h-3.5" />
       </button>
     </div>
@@ -305,6 +308,7 @@ export function KelemeChatComposer({
   compact?: boolean;
   inputRef?: React.RefObject<HTMLTextAreaElement>;
 }) {
+  const tr = useT();
   const internalRef = useRef<HTMLTextAreaElement>(null);
   const ref = externalRef ?? internalRef;
 
@@ -347,7 +351,7 @@ export function KelemeChatComposer({
         onKeyDown={handleKeyDown}
         maxLength={8000}
         placeholder={placeholder}
-        aria-label="Message Keleme"
+        aria-label={tr('Message Keleme')}
         className={cn(
           'flex-1 min-w-0 resize-none bg-transparent focus:outline-none text-slate-900 placeholder:text-slate-500 leading-relaxed',
           compact ? 'text-[12.5px] py-1' : 'text-[13.5px] py-1.5',
@@ -358,8 +362,8 @@ export function KelemeChatComposer({
         <button
           type="button"
           onClick={onStop}
-          aria-label="Stop generating"
-          title="Stop generating"
+          aria-label={tr('Stop generating')}
+          title={tr('Stop generating')}
           className="shrink-0 p-2 rounded-xl bg-[#540518] text-white hover:bg-[#6e0821] transition-colors shadow-xs cursor-pointer"
         >
           <Square className="w-3.5 h-3.5 fill-current" />
@@ -368,8 +372,8 @@ export function KelemeChatComposer({
         <button
           type="submit"
           disabled={isLoading || !value.trim()}
-          aria-label="Send"
-          title="Send message"
+          aria-label={tr('Send')}
+          title={tr('Send message')}
           className="shrink-0 p-2 rounded-xl bg-[#0B1843] text-white hover:bg-[#16275f] disabled:opacity-35 transition-colors shadow-xs cursor-pointer"
         >
           <Send className="w-4 h-4" />
@@ -394,6 +398,7 @@ export function KelemeMessageExtras({
   onRegenerate?: (messageId: string) => void;
   onRate?: (messageId: string, rating: 'helpful' | 'not_helpful', comment?: string) => Promise<void>;
 }) {
+  const tr = useT();
   const [showCommentBox, setShowCommentBox] = useState(false);
   const [showSources, setShowSources] = useState(false);
   const [comment, setComment] = useState('');
@@ -435,7 +440,7 @@ export function KelemeMessageExtras({
       setShowCommentBox(false);
       setComment('');
     } catch (err: any) {
-      setFeedbackError(err?.message || 'Unable to save feedback.');
+      setFeedbackError(tr(err?.message) || tr('Unable to save feedback.'));
     } finally {
       setSavingFeedback(false);
     }
@@ -448,7 +453,7 @@ export function KelemeMessageExtras({
           {message.unresolvedNotices.map((notice, idx) => (
             <div key={idx} className="flex items-start gap-1.5">
               <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-              <span>Note: {notice}</span>
+              <span>{tr('Note: {0}', [tr(notice)])}</span>
             </div>
           ))}
         </div>
@@ -457,19 +462,19 @@ export function KelemeMessageExtras({
       {message.isRefused && (
         <div className="p-2 rounded-lg bg-red-50 border border-red-200 text-red-800 text-[11px] flex items-center gap-1.5">
           <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
-          <span>This request cannot be completed due to school account permissions.</span>
+          <span>{tr('This request cannot be completed due to school account permissions.')}</span>
         </div>
       )}
 
       {message.isEscalated && message.escalationOffice && (
         <div className="p-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-[11px] flex items-center gap-1.5">
           <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-          <span>Recommended contact: {message.escalationOffice}</span>
+          <span>{tr('Recommended contact: {0}', [message.escalationOffice])}</span>
         </div>
       )}
 
       {message.stopped && (
-        <p className="text-[10.5px] text-slate-500">Stopped — this partial answer was not saved to your history.</p>
+        <p className="text-[10.5px] text-slate-500">{tr('Stopped — this partial answer was not saved to your history.')}</p>
       )}
 
       {message.error && (
@@ -481,7 +486,7 @@ export function KelemeMessageExtras({
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-white border border-red-300 text-red-800 hover:bg-red-100 font-semibold text-[11px] cursor-pointer"
             >
               <RefreshCw className="w-3 h-3" />
-              <span>Try Again</span>
+              <span>{tr('Try Again')}</span>
             </button>
           )}
         </div>
@@ -494,10 +499,10 @@ export function KelemeMessageExtras({
               type="button"
               onClick={() => void handleCopyResponse()}
               className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md hover:bg-slate-100 text-slate-600 transition-colors cursor-pointer"
-              title="Copy response"
+              title={tr('Copy response')}
             >
               {copied ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
-              <span>{copied ? 'Copied' : 'Copy'}</span>
+              <span>{copied ? tr('Copied') : tr('Copy')}</span>
             </button>
 
             {onRegenerate && (
@@ -505,10 +510,10 @@ export function KelemeMessageExtras({
                 type="button"
                 onClick={() => onRegenerate(message.id)}
                 className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md hover:bg-slate-100 text-slate-600 transition-colors cursor-pointer"
-                title="Regenerate response"
+                title={tr('Regenerate response')}
               >
                 <RotateCcw className="w-3 h-3" />
-                <span>Regenerate</span>
+                <span>{tr('Regenerate')}</span>
               </button>
             )}
 
@@ -519,7 +524,7 @@ export function KelemeMessageExtras({
                 className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md hover:bg-slate-100 text-[#0B1843] font-medium transition-colors cursor-pointer"
               >
                 <BookOpen className="w-3 h-3" />
-                <span>Sources</span>
+                <span>{tr('Sources')}</span>
                 {showSources ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
               </button>
             )}
@@ -538,7 +543,7 @@ export function KelemeMessageExtras({
                 }`}
               >
                 <ThumbsUp className="w-2.5 h-2.5" />
-                <span>Helpful</span>
+                <span>{tr('Helpful')}</span>
               </button>
               <button
                 type="button"
@@ -551,7 +556,7 @@ export function KelemeMessageExtras({
                 }`}
               >
                 <ThumbsDown className="w-2.5 h-2.5" />
-                <span>Report</span>
+                <span>{tr('Report')}</span>
               </button>
             </div>
           )}
@@ -569,7 +574,7 @@ export function KelemeMessageExtras({
                 title={tool.scope}
               >
                 <FileCheck className="w-3 h-3 shrink-0" />
-                School Record: {tool.sourceLabel}
+                {tr('School Record: {0}', [tr(tool.sourceLabel)])}
               </span>
             ))}
           {(message.citedSources ?? [])
@@ -592,7 +597,7 @@ export function KelemeMessageExtras({
             type="text"
             value={comment}
             onChange={(e) => setComment(e.target.value)}
-            placeholder="Optional note on how this answer can be improved..."
+            placeholder={tr('Optional note on how this answer can be improved...')}
             className="flex-1 px-2.5 py-1 rounded-lg border border-slate-300 text-[11px] bg-white text-slate-800"
           />
           <button
@@ -605,18 +610,18 @@ export function KelemeMessageExtras({
                 setShowCommentBox(false);
                 setComment('');
               } catch (err: any) {
-                setFeedbackError(err?.message || 'Failed to save feedback.');
+                setFeedbackError(tr(err?.message) || tr('Failed to save feedback.'));
               } finally {
                 setSavingFeedback(false);
               }
             }}
             className="px-2.5 py-1 rounded-lg bg-[#0B1843] text-white text-[10px] font-bold cursor-pointer"
           >
-            Submit
+            {tr('Submit')}
           </button>
         </div>
       )}
-      {feedbackError && <p className="text-[10px] text-red-600">{feedbackError}</p>}
+      {feedbackError && <p className="text-[10px] text-red-600">{tr(feedbackError)}</p>}
     </div>
   );
 }

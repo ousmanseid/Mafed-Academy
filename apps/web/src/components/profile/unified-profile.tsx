@@ -1,5 +1,6 @@
 'use client';
 
+import { useT } from '@/lib/i18n';
 import React, { useCallback, useEffect, useState } from 'react';
 import { readable } from '@/lib/display-text';
 import {
@@ -201,6 +202,7 @@ function PersonalTab({
   audience: ProfileAudience;
   onSaved: () => Promise<void>;
 }) {
+  const tr = useT();
   const person = data.person;
   const isStaffRecord = Boolean(person?.employeeId);
   const initialPhone = person?.phone || data.user.phone || '';
@@ -258,7 +260,7 @@ function PersonalTab({
       }
       clearAuthMeCache();
       await onSaved();
-      toast.success('Your profile has been updated.');
+      toast.success(tr('Your profile has been updated.'));
     } finally {
       setSaving(false);
     }
@@ -268,25 +270,25 @@ function PersonalTab({
     <div className="space-y-6">
       <Card className="p-6 bg-white border-stitch-border space-y-4">
         <div>
-          <h2 className="text-sm font-bold text-slate-900">Personal information</h2>
+          <h2 className="text-sm font-bold text-slate-900">{tr('Personal information')}</h2>
           <p className="text-xs text-slate-500 mt-1">
-            Name, username and login email are managed by the school office.
+            {tr('Name, username and login email are managed by the school office.')}
           </p>
         </div>
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          <InfoTile label="Full name" value={person?.fullName || data.user.name} />
-          <InfoTile label="Username" value={data.user.username ? `@${data.user.username}` : ''} mono />
-          <InfoTile label="Email" value={person?.email || data.user.email} />
-          <InfoTile label="Role" value={profileRoleName(data.user.actorCode, data.user.roleTitle)} />
+          <InfoTile label={tr('Full name')} value={person?.fullName || data.user.name} />
+          <InfoTile label={tr('Username')} value={data.user.username ? `@${data.user.username}` : ''} mono />
+          <InfoTile label={tr('Email')} value={person?.email || data.user.email} />
+          <InfoTile label={tr('Role')} value={profileRoleName(data.user.actorCode, data.user.roleTitle)} />
           {person?.department && audience !== 'student' && audience !== 'guardian' ? (
-            <InfoTile label="Department" value={person.department} />
+            <InfoTile label={tr('Department')} value={person.department} />
           ) : null}
         </div>
 
         {canEditContact ? (
           <form onSubmit={save} className="grid md:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
             <PhoneInput
-              label="Contact phone"
+              label={tr('Contact phone')}
               size="sm"
               value={phone}
               onChange={setPhone}
@@ -295,7 +297,7 @@ function PersonalTab({
             {isStaffRecord && (
               <div className="space-y-1.5">
                 <label htmlFor="profile-office" className="block text-xs font-semibold text-slate-700 tracking-wide">
-                  Office location
+                  {tr('Office location')}
                 </label>
                 <Input
                   id="profile-office"
@@ -310,7 +312,7 @@ function PersonalTab({
               <>
                 <div className="space-y-1.5">
                   <label htmlFor="profile-occupation" className="block text-xs font-semibold text-slate-700 tracking-wide">
-                    Occupation
+                    {tr('Occupation')}
                   </label>
                   <Input
                     id="profile-occupation"
@@ -322,7 +324,7 @@ function PersonalTab({
                 </div>
                 <div className="space-y-1.5">
                   <label htmlFor="profile-channel" className="block text-xs font-semibold text-slate-700 tracking-wide">
-                    Preferred contact channel for school staff
+                    {tr('Preferred contact channel for school staff')}
                   </label>
                   <select
                     id="profile-channel"
@@ -331,9 +333,9 @@ function PersonalTab({
                     disabled={saving}
                     className="w-full h-9 px-3 rounded-lg border border-stitch-border bg-white text-sm"
                   >
-                    <option value="EMAIL">Email</option>
-                    <option value="SMS">SMS / phone call</option>
-                    <option value="PORTAL">Portal messages</option>
+                    <option value="EMAIL">{tr('Email')}</option>
+                    <option value="SMS">{tr('SMS / phone call')}</option>
+                    <option value="PORTAL">{tr('Portal messages')}</option>
                   </select>
                 </div>
               </>
@@ -345,12 +347,12 @@ function PersonalTab({
                 className="bg-stitch-primary text-white text-xs font-bold"
               >
                 {saving ? <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" /> : <Save className="w-3.5 h-3.5 mr-1.5" />}
-                {saving ? 'Saving…' : 'Save changes'}
+                {saving ? tr('Saving…') : tr('Save changes')}
               </Button>
             </div>
           </form>
         ) : (
-          <Banner kind="error">Your contact details could not be loaded, so they cannot be edited right now.</Banner>
+          <Banner kind="error">{tr('Your contact details could not be loaded, so they cannot be edited right now.')}</Banner>
         )}
       </Card>
 
@@ -377,11 +379,12 @@ function PasswordField({
   autoComplete: string;
   disabled?: boolean;
 }) {
+  const tr = useT();
   const [visible, setVisible] = useState(false);
   return (
     <div className="space-y-1.5">
       <label htmlFor={id} className="block text-xs font-semibold text-slate-700 tracking-wide">
-        {label}
+        {tr(label)}
       </label>
       <div className="relative">
         <Input
@@ -397,7 +400,7 @@ function PasswordField({
           type="button"
           onClick={() => setVisible((v) => !v)}
           className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-700"
-          aria-label={visible ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}
+          aria-label={visible ? tr('Hide {0}', [label.toLowerCase()]) : tr('Show {0}', [label.toLowerCase()])}
         >
           {visible ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
         </button>
@@ -407,6 +410,7 @@ function PasswordField({
 }
 
 function PasswordTab({ onChanged }: { onChanged: () => Promise<void> }) {
+  const tr = useT();
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -435,7 +439,7 @@ function PasswordTab({ onChanged }: { onChanged: () => Promise<void> }) {
       setConfirmPassword('');
       clearAuthMeCache();
       await onChanged();
-      toast.success('Your password has been changed. Every other signed-in session has been signed out.');
+      toast.success(tr('Your password has been changed. Every other signed-in session has been signed out.'));
     } finally {
       setBusy(false);
     }
@@ -444,16 +448,15 @@ function PasswordTab({ onChanged }: { onChanged: () => Promise<void> }) {
   return (
     <Card className="p-6 bg-white border-stitch-border space-y-4 max-w-2xl">
       <div>
-        <h2 className="text-sm font-bold text-slate-900">Change password</h2>
+        <h2 className="text-sm font-bold text-slate-900">{tr('Change password')}</h2>
         <p className="text-xs text-slate-500 mt-1">
-          Enter your current password, then choose a new one. Changing your password signs out your other sessions;
-          this session stays signed in.
+          {tr('Enter your current password, then choose a new one. Changing your password signs out your other sessions; this session stays signed in.')}
         </p>
       </div>
       <form onSubmit={submit} className="space-y-4">
         <PasswordField
           id="profile-current-password"
-          label="Current password"
+          label={tr('Current password')}
           value={currentPassword}
           onChange={setCurrentPassword}
           autoComplete="current-password"
@@ -461,7 +464,7 @@ function PasswordTab({ onChanged }: { onChanged: () => Promise<void> }) {
         />
         <PasswordField
           id="profile-new-password"
-          label="New password"
+          label={tr('New password')}
           value={newPassword}
           onChange={setNewPassword}
           autoComplete="new-password"
@@ -469,7 +472,7 @@ function PasswordTab({ onChanged }: { onChanged: () => Promise<void> }) {
         />
         <PasswordField
           id="profile-confirm-password"
-          label="Confirm new password"
+          label={tr('Confirm new password')}
           value={confirmPassword}
           onChange={setConfirmPassword}
           autoComplete="new-password"
@@ -477,13 +480,13 @@ function PasswordTab({ onChanged }: { onChanged: () => Promise<void> }) {
         />
         <ul className="text-[11px] text-slate-500 list-disc pl-5 space-y-0.5">
           {PASSWORD_POLICY_HINTS.map((hint) => (
-            <li key={hint}>{hint}</li>
+            <li key={hint}>{tr(hint)}</li>
           ))}
         </ul>
         <div className="flex justify-end">
           <Button type="submit" disabled={busy} className="bg-stitch-primary text-white text-xs font-bold">
             {busy ? <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" /> : <KeyRound className="w-3.5 h-3.5 mr-1.5" />}
-            {busy ? 'Updating…' : 'Update password'}
+            {busy ? tr('Updating…') : tr('Update password')}
           </Button>
         </div>
       </form>
@@ -492,40 +495,40 @@ function PasswordTab({ onChanged }: { onChanged: () => Promise<void> }) {
 }
 
 function SecurityTab({ user }: { user: AccountUser }) {
+  const tr = useT();
   const roleNames = profileRoleNames(user.actorCode, user.roles);
   const appointments = (user.appointments ?? []).filter((a) => !a.status || a.status === 'Active');
   return (
     <Card className="p-6 bg-white border-stitch-border space-y-4">
       <div>
-        <h2 className="text-sm font-bold text-slate-900">Account &amp; security</h2>
+        <h2 className="text-sm font-bold text-slate-900">{tr('Account & security')}</h2>
       </div>
       <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
-        <InfoTile label="Role" value={profileRoleName(user.actorCode, user.roleTitle)} />
-        {roleNames.length > 1 ? <InfoTile label="All roles" value={roleNames.join(', ')} /> : null}
-        <InfoTile label="Username" value={user.username ? `@${user.username}` : ''} mono />
-        <InfoTile label="Login email" value={user.email} />
-        <InfoTile label="Account status" value={readable(user.status)} />
-        <InfoTile label="Last sign-in" value={formatDateTime(user.lastLoginAt)} />
-        <InfoTile label="Two-step verification" value={user.mfaEnabled ? 'Enabled' : 'Not enabled'} />
+        <InfoTile label={tr('Role')} value={profileRoleName(user.actorCode, user.roleTitle)} />
+        {roleNames.length > 1 ? <InfoTile label={tr('All roles')} value={roleNames.join(', ')} /> : null}
+        <InfoTile label={tr('Username')} value={user.username ? `@${user.username}` : ''} mono />
+        <InfoTile label={tr('Login email')} value={user.email} />
+        <InfoTile label={tr('Account status')} value={readable(user.status)} />
+        <InfoTile label={tr('Last sign-in')} value={formatDateTime(user.lastLoginAt)} />
+        <InfoTile label={tr('Two-step verification')} value={user.mfaEnabled ? 'Enabled' : 'Not enabled'} />
         <InfoTile
-          label="Password"
+          label={tr('Password')}
           value={user.mustChangePassword ? 'Temporary password: change it now' : 'Set by you'}
         />
       </div>
       {appointments.length > 0 && (
         <div className="space-y-2">
-          <p className="text-[10px] font-bold uppercase text-slate-500">Active appointments</p>
+          <p className="text-[10px] font-bold uppercase text-slate-500">{tr('Active appointments')}</p>
           {appointments.map((apt) => (
             <div key={apt.id} className="p-3 rounded-xl border border-slate-100 bg-slate-50 text-xs font-semibold text-slate-800">
-              {readable(apt.appointmentType)}
-              {apt.endDate ? <span className="font-normal text-slate-500"> · until {formatDateTime(apt.endDate).split(',')[0]}</span> : null}
+              {tr(readable(apt.appointmentType))}
+              {apt.endDate ? <span className="font-normal text-slate-500">{' '}{tr('· until {0}', [formatDateTime(apt.endDate).split(',')[0]])}</span> : null}
             </div>
           ))}
         </div>
       )}
       <p className="text-[11px] text-slate-500">
-        If you notice a sign-in you do not recognise, change your password straight away: that signs out every
-        other session on your account.
+        {tr('If you notice a sign-in you do not recognise, change your password straight away: that signs out every other session on your account.')}
       </p>
     </Card>
   );
@@ -537,6 +540,7 @@ function SecurityTab({ user }: { user: AccountUser }) {
  * preferences, selectable with ?tab=personal|password|security|notifications.
  */
 export function UnifiedProfile() {
+  const tr = useT();
   const [tab, setTab] = useState<ProfileTab>('personal');
   const [data, setData] = useState<ProfileData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -599,21 +603,21 @@ export function UnifiedProfile() {
           {user ? initialsOf(displayName) : <UserCircle2 className="w-7 h-7" />}
         </div>
         <div className="min-w-0">
-          <h1 className="text-2xl font-bold text-slate-900 font-heading truncate">{displayName || 'My profile'}</h1>
+          <h1 className="text-2xl font-bold text-slate-900 font-heading truncate">{displayName || tr('My profile')}</h1>
           <p className="text-xs text-slate-500 mt-0.5">
             {user ? (
               <>
-                <span className="font-semibold text-slate-700">{profileRoleName(user.actorCode, user.roleTitle)}</span>
+                <span className="font-semibold text-slate-700">{tr(profileRoleName(user.actorCode, user.roleTitle))}</span>
                 {user.username ? <span className="font-mono"> · @{user.username}</span> : null}
               </>
             ) : (
-              'Your account, password and notification settings.'
+              tr('Your account, password and notification settings.')
             )}
           </p>
         </div>
       </div>
 
-      <nav aria-label="Profile sections" className="flex gap-2 overflow-x-auto pb-1" role="tablist">
+      <nav aria-label={tr('Profile sections')} className="flex gap-2 overflow-x-auto pb-1" role="tablist">
         {profileTabsFor([user?.actorCode, ...(user?.roles ?? [])]).map((key) => {
           const Icon = TAB_ICONS[key];
           const active = tab === key;
@@ -631,7 +635,7 @@ export function UnifiedProfile() {
               }`}
             >
               <Icon className="w-3.5 h-3.5" />
-              {PROFILE_TAB_LABELS[key]}
+              {tr(PROFILE_TAB_LABELS[key])}
             </button>
           );
         })}
@@ -639,9 +643,9 @@ export function UnifiedProfile() {
 
       {user?.mustChangePassword && tab !== 'password' && (
         <Banner kind="error">
-          You are using a temporary password.{' '}
+          {tr('You are using a temporary password.')}{' '}
           <button type="button" className="underline font-bold" onClick={() => selectTab('password')}>
-            Change it now
+            {tr('Change it now')}
           </button>
           .
         </Banner>
@@ -649,15 +653,15 @@ export function UnifiedProfile() {
 
       {loading ? (
         <div className="py-16 flex justify-center">
-          <Loader2 className="w-6 h-6 animate-spin text-stitch-primary" aria-label="Loading profile" />
+          <Loader2 className="w-6 h-6 animate-spin text-stitch-primary" aria-label={tr('Loading profile')} />
         </div>
       ) : !data ? (
-        <Banner kind="error">{error || 'Your profile could not be loaded.'}</Banner>
+        <Banner kind="error">{tr(error) || tr('Your profile could not be loaded.')}</Banner>
       ) : (
-        <div role="tabpanel" aria-label={PROFILE_TAB_LABELS[tab]} className="space-y-4">
+        <div role="tabpanel" aria-label={tr(PROFILE_TAB_LABELS[tab])} className="space-y-4">
           {data.sectionErrors.length > 0 && tab === 'personal' && (
             <Banner kind="error">
-              Some details could not be loaded ({data.sectionErrors.join(', ')}). Refresh the page to try again.
+              {tr('Some details could not be loaded ({0}). Refresh the page to try again.', [data.sectionErrors.join(', ')])}
             </Banner>
           )}
           {tab === 'personal' && <PersonalTab data={data} audience={audience} onSaved={() => refresh(true)} />}

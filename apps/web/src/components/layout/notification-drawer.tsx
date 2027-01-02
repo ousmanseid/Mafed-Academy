@@ -1,5 +1,6 @@
 'use client';
 
+import { useT } from '@/lib/i18n';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { showThenRefresh } from '@/lib/client-cache';
@@ -24,6 +25,7 @@ export function NotificationDrawer({
   isOpen: boolean;
   onClose: () => void;
 }) {
+  const tr = useT();
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [unreadOnly, setUnreadOnly] = useState(false);
@@ -107,13 +109,13 @@ export function NotificationDrawer({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Notifications"
+        aria-label={tr('Notifications')}
         className="w-full max-w-md bg-white h-full shadow-2xl border-l border-slate-200 flex flex-col animate-slide-in-right"
       >
         <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Bell className="w-4 h-4 text-stitch-primary" />
-            <h3 className="text-sm font-bold text-slate-900">Notifications</h3>
+            <h3 className="text-sm font-bold text-slate-900">{tr('Notifications')}</h3>
           </div>
           <div className="flex items-center gap-2">
             {notifications.some((n) => !n.readAt) && (
@@ -122,14 +124,14 @@ export function NotificationDrawer({
                 className="text-xs font-semibold text-stitch-primary hover:underline flex items-center gap-1 cursor-pointer"
               >
                 <CheckCheck className="w-3.5 h-3.5" />
-                <span>Mark all read</span>
+                <span>{tr('Mark all read')}</span>
               </button>
             )}
             <button
               ref={closeRef}
               type="button"
               onClick={onClose}
-              aria-label="Close notifications"
+              aria-label={tr('Close notifications')}
               className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-slate-800"
             >
               <X className="w-4 h-4" aria-hidden />
@@ -137,10 +139,10 @@ export function NotificationDrawer({
           </div>
         </div>
 
-        <div className="flex gap-1 border-b border-slate-100 px-4 py-2" role="group" aria-label="Show">
+        <div className="flex gap-1 border-b border-slate-100 px-4 py-2" role="group" aria-label={tr('Show')}>
           {[
-            { label: 'All', on: !unreadOnly, pick: false },
-            { label: `Unread (${unreadCount})`, on: unreadOnly, pick: true },
+            { label: tr('All'), on: !unreadOnly, pick: false },
+            { label: tr('Unread ({0})', [unreadCount]), on: unreadOnly, pick: true },
           ].map((tab) => (
             <button
               key={tab.label}
@@ -151,7 +153,7 @@ export function NotificationDrawer({
                 tab.on ? 'bg-stitch-primary-50 text-stitch-primary' : 'text-slate-600 hover:bg-slate-50'
               }`}
             >
-              {tab.label}
+              {tr(tab.label)}
             </button>
           ))}
         </div>
@@ -159,7 +161,7 @@ export function NotificationDrawer({
         <div className="flex-1 overflow-y-auto p-4 space-y-3">
           {visible.length === 0 ? (
             <div className="py-16 text-center text-xs text-slate-500">
-              {!loaded ? 'Loading notifications…' : unreadOnly ? 'You have read every notification.' : 'No notifications in your inbox yet.'}
+              {!loaded ? tr('Loading notifications…') : unreadOnly ? tr('You have read every notification.') : tr('No notifications in your inbox yet.')}
             </div>
           ) : (
             visible.map((n) => (
@@ -167,7 +169,7 @@ export function NotificationDrawer({
                 key={n.id}
                 role={n.readAt ? undefined : 'button'}
                 tabIndex={n.readAt ? undefined : 0}
-                aria-label={n.readAt ? undefined : `Mark "${n.title}" as read`}
+                aria-label={n.readAt ? undefined : tr('Mark "{0}" as read', [tr(n.title)])}
                 onClick={n.readAt ? undefined : () => void markOneRead(n.id)}
                 onKeyDown={
                   n.readAt
@@ -195,7 +197,7 @@ export function NotificationDrawer({
                     {plainMessage(n.title)}
                   </span>
                   <span className="shrink-0 pl-2 text-[11px] text-slate-500">
-                    {new Date(n.createdAt).toLocaleDateString()}
+                    {tr(new Date(n.createdAt).toLocaleDateString())}
                   </span>
                 </div>
                 <p className="text-slate-600 leading-relaxed">{plainMessage(n.body)}</p>

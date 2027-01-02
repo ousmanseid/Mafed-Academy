@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { useT } from '@/lib/i18n';
 import { getWelcomeMessage, useAuthenticatedUser } from './authenticated-user-context';
 
 /**
@@ -28,7 +29,7 @@ function splitCharacters(text: string): string[] {
 }
 
 export function WelcomeMessage({ className, as: Tag = 'h1' }: { className?: string; as?: 'h1' | 'h2' | 'p' }) {
-  const text = getWelcomeMessage(useAuthenticatedUser());
+  const text = getWelcomeMessage(useAuthenticatedUser(), useT());
   const words = useMemo(() => text.split(' ').map(splitCharacters), [text]);
   const root = useRef<HTMLSpanElement>(null);
 

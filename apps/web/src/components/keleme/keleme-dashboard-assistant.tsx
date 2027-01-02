@@ -1,5 +1,6 @@
 'use client';
 
+import { useT } from '@/lib/i18n';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from '@/components/ui/link';
 import { usePathname, useRouter } from 'next/navigation';
@@ -75,6 +76,7 @@ const KelemeMessageRow = React.memo(function KelemeMessageRow({
   onRegenerate,
   onRate,
 }: KelemeMessageRowProps) {
+  const tr = useT();
   const isUser = msg.sender === 'user';
   const paths = useMemo(
     () => (!isUser && !msg.error ? extractNavigablePaths(msg.text, allowedHrefs) : []),
@@ -93,9 +95,9 @@ const KelemeMessageRow = React.memo(function KelemeMessageRow({
         )}
       >
         {isUser ? (
-          <p className="whitespace-pre-wrap break-words">{msg.text}</p>
+          <p className="whitespace-pre-wrap break-words">{tr(msg.text)}</p>
         ) : (
-          <KelemeMarkdownContent text={msg.text} isStreaming={msg.isStreaming} />
+          <KelemeMarkdownContent text={tr(msg.text)} isStreaming={msg.isStreaming} />
         )}
         {!isUser && (
           <KelemeMessageExtras
@@ -138,6 +140,7 @@ export interface KelemeDashboardAssistantProps {
 }
 
 export function KelemeDashboardAssistant({ user, guest = false, fullPageHref, focus, navigableLabels = {}, startOpen = false }: KelemeDashboardAssistantProps) {
+  const tr = useT();
   const pathname = usePathname() || '';
   const router = useRouter();
   const [isOpen, setIsOpen] = useState(startOpen);
@@ -215,14 +218,14 @@ export function KelemeDashboardAssistant({ user, guest = false, fullPageHref, fo
           data-testid="keleme-floating-launcher"
           aria-haspopup="dialog"
           aria-expanded={isOpen}
-          aria-label="Open Keleme AI Assistant"
+          aria-label={tr('Open Keleme AI Assistant')}
           tabIndex={isOpen ? -1 : 0}
           className="flex h-12 items-center gap-2 rounded-full border border-stitch-gold-300 bg-white pl-1.5 pr-1.5 md:pr-4 text-sm font-semibold text-stitch-primary shadow-stitch-hover transition-colors hover:border-stitch-gold hover:bg-stitch-gold-50 cursor-pointer"
         >
           <span className="flex h-9 w-9 items-center justify-center rounded-full bg-stitch-gold-100 text-stitch-gold-700">
             <MessageSquare className="h-[18px] w-[18px]" aria-hidden />
           </span>
-          <span className="hidden md:inline">Ask Keleme</span>
+          <span className="hidden md:inline">{tr('Ask Keleme')}</span>
         </button>
       </div>
 
@@ -230,7 +233,7 @@ export function KelemeDashboardAssistant({ user, guest = false, fullPageHref, fo
         <section
           role="dialog"
           aria-modal="false"
-          aria-label="Keleme AI Assistant"
+          aria-label={tr('Keleme AI Assistant')}
           aria-hidden={!isOpen}
           data-testid="keleme-floating-panel"
           className={cn(
@@ -245,8 +248,8 @@ export function KelemeDashboardAssistant({ user, guest = false, fullPageHref, fo
                 <Sparkles className="w-4 h-4" aria-hidden />
               </span>
               <div className="min-w-0">
-                <h2 className="font-heading text-sm font-bold text-stitch-primary leading-tight">Keleme AI Assistant</h2>
-                <p className="text-[11px] text-slate-600 truncate">{focus || 'School assistant'}</p>
+                <h2 className="font-heading text-sm font-bold text-stitch-primary leading-tight">{tr('Keleme AI Assistant')}</h2>
+                <p className="text-[11px] text-slate-600 truncate">{focus || tr('School assistant')}</p>
               </div>
             </div>
             <div className="flex items-center gap-1 shrink-0">
@@ -255,8 +258,8 @@ export function KelemeDashboardAssistant({ user, guest = false, fullPageHref, fo
                   href={fullPageHref}
                   onClick={() => setIsOpen(false)}
                   className="p-1.5 rounded-lg text-slate-500 hover:text-stitch-primary hover:bg-slate-100"
-                  aria-label="Open the full Keleme workspace"
-                  title="Open full workspace"
+                  aria-label={tr('Open the full Keleme workspace')}
+                  title={tr('Open full workspace')}
                 >
                   <Maximize2 className="w-4 h-4" />
                 </Link>
@@ -268,8 +271,8 @@ export function KelemeDashboardAssistant({ user, guest = false, fullPageHref, fo
                   launcherRef.current?.focus();
                 }}
                 className="p-1.5 rounded-lg text-slate-500 hover:text-stitch-primary hover:bg-slate-100 cursor-pointer"
-                aria-label="Close Keleme"
-                title="Close (Esc)"
+                aria-label={tr('Close Keleme')}
+                title={tr('Close (Esc)')}
               >
                 <X className="w-4 h-4" />
               </button>
@@ -279,10 +282,10 @@ export function KelemeDashboardAssistant({ user, guest = false, fullPageHref, fo
           <div className="px-3 pt-2 shrink-0 border-b border-slate-100">
             {guest ? (
               <div className="flex items-center justify-between pb-2 text-[11px] text-slate-500">
-                <span>Sign in to keep your conversation history.</span>
+                <span>{tr('Sign in to keep your conversation history.')}</span>
                 {messages.length > 0 && (
                   <button type="button" onClick={chat.startNewConversation} className="font-semibold text-[#0B1843] hover:text-[#540518] cursor-pointer">
-                    New chat
+                    {tr('New chat')}
                   </button>
                 )}
               </div>
@@ -307,9 +310,9 @@ export function KelemeDashboardAssistant({ user, guest = false, fullPageHref, fo
                 <div className="mx-auto w-12 h-12 rounded-2xl bg-[#F2F4FA] text-[#0B1843] border border-[#D4DCF0] flex items-center justify-center">
                   <Sparkles className="w-5 h-5 text-[#DFB478]" />
                 </div>
-                <p className="mt-3 text-sm font-bold text-slate-800">Hello{user.name ? `, ${user.name.split(/\s+/)[0]}` : ''}</p>
+                <p className="mt-3 text-sm font-bold text-slate-800">{tr('Hello{0}', [user.name ? `, ${user.name.split(/\s+/)[0]}` : ''])}</p>
                 <p className="mt-1 text-xs text-slate-500 leading-relaxed">
-                  Ask about Mafed Academy, your account or anything else.
+                  {tr('Ask about Mafed Academy, your account or anything else.')}
                 </p>
               </div>
             )}
@@ -329,7 +332,7 @@ export function KelemeDashboardAssistant({ user, guest = false, fullPageHref, fo
 
             {isLoading && !messages.some((m) => m.isStreaming) && (
               <div className="px-1">
-                <KelemeTypingDots label={chat.streamStatus} />
+                <KelemeTypingDots label={tr(chat.streamStatus)} />
               </div>
             )}
           </div>
@@ -359,7 +362,7 @@ export function KelemeDashboardAssistant({ user, guest = false, fullPageHref, fo
               isLoading={isLoading}
               compact
               inputRef={inputRef}
-              placeholder="Message Keleme..."
+              placeholder={tr('Message Keleme...')}
             />
           </div>
         </section>

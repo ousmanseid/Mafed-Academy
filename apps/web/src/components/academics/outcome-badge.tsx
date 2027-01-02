@@ -1,3 +1,6 @@
+'use client';
+
+import { useT } from '@/lib/i18n';
 import React from 'react';
 
 export type ResultOutcome = 'Pass' | 'Fail' | 'Pending';
@@ -12,8 +15,9 @@ const badge = (outcome: ResultOutcome) => `inline-flex rounded-full border px-2.
 
 /** The result of one subject. */
 export function OutcomeBadge({ outcome }: { outcome: ResultOutcome }) {
+  const tr = useT();
   return (
-    <span className={badge(outcome)} title={outcome === 'Pending' ? 'Not all results of the year are published yet' : undefined}>
+    <span className={badge(outcome)} title={outcome === 'Pending' ? tr('Not all results of the year are published yet') : undefined}>
       {outcome}
     </span>
   );
@@ -32,9 +36,10 @@ export function decisionLabel(outcome: string | null | undefined, progression?: 
 }
 
 export function DecisionBadge({ outcome, progression }: { outcome: ResultOutcome; progression?: string | null }) {
+  const tr = useT();
   return (
-    <span className={badge(outcome)} title={outcome === 'Pending' ? 'Not all results of the year are published yet' : PROMOTION_RULE}>
-      {decisionLabel(outcome, progression)}
+    <span className={badge(outcome)} title={outcome === 'Pending' ? tr('Not all results of the year are published yet') : PROMOTION_RULE}>
+      {tr(decisionLabel(outcome, progression))}
     </span>
   );
 }

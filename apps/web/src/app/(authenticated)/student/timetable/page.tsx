@@ -1,5 +1,6 @@
 'use client';
 
+import { useT } from '@/lib/i18n';
 import { sectionLabel } from '@/lib/display-text';
 import React, { useState } from 'react';
 import {
@@ -18,6 +19,7 @@ import { SchoolStamp } from '@/components/signatures/school-stamp';
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'] as const;
 
 export default function StudentTimetablePage() {
+  const tr = useT();
   const { timetable, profile } = useStudentStore();
   const signatures = useSignatures<SignatureLine[]>('timetable');
   const [selectedDay, setSelectedDay] = useState<string>('All');
@@ -44,13 +46,13 @@ export default function StudentTimetablePage() {
       <div className="page-head flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-stitch-border shadow-xs">
         <div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Timetable
+            {tr('Timetable')}
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            {profile.grade && /^grade/i.test(profile.grade) ? profile.grade : profile.grade ? `Grade ${profile.grade}` : ''}
-            {profile.section ? ` · ${sectionLabel(profile.section)}` : ''}
-            {profile.stream ? ` · ${profile.stream}` : ''}
-            {profile.homeroomTeacher ? ` · Homeroom: ${profile.homeroomTeacher}` : ''}
+            {profile.grade && /^grade/i.test(profile.grade) ? tr(profile.grade) : profile.grade ? tr('Grade {0}', [profile.grade]) : ''}
+            {profile.section ? ` · ${tr(sectionLabel(profile.section))}` : ''}
+            {profile.stream ? ` · ${tr(profile.stream)}` : ''}
+            {profile.homeroomTeacher ? tr(' · Homeroom: {0}', [profile.homeroomTeacher]) : ''}
           </p>
         </div>
 
@@ -61,14 +63,14 @@ export default function StudentTimetablePage() {
               className={`px-3 py-1.5 rounded-lg transition-colors ${viewMode === 'grid' ? 'bg-white shadow-2xs text-slate-900' : 'text-slate-500 hover:text-slate-900'
                 }`}
             >
-              Weekly Grid
+              {tr('Weekly Grid')}
             </button>
             <button
               onClick={() => setViewMode('list')}
               className={`px-3 py-1.5 rounded-lg transition-colors ${viewMode === 'list' ? 'bg-white shadow-2xs text-slate-900' : 'text-slate-500 hover:text-slate-900'
                 }`}
             >
-              Day List
+              {tr('Day List')}
             </button>
           </div>
 
@@ -78,7 +80,7 @@ export default function StudentTimetablePage() {
             className="text-xs font-bold border-slate-300"
           >
             <Printer className="w-4 h-4 mr-1 text-slate-600" />
-            Print Timetable
+            {tr('Print Timetable')}
           </Button>
         </div>
       </div>
@@ -93,7 +95,7 @@ export default function StudentTimetablePage() {
             : 'bg-white text-slate-700 hover:bg-slate-50 border border-stitch-border'
             }`}
         >
-          Entire Week
+          {tr('Entire Week')}
         </button>
         {DAYS.map((day) => (
           <button
@@ -104,7 +106,7 @@ export default function StudentTimetablePage() {
               : 'bg-white text-slate-700 hover:bg-slate-50 border border-stitch-border'
               }`}
           >
-            {day}
+            {tr(day)}
           </button>
         ))}
       </div>
@@ -122,9 +124,9 @@ export default function StudentTimetablePage() {
               <div key={day} className="space-y-3">
                 <div className="bg-stitch-primary/10 border border-stitch-primary/20 px-3 py-2 rounded-xl text-center">
                   <span className="text-xs font-bold text-stitch-primary block uppercase tracking-wider">
-                    {day}
+                    {tr(day)}
                   </span>
-                  <span className="text-[10px] text-slate-500">{dayPeriods.length} Periods</span>
+                  <span className="text-[10px] text-slate-500">{tr('{0} Periods', [dayPeriods.length])}</span>
                 </div>
 
                 <div className="space-y-2.5">
@@ -135,17 +137,17 @@ export default function StudentTimetablePage() {
                     >
                       <div className="flex items-center justify-between">
                         <span className="text-[10px] font-bold font-mono text-slate-500">
-                          Period {p.periodNo} · {p.startTime}
+                          {tr('Period {0} · {1}', [p.periodNo, p.startTime])}
                         </span>
                         {p.isLab && (
                           <span className="text-[9px] font-bold bg-amber-50 text-amber-700 px-1.5 py-0.5 rounded border border-amber-200">
-                            Lab
+                            {tr('Lab')}
                           </span>
                         )}
                       </div>
 
                       <h3 className="text-xs font-bold text-slate-900 mt-1 line-clamp-1">
-                        {p.subjectName}
+                        {tr(p.subjectName)}
                       </h3>
 
                       <div className="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between text-[10px] text-slate-500">
@@ -171,13 +173,13 @@ export default function StudentTimetablePage() {
             >
               <div className="flex items-start gap-4">
                 <div className="w-12 h-12 rounded-xl bg-stitch-surface border border-stitch-border flex flex-col items-center justify-center shrink-0">
-                  <span className="text-[10px] font-bold text-slate-500 uppercase">Period</span>
+                  <span className="text-[10px] font-bold text-slate-500 uppercase">{tr('Period')}</span>
                   <span className="text-sm font-mono font-bold text-slate-800">{p.periodNo}</span>
                 </div>
 
                 <div>
                   <div className="flex items-center gap-2" data-print-hide>
-                    <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">{p.dayOfWeek}</span>
+                    <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">{tr(p.dayOfWeek)}</span>
                     <span className="text-slate-300">·</span>
                     <span className="text-xs font-mono font-semibold text-slate-500 bg-slate-100 px-2 py-0.5 rounded">
                       {p.startTime} – {p.endTime}
@@ -185,12 +187,12 @@ export default function StudentTimetablePage() {
                     {p.isLab && (
                       <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200 px-2 py-0.5 rounded">
                         <FlaskConical className="w-3 h-3" />
-                        Practical Lab Session
+                        {tr('Practical Lab Session')}
                       </span>
                     )}
                   </div>
 
-                  <h2 className="text-base font-bold text-slate-900 mt-1">{p.subjectName}</h2>
+                  <h2 className="text-base font-bold text-slate-900 mt-1">{tr(p.subjectName)}</h2>
 
                   <div className="flex flex-wrap items-center gap-3 mt-1 text-xs text-slate-600">
                     <span className="flex items-center gap-1">
@@ -218,7 +220,7 @@ export default function StudentTimetablePage() {
 
       {timetable.length === 0 && (
         <Card className="p-6 bg-white border-stitch-border text-sm text-slate-600">
-          No timetable has been published for your class yet. It will appear here once your Head of Grade publishes it.
+          {tr('No timetable has been published for your class yet. It will appear here once your Head of Grade publishes it.')}
         </Card>
       )}
 
@@ -227,12 +229,12 @@ export default function StudentTimetablePage() {
         <Card className="p-6 bg-white border-stitch-border mt-8">
           <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2 mb-3">
             <Clock className="w-4 h-4 text-stitch-gold-700" />
-            Period times
+            {tr('Period times')}
           </h2>
           <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2 text-xs">
             {bellTimes.map((p) => (
               <div key={`${p.startTime}-${p.endTime}`} className="p-2.5 bg-slate-50 rounded-lg text-center border border-slate-100">
-                <span className="text-[10px] text-slate-500 font-bold block uppercase">Period {p.periodNo}</span>
+                <span className="text-[10px] text-slate-500 font-bold block uppercase">{tr('Period {0}', [p.periodNo])}</span>
                 <span className="font-mono text-slate-800 font-bold text-xs">
                   {p.startTime}–{p.endTime}
                 </span>

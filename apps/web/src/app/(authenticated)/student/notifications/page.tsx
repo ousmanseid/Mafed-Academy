@@ -1,5 +1,6 @@
 'use client';
 
+import { useT } from '@/lib/i18n';
 import React, { useState } from 'react';
 import { readable } from '@/lib/display-text';
 import Link from '@/components/ui/link';
@@ -20,6 +21,7 @@ import { Button } from '@/components/ui/button';
 import { useStudentStore } from '@/lib/use-student-store';
 
 export default function StudentNotificationsPage() {
+  const tr = useT();
   const {
     notifications,
     unreadNotificationsCount,
@@ -38,7 +40,7 @@ export default function StudentNotificationsPage() {
     try {
       await action();
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'The notification could not be updated.');
+      setActionError(err instanceof Error ? tr(err.message) : tr('The notification could not be updated.'));
     } finally {
       setBusy(false);
     }
@@ -76,7 +78,7 @@ export default function StudentNotificationsPage() {
       <div className="page-head flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-stitch-border shadow-xs">
         <div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Notifications
+            {tr('Notifications')}
           </h1>
         </div>
 
@@ -88,7 +90,7 @@ export default function StudentNotificationsPage() {
               className="bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-700 shadow-xs"
             >
               <CheckCheck className="w-4 h-4 mr-1.5" />
-              Mark All Read ({unreadNotificationsCount})
+              {tr('Mark All Read ({0})', [unreadNotificationsCount])}
             </Button>
           )}
         </div>
@@ -96,7 +98,7 @@ export default function StudentNotificationsPage() {
 
 
       {actionError && (
-        <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">{actionError}</div>
+        <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">{tr(actionError)}</div>
       )}
 
       {notifications.length > 0 && (
@@ -104,20 +106,20 @@ export default function StudentNotificationsPage() {
           filters={filters}
           resultCount={filteredNotifications.length}
           fields={[
-            { id: 'search', type: 'search', label: 'Search', placeholder: 'Title or message' },
-            { id: 'category', type: 'select', label: 'Category', allLabel: 'All categories', options: optionsFrom(notifications, (n) => n.category, readable) },
+            { id: 'search', type: 'search', label: tr('Search'), placeholder: tr('Title or message') },
+            { id: 'category', type: 'select', label: tr('Category'), allLabel: tr('All categories'), options: optionsFrom(notifications, (n) => n.category, readable) },
             {
               id: 'read',
               type: 'select',
-              label: 'Read',
-              allLabel: 'All',
+              label: tr('Read'),
+              allLabel: tr('All'),
               options: [
-                { value: 'unread', label: 'Unread' },
-                { value: 'read', label: 'Read' },
+                { value: 'unread', label: tr('Unread') },
+                { value: 'read', label: tr('Read') },
               ],
             },
-            { id: 'from', type: 'date', label: 'From' },
-            { id: 'to', type: 'date', label: 'To' },
+            { id: 'from', type: 'date', label: tr('From') },
+            { id: 'to', type: 'date', label: tr('To') },
           ]}
         />
       )}
@@ -127,8 +129,8 @@ export default function StudentNotificationsPage() {
         {filteredNotifications.length === 0 ? (
           <Card className="p-12 text-center bg-white border-stitch-border">
             <Bell className="w-10 h-10 text-slate-300 mx-auto mb-2" />
-            <h2 className="text-sm font-bold text-slate-800">No Notifications</h2>
-            <p className="text-xs text-slate-500 mt-1">{filters.active ? 'No notifications match these filters.' : 'You have no notifications yet.'}</p>
+            <h2 className="text-sm font-bold text-slate-800">{tr('No Notifications')}</h2>
+            <p className="text-xs text-slate-500 mt-1">{filters.active ? tr('No notifications match these filters.') : tr('You have no notifications yet.')}</p>
           </Card>
         ) : (
           filteredNotifications.map((n) => (
@@ -149,15 +151,15 @@ export default function StudentNotificationsPage() {
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                       <span className="text-[10px] font-bold uppercase tracking-wider text-stitch-primary bg-stitch-surface px-2 py-0.5 rounded border border-stitch-border">
-                        {readable(n.category)}
+                        {tr(readable(n.category))}
                       </span>
                       {!n.isRead && (
                         <span className="w-2 h-2 rounded-full bg-stitch-gold shrink-0" />
                       )}
-                      <span className="text-xs font-bold text-slate-900">{n.title}</span>
+                      <span className="text-xs font-bold text-slate-900">{tr(n.title)}</span>
                     </div>
 
-                    <p className="text-xs text-slate-600 mt-1 leading-relaxed">{n.message}</p>
+                    <p className="text-xs text-slate-600 mt-1 leading-relaxed">{tr(n.message)}</p>
 
                     <div className="flex items-center gap-3 mt-2 text-[11px] text-slate-500">
                       <span className="flex items-center gap-1 font-mono">
@@ -170,7 +172,7 @@ export default function StudentNotificationsPage() {
                           href={n.actionUrl}
                           className="font-bold text-stitch-primary hover:underline flex items-center gap-0.5"
                         >
-                          <span>Open Section</span>
+                          <span>{tr('Open Section')}</span>
                           <ArrowRight className="w-3 h-3" />
                         </Link>
                       )}
@@ -186,7 +188,7 @@ export default function StudentNotificationsPage() {
                     disabled={busy}
                     className="text-[11px] text-slate-500 hover:text-slate-800 shrink-0 ml-auto"
                   >
-                    Mark Read
+                    {tr('Mark Read')}
                   </Button>
                 )}
               </div>

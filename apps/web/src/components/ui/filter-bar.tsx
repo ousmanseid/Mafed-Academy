@@ -1,5 +1,6 @@
 'use client';
 
+import { useT } from '@/lib/i18n';
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { RotateCcw, Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -146,11 +147,12 @@ export function FilterBar<T extends Record<string, string>>({
   /** Extra controls at the end of the row. */
   children?: React.ReactNode;
 }) {
+  const tr = useT();
   const ids = useId();
   return (
     <div
       role="search"
-      aria-label="Filter this list"
+      aria-label={tr('Filter this list')}
       data-print-hide
       data-testid="filter-bar"
       className={cn('flex flex-wrap items-end gap-x-3 gap-y-2.5 rounded-xl border border-slate-200 bg-white p-3', className)}
@@ -165,7 +167,7 @@ export function FilterBar<T extends Record<string, string>>({
             className={field.type === 'search' ? 'w-full min-w-0 sm:w-auto sm:min-w-[14rem] sm:flex-1' : 'min-w-[8.5rem] flex-1 sm:flex-none'}
           >
             <label htmlFor={id} className="mb-1 block text-[11px] font-semibold text-slate-600">
-              {field.label}
+              {tr(field.label)}
             </label>
             {field.type === 'search' ? (
               <div className="relative">
@@ -176,12 +178,12 @@ export function FilterBar<T extends Record<string, string>>({
               <input id={id} type="date" value={value} onChange={change} className={CONTROL} />
             ) : (
               <select id={id} value={value} onChange={change} className={cn(CONTROL, 'sm:max-w-[15rem]')}>
-                <option value="">{field.allLabel ?? 'All'}</option>
+                <option value="">{tr(field.allLabel) ?? tr('All')}</option>
                 {/* A chosen value stays listed even when the current rows no longer contain it. */}
                 {value && !field.options.some((o) => o.value === value) && <option value={value}>{value}</option>}
                 {field.options.map((o) => (
                   <option key={o.value} value={o.value}>
-                    {o.label}
+                    {tr(o.label)}
                   </option>
                 ))}
               </select>
@@ -198,7 +200,7 @@ export function FilterBar<T extends Record<string, string>>({
             className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold text-stitch-primary hover:bg-stitch-primary-50"
           >
             <RotateCcw className="h-3.5 w-3.5" aria-hidden />
-            Clear filters
+            {tr('Clear filters')}
           </button>
         </div>
       )}
@@ -206,7 +208,7 @@ export function FilterBar<T extends Record<string, string>>({
         {!filters.active || resultCount === undefined
           ? ''
           : resultCount === 0
-            ? 'Nothing matches these filters.'
+            ? tr('Nothing matches these filters.')
             : `${resultCount} ${resultCount === 1 ? 'result' : 'results'}`}
       </span>
     </div>

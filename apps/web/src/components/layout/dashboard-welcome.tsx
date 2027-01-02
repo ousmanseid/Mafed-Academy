@@ -1,5 +1,6 @@
 'use client';
 
+import { useT } from '@/lib/i18n';
 import React from 'react';
 import { cn } from '@/lib/utils';
 import { describeUserRole, useAuthenticatedUser } from './authenticated-user-context';
@@ -34,8 +35,9 @@ const ACCENT = {
  * server-verified session user provided by the authenticated console shell.
  */
 export function DashboardWelcome({ actions, meta, className, icon: Icon, accent = 'blue' }: DashboardWelcomeProps) {
+  const tr = useT();
   const user = useAuthenticatedUser();
-  const roleLabel = describeUserRole(user);
+  const roleLabel = tr(describeUserRole(user));
 
   return (
     <div className={cn('flex flex-col sm:flex-row sm:flex-wrap sm:items-end sm:justify-between gap-4', className)}>
@@ -51,7 +53,7 @@ export function DashboardWelcome({ actions, meta, className, icon: Icon, accent 
             <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-slate-500">
               {roleLabel && (
                 <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-stitch-primary-50 text-stitch-primary text-xs font-semibold border border-stitch-primary-200">
-                  {roleLabel}
+                  {tr(roleLabel)}
                 </span>
               )}
               {meta}

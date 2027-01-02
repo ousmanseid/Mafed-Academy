@@ -1,21 +1,21 @@
 'use client';
 
+import { useLanguage } from '@/lib/i18n';
 import React, { useState } from 'react';
 import { readable } from '@/lib/display-text';
 import {
   Pin,
   Calendar,
   User,
-  Languages,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
 import { useStudentStore } from '@/lib/use-student-store';
 
 export default function StudentAnnouncementsPage() {
+  const { tr, language } = useLanguage();
+  const showAmharic = language === 'am';
   const { announcements } = useStudentStore();
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
-  const [showAmharic, setShowAmharic] = useState<boolean>(false);
 
   const categories = ['ALL', 'Academic', 'Administrative', 'Examination', 'Extracurricular'];
 
@@ -30,19 +30,8 @@ export default function StudentAnnouncementsPage() {
       <div className="page-head flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-stitch-border shadow-xs">
         <div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Announcements
+            {tr('Announcements')}
           </h1>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <Button
-            onClick={() => setShowAmharic(!showAmharic)}
-            variant="outline"
-            className={`text-xs font-bold border-slate-300 ${showAmharic ? 'bg-stitch-primary text-white' : ''}`}
-          >
-            <Languages className="w-4 h-4 mr-1.5" />
-            <span>{showAmharic ? 'Switch to English' : 'Show Amharic (አማርኛ)'}</span>
-          </Button>
         </div>
       </div>
 
@@ -58,7 +47,7 @@ export default function StudentAnnouncementsPage() {
               : 'bg-white text-slate-700 hover:bg-slate-50 border border-stitch-border'
               }`}
           >
-            {cat === 'ALL' ? 'All' : cat}
+            {cat === 'ALL' ? tr('All') : tr(cat)}
           </button>
         ))}
       </div>
@@ -76,23 +65,23 @@ export default function StudentAnnouncementsPage() {
                 {item.isPinned && (
                   <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200 px-2.5 py-0.5 rounded-full">
                     <Pin className="w-3 h-3 fill-amber-700 text-amber-700" />
-                    Pinned
+                    {tr('Pinned')}
                   </span>
                 )}
                 <span className="text-[11px] font-bold uppercase tracking-wider text-stitch-primary bg-stitch-surface border border-stitch-border px-2.5 py-0.5 rounded-lg">
-                  {readable(item.category)}
+                  {tr(readable(item.category))}
                 </span>
               </div>
 
               <div className="flex items-center gap-1.5 text-xs text-slate-500 font-mono">
                 <Calendar className="w-3.5 h-3.5" />
-                <span>{item.publishedDate}</span>
+                <span>{tr(item.publishedDate)}</span>
               </div>
             </div>
 
             <div>
               <h2 className="text-lg font-bold text-slate-900 font-heading">
-                {showAmharic && item.titleAmharic ? item.titleAmharic : item.title}
+                {showAmharic && item.titleAmharic ? item.titleAmharic : tr(item.title)}
               </h2>
               <p className="text-xs text-slate-600 leading-relaxed mt-1.5 whitespace-pre-line">
                 {showAmharic && item.contentAmharic ? item.contentAmharic : item.content}
@@ -102,7 +91,7 @@ export default function StudentAnnouncementsPage() {
             <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
               <div className="flex items-center gap-2">
                 <User className="w-3.5 h-3.5 text-slate-500" />
-                <span>Published by: <strong className="text-slate-800">{item.authorName}</strong> ({item.authorRole})</span>
+                <span>{tr('Published by:')}{' '}<strong className="text-slate-800">{item.authorName}</strong> ({tr(item.authorRole)})</span>
               </div>
             </div>
           </Card>

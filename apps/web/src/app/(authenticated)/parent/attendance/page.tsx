@@ -1,5 +1,6 @@
 'use client';
 
+import { useT } from '@/lib/i18n';
 import React, { useState } from 'react';
 import { readable, sectionLabel } from '@/lib/display-text';
 import {
@@ -19,6 +20,7 @@ import { useParentStore } from '@/lib/use-parent-store';
 import { STUDENT_UPLOAD_ACCEPT, STUDENT_UPLOAD_HINT } from '@/lib/use-student-store';
 
 export default function ParentAttendancePage() {
+  const tr = useT();
   const {
     activeWard,
     activeAttendance,
@@ -75,7 +77,7 @@ export default function ParentAttendancePage() {
         setEvidenceFile(null);
       }, 1800);
     } catch (err: any) {
-      setActionError(err?.message || 'Unable to submit absence explanation.');
+      setActionError(tr(err?.message) || tr('Unable to submit absence explanation.'));
     } finally {
       setSending(false);
     }
@@ -102,7 +104,7 @@ export default function ParentAttendancePage() {
         setDiscrepancyDate('');
       }, 2000);
     } catch (err: any) {
-      setActionError(err?.message || 'Unable to log attendance discrepancy.');
+      setActionError(tr(err?.message) || tr('Unable to log attendance discrepancy.'));
     } finally {
       setSending(false);
     }
@@ -111,7 +113,7 @@ export default function ParentAttendancePage() {
   if (!isAcademicAccessAllowed && isLoading) {
     return (
       <p role="status" className="p-8 text-center text-xs text-slate-500">
-        Loading…
+        {tr('Loading…')}
       </p>
     );
   }
@@ -121,10 +123,10 @@ export default function ParentAttendancePage() {
         <Card className="p-8 bg-amber-50/60 border-2 border-dashed border-amber-300 rounded-2xl text-center space-y-3">
           <Lock className="w-10 h-10 text-amber-700 mx-auto" />
           <h2 className="text-lg font-bold text-slate-900 font-heading">
-            Attendance locked
+            {tr('Attendance locked')}
           </h2>
           <p className="text-xs text-amber-800 max-w-lg mx-auto">
-            Visible after the Registrar verifies your link to <strong>{activeWard.fullName}</strong>.
+            {tr('Visible after the Registrar verifies your link to')}{' '}<strong>{activeWard.fullName}</strong>.
           </p>
         </Card>
       </div>
@@ -137,10 +139,10 @@ export default function ParentAttendancePage() {
       <div className="page-head flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-stitch-border shadow-xs">
         <div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Attendance · {activeWard.fullName}
+            {tr('Attendance · {0}', [activeWard.fullName])}
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            {activeWard.grade} · {sectionLabel(activeWard.section)} · {readable(activeWard.stream)} · Student ID: {activeWard.studentCode}
+            {tr('{0} · {1} · {2} · Student ID: {3}', [activeWard.grade, tr(sectionLabel(activeWard.section)), tr(readable(activeWard.stream)), activeWard.studentCode])}
           </p>
         </div>
 
@@ -150,7 +152,7 @@ export default function ParentAttendancePage() {
             className="bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-700 shadow-xs"
           >
             <UploadCloud className="w-4 h-4 mr-1.5" />
-            Submit Absence Explanation
+            {tr('Submit Absence Explanation')}
           </Button>
 
           <Button
@@ -159,7 +161,7 @@ export default function ParentAttendancePage() {
             className="text-xs font-bold border-slate-300"
           >
             <AlertCircle className="w-4 h-4 mr-1 text-slate-600" />
-            Report Error
+            {tr('Report Error')}
           </Button>
         </div>
       </div>
@@ -169,27 +171,27 @@ export default function ParentAttendancePage() {
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
         <Card className="p-4 bg-white border-stitch-border">
           <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">
-            Attendance Rate
+            {tr('Attendance Rate')}
           </span>
           <span className="text-2xl font-extrabold text-slate-900 font-heading mt-1 block">
             {activeWard.attendancePct.toFixed(1)}%
           </span>
-          <span className="text-[10px] font-bold text-emerald-700">Exams need 85% or more</span>
+          <span className="text-[10px] font-bold text-emerald-700">{tr('Exams need 85% or more')}</span>
         </Card>
 
         <Card className="p-4 bg-white border-stitch-border">
           <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">
-            Present Sessions
+            {tr('Present Sessions')}
           </span>
           <span className="text-2xl font-extrabold text-emerald-600 font-heading mt-1 block">
             {activeWard.presentSessions}
           </span>
-          <span className="text-[10px] text-slate-500">Out of {activeWard.totalSessions} Sessions</span>
+          <span className="text-[10px] text-slate-500">{tr('Out of {0} Sessions', [activeWard.totalSessions])}</span>
         </Card>
 
         <Card className="p-4 bg-white border-stitch-border">
           <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">
-            Excused Absences
+            {tr('Excused Absences')}
           </span>
           <span className="text-2xl font-extrabold text-blue-600 font-heading mt-1 block">
             {activeWard.excusedSessions}
@@ -198,7 +200,7 @@ export default function ParentAttendancePage() {
 
         <Card className="p-4 bg-white border-stitch-border">
           <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">
-            Unexcused Absences
+            {tr('Unexcused Absences')}
           </span>
           <span className="text-2xl font-extrabold text-slate-800 font-heading mt-1 block">
             {activeWard.unexcusedSessions}
@@ -211,7 +213,7 @@ export default function ParentAttendancePage() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
           <div className="flex items-center gap-2">
             <Calendar className="w-4 h-4 text-stitch-gold-700" />
-            <h2 className="text-sm font-bold text-slate-900">Sessions</h2>
+            <h2 className="text-sm font-bold text-slate-900">{tr('Sessions')}</h2>
           </div>
 
         </div>
@@ -221,23 +223,23 @@ export default function ParentAttendancePage() {
           filters={filters}
           resultCount={filteredAttendance.length}
           fields={[
-            { id: 'status', type: 'select', label: 'Status', allLabel: 'All statuses', options: optionsFrom(activeAttendance, (a) => a.status, readable) },
-            { id: 'subject', type: 'select', label: 'Course', allLabel: 'All courses', options: optionsFrom(activeAttendance, (a) => a.subjectName) },
-            { id: 'from', type: 'date', label: 'From' },
-            { id: 'to', type: 'date', label: 'To' },
+            { id: 'status', type: 'select', label: tr('Status'), allLabel: tr('All statuses'), options: optionsFrom(activeAttendance, (a) => a.status, readable) },
+            { id: 'subject', type: 'select', label: tr('Course'), allLabel: tr('All courses'), options: optionsFrom(activeAttendance, (a) => a.subjectName) },
+            { id: 'from', type: 'date', label: tr('From') },
+            { id: 'to', type: 'date', label: tr('To') },
           ]}
         />
 
-        <div className="mt-4 overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
+        <div className="mt-4 overflow-x-auto" tabIndex={0} role="group" aria-label={tr('Table, scrolls sideways')}>
           <table className="w-full text-left text-xs">
             <thead>
               <tr className="border-b border-slate-100 bg-slate-50/70 text-slate-500 font-semibold uppercase tracking-wider text-[10px]">
-                <th className="py-2.5 px-3">Date &amp; Day</th>
-                <th className="py-2.5 px-3">Session</th>
-                <th className="py-2.5 px-3">Course</th>
-                <th className="py-2.5 px-3">Instructor</th>
-                <th className="py-2.5 px-3">Status</th>
-                <th className="py-2.5 px-3">Note</th>
+                <th className="py-2.5 px-3">{tr('Date & Day')}</th>
+                <th className="py-2.5 px-3">{tr('Session')}</th>
+                <th className="py-2.5 px-3">{tr('Course')}</th>
+                <th className="py-2.5 px-3">{tr('Instructor')}</th>
+                <th className="py-2.5 px-3">{tr('Status')}</th>
+                <th className="py-2.5 px-3">{tr('Note')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -245,26 +247,26 @@ export default function ParentAttendancePage() {
                 <tr key={rec.id} className="hover:bg-slate-50/50 transition-colors">
                   <td className="py-3 px-3 font-semibold text-slate-900">
                     {rec.attendanceDate}{' '}
-                    <span className="text-[11px] text-slate-500 font-normal">({rec.dayOfWeek})</span>
+                    <span className="text-[11px] text-slate-500 font-normal">({tr(rec.dayOfWeek)})</span>
                   </td>
                   <td className="py-3 px-3 text-slate-700 font-medium">{rec.sessionType}</td>
                   <td className="py-3 px-3 text-slate-800 font-medium">
                     {rec.subjectName ? (
                       <>
-                        {rec.subjectName}
+                        {tr(rec.subjectName)}
                         {rec.subjectCode && <span className="ml-1 font-mono text-[10px] text-slate-500">{rec.subjectCode}</span>}
                       </>
                     ) : (
-                      <span className="text-slate-500">Daily register</span>
+                      <span className="text-slate-500">{tr('Daily register')}</span>
                     )}
                   </td>
                   <td className="py-3 px-3 text-slate-600">
                     {rec.instructorName ? (
                       rec.instructorName
                     ) : rec.subjectName ? (
-                      <span className="italic text-slate-500">Instructor not assigned</span>
+                      <span className="italic text-slate-500">{tr('Instructor not assigned')}</span>
                     ) : (
-                      <span className="text-slate-500">{rec.recordedByTeacher ? `Recorded by ${rec.recordedByTeacher}` : '—'}</span>
+                      <span className="text-slate-500">{rec.recordedByTeacher ? tr('Recorded by {0}', [rec.recordedByTeacher]) : '—'}</span>
                     )}
                   </td>
                   <td className="py-3 px-3">
@@ -282,14 +284,14 @@ export default function ParentAttendancePage() {
                       {rec.status === 'Present' && <CheckCircle className="w-3 h-3" />}
                       {rec.status === 'AbsentExcused' && <CheckCircle className="w-3 h-3" />}
                       {rec.status === 'Late' && <Clock className="w-3 h-3" />}
-                      {readable(rec.status)}
+                      {tr(readable(rec.status))}
                     </span>
                   </td>
                   <td className="py-3 px-3 text-slate-600">
                     {rec.explanationSubmitted ? (
                       <div className="space-y-0.5">
                         <span className="text-[10px] font-bold bg-indigo-50 text-indigo-700 px-2 py-0.5 rounded border border-indigo-200">
-                          {readable(rec.explanationStatus || 'Submitted')}
+                          {tr(readable(rec.explanationStatus || 'Submitted'))}
                         </span>
                         {rec.explanationText && (
                           <p className="text-[11px] text-slate-500 italic max-w-sm truncate">
@@ -310,13 +312,13 @@ export default function ParentAttendancePage() {
 
       {/* Submit Explanation Modal */}
       {explanationModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4" data-dialog role="dialog" aria-modal="true" aria-label="Submit absence explanation">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4" data-dialog role="dialog" aria-modal="true" aria-label={tr('Submit absence explanation')}>
           <Card className="max-w-lg w-full bg-white p-6 rounded-2xl shadow-2xl border border-stitch-border">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <UploadCloud className="w-5 h-5 text-stitch-primary" />
                 <h3 className="text-base font-bold text-slate-900">
-                  Submit Absence Explanation for {activeWard.fullName}
+                  {tr('Submit Absence Explanation for {0}', [activeWard.fullName])}
                 </h3>
               </div>
               <button
@@ -330,21 +332,21 @@ export default function ParentAttendancePage() {
             {explanationSuccess ? (
               <div className="py-6 text-center space-y-2">
                 <CheckCircle className="w-12 h-12 text-emerald-600 mx-auto" />
-                <h4 className="text-sm font-bold text-slate-900">Explanation sent</h4>
+                <h4 className="text-sm font-bold text-slate-900">{tr('Explanation sent')}</h4>
                 <p className="text-xs text-slate-500">
-                  The school will review it.
+                  {tr('The school will review it.')}
                 </p>
               </div>
             ) : (
               <form onSubmit={handleExplanationSubmit} className="space-y-4 mt-4">
                 {actionError && (
                   <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
-                    {actionError}
+                    {tr(actionError)}
                   </div>
                 )}
                 <div>
                   <label htmlFor="absence-day" className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                    Date of Absence
+                    {tr('Date of Absence')}
                   </label>
                   <select
                     id="absence-day"
@@ -353,11 +355,11 @@ export default function ParentAttendancePage() {
                     disabled={unexplained.size === 0}
                     className="w-full text-xs p-2.5 rounded-lg border border-slate-300 bg-white font-medium focus:ring-2 focus:ring-stitch-primary outline-hidden"
                   >
-                    {unexplained.size === 0 && <option value="">No absence to explain</option>}
+                    {unexplained.size === 0 && <option value="">{tr('No absence to explain')}</option>}
                     {[...unexplained].map(([day, ids]) => (
                       <option key={day} value={day}>
-                        {new Date(`${day}T12:00:00`).toLocaleDateString()}
-                        {ids.length > 1 ? ` (${ids.length} lessons)` : ''}
+                        {tr(new Date(`${day}T12:00:00`).toLocaleDateString())}
+                        {ids.length > 1 ? tr(' ({0} lessons)', [ids.length]) : ''}
                       </option>
                     ))}
                   </select>
@@ -365,22 +367,22 @@ export default function ParentAttendancePage() {
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                    Reason
+                    {tr('Reason')}
                   </label>
                   <textarea
-                    aria-label="Reason"
+                    aria-label={tr('Reason')}
                     rows={3}
                     value={explanationReason}
                     onChange={(e) => setExplanationReason(e.target.value)}
                     required
-                    placeholder="Describe medical symptoms, clinic visit, or emergency travel..."
+                    placeholder={tr('Describe medical symptoms, clinic visit, or emergency travel...')}
                     className="w-full text-xs p-2.5 rounded-lg border border-slate-300 bg-white font-normal focus:ring-2 focus:ring-stitch-primary outline-hidden"
                   />
                 </div>
 
                 <div>
                   <label htmlFor="absence-evidence" className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                    Medical certificate (optional)
+                    {tr('Medical certificate (optional)')}
                   </label>
                   <div className="p-3 border-2 border-dashed border-slate-300 rounded-xl bg-slate-50 text-center">
                     <FileText className="w-6 h-6 text-stitch-primary mx-auto mb-1" />
@@ -402,14 +404,14 @@ export default function ParentAttendancePage() {
                     onClick={() => setExplanationModalOpen(false)}
                     className="text-xs"
                   >
-                    Cancel
+                    {tr('Cancel')}
                   </Button>
                   <Button
                     type="submit"
                     disabled={sending || !absenceDay}
                     className="bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-700"
                   >
-                    {sending ? 'Sending…' : 'Submit Explanation'}
+                    {sending ? tr('Sending…') : tr('Submit Explanation')}
                   </Button>
                 </div>
               </form>
@@ -420,12 +422,12 @@ export default function ParentAttendancePage() {
 
       {/* Discrepancy Ticket Modal */}
       {discrepancyModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4" data-dialog role="dialog" aria-modal="true" aria-label="Report Attendance Error">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4" data-dialog role="dialog" aria-modal="true" aria-label={tr('Report Attendance Error')}>
           <Card className="max-w-md w-full bg-white p-6 rounded-2xl shadow-2xl border border-stitch-border">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <AlertCircle className="w-5 h-5 text-stitch-gold-700" />
-                <h3 className="text-base font-bold text-slate-900">Report Attendance Error</h3>
+                <h3 className="text-base font-bold text-slate-900">{tr('Report Attendance Error')}</h3>
               </div>
               <button
                 onClick={() => setDiscrepancyModalOpen(false)}
@@ -438,24 +440,24 @@ export default function ParentAttendancePage() {
             {ticketSuccess ? (
               <div className="py-6 text-center space-y-2">
                 <CheckCircle className="w-12 h-12 text-emerald-600 mx-auto" />
-                <h4 className="text-sm font-bold text-slate-900">Report sent</h4>
+                <h4 className="text-sm font-bold text-slate-900">{tr('Report sent')}</h4>
                 <p className="text-xs text-slate-500">
-                  Ticket <strong className="font-mono text-slate-800">{ticketSuccess}</strong> sent to the attendance office.
+                  {tr('Ticket')}{' '}<strong className="font-mono text-slate-800">{ticketSuccess}</strong>{' '}{tr('sent to the attendance office.')}
                 </p>
               </div>
             ) : (
               <form onSubmit={handleDiscrepancySubmit} className="space-y-4 mt-4">
                 {actionError && (
                   <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
-                    {actionError}
+                    {tr(actionError)}
                   </div>
                 )}
                 <div>
                   <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                    Date of Session
+                    {tr('Date of Session')}
                   </label>
                   <input
-                    aria-label="Date of Session"
+                    aria-label={tr('Date of Session')}
                     type="date"
                     value={discrepancyDate}
                     onChange={(e) => setDiscrepancyDate(e.target.value)}
@@ -466,14 +468,14 @@ export default function ParentAttendancePage() {
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                    Notes on Discrepancy
+                    {tr('Notes on Discrepancy')}
                   </label>
                   <textarea
-                    aria-label="Notes on Discrepancy"
+                    aria-label={tr('Notes on Discrepancy')}
                     rows={3}
                     value={discrepancyNotes}
                     onChange={(e) => setDiscrepancyNotes(e.target.value)}
-                    placeholder="Describe why the recorded mark was incorrect..."
+                    placeholder={tr('Describe why the recorded mark was incorrect...')}
                     required
                     className="w-full text-xs p-2.5 rounded-lg border border-slate-300 bg-white font-normal focus:ring-2 focus:ring-stitch-primary outline-hidden"
                   />
@@ -486,13 +488,13 @@ export default function ParentAttendancePage() {
                     onClick={() => setDiscrepancyModalOpen(false)}
                     className="text-xs"
                   >
-                    Cancel
+                    {tr('Cancel')}
                   </Button>
                   <Button
                     type="submit"
                     className="bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-700"
                   >
-                    Send Ticket
+                    {tr('Send Ticket')}
                   </Button>
                 </div>
               </form>

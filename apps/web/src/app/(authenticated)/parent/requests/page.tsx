@@ -1,5 +1,6 @@
 'use client';
 
+import { useT } from '@/lib/i18n';
 import React, { useEffect, useState } from 'react';
 import { readable } from '@/lib/display-text';
 import {
@@ -21,6 +22,7 @@ import { ParentRequestTicket } from '@/lib/parent-data';
 import { AcademicDocumentRequests } from '@/app/(authenticated)/student/requests/academic-document-requests';
 
 export default function ParentRequestsPage() {
+  const tr = useT();
   const {
     wards,
     requests,
@@ -75,7 +77,7 @@ export default function ParentRequestsPage() {
         setDescription('');
       }, 2000);
     } catch (err: any) {
-      setTicketError(err?.message || 'Unable to submit request.');
+      setTicketError(tr(err?.message) || tr('Unable to submit request.'));
     } finally {
       setIsSubmitting(false);
     }
@@ -89,9 +91,9 @@ export default function ParentRequestsPage() {
     try {
       await addParentRequestComment(currentSelected, replyText.trim());
       setReplyText('');
-      toast.success('Your message was sent to the Registrar.');
+      toast.success(tr('Your message was sent to the Registrar.'));
     } catch (err: any) {
-      toast.error(err?.message || 'Unable to send your reply.');
+      toast.error(tr(err?.message) || tr('Unable to send your reply.'));
     } finally {
       setReplying(false);
     }
@@ -113,7 +115,7 @@ export default function ParentRequestsPage() {
       <div className="page-head flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-stitch-border shadow-xs">
         <div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Requests &amp; Inquiries
+            {tr('Requests & Inquiries')}
           </h1>
         </div>
 
@@ -123,7 +125,7 @@ export default function ParentRequestsPage() {
             className="bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-700 shadow-xs"
           >
             <PlusCircle className="w-4 h-4 mr-1.5" />
-            New request
+            {tr('New request')}
           </Button>
         </div>
       </div>
@@ -137,7 +139,7 @@ export default function ParentRequestsPage() {
         <div className="space-y-3">
           <div className="flex items-center justify-between px-1">
             <h2 className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-              My requests ({requests.length})
+              {tr('My requests ({0})', [requests.length])}
             </h2>
           </div>
 
@@ -146,9 +148,9 @@ export default function ParentRequestsPage() {
               filters={filters}
               resultCount={visible.length}
               fields={[
-                { id: 'search', type: 'search', label: 'Search', placeholder: 'Number, subject or text' },
-                { id: 'status', type: 'select', label: 'Status', allLabel: 'All statuses', options: optionsFrom(requests, (r) => r.status, readable) },
-                { id: 'category', type: 'select', label: 'Category', allLabel: 'All categories', options: optionsFrom(requests, (r) => r.category) },
+                { id: 'search', type: 'search', label: tr('Search'), placeholder: tr('Number, subject or text') },
+                { id: 'status', type: 'select', label: tr('Status'), allLabel: tr('All statuses'), options: optionsFrom(requests, (r) => r.status, readable) },
+                { id: 'category', type: 'select', label: tr('Category'), allLabel: tr('All categories'), options: optionsFrom(requests, (r) => r.category) },
               ]}
             />
           )}
@@ -181,16 +183,16 @@ export default function ParentRequestsPage() {
                     {ticket.status === 'Resolved' && <CheckCircle className="w-3 h-3" />}
                     {ticket.status === 'In Progress' && <Clock className="w-3 h-3" />}
                     {ticket.status === 'Submitted' && <AlertCircle className="w-3 h-3" />}
-                    {readable(ticket.status)}
+                    {tr(readable(ticket.status))}
                   </span>
                 </div>
 
                 <h3 className="text-xs font-bold text-slate-900 mt-2 line-clamp-1">{ticket.subject}</h3>
-                <p className="text-[11px] text-slate-500 line-clamp-1 mt-0.5">{ticket.description}</p>
+                <p className="text-[11px] text-slate-500 line-clamp-1 mt-0.5">{tr(ticket.description)}</p>
 
                 <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between text-[10px] text-slate-500">
                   <span className="font-medium text-stitch-primary">{ticket.studentName}</span>
-                  <span className="font-mono">{new Date(ticket.submittedAt).toLocaleDateString()}</span>
+                  <span className="font-mono">{tr(new Date(ticket.submittedAt).toLocaleDateString())}</span>
                 </div>
               </Card>
             );
@@ -217,12 +219,12 @@ export default function ParentRequestsPage() {
                           : 'bg-slate-100 text-slate-700'
                       }`}
                     >
-                      {readable(currentSelected.priority)} Priority
+                      {tr('{0} Priority', [tr(readable(currentSelected.priority))])}
                     </span>
                   </div>
 
                   <span className="text-xs text-slate-500 font-mono">
-                    Opened {new Date(currentSelected.submittedAt).toLocaleDateString()}
+                    {tr('Opened {0}', [tr(new Date(currentSelected.submittedAt).toLocaleDateString())])}
                   </span>
                 </div>
 
@@ -231,12 +233,12 @@ export default function ParentRequestsPage() {
                 <div className="flex flex-wrap items-center gap-3 mt-1.5 text-xs text-slate-500">
                   <span className="flex items-center gap-1">
                     <User className="w-3.5 h-3.5 text-slate-500" />
-                    <span>Child: <strong className="text-slate-800">{currentSelected.studentName}</strong></span>
+                    <span>{tr('Child:')}{' '}<strong className="text-slate-800">{currentSelected.studentName}</strong></span>
                   </span>
                   <span>·</span>
                   <span className="flex items-center gap-1">
                     <Building className="w-3.5 h-3.5 text-slate-500" />
-                    <span>Assigned: <strong className="text-slate-800">{currentSelected.assignedStaff}</strong></span>
+                    <span>{tr('Assigned:')}{' '}<strong className="text-slate-800">{currentSelected.assignedStaff}</strong></span>
                   </span>
                 </div>
               </div>
@@ -244,7 +246,7 @@ export default function ParentRequestsPage() {
               {/* Message Audit Trail */}
               <div className="space-y-4">
                 <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-                  Conversation History ({currentSelected.comments.length} Messages)
+                  {tr('Conversation History ({0} Messages)', [currentSelected.comments.length])}
                 </h3>
 
                 <div className="space-y-3">
@@ -286,14 +288,14 @@ export default function ParentRequestsPage() {
               {/* Reply Form */}
               <form onSubmit={handleSendReply} className="pt-4 border-t border-slate-100 space-y-3">
                 <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
-                  Post Follow-up Message
+                  {tr('Post Follow-up Message')}
                 </label>
                 <textarea
-                  aria-label="Post Follow-up Message"
+                  aria-label={tr('Post Follow-up Message')}
                   rows={3}
                   value={replyText}
                   onChange={(e) => setReplyText(e.target.value)}
-                  placeholder="Type your reply..."
+                  placeholder={tr('Type your reply...')}
                   required
                   className="w-full text-xs p-3 rounded-xl border border-slate-300 bg-white font-normal focus:ring-2 focus:ring-stitch-primary outline-hidden"
                 />
@@ -304,7 +306,7 @@ export default function ParentRequestsPage() {
                     className="bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-700"
                   >
                     <Send className="w-4 h-4 mr-1.5" />
-                    {replying ? 'Sending…' : 'Send Reply'}
+                    {replying ? tr('Sending…') : tr('Send Reply')}
                   </Button>
                 </div>
               </form>
@@ -312,8 +314,8 @@ export default function ParentRequestsPage() {
           ) : (
             <Card className="p-12 text-center bg-white border-stitch-border">
               <MessageSquare className="w-10 h-10 text-slate-300 mx-auto mb-2" />
-              <h3 className="text-sm font-bold text-slate-800">No request selected</h3>
-              <p className="text-xs text-slate-500 mt-1">Select a request or start a new one.</p>
+              <h3 className="text-sm font-bold text-slate-800">{tr('No request selected')}</h3>
+              <p className="text-xs text-slate-500 mt-1">{tr('Select a request or start a new one.')}</p>
             </Card>
           )}
         </div>
@@ -321,12 +323,12 @@ export default function ParentRequestsPage() {
 
       {/* Create Ticket Modal */}
       {newTicketModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4" data-dialog role="dialog" aria-modal="true" aria-label="New request">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4" data-dialog role="dialog" aria-modal="true" aria-label={tr('New request')}>
           <Card className="max-w-lg w-full bg-white p-6 rounded-2xl shadow-2xl border border-stitch-border">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <PlusCircle className="w-5 h-5 text-stitch-primary" />
-                <h3 className="text-base font-bold text-slate-900">New request</h3>
+                <h3 className="text-base font-bold text-slate-900">{tr('New request')}</h3>
               </div>
               <button
                 onClick={() => setNewTicketModalOpen(false)}
@@ -339,32 +341,32 @@ export default function ParentRequestsPage() {
             {ticketCreatedNo ? (
               <div className="py-6 text-center space-y-2">
                 <CheckCircle className="w-12 h-12 text-emerald-600 mx-auto" />
-                <h4 className="text-sm font-bold text-slate-900">Request sent</h4>
+                <h4 className="text-sm font-bold text-slate-900">{tr('Request sent')}</h4>
                 <p className="text-xs text-slate-500">
-                  Reference: <strong className="font-mono text-slate-800">{ticketCreatedNo}</strong>
+                  {tr('Reference:')}{' '}<strong className="font-mono text-slate-800">{ticketCreatedNo}</strong>
                 </p>
               </div>
             ) : (
               <form onSubmit={handleCreateTicket} className="space-y-4 mt-4">
                 {ticketError && (
                   <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
-                    {ticketError}
+                    {tr(ticketError)}
                   </div>
                 )}
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                      Child
+                      {tr('Child')}
                     </label>
                     <select
-                      aria-label="Child"
+                      aria-label={tr('Child')}
                       value={targetStudentCode}
                       onChange={(e) => setTargetStudentCode(e.target.value)}
                       className="w-full text-xs p-2.5 rounded-lg border border-slate-300 bg-white font-medium focus:ring-2 focus:ring-stitch-primary outline-hidden"
                     >
                       {wards.map((w) => (
                         <option key={w.studentCode} value={w.studentCode}>
-                          {w.fullName} ({w.grade})
+                          {w.fullName} ({tr(w.grade)})
                         </option>
                       ))}
                     </select>
@@ -372,49 +374,49 @@ export default function ParentRequestsPage() {
 
                   <div>
                     <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                      Category
+                      {tr('Category')}
                     </label>
                     <select
-                      aria-label="Category"
+                      aria-label={tr('Category')}
                       value={category}
                       onChange={(e) => setCategory(e.target.value as any)}
                       className="w-full text-xs p-2.5 rounded-lg border border-slate-300 bg-white font-medium focus:ring-2 focus:ring-stitch-primary outline-hidden"
                     >
-                      <option value="Teacher Conference">Teacher Conference</option>
-                      <option value="Academic Inquiry">Academic Inquiry</option>
-                      <option value="Attendance Notice">Attendance Notice</option>
-                      <option value="Fee Clarification">Fee Clarification</option>
-                      <option value="Administrative General">Administrative General</option>
+                      <option value="Teacher Conference">{tr('Teacher Conference')}</option>
+                      <option value="Academic Inquiry">{tr('Academic Inquiry')}</option>
+                      <option value="Attendance Notice">{tr('Attendance Notice')}</option>
+                      <option value="Fee Clarification">{tr('Fee Clarification')}</option>
+                      <option value="Administrative General">{tr('Administrative General')}</option>
                     </select>
                   </div>
                 </div>
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                    Subject
+                    {tr('Subject')}
                   </label>
                   <input
-                    aria-label="Subject"
+                    aria-label={tr('Subject')}
                     type="text"
                     value={subject}
                     onChange={(e) => setSubject(e.target.value)}
                     required
-                    placeholder="e.g. Request consultation regarding Chemistry practical marks"
+                    placeholder={tr('e.g. Request consultation regarding Chemistry practical marks')}
                     className="w-full text-xs p-2.5 rounded-lg border border-slate-300 bg-white font-medium focus:ring-2 focus:ring-stitch-primary outline-hidden"
                   />
                 </div>
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                    Details and preferred meeting times
+                    {tr('Details and preferred meeting times')}
                   </label>
                   <textarea
-                    aria-label="Details and preferred meeting times"
+                    aria-label={tr('Details and preferred meeting times')}
                     rows={4}
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
                     required
-                    placeholder="Details, and times you are available..."
+                    placeholder={tr('Details, and times you are available...')}
                     className="w-full text-xs p-2.5 rounded-lg border border-slate-300 bg-white font-normal focus:ring-2 focus:ring-stitch-primary outline-hidden"
                   />
                 </div>
@@ -426,13 +428,13 @@ export default function ParentRequestsPage() {
                     onClick={() => setNewTicketModalOpen(false)}
                     className="text-xs"
                   >
-                    Cancel
+                    {tr('Cancel')}
                   </Button>
                   <Button
                     type="submit"
                     className="bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-700"
                   >
-                    Send
+                    {tr('Send')}
                   </Button>
                 </div>
               </form>

@@ -1,5 +1,6 @@
 'use client';
 
+import { useT } from '@/lib/i18n';
 import React, { useState } from 'react';
 import {
   BookOpen,
@@ -21,6 +22,7 @@ import { useStudentStore, STUDENT_UPLOAD_ACCEPT, STUDENT_UPLOAD_HINT } from '@/l
 import { AssignmentItem } from '@/lib/student-data';
 
 export default function StudentAssignmentsPage() {
+  const tr = useT();
   const { assignments, submitAssignment } = useStudentStore();
   const [filterTab, setFilterTab] = useState<'ALL' | 'PENDING' | 'SUBMITTED' | 'GRADED'>('ALL');
 
@@ -75,7 +77,7 @@ export default function StudentAssignmentsPage() {
     e.preventDefault();
     if (!targetAssignment || selectedFiles.length === 0 || submitting) return;
     if (selectedFiles.length > 5) {
-      setSubmitError('Upload at most 5 files per assignment submission.');
+      setSubmitError(tr('Upload at most 5 files per assignment submission.'));
       return;
     }
     setSubmitting(true);
@@ -84,7 +86,7 @@ export default function StudentAssignmentsPage() {
       const result = await submitAssignment(targetAssignment.id, selectedFiles, notes);
       setSubmittedVersion(result);
     } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : 'Your submission could not be recorded.');
+      setSubmitError(err instanceof Error ? tr(err.message) : tr('Your submission could not be recorded.'));
     } finally {
       setSubmitting(false);
     }
@@ -96,13 +98,13 @@ export default function StudentAssignmentsPage() {
       <div className="page-head flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-stitch-border shadow-xs">
         <div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Assignments
+            {tr('Assignments')}
           </h1>
         </div>
 
         <div className="flex items-center gap-2">
           <span className="text-xs font-bold text-stitch-primary bg-stitch-surface border border-stitch-border px-3 py-2 rounded-xl">
-            {pendingList.length} Pending Submission
+            {tr('{0} Pending Submission', [pendingList.length])}
           </span>
         </div>
       </div>
@@ -118,7 +120,7 @@ export default function StudentAssignmentsPage() {
               : 'bg-white text-slate-700 hover:bg-slate-50 border border-stitch-border'
           }`}
         >
-          All Coursework ({assignments.length})
+          {tr('All Coursework ({0})', [assignments.length])}
         </button>
         <button
           onClick={() => setFilterTab('PENDING')}
@@ -128,7 +130,7 @@ export default function StudentAssignmentsPage() {
               : 'bg-white text-slate-700 hover:bg-slate-50 border border-stitch-border'
           }`}
         >
-          Pending / Action Required ({pendingList.length})
+          {tr('Pending / Action Required ({0})', [pendingList.length])}
         </button>
         <button
           onClick={() => setFilterTab('SUBMITTED')}
@@ -138,7 +140,7 @@ export default function StudentAssignmentsPage() {
               : 'bg-white text-slate-700 hover:bg-slate-50 border border-stitch-border'
           }`}
         >
-          Submitted & In Review ({submittedList.length})
+          {tr('Submitted & In Review ({0})', [submittedList.length])}
         </button>
         <button
           onClick={() => setFilterTab('GRADED')}
@@ -148,7 +150,7 @@ export default function StudentAssignmentsPage() {
               : 'bg-white text-slate-700 hover:bg-slate-50 border border-stitch-border'
           }`}
         >
-          Graded with Feedback ({gradedList.length})
+          {tr('Graded with Feedback ({0})', [gradedList.length])}
         </button>
       </div>
 
@@ -157,8 +159,8 @@ export default function StudentAssignmentsPage() {
           filters={filters}
           resultCount={displayedAssignments.length}
           fields={[
-            { id: 'search', type: 'search', label: 'Search', placeholder: 'Title or teacher' },
-            { id: 'subject', type: 'select', label: 'Subject', allLabel: 'All subjects', options: optionsFrom(assignments, (a) => a.subjectName) },
+            { id: 'search', type: 'search', label: tr('Search'), placeholder: tr('Title or teacher') },
+            { id: 'subject', type: 'select', label: tr('Subject'), allLabel: tr('All subjects'), options: optionsFrom(assignments, (a) => a.subjectName) },
           ]}
         />
       )}
@@ -183,24 +185,24 @@ export default function StudentAssignmentsPage() {
                 <div className="space-y-2 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-xs font-bold text-stitch-primary bg-stitch-surface border border-stitch-border px-2.5 py-0.5 rounded-lg">
-                      {assignment.subjectName}
+                      {tr(assignment.subjectName)}
                     </span>
                     <span className="text-[11px] font-mono text-slate-500 bg-slate-100 px-2 py-0.5 rounded">
-                      Max: {assignment.maxScore} Pts
+                      {tr('Max: {0} Pts', [assignment.maxScore])}
                     </span>
 
                     {/* Status Pill */}
                     {isGraded && (
                       <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-0.5 rounded-full">
                         <Award className="w-3.5 h-3.5" />
-                        Graded: {submission.score} / {assignment.maxScore} Pts
+                        {tr('Graded: {0} / {1} Pts', [submission.score, assignment.maxScore])}
                       </span>
                     )}
 
                     {isSubmitted && (
                       <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200 px-2.5 py-0.5 rounded-full">
                         <CheckCircle className="w-3.5 h-3.5" />
-                        Submitted (version {submission.versionNo}) · Under review
+                        {tr('Submitted (version {0}) · Under review', [submission.versionNo])}
                       </span>
                     )}
 
@@ -214,30 +216,30 @@ export default function StudentAssignmentsPage() {
                       >
                         <Clock className="w-3.5 h-3.5" />
                         {submission?.status === 'ResubmissionRequested'
-                          ? 'Resubmission Requested'
-                          : 'Pending Submission'}
+                          ? tr('Resubmission Requested')
+                          : tr('Pending Submission')}
                       </span>
                     )}
                   </div>
 
-                  <h2 className="text-base font-bold text-slate-900">{assignment.title}</h2>
+                  <h2 className="text-base font-bold text-slate-900">{tr(assignment.title)}</h2>
                   <p className="text-xs text-slate-600 leading-relaxed">{assignment.instructions}</p>
 
                   <div className="flex flex-wrap items-center gap-4 text-xs text-slate-500 pt-1">
                     <span className="flex items-center gap-1">
                       <User className="w-3.5 h-3.5 text-slate-500" />
-                      <span>Instructor: {assignment.teacherName || 'Not assigned'}</span>
+                      <span>{tr('Instructor: {0}', [assignment.teacherName || tr('Not assigned')])}</span>
                     </span>
                     <span>·</span>
                     <span className="flex items-center gap-1">
                       <Calendar className="w-3.5 h-3.5 text-slate-500" />
-                      <span>Assigned: {assignment.assignedDate}</span>
+                      <span>{tr('Assigned: {0}', [assignment.assignedDate])}</span>
                     </span>
                     <span>·</span>
                     <span className="flex items-center gap-1 font-semibold text-amber-800">
                       <Clock className="w-3.5 h-3.5 text-amber-600" />
                       <span>
-                        Due: {isNaN(dueAt.getTime()) ? assignment.dueDate : dueAt.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}
+                        {tr('Due: {0}', [isNaN(dueAt.getTime()) ? assignment.dueDate : dueAt.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })])}
                       </span>
                     </span>
                   </div>
@@ -286,19 +288,18 @@ export default function StudentAssignmentsPage() {
                             ),
                           )}
                           <span className="text-[10px] font-bold bg-slate-200 px-1.5 py-0.5 rounded">
-                            Version {submission.versionNo}
+                            {tr('Version {0}', [submission.versionNo])}
                           </span>
                         </div>
                         <p className="text-[11px] text-slate-500">
-                          Submitted on {new Date(submission.submittedAt).toLocaleDateString()} at{' '}
-                          {new Date(submission.submittedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                          {tr('Submitted on {0} at {1}', [tr(new Date(submission.submittedAt).toLocaleDateString()), new Date(submission.submittedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })])}
                           {submission.isLate && (
-                            <span className="text-red-600 font-bold ml-1">(Late Submission)</span>
+                            <span className="text-red-600 font-bold ml-1">{tr('(Late Submission)')}</span>
                           )}
                         </p>
                         {submission.status === 'ResubmissionRequested' && submission.teacherFeedback && (
                           <p className="text-[11px] text-purple-800 font-semibold mt-1">
-                            Revision requested: &ldquo;{submission.teacherFeedback}&rdquo;
+                            {tr('Revision requested: “{0}”', [submission.teacherFeedback])}
                           </p>
                         )}
                       </div>
@@ -310,7 +311,7 @@ export default function StudentAssignmentsPage() {
                           onClick={() => setFeedbackAssignment(assignment)}
                           className="text-xs font-bold border-emerald-300 text-emerald-800 bg-emerald-50/50 hover:bg-[#F2F4FA]"
                         >
-                          View Teacher Feedback
+                          {tr('View Teacher Feedback')}
                         </Button>
                       )}
                     </div>
@@ -325,13 +326,13 @@ export default function StudentAssignmentsPage() {
                       className="bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-700 shadow-xs w-full sm:w-auto"
                     >
                       <UploadCloud className="w-4 h-4 mr-1.5" />
-                      Upload Submission
+                      {tr('Upload Submission')}
                     </Button>
                   )}
 
                   {isPending && !acceptsSubmissions && (
                     <span className="text-[11px] font-semibold text-slate-500 bg-slate-100 px-2.5 py-1 rounded-lg">
-                      {assignment.status === 'Closed' ? 'Closed for submissions' : 'Deadline passed'}
+                      {assignment.status === 'Closed' ? tr('Closed for submissions') : tr('Deadline passed')}
                     </span>
                   )}
 
@@ -342,7 +343,7 @@ export default function StudentAssignmentsPage() {
                       className="text-xs font-bold border-slate-300 w-full sm:w-auto"
                     >
                       <UploadCloud className="w-4 h-4 mr-1.5 text-slate-600" />
-                      Upload New Version (v{(submission?.versionNo || 0) + 1})
+                      {tr('Upload New Version (v{0})', [(submission?.versionNo || 0) + 1])}
                     </Button>
                   )}
                 </div>
@@ -354,14 +355,14 @@ export default function StudentAssignmentsPage() {
 
       {/* Upload Submission Modal */}
       {submitModalOpen && targetAssignment && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4" data-dialog role="dialog" aria-modal="true" aria-label="Upload assignment">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4" data-dialog role="dialog" aria-modal="true" aria-label={tr('Upload assignment')}>
           <Card className="max-w-lg w-full bg-white p-6 rounded-2xl shadow-2xl border border-stitch-border">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <UploadCloud className="w-5 h-5 text-stitch-primary" />
                 <div>
-                  <h2 className="text-base font-bold text-slate-900">Upload assignment</h2>
-                  <p className="text-xs text-slate-500">{targetAssignment.subjectName}: {targetAssignment.title}</p>
+                  <h2 className="text-base font-bold text-slate-900">{tr('Upload assignment')}</h2>
+                  <p className="text-xs text-slate-500">{tr(targetAssignment.subjectName)}: {tr(targetAssignment.title)}</p>
                 </div>
               </div>
               <button
@@ -375,31 +376,30 @@ export default function StudentAssignmentsPage() {
             {submittedVersion ? (
               <div className="py-6 text-center space-y-2">
                 <CheckCircle className="w-12 h-12 text-emerald-600 mx-auto" />
-                <h3 className="text-sm font-bold text-slate-900">Work submitted</h3>
+                <h3 className="text-sm font-bold text-slate-900">{tr('Work submitted')}</h3>
                 <p className="text-xs text-slate-500">
-                  Version {submittedVersion.versionNo} was recorded
-                  {submittedVersion.isLate ? ' as a late submission' : ''}
+                  {tr('Version {0} was recorded{1}', [submittedVersion.versionNo, submittedVersion.isLate ? tr(' as a late submission') : ''])}
                   {targetAssignment.teacherName ? (
                     <>
-                      {' '}for <strong>{targetAssignment.teacherName}</strong>
+                      {' '}{tr('for')}{' '}<strong>{targetAssignment.teacherName}</strong>
                     </>
                   ) : null}
                   .
                 </p>
                 <Button onClick={closeSubmitModal} className="bg-stitch-primary text-white text-xs font-bold mt-2">
-                  Close
+                  {tr('Close')}
                 </Button>
               </div>
             ) : (
               <form onSubmit={handleSubmitForm} className="space-y-4 mt-4">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                    File
+                    {tr('File')}
                   </label>
                   <div className="p-4 border-2 border-dashed border-slate-300 rounded-xl bg-slate-50 text-center">
                     <FileText className="w-8 h-8 text-stitch-primary mx-auto mb-1" />
                     <input
-                      aria-label="File"
+                      aria-label={tr('File')}
                       type="file"
                       multiple
                       accept={STUDENT_UPLOAD_ACCEPT}
@@ -409,7 +409,7 @@ export default function StudentAssignmentsPage() {
                       className="w-full text-xs p-1.5 border border-slate-200 rounded-lg bg-white mt-1"
                     />
                     <p className="text-[10px] text-slate-500 mt-1">
-                      Up to 5 files · Accepted formats: {STUDENT_UPLOAD_HINT}
+                      {tr('Up to 5 files · Accepted formats: {0}', [STUDENT_UPLOAD_HINT])}
                     </p>
                     {selectedFiles.length > 0 && (
                       <ul className="mt-2 text-left text-[11px] text-slate-700 space-y-0.5">
@@ -425,14 +425,14 @@ export default function StudentAssignmentsPage() {
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                    Student Notes / References for Teacher (Optional)
+                    {tr('Student Notes / References for Teacher (Optional)')}
                   </label>
                   <textarea
-                    aria-label="Student Notes / References for Teacher (Optional)"
+                    aria-label={tr('Student Notes / References for Teacher (Optional)')}
                     rows={3}
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
-                    placeholder="Mention specific questions, citations, or methodology details..."
+                    placeholder={tr('Mention specific questions, citations, or methodology details...')}
                     className="w-full text-xs p-2.5 rounded-lg border border-slate-300 bg-white font-normal focus:ring-2 focus:ring-stitch-primary outline-hidden"
                   />
                 </div>
@@ -440,7 +440,7 @@ export default function StudentAssignmentsPage() {
                 {submitError && (
                   <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 flex items-start gap-2">
                     <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                    <span>{submitError}</span>
+                    <span>{tr(submitError)}</span>
                   </div>
                 )}
 
@@ -452,14 +452,14 @@ export default function StudentAssignmentsPage() {
                     disabled={submitting}
                     className="text-xs"
                   >
-                    Cancel
+                    {tr('Cancel')}
                   </Button>
                   <Button
                     type="submit"
                     disabled={submitting || selectedFiles.length === 0}
                     className="bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-700"
                   >
-                    {submitting ? 'Uploading...' : `Confirm & Submit (${selectedFiles.length})`}
+                    {submitting ? tr('Uploading...') : tr('Confirm & Submit ({0})', [selectedFiles.length])}
                   </Button>
                 </div>
               </form>
@@ -470,12 +470,12 @@ export default function StudentAssignmentsPage() {
 
       {/* Teacher Feedback Modal */}
       {feedbackAssignment && feedbackAssignment.submission && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4" data-dialog role="dialog" aria-modal="true" aria-label="Graded Assessment Feedback">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4" data-dialog role="dialog" aria-modal="true" aria-label={tr('Graded Assessment Feedback')}>
           <Card className="max-w-md w-full bg-white p-6 rounded-2xl shadow-2xl border border-stitch-border">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <Award className="w-5 h-5 text-stitch-gold-700" />
-                <h2 className="text-base font-bold text-slate-900">Graded Assessment Feedback</h2>
+                <h2 className="text-base font-bold text-slate-900">{tr('Graded Assessment Feedback')}</h2>
               </div>
               <button
                 onClick={() => setFeedbackAssignment(null)}
@@ -488,25 +488,25 @@ export default function StudentAssignmentsPage() {
             <div className="mt-4 space-y-4">
               <div className="p-4 bg-emerald-50 rounded-xl border border-emerald-200 text-center">
                 <span className="text-[10px] font-bold text-emerald-800 uppercase tracking-wider block">
-                  Achieved Mark
+                  {tr('Achieved Mark')}
                 </span>
                 <span className="text-3xl font-extrabold text-emerald-700 font-heading mt-1 block">
                   {feedbackAssignment.submission.score} / {feedbackAssignment.maxScore}
                 </span>
                 <span className="text-xs text-emerald-600 font-semibold">
-                  {(((feedbackAssignment.submission.score || 0) / feedbackAssignment.maxScore) * 100).toFixed(0)}% Score
+                  {tr('{0}% Score', [(((feedbackAssignment.submission.score || 0) / feedbackAssignment.maxScore) * 100).toFixed(0)])}
                 </span>
               </div>
 
               <div>
                 <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">
-                  Teacher Feedback Comments
+                  {tr('Teacher Feedback Comments')}
                 </span>
                 <div className="mt-1 p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs text-slate-700 leading-relaxed italic">
-                  &ldquo;{feedbackAssignment.submission.teacherFeedback || 'No written comments provided.'}&rdquo;
+                  &ldquo;{feedbackAssignment.submission.teacherFeedback || tr('No written comments provided.')}&rdquo;
                 </div>
                 <p className="text-[10px] text-slate-500 mt-1">
-                  Evaluated by: {feedbackAssignment.teacherName}
+                  {tr('Evaluated by: {0}', [feedbackAssignment.teacherName])}
                 </p>
               </div>
 
@@ -515,7 +515,7 @@ export default function StudentAssignmentsPage() {
                   onClick={() => setFeedbackAssignment(null)}
                   className="bg-stitch-primary text-white text-xs font-bold"
                 >
-                  Close Feedback
+                  {tr('Close Feedback')}
                 </Button>
               </div>
             </div>

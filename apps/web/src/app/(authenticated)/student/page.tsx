@@ -1,5 +1,6 @@
 'use client';
 
+import { useT } from '@/lib/i18n';
 import React, { useCallback, useState } from 'react';
 import { useFirstAnswer } from '@/lib/first-answers';
 import { readable } from '@/lib/display-text';
@@ -24,6 +25,7 @@ import { EmptyNote, LoadingLines, Panel, PanelLink, SoonAfter, WhenReady } from 
 import { useStudentStore, STUDENT_UPLOAD_ACCEPT, STUDENT_UPLOAD_HINT } from '@/lib/use-student-store';
 
 export default function StudentDashboardPage() {
+  const tr = useT();
   const {
     isLoading,
     profile,
@@ -102,7 +104,7 @@ export default function StudentDashboardPage() {
       const result = await submitAssignment(effectiveAssignmentId, uploadFile, uploadNote);
       setSubmittedVersion(result.versionNo);
     } catch (err) {
-      setUploadError(err instanceof Error ? err.message : 'Your submission could not be recorded.');
+      setUploadError(err instanceof Error ? tr(err.message) : tr('Your submission could not be recorded.'));
     } finally {
       setUploading(false);
     }
@@ -116,13 +118,13 @@ export default function StudentDashboardPage() {
         meta={<>
           {(profile.grade || profile.section) && (
             <span className="font-semibold text-slate-900">
-              {profile.grade || 'Grade pending'}
-              {profile.section ? ` (${profile.section})` : ''}
+              {tr(profile.grade) || tr('Grade pending')}
+              {profile.section ? ` (${tr(profile.section)})` : ''}
             </span>
           )}
-          {profile.stream && <span className="text-stitch-primary font-medium">{profile.stream}</span>}
+          {profile.stream && <span className="text-stitch-primary font-medium">{tr(profile.stream)}</span>}
           {profile.studentIdNumber && (
-            <span className="text-slate-500 font-mono bg-slate-100 px-2 py-0.5 rounded">ID: {profile.studentIdNumber}</span>
+            <span className="text-slate-500 font-mono bg-slate-100 px-2 py-0.5 rounded">{tr('ID: {0}', [profile.studentIdNumber])}</span>
           )}
           {profile.campus && (
             <span className="flex items-center gap-1 text-slate-500">
@@ -139,7 +141,7 @@ export default function StudentDashboardPage() {
               className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-stitch-surface border border-stitch-border text-slate-800 text-xs font-bold hover:bg-slate-100 transition-colors shadow-2xs"
             >
               <QrCode className="w-4 h-4 text-stitch-gold-700" />
-              <span>Digital ID Card</span>
+              <span>{tr('Digital ID Card')}</span>
             </Link>
 
             <Button
@@ -147,7 +149,7 @@ export default function StudentDashboardPage() {
               className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-700 transition-colors shadow-xs"
             >
               <Send className="w-4 h-4" />
-              <span>Upload Assignment</span>
+              <span>{tr('Upload Assignment')}</span>
             </Button>
           </div>
         }
@@ -162,13 +164,13 @@ export default function StudentDashboardPage() {
       {mustChangePassword && (
         <div className="p-4 rounded-xl bg-amber-50 border border-amber-300 text-xs text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
-            <strong>Security Action Required:</strong> You signed in with a temporary password issued at registration. Please update your password on your profile page.
+            <strong>{tr('Security Action Required:')}</strong>{' '}{tr('You signed in with a temporary password issued at registration. Please update your password on your profile page.')}
           </div>
           <Link
             href="/profile?tab=password"
             className="px-3 py-1.5 rounded-lg bg-[#0B1843] text-white font-bold shrink-0 text-center"
           >
-            Change Password
+            {tr('Change Password')}
           </Link>
         </div>
       )}
@@ -182,39 +184,39 @@ export default function StudentDashboardPage() {
         <StudentStanding
           rows={[
             {
-              label: 'Semester average',
+              label: tr('Semester average'),
               value: semesterSummary?.average !== null && semesterSummary?.average !== undefined ? `${Number(semesterSummary.average).toFixed(1)}%` : yearResults.loading ? '…' : '—',
-              note: latestRankText,
+              note: tr(latestRankText),
               href: '/student/results',
             },
             {
-              label: 'Attendance',
+              label: tr('Attendance'),
               value: attendanceSummary.total > 0 ? `${attendanceRate.toFixed(1)}%` : isLoading ? '…' : '—',
               note:
                 attendanceSummary.total > 0
-                  ? `${attendanceSummary.present + attendanceSummary.late} of ${attendanceSummary.total} lessons${attendanceRate < 85 ? ' · below 85%' : ''}`
-                  : 'No records yet',
+                  ? tr('{0} of {1} lessons{2}', [attendanceSummary.present + attendanceSummary.late, attendanceSummary.total, attendanceRate < 85 ? tr(' · below 85%') : ''])
+                  : tr('No records yet'),
               href: '/student/attendance',
             },
             {
-              label: 'Fees to pay',
+              label: tr('Fees to pay'),
               value: !feeTotalsLoaded ? '…' : outstandingBalanceEtb > 0 ? `ETB ${outstandingBalanceEtb.toLocaleString()}` : 'Nothing',
-              note: feeTotalsLoaded ? `Paid: ETB ${totalPaidEtb.toLocaleString()}` : 'Loading fees…',
+              note: feeTotalsLoaded ? tr('Paid: ETB {0}', [totalPaidEtb.toLocaleString()]) : tr('Loading fees…'),
               href: '/student/finance',
             },
           ]}
         />
       </div>
 
-        <Panel title="Announcements" action={<PanelLink href="/student/announcements">View all</PanelLink>}>
+        <Panel title={tr('Announcements')} action={<PanelLink href="/student/announcements">{tr('View all')}</PanelLink>}>
           {recentAnnouncements.length === 0 ? (
-            isLoading ? <LoadingLines rows={2} /> : <EmptyNote>No announcements yet.</EmptyNote>
+            isLoading ? <LoadingLines rows={2} /> : <EmptyNote>{tr('No announcements yet.')}</EmptyNote>
           ) : (
             <ul className="divide-y divide-slate-100">
               {recentAnnouncements.map((item) => (
                 <li key={item.id} className="py-3 first:pt-0 last:pb-0">
-                  <p className="text-sm font-bold text-slate-900">{item.title}</p>
-                  <p className="text-xs text-slate-500">{readable(item.category)}{item.publishedDate ? ` · ${item.publishedDate}` : ''}</p>
+                  <p className="text-sm font-bold text-slate-900">{tr(item.title)}</p>
+                  <p className="text-xs text-slate-500">{tr(readable(item.category))}{item.publishedDate ? ` · ${item.publishedDate}` : ''}</p>
                   {item.summary && <p className="mt-1 line-clamp-2 text-sm text-slate-600">{item.summary}</p>}
                 </li>
               ))}
@@ -233,12 +235,12 @@ export default function StudentDashboardPage() {
 
       {/* Quick Assignment Upload Modal */}
       {quickUploadModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4" data-dialog role="dialog" aria-modal="true" aria-label="Upload Coursework Deliverable">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4" data-dialog role="dialog" aria-modal="true" aria-label={tr('Upload Coursework Deliverable')}>
           <Card className="max-w-lg w-full bg-white p-6 rounded-2xl shadow-2xl border border-stitch-border animate-in fade-in zoom-in-95">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <FileText className="w-5 h-5 text-stitch-primary" />
-                <h2 className="text-base font-bold text-slate-900">Upload Coursework Deliverable</h2>
+                <h2 className="text-base font-bold text-slate-900">{tr('Upload Coursework Deliverable')}</h2>
               </div>
               <button
                 onClick={closeQuickUpload}
@@ -251,22 +253,22 @@ export default function StudentDashboardPage() {
             {submittedVersion !== null ? (
               <div className="py-8 text-center space-y-2">
                 <CheckCircle className="w-12 h-12 text-emerald-600 mx-auto" />
-                <h3 className="text-sm font-bold text-slate-900">Assignment submitted</h3>
+                <h3 className="text-sm font-bold text-slate-900">{tr('Assignment submitted')}</h3>
                 <p className="text-xs text-slate-500">
-                  Version {submittedVersion} was recorded and is now visible to your subject teacher.
+                  {tr('Version {0} was recorded and is now visible to your subject teacher.', [submittedVersion])}
                 </p>
                 <Button onClick={closeQuickUpload} className="bg-stitch-primary text-white text-xs font-bold mt-2">
-                  Close
+                  {tr('Close')}
                 </Button>
               </div>
             ) : (
               <form onSubmit={handleQuickSubmit} className="space-y-4 mt-4">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                    Select Target Assignment
+                    {tr('Select Target Assignment')}
                   </label>
                   <select
-                    aria-label="Select Target Assignment"
+                    aria-label={tr('Select Target Assignment')}
                     value={effectiveAssignmentId}
                     onChange={(e) => setSelectedAssignmentId(e.target.value)}
                     required
@@ -274,11 +276,11 @@ export default function StudentDashboardPage() {
                     className="w-full text-xs p-2.5 rounded-lg border border-slate-300 bg-white font-medium focus:ring-2 focus:ring-stitch-primary focus:border-stitch-primary outline-hidden"
                   >
                     {submittableAssignments.length === 0 ? (
-                      <option value="">No coursework is open for submission</option>
+                      <option value="">{tr('No coursework is open for submission')}</option>
                     ) : (
                       submittableAssignments.map((a) => (
                         <option key={a.id} value={a.id}>
-                          {a.subjectName}: {a.title} (Due {new Date(a.dueDate).toLocaleDateString()})
+                          {tr('{0}: {1} (Due {2})', [a.subjectName, tr(a.title), tr(new Date(a.dueDate).toLocaleDateString())])}
                         </option>
                       ))
                     )}
@@ -287,12 +289,12 @@ export default function StudentDashboardPage() {
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                    File Attachment
+                    {tr('File Attachment')}
                   </label>
                   <div className="p-4 border-2 border-dashed border-slate-300 rounded-xl bg-slate-50 text-center">
                     <FileText className="w-8 h-8 text-stitch-primary mx-auto mb-1" />
                     <input
-                      aria-label="File Attachment"
+                      aria-label={tr('File Attachment')}
                       type="file"
                       accept={STUDENT_UPLOAD_ACCEPT}
                       onChange={(e) => setUploadFile(e.target.files?.[0] || null)}
@@ -300,20 +302,20 @@ export default function StudentDashboardPage() {
                       required
                       disabled={uploading}
                     />
-                    <p className="text-[10px] text-slate-500 mt-1">Accepted formats: {STUDENT_UPLOAD_HINT}</p>
+                    <p className="text-[10px] text-slate-500 mt-1">{tr('Accepted formats: {0}', [STUDENT_UPLOAD_HINT])}</p>
                   </div>
                 </div>
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                    Submission Notes (Optional)
+                    {tr('Submission Notes (Optional)')}
                   </label>
                   <textarea
-                    aria-label="Submission Notes (Optional)"
+                    aria-label={tr('Submission Notes (Optional)')}
                     rows={2}
                     value={uploadNote}
                     onChange={(e) => setUploadNote(e.target.value)}
-                    placeholder="Provide any comments or instructions for your teacher..."
+                    placeholder={tr('Provide any comments or instructions for your teacher...')}
                     className="w-full text-xs p-2.5 rounded-lg border border-slate-300 bg-white font-normal focus:ring-2 focus:ring-stitch-primary focus:border-stitch-primary outline-hidden"
                   />
                 </div>
@@ -321,7 +323,7 @@ export default function StudentDashboardPage() {
                 {uploadError && (
                   <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 flex items-start gap-2">
                     <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                    <span>{uploadError}</span>
+                    <span>{tr(uploadError)}</span>
                   </div>
                 )}
 
@@ -333,14 +335,14 @@ export default function StudentDashboardPage() {
                     disabled={uploading}
                     className="text-xs"
                   >
-                    Cancel
+                    {tr('Cancel')}
                   </Button>
                   <Button
                     type="submit"
                     disabled={uploading || !uploadFile || !effectiveAssignmentId}
                     className="bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-700"
                   >
-                    {uploading ? 'Uploading...' : 'Confirm & Submit'}
+                    {uploading ? tr('Uploading...') : tr('Confirm & Submit')}
                   </Button>
                 </div>
               </form>

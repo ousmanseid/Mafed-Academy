@@ -1,5 +1,6 @@
 'use client';
 
+import { useT } from '@/lib/i18n';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Bell, Mail, MessageSquare, Lock, Loader2, AlertTriangle, Save } from 'lucide-react';
 import { Card } from '@/components/ui/card';
@@ -34,12 +35,13 @@ function Toggle({
   onChange: (value: boolean) => void;
   label: string;
 }) {
+  const tr = useT();
   return (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
-      aria-label={label}
+      aria-label={tr(label)}
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={`relative inline-flex h-5 min-h-0 w-9 shrink-0 after:absolute after:-inset-2 after:content-[''] items-center rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-stitch-primary/40 ${
@@ -66,6 +68,7 @@ const CHANNEL_LABELS: Record<NotificationChannelKey, { label: string; icon: Reac
  * preferences to the session user and enforces them when notifications and emails are sent.
  */
 export function NotificationPreferencesPanel() {
+  const tr = useT();
   const [saved, setSaved] = useState<NotificationPreferenceItem[] | null>(null);
   const [draft, setDraft] = useState<NotificationPreferenceItem[]>([]);
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
@@ -94,7 +97,7 @@ export function NotificationPreferencesPanel() {
       }
       apply(body as PreferencesResponse);
     } catch {
-      setError('Your notification preferences could not be loaded. Check your connection and try again.');
+      setError(tr('Your notification preferences could not be loaded. Check your connection and try again.'));
     } finally {
       setLoading(false);
     }
@@ -123,9 +126,9 @@ export function NotificationPreferencesPanel() {
         return;
       }
       apply(body as PreferencesResponse);
-      toast.success('Notification preferences saved.');
+      toast.success(tr('Notification preferences saved.'));
     } catch {
-      toast.error('Your notification preferences could not be saved. Check your connection and try again.');
+      toast.error(tr('Your notification preferences could not be saved. Check your connection and try again.'));
     } finally {
       setSaving(false);
     }
@@ -137,18 +140,17 @@ export function NotificationPreferencesPanel() {
         <div>
           <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
             <Bell className="w-4 h-4 text-stitch-primary" />
-            Notification preferences
+            {tr('Notification preferences')}
           </h2>
           <p className="text-xs text-slate-500 mt-1 max-w-2xl">
-            Account and security notifications are always delivered.
+            {tr('Account and security notifications are always delivered.')}
           </p>
           {hasSms && (
             <p className="text-xs text-slate-500 mt-1 max-w-2xl">
-              SMS covers absences and payment receipts, and goes to the phone number the school has for you.
-              {!smsActive && ' The school is not sending SMS at the moment. Your choice is saved for when it does.'}
+              {tr('SMS covers absences and payment receipts, and goes to the phone number the school has for you.{0}', [!smsActive && tr(' The school is not sending SMS at the moment. Your choice is saved for when it does.')])}
             </p>
           )}
-          {updatedAt && <p className="text-[11px] text-slate-500 mt-1">Last changed {formatDateTime(updatedAt)}</p>}
+          {updatedAt && <p className="text-[11px] text-slate-500 mt-1">{tr('Last changed {0}', [formatDateTime(updatedAt)])}</p>}
         </div>
         <Button
           type="button"
@@ -157,18 +159,18 @@ export function NotificationPreferencesPanel() {
           className="bg-stitch-primary text-white text-xs font-bold shrink-0"
         >
           {saving ? <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" /> : <Save className="w-3.5 h-3.5 mr-1.5" />}
-          {saving ? 'Saving…' : 'Save preferences'}
+          {saving ? tr('Saving…') : tr('Save preferences')}
         </Button>
       </div>
 
       {error && (
         <div className="flex items-center justify-between gap-2 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 font-semibold">
           <span className="flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4" /> {error}
+            <AlertTriangle className="w-4 h-4" /> {tr(error)}
           </span>
           {saved === null && (
             <button type="button" onClick={() => void load()} className="underline font-bold">
-              Retry
+              {tr('Retry')}
             </button>
           )}
         </div>
@@ -179,17 +181,17 @@ export function NotificationPreferencesPanel() {
           <Loader2 className="w-5 h-5 animate-spin text-stitch-primary" />
         </div>
       ) : draft.length > 0 ? (
-        <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
+        <div className="overflow-x-auto" tabIndex={0} role="group" aria-label={tr('Table, scrolls sideways')}>
           <table className="w-full text-left text-xs">
             <thead className="text-[10px] font-bold uppercase text-slate-500 border-b border-slate-200">
               <tr>
-                <th className="py-2 pr-3">Category</th>
+                <th className="py-2 pr-3">{tr('Category')}</th>
                 {shownChannels.map((channel) => {
                   const Icon = CHANNEL_LABELS[channel].icon;
                   return (
                     <th key={channel} className="py-2 px-1 sm:px-3 text-center w-14 sm:w-24">
                       <span className="inline-flex items-center gap-1">
-                        <Icon className="hidden sm:block w-3 h-3" /> {CHANNEL_LABELS[channel].label}
+                        <Icon className="hidden sm:block w-3 h-3" /> {tr(CHANNEL_LABELS[channel].label)}
                       </span>
                     </th>
                   );
@@ -201,14 +203,14 @@ export function NotificationPreferencesPanel() {
                 <tr key={item.category}>
                   <td className="py-3 pr-3">
                     <div className="font-bold text-slate-900 flex flex-wrap items-center gap-1.5">
-                      {item.label}
+                      {tr(item.label)}
                       {item.mandatory && (
                         <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase text-slate-500 bg-slate-100 border border-slate-200 rounded px-1.5 py-0.5">
-                          <Lock className="w-2.5 h-2.5" /> Always on
+                          <Lock className="w-2.5 h-2.5" />{' '}{tr('Always on')}
                         </span>
                       )}
                     </div>
-                    <p className="text-[11px] text-slate-500 mt-0.5 max-w-xl">{item.description}</p>
+                    <p className="text-[11px] text-slate-500 mt-0.5 max-w-xl">{tr(item.description)}</p>
                   </td>
                   {shownChannels.map((channel) => (
                     <td key={channel} className="py-3 px-1 sm:px-3 text-center">

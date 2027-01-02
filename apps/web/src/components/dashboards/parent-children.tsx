@@ -1,5 +1,6 @@
 'use client';
 
+import { useT } from '@/lib/i18n';
 import React from 'react';
 import { Lock } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -17,6 +18,7 @@ export function childFacts(w: GuardianWardItem): Array<{ label: string; value: s
 
 /** One card per child. Choosing a card shows that child's details below. */
 export function ChildCards({ wards, selectedCode, onSelect }: { wards: GuardianWardItem[]; selectedCode: string; onSelect: (code: string) => void }) {
+  const tr = useT();
   return (
     <div className={cn('grid gap-4', wards.length > 1 && 'md:grid-cols-2')}>
       {wards.map((w) => {
@@ -35,21 +37,21 @@ export function ChildCards({ wards, selectedCode, onSelect }: { wards: GuardianW
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block text-lg font-extrabold text-slate-900">{w.fullName}</span>
-                <span className="block text-sm text-slate-600">{w.grade}{w.section ? ` · ${w.section}` : ''} · {readable(w.relationshipType)}{w.isPrimary ? ' · Primary' : ''}</span>
+                <span className="block text-sm text-slate-600">{tr(w.grade)}{w.section ? ` · ${tr(w.section)}` : ''} · {tr(readable(w.relationshipType))}{w.isPrimary ? tr(' · Primary') : ''}</span>
                 <span className="block text-xs text-slate-500">{w.studentCode}</span>
               </span>
-              {selected && wards.length > 1 && <span className="shrink-0 self-start text-xs font-bold text-teal-800">Shown below</span>}
+              {selected && wards.length > 1 && <span className="shrink-0 self-start text-xs font-bold text-teal-800">{tr('Shown below')}</span>}
             </span>
             {w.accessRestricted ? (
               <span className="mt-4 flex items-center gap-2 rounded-lg bg-amber-50 px-3 py-2.5 text-sm font-semibold text-amber-900">
-                <Lock className="h-4 w-4 shrink-0" aria-hidden="true" /> {readable(w.verificationStatus)}: records open after the Registrar verifies the link
+                <Lock className="h-4 w-4 shrink-0" aria-hidden="true" />{' '}{tr('{0}: records open after the Registrar verifies the link', [tr(readable(w.verificationStatus))])}
               </span>
             ) : (
               <span className="mt-4 grid grid-cols-3 gap-3 border-t border-slate-100 pt-4">
                 {childFacts(w).map((f) => (
                   <span key={f.label} className="min-w-0">
-                    <span className="block text-xs text-slate-500">{f.label}</span>
-                    <span className={cn('mt-0.5 block text-base font-extrabold sm:text-lg', f.alert ? 'text-amber-800' : 'text-slate-900')}>{f.value}</span>
+                    <span className="block text-xs text-slate-500">{tr(f.label)}</span>
+                    <span className={cn('mt-0.5 block text-base font-extrabold sm:text-lg', f.alert ? 'text-amber-800' : 'text-slate-900')}>{tr(f.value)}</span>
                   </span>
                 ))}
               </span>

@@ -1,5 +1,6 @@
 'use client';
 
+import { useT } from '@/lib/i18n';
 import React, { useState } from 'react';
 import { readable } from '@/lib/display-text';
 import {
@@ -11,6 +12,7 @@ import { Card } from '@/components/ui/card';
 import { useParentStore } from '@/lib/use-parent-store';
 
 export default function ParentAnnouncementsPage() {
+  const tr = useT();
   const { announcements } = useParentStore();
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
 
@@ -27,7 +29,7 @@ export default function ParentAnnouncementsPage() {
       <div className="page-head flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-stitch-border shadow-xs">
         <div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Announcements
+            {tr('Announcements')}
           </h1>
         </div>
       </div>
@@ -45,7 +47,7 @@ export default function ParentAnnouncementsPage() {
                 : 'bg-white text-slate-700 hover:bg-slate-50 border border-stitch-border'
             }`}
           >
-            {cat === 'ALL' ? 'All Circulars' : cat}
+            {cat === 'ALL' ? tr('All Circulars') : tr(cat)}
           </button>
         ))}
       </div>
@@ -64,22 +66,22 @@ export default function ParentAnnouncementsPage() {
                 {item.isPinned && (
                   <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200 px-2.5 py-0.5 rounded-full">
                     <Pin className="w-3 h-3 fill-amber-700 text-amber-700" />
-                    Pinned
+                    {tr('Pinned')}
                   </span>
                 )}
                 <span className="text-[11px] font-bold uppercase tracking-wider text-stitch-primary bg-stitch-surface border border-stitch-border px-2.5 py-0.5 rounded-lg">
-                  {readable(item.category)}
+                  {tr(readable(item.category))}
                 </span>
               </div>
 
               <div className="flex items-center gap-1.5 text-xs text-slate-500 font-mono">
                 <Calendar className="w-3.5 h-3.5" />
-                <span>{item.publishedDate}</span>
+                <span>{tr(item.publishedDate)}</span>
               </div>
             </div>
 
             <div>
-              <h2 className="text-lg font-bold text-slate-900 font-heading">{item.title}</h2>
+              <h2 className="text-lg font-bold text-slate-900 font-heading">{tr(item.title)}</h2>
               <p className="text-xs text-slate-600 leading-relaxed mt-1.5 whitespace-pre-line">
                 {item.content}
               </p>
@@ -88,7 +90,7 @@ export default function ParentAnnouncementsPage() {
             <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
               <div className="flex items-center gap-2">
                 <User className="w-3.5 h-3.5 text-slate-500" />
-                <span>Issued by: <strong className="text-slate-800">{item.authorName}</strong></span>
+                <span>{tr('Issued by:')}{' '}<strong className="text-slate-800">{item.authorName}</strong></span>
               </div>
             </div>
           </Card>

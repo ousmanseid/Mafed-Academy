@@ -1,5 +1,6 @@
 'use client';
 
+import { useT } from '@/lib/i18n';
 import React, { useState } from 'react';
 import { readable } from '@/lib/display-text';
 import Link from '@/components/ui/link';
@@ -17,6 +18,7 @@ import { useParentStore } from '@/lib/use-parent-store';
 import { extractApiError } from '@/components/registrar/types';
 
 export default function ParentChildrenPage() {
+  const tr = useT();
   const { wards, requestChildLink, selectChild } = useParentStore();
 
   const [linkModalOpen, setLinkModalOpen] = useState(false);
@@ -94,7 +96,7 @@ export default function ParentChildrenPage() {
       <div className="page-head flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-stitch-border shadow-xs">
         <div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            My children
+            {tr('My children')}
           </h1>
         </div>
 
@@ -103,7 +105,7 @@ export default function ParentChildrenPage() {
           className="bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-700"
         >
           <PlusCircle className="w-4 h-4 mr-1.5" />
-          Link a child
+          {tr('Link a child')}
         </Button>
       </div>
 
@@ -111,7 +113,7 @@ export default function ParentChildrenPage() {
       <div className="space-y-4">
         {wards.length === 0 ? (
           <Card className="p-8 text-center text-xs text-slate-500">
-            No linked children yet. Use &ldquo;Link a child&rdquo; with the student ID.
+            {tr('No linked children yet. Use “Link a child” with the student ID.')}
           </Card>
         ) : (
           wards.map((ward) => {
@@ -135,16 +137,16 @@ export default function ParentChildrenPage() {
                             : 'bg-amber-50 text-amber-800 border-amber-200'
                         }`}
                       >
-                        {readable(ward.verificationStatus)}
+                        {tr(readable(ward.verificationStatus))}
                       </span>
                       {ward.isPrimary && (
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900">
-                          Primary Guardian
+                          {tr('Primary Guardian')}
                         </span>
                       )}
                     </div>
                     <p className="text-xs text-slate-500 mt-1">
-                      Relationship: <strong>{readable(ward.relationshipType)}</strong> · {ward.grade} ({ward.section})
+                      {tr('Relationship:')}{' '}<strong>{tr(readable(ward.relationshipType))}</strong> · {tr(ward.grade)} ({tr(ward.section)})
                     </p>
                   </div>
 
@@ -154,7 +156,7 @@ export default function ParentChildrenPage() {
                       onClick={() => selectChild(ward.studentCode)}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0B1843] text-white text-xs font-bold shrink-0"
                     >
-                      <span>Open Student Portal View</span>
+                      <span>{tr('Open Student Portal View')}</span>
                       <ArrowRight className="w-3.5 h-3.5" />
                     </Link>
                   )}
@@ -164,10 +166,10 @@ export default function ParentChildrenPage() {
                   <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-2">
                     <Lock className="w-4 h-4 shrink-0 mt-0.5" />
                     <div>
-                      <strong>Access locked:</strong> Registrar approval is required before viewing academic or financial data.
+                      <strong>{tr('Access locked:')}</strong>{' '}{tr('Registrar approval is required before viewing academic or financial data.')}
                       {(ward.rejectionReason || ward.remarks) && (
                         <div className="mt-1 font-semibold">
-                          Remarks: {ward.rejectionReason || ward.remarks}
+                          {tr('Remarks: {0}', [ward.rejectionReason || ward.remarks])}
                         </div>
                       )}
                     </div>
@@ -175,16 +177,16 @@ export default function ParentChildrenPage() {
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                     <div className="p-3 rounded-lg bg-slate-50 border">
-                      <span className="text-slate-500 block">Academic Access</span>
-                      <strong>{ward.academicAccess ? 'Authorized' : 'Restricted'}</strong>
+                      <span className="text-slate-500 block">{tr('Academic Access')}</span>
+                      <strong>{ward.academicAccess ? tr('Authorized') : tr('Restricted')}</strong>
                     </div>
                     <div className="p-3 rounded-lg bg-slate-50 border">
-                      <span className="text-slate-500 block">Financial Access</span>
-                      <strong>{ward.financialAccess ? 'Authorized' : 'Restricted'}</strong>
+                      <span className="text-slate-500 block">{tr('Financial Access')}</span>
+                      <strong>{ward.financialAccess ? tr('Authorized') : tr('Restricted')}</strong>
                     </div>
                     <div className="p-3 rounded-lg bg-slate-50 border">
-                      <span className="text-slate-500 block">Notifications</span>
-                      <strong>{ward.notificationAccess ? 'Enabled' : 'Disabled'}</strong>
+                      <span className="text-slate-500 block">{tr('Notifications')}</span>
+                      <strong>{ward.notificationAccess ? tr('Enabled') : tr('Disabled')}</strong>
                     </div>
                   </div>
                 )}
@@ -195,10 +197,10 @@ export default function ParentChildrenPage() {
       </div>
 
       {linkModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4" data-dialog role="dialog" aria-modal="true" aria-label="Link a child">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4" data-dialog role="dialog" aria-modal="true" aria-label={tr('Link a child')}>
           <Card className="max-w-lg w-full bg-white p-6 rounded-2xl shadow-2xl border border-stitch-border text-xs">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <h2 className="text-base font-bold text-slate-900">Link a child</h2>
+              <h2 className="text-base font-bold text-slate-900">{tr('Link a child')}</h2>
               <button onClick={() => setLinkModalOpen(false)} className="text-slate-500 font-bold">✕</button>
             </div>
 
@@ -212,44 +214,44 @@ export default function ParentChildrenPage() {
             {linkSuccess ? (
               <div className="py-6 text-center space-y-2">
                 <CheckCircle className="w-12 h-12 text-emerald-600 mx-auto" />
-                <h3 className="text-sm font-bold text-slate-900">Request sent</h3>
-                <p className="text-slate-500">Sent to the Registrar for verification.</p>
+                <h3 className="text-sm font-bold text-slate-900">{tr('Request sent')}</h3>
+                <p className="text-slate-500">{tr('Sent to the Registrar for verification.')}</p>
               </div>
             ) : (
               <form onSubmit={handleLinkSubmit} className="space-y-4 mt-4">
                 <div>
-                  <label className="block font-bold mb-1">Student ID *</label>
+                  <label className="block font-bold mb-1">{tr('Student ID *')}</label>
                   <input
-                    aria-label="Student ID"
+                    aria-label={tr('Student ID')}
                     type="text"
                     required
                     value={studentCode}
                     onChange={(e) => setStudentCode(e.target.value)}
-                    placeholder="e.g. MAFED/2026/0001"
+                    placeholder={tr('e.g. MAFED/2026/0001')}
                     className="w-full font-mono p-2.5 rounded-lg border border-slate-300"
                   />
                 </div>
 
                 <div>
-                  <label className="block font-bold mb-1">Relationship *</label>
+                  <label className="block font-bold mb-1">{tr('Relationship *')}</label>
                   <select
-                    aria-label="Relationship"
+                    aria-label={tr('Relationship')}
                     value={relationshipType}
                     onChange={(e) => setRelationshipType(e.target.value)}
                     className="w-full p-2.5 rounded-lg border border-slate-300 bg-white"
                   >
-                    <option value="Father">Father</option>
-                    <option value="Mother">Mother</option>
-                    <option value="LegalGuardian">Legal Guardian</option>
-                    <option value="Other">Other</option>
+                    <option value="Father">{tr('Father')}</option>
+                    <option value="Mother">{tr('Mother')}</option>
+                    <option value="LegalGuardian">{tr('Legal Guardian')}</option>
+                    <option value="Other">{tr('Other')}</option>
                   </select>
                 </div>
 
                 <div>
-                  <label className="block font-bold mb-1">Supporting document (birth certificate, Kebele ID or court order)</label>
+                  <label className="block font-bold mb-1">{tr('Supporting document (birth certificate, Kebele ID or court order)')}</label>
                   <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-slate-50 font-semibold">
                     <Upload className="w-4 h-4" />
-                    <span>{uploading ? 'Uploading...' : docFileName || 'Upload PDF / Image'}</span>
+                    <span>{uploading ? tr('Uploading...') : docFileName || tr('Upload PDF / Image')}</span>
                     <input
                       type="file"
                       accept=".pdf,.png,.jpg,.jpeg"
@@ -263,21 +265,21 @@ export default function ParentChildrenPage() {
                 </div>
 
                 <div>
-                  <label className="block font-bold mb-1">Notes</label>
+                  <label className="block font-bold mb-1">{tr('Notes')}</label>
                   <input
-                    aria-label="Notes"
+                    aria-label={tr('Notes')}
                     type="text"
                     value={remarks}
                     onChange={(e) => setRemarks(e.target.value)}
-                    placeholder="Optional explanation..."
+                    placeholder={tr('Optional explanation...')}
                     className="w-full p-2.5 rounded-lg border border-slate-300"
                   />
                 </div>
 
                 <div className="flex justify-end gap-2 pt-2 border-t">
-                  <Button type="button" variant="outline" onClick={() => setLinkModalOpen(false)}>Cancel</Button>
+                  <Button type="button" variant="outline" onClick={() => setLinkModalOpen(false)}>{tr('Cancel')}</Button>
                   <Button type="submit" disabled={submitting} className="bg-stitch-primary text-white font-bold">
-                    {submitting ? 'Submitting...' : 'Submit for Verification'}
+                    {submitting ? tr('Submitting...') : tr('Submit for Verification')}
                   </Button>
                 </div>
               </form>

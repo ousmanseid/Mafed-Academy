@@ -1,5 +1,6 @@
 'use client';
 
+import { translator, type Translate } from '@/lib/i18n';
 import React, { createContext, useContext } from 'react';
 import { ActorCode, getActorDisplayName } from '@mafed/shared';
 import type { AuthenticatedUser } from './authenticated-layout';
@@ -52,9 +53,9 @@ export function getUserFirstName(
 }
 
 /** The dashboard greeting for the signed-in account: "Welcome back, Ousman!" (or "Welcome back!"). */
-export function getWelcomeMessage(user: Parameters<typeof getUserFirstName>[0]): string {
+export function getWelcomeMessage(user: Parameters<typeof getUserFirstName>[0], tr: Translate = translator(null)): string {
   const firstName = getUserFirstName(user);
-  return firstName ? `Welcome back, ${firstName}!` : 'Welcome back!';
+  return firstName ? tr('Welcome back, {0}!', [firstName]) : tr('Welcome back!');
 }
 
 function isAppointmentActiveNow(apt: NonNullable<AuthenticatedUser['appointments']>[number], now = Date.now()) {

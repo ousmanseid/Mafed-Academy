@@ -1,5 +1,6 @@
 'use client';
 
+import { useT } from '@/lib/i18n';
 import React, { useEffect, useRef } from 'react';
 import { Bot, Sparkles, User } from 'lucide-react';
 import { Card } from '@/components/ui/card';
@@ -55,6 +56,7 @@ export function KelemeWorkspaceChat({
   heightClass?: string;
   className?: string;
 }) {
+  const tr = useT();
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -116,9 +118,9 @@ export function KelemeWorkspaceChat({
                 }`}
               >
                 {isUser ? (
-                  <p className="whitespace-pre-wrap break-words">{msg.text}</p>
+                  <p className="whitespace-pre-wrap break-words">{tr(msg.text)}</p>
                 ) : (
-                  <KelemeMarkdownContent text={msg.text} isStreaming={msg.isStreaming} />
+                  <KelemeMarkdownContent text={tr(msg.text)} isStreaming={msg.isStreaming} />
                 )}
 
                 {!isUser && (
@@ -131,7 +133,7 @@ export function KelemeWorkspaceChat({
                 )}
 
                 <div className={`mt-1.5 text-[10px] ${isUser ? 'text-slate-300' : 'text-slate-500'}`}>
-                  {msg.timestamp}
+                  {tr(msg.timestamp)}
                 </div>
               </div>
             </div>
@@ -140,7 +142,7 @@ export function KelemeWorkspaceChat({
 
         {chat.isLoading && !chat.messages.some((m) => m.isStreaming) && (
           <div className="pl-11">
-            <KelemeTypingDots label={chat.streamStatus} />
+            <KelemeTypingDots label={tr(chat.streamStatus)} />
           </div>
         )}
       </div>
@@ -155,7 +157,7 @@ export function KelemeWorkspaceChat({
           placeholder={placeholder}
         />
         <p className="mt-1.5 text-[10px] text-slate-500 text-right">
-          Press Enter to send · Shift+Enter for new line
+          {tr('Press Enter to send · Shift+Enter for new line')}
         </p>
       </div>
     </Card>

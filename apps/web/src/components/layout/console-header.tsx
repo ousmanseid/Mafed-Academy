@@ -1,5 +1,7 @@
 'use client';
 
+import { useLanguage } from '@/lib/i18n';
+import { LanguageSwitch } from './language-switch';
 import React, { useState, useEffect, useRef } from 'react';
 import Link from '@/components/ui/link';
 import { Bell, Calendar, MapPin, CheckCircle2, Clock, ChevronDown, UserCircle, LogOut, Menu } from 'lucide-react';
@@ -27,10 +29,11 @@ export function ConsoleHeader({
   /** The menu is opened from the bar at the bottom of a phone. */
   menuBelow?: boolean;
 }) {
+  const { tr, language, choose } = useLanguage();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
-  const roleLabel = describeUserRole(user);
+  const roleLabel = tr(describeUserRole(user));
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -72,7 +75,7 @@ export function ConsoleHeader({
       );
       try {
         const eth = EthiopianCalendar.fromGregorianDate(now);
-        setEthDateStr(`${eth.day} ${eth.monthNameEn} ${eth.year} E.C.`);
+        setEthDateStr(language === 'am' ? `${eth.monthNameAm} ${eth.day}፣ ${eth.year} ዓ.ም.` : `${eth.day} ${eth.monthNameEn} ${eth.year} E.C.`);
       } catch {
         setEthDateStr('');
       }
@@ -81,7 +84,7 @@ export function ConsoleHeader({
     updateTime();
     const interval = setInterval(updateTime, 60000);
     return () => clearInterval(interval);
-  }, []);
+  }, [language]);
 
   return (
     <header className="h-14 lg:h-16 gap-3 bg-white border-b border-stitch-border px-4 sm:px-6 lg:px-8 flex items-center justify-between sticky top-0 z-20 shrink-0">
@@ -91,7 +94,7 @@ export function ConsoleHeader({
             ref={menuButtonRef}
             type="button"
             onClick={onOpenMenu}
-            aria-label="Open menu"
+            aria-label={tr('Open menu')}
             aria-expanded={sidebarOpen}
             aria-controls="main-menu"
             className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 lg:hidden ${menuBelow ? 'max-md:hidden' : ''}`}
@@ -100,39 +103,42 @@ export function ConsoleHeader({
           </button>
         )}
         <div className="min-w-0 leading-tight sm:hidden">
-          <div className="truncate font-heading text-sm font-bold text-stitch-primary">MAFED SMIS</div>
-          <div className="truncate text-xs font-medium text-slate-600">{roleLabel}</div>
+          <div className="truncate font-heading text-sm font-bold text-stitch-primary">{tr('MAFED SMIS')}</div>
+          <div className="truncate text-xs font-medium text-slate-600">{tr(roleLabel)}</div>
         </div>
         <div className="hidden md:flex shrink-0 whitespace-nowrap items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200/80 text-xs text-slate-700">
           <Calendar className="w-3.5 h-3.5 text-stitch-gold-700" />
           <div className="flex items-center gap-2 font-medium">
             {ethDateStr && <span className="font-semibold text-stitch-primary">{ethDateStr}</span>}
             {ethDateStr && <span className="text-slate-300">|</span>}
-            <span>{gregDateStr}</span>
+            <span>{tr(gregDateStr)}</span>
           </div>
           <span className="text-slate-300">|</span>
           <div className="flex items-center gap-1 text-slate-500 font-mono text-[11px]">
             <Clock className="w-3 h-3" />
-            <span>{timeStr || 'EAT'}</span>
+            <span>{timeStr || tr('EAT')}</span>
           </div>
         </div>
 
-        <div className="hidden sm:flex min-w-0 items-center gap-1.5 text-xs font-medium text-slate-600">
+        {/* The language button takes its place on the pages that have one. */}
+        <div className={`hidden min-w-0 items-center gap-1.5 text-xs font-medium text-slate-600 ${choose ? '2xl:flex' : 'sm:flex'}`}>
           <MapPin className="w-3.5 h-3.5 shrink-0 text-stitch-crimson" />
-          <span className="truncate">{user.scope || 'Bole Bulbula, Addis Ababa, Ethiopia'}</span>
+          <span className="truncate">{tr(user.scope) || tr('Bole Bulbula, Addis Ababa, Ethiopia')}</span>
         </div>
       </div>
 
       <div className="flex shrink-0 items-center gap-2 sm:gap-3">
         <span className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-stitch-primary-50 text-stitch-primary text-xs font-semibold border border-stitch-primary-200">
           <CheckCircle2 className="w-3.5 h-3.5 text-stitch-crimson" />
-          {currentYearLabel}
+          {tr(currentYearLabel)}
         </span>
+
+        <LanguageSwitch compact />
 
         <button
           onClick={() => setDrawerOpen(true)}
           className="relative flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-600 transition-colors cursor-pointer"
-          aria-label={unreadNotificationsCount > 0 ? `Notifications, ${unreadNotificationsCount} unread` : 'Notifications'}
+          aria-label={unreadNotificationsCount > 0 ? tr('Notifications, {0} unread', [unreadNotificationsCount]) : tr('Notifications')}
         >
           <Bell className="w-4 h-4" />
           {unreadNotificationsCount > 0 && (
@@ -148,12 +154,12 @@ export function ConsoleHeader({
             onClick={() => setMenuOpen((open) => !open)}
             aria-haspopup="menu"
             aria-expanded={menuOpen}
-            aria-label={`Account menu, ${user.name}`}
+            aria-label={tr('Account menu, {0}', [user.name])}
             className="flex items-center gap-2 rounded-lg px-1.5 py-1 hover:bg-slate-50 transition-colors cursor-pointer"
           >
             <div className="hidden max-w-[11rem] md:block text-right">
               <div className="truncate text-xs font-bold text-slate-900 leading-tight">{user.name}</div>
-              <div className="truncate text-[11px] text-slate-600">{roleLabel}</div>
+              <div className="truncate text-[11px] text-slate-600">{tr(roleLabel)}</div>
             </div>
             <div className="w-8 h-8 rounded-full bg-stitch-primary text-white text-xs font-bold flex items-center justify-center">
               {user.avatarInitials || user.name.substring(0, 2).toUpperCase()}
@@ -177,7 +183,7 @@ export function ConsoleHeader({
                 className="flex items-center gap-2 px-3 py-2.5 text-[13px] font-semibold text-slate-700 hover:bg-slate-50"
               >
                 <UserCircle className="w-4 h-4 text-stitch-primary" />
-                <span>Profile</span>
+                <span>{tr('Profile')}</span>
               </Link>
               {onLogout && (
                 <button
@@ -190,7 +196,7 @@ export function ConsoleHeader({
                   className="w-full flex items-center gap-2 px-3 py-2.5 text-[13px] font-semibold text-red-600 hover:bg-red-50 cursor-pointer"
                 >
                   <LogOut className="w-4 h-4" />
-                  <span>Log Out</span>
+                  <span>{tr('Log Out')}</span>
                 </button>
               )}
             </div>

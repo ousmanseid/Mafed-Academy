@@ -1,5 +1,6 @@
 'use client';
 
+import { useT } from '@/lib/i18n';
 import { DecisionBadge, approvalLabel, type ResultOutcome } from './outcome-badge';
 import { useFirstAnswer } from '@/lib/first-answers';
 import { readable, sectionLabel } from '@/lib/display-text';
@@ -124,24 +125,25 @@ const UNPUBLISHED: Partial<Record<CellState, string>> = {
 
 /** One semester's mark of a subject. `detailed` writes out why a mark is missing or not final; otherwise it is a tooltip. */
 export function MarkValue({ cell, detailed = false }: { cell: YearCell; detailed?: boolean }) {
+  const tr = useT();
   if (cell.value === null) {
     const why = WAITING[cell.state] ?? 'Pending';
-    return detailed ? <span className="text-[11px] font-normal text-slate-500">{why}</span> : <span className="text-slate-500" title={why}>–</span>;
+    return detailed ? <span className="text-[11px] font-normal text-slate-500">{tr(why)}</span> : <span className="text-slate-500" title={tr(why)}>–</span>;
   }
   if (cell.state === 'previous_school' && cell.source) {
     const school = `Previous school${cell.source.schoolName ? `: ${cell.source.schoolName}` : ''}`;
     return (
-      <span title={school} className="text-amber-900">
+      <span title={tr(school)} className="text-amber-900">
         {cell.source.maxMarks === 100 ? fmt(cell.source.score) : `${fmt(cell.source.score)} / ${fmt(cell.source.maxMarks)}`}
-        {detailed && <span className="block text-[11px] font-normal">{school}</span>}
+        {detailed && <span className="block text-[11px] font-normal">{tr(school)}</span>}
       </span>
     );
   }
   const note = UNPUBLISHED[cell.state];
   return (
-    <span title={note}>
+    <span title={tr(note)}>
       {fmt(cell.value)}
-      {detailed && note && <span className="block text-[11px] font-normal text-slate-500">{note}</span>}
+      {detailed && note && <span className="block text-[11px] font-normal text-slate-500">{tr(note)}</span>}
     </span>
   );
 }
@@ -192,9 +194,10 @@ export function ResultSummaryRows({
   tail?: (line: 'total' | 'average' | 'section' | 'grade') => React.ReactNode;
   rowProps?: Record<string, string>;
 }) {
+  const tr = useT();
   const semesters = [showS1 ? row.semester1 : null, showS2 ? row.semester2 : null].filter((x): x is SemesterSummary => x !== null);
   const waiting = (sum: SemesterSummary) =>
-    sum.entered > 0 ? <span className="text-[11px] font-normal text-slate-600">{sum.entered} of {sum.subjects} subjects</span> : dash;
+    sum.entered > 0 ? <span className="text-[11px] font-normal text-slate-600">{tr('{0} of {1} subjects', [sum.entered, sum.subjects])}</span> : dash;
   const total = (sum: SemesterSummary) => {
     const prev = sum.previousSchool;
     if (prev && prev.total !== null) return prev.maxTotal !== null && prev.maxTotal !== sum.subjects * 100 ? `${fmt(prev.total)} / ${fmt(prev.maxTotal)}` : fmt(prev.total);
@@ -206,22 +209,22 @@ export function ResultSummaryRows({
   const sectionRank = (sum: SemesterSummary) =>
     sum.includesPreviousSchool
       ? sum.previousSchool?.rank
-        ? <>{sum.previousSchool.rank}<span className="block text-[11px] font-normal text-amber-900">Previous school</span></>
+        ? <>{sum.previousSchool.rank}<span className="block text-[11px] font-normal text-amber-900">{tr('Previous school')}</span></>
         : dash
       : rankText(sum.sectionRank, sum.rankedSectionCount ?? sectionSize) ?? dash;
   const gradeRank = (sum: SemesterSummary) => (sum.includesPreviousSchool ? dash : rankText(sum.gradeRank, sum.rankedGradeCount ?? gradeSize) ?? dash);
   const lines = [
-    { key: 'total' as const, label: allSubjects ? 'TOTAL (all subjects)' : 'TOTAL', of: total, year: row.yearly.complete ? fmt(row.yearly.total) : dash },
-    { key: 'average' as const, label: 'AVERAGE', of: average, year: row.yearly.complete ? fmt(row.yearly.average) : dash },
-    { key: 'section' as const, label: 'RANK in section', of: sectionRank, year: rankText(row.yearly.sectionRank, row.yearly.rankedSectionCount ?? sectionSize) ?? dash },
-    { key: 'grade' as const, label: 'RANK in grade', of: gradeRank, year: rankText(row.yearly.gradeRank, row.yearly.rankedGradeCount ?? gradeSize) ?? dash },
+    { key: 'total' as const, label: allSubjects ? tr('TOTAL (all subjects)') : tr('TOTAL'), of: total, year: row.yearly.complete ? fmt(row.yearly.total) : dash },
+    { key: 'average' as const, label: tr('AVERAGE'), of: average, year: row.yearly.complete ? fmt(row.yearly.average) : dash },
+    { key: 'section' as const, label: tr('RANK in section'), of: sectionRank, year: rankText(row.yearly.sectionRank, row.yearly.rankedSectionCount ?? sectionSize) ?? dash },
+    { key: 'grade' as const, label: tr('RANK in grade'), of: gradeRank, year: rankText(row.yearly.gradeRank, row.yearly.rankedGradeCount ?? gradeSize) ?? dash },
   ];
   return (
     <>
       {lines.map((l, i) => (
         <tr key={l.key} {...rowProps} data-total={l.key} {...(i === 0 ? { 'data-first': '' } : {})}>
           {i === 0 && lead}
-          <th scope="row">{l.label}</th>
+          <th scope="row">{tr(l.label)}</th>
           {semesters.map((sum, n) => <td key={n} colSpan={span} className="num sem">{l.of(sum)}</td>)}
           {showYear && <td className="num avg">{l.year}</td>}
           {tail?.(l.key)}
@@ -247,29 +250,30 @@ export function StudentYearTable({
   showComponents?: boolean;
   allSubjects?: boolean;
 }) {
+  const tr = useT();
   const names = new Map(subjects.map((s) => [s.subjectId, s.name]));
   const withParts = showComponents && row.subjects.some((s) => s.s1.components || s.s2.components);
   const span = withParts ? 4 : 1;
   const note = averageNote(row);
   return (
     <div className="space-y-1.5">
-      <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
+      <div className="overflow-x-auto" tabIndex={0} role="group" aria-label={tr('Table, scrolls sideways')}>
         <table className="register-table min-w-[560px]" data-testid="year-results-table">
           <thead>
             <tr>
-              <th rowSpan={withParts ? 2 : 1}>Subject</th>
-              <th colSpan={span} className="mid sem">Semester 1</th>
-              <th colSpan={span} className="mid sem">Semester 2</th>
-              <th rowSpan={withParts ? 2 : 1} className="mid avg">Annual Average</th>
+              <th rowSpan={withParts ? 2 : 1}>{tr('Subject')}</th>
+              <th colSpan={span} className="mid sem">{tr('Semester 1')}</th>
+              <th colSpan={span} className="mid sem">{tr('Semester 2')}</th>
+              <th rowSpan={withParts ? 2 : 1} className="mid avg">{tr('Annual Average')}</th>
             </tr>
             {withParts && (
               <tr>
                 {[1, 2].map((n) => (
                   <React.Fragment key={n}>
-                    <th className="num sem">Test</th>
-                    <th className="num">Assignment</th>
-                    <th className="num">Final</th>
-                    <th className="num">Marks</th>
+                    <th className="num sem">{tr('Test')}</th>
+                    <th className="num">{tr('Assignment')}</th>
+                    <th className="num">{tr('Final')}</th>
+                    <th className="num">{tr('Marks')}</th>
                   </React.Fragment>
                 ))}
               </tr>
@@ -278,7 +282,7 @@ export function StudentYearTable({
           <tbody>
             {row.subjects.map((s) => (
               <tr key={s.subjectId}>
-                <th scope="row">{names.get(s.subjectId) ?? 'Subject'}</th>
+                <th scope="row">{tr(names.get(s.subjectId)) ?? tr('Subject')}</th>
                 {[s.s1, s.s2].map((cell, i) => (
                   <React.Fragment key={i}>
                     {withParts && (
@@ -298,7 +302,7 @@ export function StudentYearTable({
           </tbody>
         </table>
       </div>
-      {note && <p className="text-xs text-amber-900">{note}</p>}
+      {note && <p className="text-xs text-amber-900">{tr(note)}</p>}
     </div>
   );
 }
@@ -340,11 +344,12 @@ export interface AnnualDecisionView {
 }
 
 export function AnnualStandingCard({ decision }: { decision: AnnualDecisionView | null | undefined }) {
+  const tr = useT();
   if (!decision) return null;
   const isFinalOutcome = decision.decisionOutcome === 'Pass' || decision.decisionOutcome === 'Fail';
   const targetLabel = [
     decision.targetGrade?.name,
-    decision.targetSection?.name ? `${sectionLabel(decision.targetSection.name)}` : null,
+    decision.targetSection?.name ? `${tr(sectionLabel(decision.targetSection.name))}` : null,
     decision.targetAcademicYear?.name || decision.targetAcademicYear?.code,
   ]
     .filter(Boolean)
@@ -358,22 +363,22 @@ export function AnnualStandingCard({ decision }: { decision: AnnualDecisionView 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-            Annual result
+            {tr('Annual result')}
           </p>
           {targetLabel && (decision.progressionStatus === 'Promoted' || decision.progressionStatus === 'Repeating') && (
             <p className="text-xs font-semibold text-slate-800 mt-0.5">
-              Next academic year: <strong className="text-[#0B1843]">{targetLabel}</strong>
+              {tr('Next academic year:')}{' '}<strong className="text-[#0B1843]">{tr(targetLabel)}</strong>
             </p>
           )}
         </div>
         <dl className="flex flex-wrap items-start gap-x-6 gap-y-2 text-xs">
           <div>
-            <dt className="text-[11px] text-slate-500">Academic decision</dt>
+            <dt className="text-[11px] text-slate-500">{tr('Academic decision')}</dt>
             <dd className="mt-0.5"><DecisionBadge outcome={decision.decisionOutcome as ResultOutcome} progression={decision.progressionStatus} /></dd>
           </div>
           <div>
-            <dt className="text-[11px] text-slate-500">Approval</dt>
-            <dd className="mt-1 font-semibold text-slate-800">{approvalLabel(decision.progressionStatus, decision.status)}</dd>
+            <dt className="text-[11px] text-slate-500">{tr('Approval')}</dt>
+            <dd className="mt-1 font-semibold text-slate-800">{tr(approvalLabel(decision.progressionStatus, decision.status))}</dd>
           </div>
         </dl>
       </div>
@@ -381,7 +386,7 @@ export function AnnualStandingCard({ decision }: { decision: AnnualDecisionView 
       {isFinalOutcome ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
           <div className="p-2.5 rounded-lg bg-white border border-slate-200 flex items-center justify-between">
-            <span className="text-slate-600">Mathematics annual average (above 50)</span>
+            <span className="text-slate-600">{tr('Mathematics annual average (above 50)')}</span>
             <span
               className={`font-mono font-bold ${
                 decision.mathPassed === true
@@ -395,7 +400,7 @@ export function AnnualStandingCard({ decision }: { decision: AnnualDecisionView 
             </span>
           </div>
           <div className="p-2.5 rounded-lg bg-white border border-slate-200 flex items-center justify-between">
-            <span className="text-slate-600">Overall annual average (above 50)</span>
+            <span className="text-slate-600">{tr('Overall annual average (above 50)')}</span>
             <span
               className={`font-mono font-bold ${
                 decision.overallPassed === true
@@ -412,22 +417,22 @@ export function AnnualStandingCard({ decision }: { decision: AnnualDecisionView 
       ) : (
         <p className="text-xs text-slate-600">
           {decision.blockingReasons[0] ||
-            'Decided after both semesters are published.'}
+            tr('Decided after both semesters are published.')}
         </p>
       )}
 
       {decision.decisionOutcome === 'Fail' && decision.failedSubjects.length > 0 && (
         <div className="text-xs text-rose-800 bg-rose-50/70 border border-rose-200 rounded-lg p-2.5">
-          <span className="font-bold">Subjects not passed: </span>
+          <span className="font-bold">{tr('Subjects not passed:')}{' '}</span>
           {decision.failedSubjects
-            .map((fs) => `${fs.name} (${fs.annualAverage !== null ? `${fmt(fs.annualAverage)}%` : 'Pending'})`)
+            .map((fs) => `${tr(fs.name)} (${fs.annualAverage !== null ? `${fmt(fs.annualAverage)}%` : tr('Pending')})`)
             .join(', ')}
         </div>
       )}
 
       {decision.supplementaryExams.length > 0 && (
         <div className="space-y-1.5 text-xs">
-          <p className="font-bold text-slate-700">Supplementary examinations</p>
+          <p className="font-bold text-slate-700">{tr('Supplementary examinations')}</p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {decision.supplementaryExams.map((sx) => (
               <div
@@ -436,11 +441,10 @@ export function AnnualStandingCard({ decision }: { decision: AnnualDecisionView 
               >
                 <div>
                   <span className="font-bold text-slate-900 block">
-                    {sx.subjectName} (Attempt {sx.attemptNo})
+                    {tr('{0} (Attempt {1})', [sx.subjectName, sx.attemptNo])}
                   </span>
                   <span className="text-[11px] text-slate-500">
-                    Original: {sx.originalAnnualAverage !== null ? `${fmt(sx.originalAnnualAverage)}%` : '—'}
-                    {sx.supplementaryScore !== null ? ` · Supplementary: ${fmt(sx.supplementaryScore)}/${sx.maxMarks}` : ''}
+                    {tr('Original: {0}{1}', [sx.originalAnnualAverage !== null ? `${fmt(sx.originalAnnualAverage)}%` : '—', sx.supplementaryScore !== null ? tr(' · Supplementary: {0}/{1}', [fmt(sx.supplementaryScore), sx.maxMarks]) : ''])}
                   </span>
                 </div>
                 <span
@@ -452,7 +456,7 @@ export function AnnualStandingCard({ decision }: { decision: AnnualDecisionView 
                         : 'bg-amber-50 text-amber-800 border-amber-200'
                   }`}
                 >
-                  {readable(sx.status)}
+                  {tr(readable(sx.status))}
                 </span>
               </div>
             ))}
@@ -508,6 +512,7 @@ interface GradeRegister {
 
 /** Results registers of the signed-in student (or of the student a guardian or staff member chose), kept up to date. */
 export function useStudentYearResults(studentId?: string) {
+  const tr = useT();
   const url = `/api/v1/students/me/year-results?all=1${studentId ? `&studentId=${encodeURIComponent(studentId)}` : ''}`;
   const first = useFirstAnswer<any>(url);
   const known = Boolean(first);
@@ -538,7 +543,7 @@ export function useStudentYearResults(studentId?: string) {
       if (mine !== seq.current) return;
       if (!res.ok) throw new Error(res.error);
     } catch (err) {
-      if (mine === seq.current) setError((err as Error).message);
+      if (mine === seq.current) setError(tr((err as Error).message));
     } finally {
       if (mine === seq.current) setLoading(false);
     }
@@ -561,16 +566,17 @@ export function StudentYearResults({ studentId }: { studentId?: string }) {
 
 /** One separate table for every grade and academic year the student attended, Grade 9 first. */
 export function StudentYearResultsView({ results, studentId }: { results: ReturnType<typeof useStudentYearResults>; studentId?: string }) {
+  const tr = useT();
   const signatures = useSignatures<Record<string, ResultSignatures>>(`results${studentId ? `?studentId=${encodeURIComponent(studentId)}` : ''}`);
   const { data, error, loading, reload } = results;
   // A phone shows one grade at a time, the newest first; wider screens and print show them all.
   const [chosen, setChosen] = useState<string | null>(null);
-  if (loading && !data) return <p key="waiting" role="status" className="min-h-[80vh] text-xs text-slate-600 py-3 flex items-start gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading results…</p>;
+  if (loading && !data) return <p key="waiting" role="status" className="min-h-[80vh] text-xs text-slate-600 py-3 flex items-start gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />{' '}{tr('Loading results…')}</p>;
   if (error && !data) {
     return (
       <p className="text-xs text-rose-700 flex items-center gap-2">
-        {error}
-        <button type="button" className="underline" onClick={() => void reload()}>Retry</button>
+        {tr(error)}
+        <button type="button" className="underline" onClick={() => void reload()}>{tr('Retry')}</button>
       </p>
     );
   }
@@ -579,15 +585,15 @@ export function StudentYearResultsView({ results, studentId }: { results: Return
   return (
     <div className="space-y-8" data-testid="student-year-results">
       {registers.length > 1 && (
-        <div role="group" aria-label="Grade" className="flex flex-wrap gap-2 sm:hidden print:hidden">
+        <div role="group" aria-label={tr('Grade')} className="flex flex-wrap gap-2 sm:hidden print:hidden">
           {[...registers].reverse().map((r) => (
             <button key={r.enrollmentId} type="button" aria-pressed={r === shown} onClick={() => setChosen(r.enrollmentId)} className={`min-h-10 rounded-full border px-4 text-sm ${r === shown ? 'border-stitch-primary bg-stitch-primary font-bold text-white' : 'border-slate-300 bg-white font-medium text-slate-700'}`}>
-              {r.table?.gradeName ?? 'Grade'}
+              {tr(r.table?.gradeName) ?? tr('Grade')}
             </button>
           ))}
         </div>
       )}
-      {registers.length === 0 && <p className="text-xs text-slate-500">No enrollment found.</p>}
+      {registers.length === 0 && <p className="text-xs text-slate-500">{tr('No enrollment found.')}</p>}
       {registers.map((r) => <GradeRegisterView key={r.enrollmentId} register={r} onPhone={r === shown} signatures={signatures.data?.[r.enrollmentId]} signaturesFailed={signatures.failed} />)}
     </div>
   );
@@ -596,20 +602,21 @@ export function StudentYearResultsView({ results, studentId }: { results: Return
 const LEFT_DURING_YEAR: Record<string, string> = { Withdrawn: 'Left the school during this year', TransferredOut: 'Transferred to another school during this year' };
 
 function GradeRegisterView({ register, onPhone, signatures, signaturesFailed }: { register: GradeRegister; onPhone: boolean; signatures?: ResultSignatures; signaturesFailed: boolean }) {
+  const tr = useT();
   const t = register.table;
   if (!t) return null;
   const st = t.student;
   const left = LEFT_DURING_YEAR[register.enrollmentStatus ?? ''];
   return (
-    <section className={`space-y-3 break-inside-avoid ${onPhone ? '' : 'max-sm:hidden print:block'}`} data-testid="grade-register" aria-label={`${t.gradeName} results, ${t.academicYearName}`}>
+    <section className={`space-y-3 break-inside-avoid ${onPhone ? '' : 'max-sm:hidden print:block'}`} data-testid="grade-register" aria-label={tr('{0} results, {1}', [t.gradeName, t.academicYearName])}>
       <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
-        <h3 className="text-sm font-bold text-slate-900">{t.gradeName} results</h3>
-        <span>{t.academicYearName}{st?.sectionName ? ` · ${sectionLabel(st.sectionName)}` : ''}</span>
+        <h3 className="text-sm font-bold text-slate-900">{tr('{0} results', [t.gradeName])}</h3>
+        <span>{tr(t.academicYearName)}{st?.sectionName ? ` · ${tr(sectionLabel(st.sectionName))}` : ''}</span>
         {([st?.semester1, st?.semester2] as const).map((s, i) => {
           const status = s?.publicationStatus ? PUB_LABEL[s.publicationStatus] : null;
-          return status && <span key={i} className={`px-2 py-0.5 rounded-full border text-[11px] font-bold ${status.style}`}>Semester {i + 1}: {status.text}</span>;
+          return status && <span key={i} className={`px-2 py-0.5 rounded-full border text-[11px] font-bold ${status.style}`}>{tr('Semester {0}: {1}', [i + 1, tr(status.text)])}</span>;
         })}
-        {left && <span className="px-2 py-0.5 rounded-full border border-slate-300 bg-slate-100 text-[11px] font-bold text-slate-700">{left}</span>}
+        {left && <span className="px-2 py-0.5 rounded-full border border-slate-300 bg-slate-100 text-[11px] font-bold text-slate-700">{tr(left)}</span>}
       </div>
       {st && st.subjects.length > 0 && (
         <div className="sm:hidden print:hidden">
@@ -622,7 +629,7 @@ function GradeRegisterView({ register, onPhone, signatures, signaturesFailed }: 
           <StudentYearTable row={st} subjects={t.subjects} sectionSize={t.sectionSize} gradeSize={t.gradeCohortSize} showComponents />
         </div>
       ) : (
-        <p className="text-xs text-slate-500">No approved results or registered subjects for this year yet.</p>
+        <p className="text-xs text-slate-500">{tr('No approved results or registered subjects for this year yet.')}</p>
       )}
       <ResultSignatureBlock value={signatures} failed={signaturesFailed} />
     </section>

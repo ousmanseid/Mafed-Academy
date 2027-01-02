@@ -1,5 +1,6 @@
 'use client';
 
+import { useT } from '@/lib/i18n';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useFirstAnswer } from '@/lib/first-answers';
 import { Card } from '@/components/ui/card';
@@ -19,6 +20,7 @@ interface StreamChoiceView {
 
 /** After passing: the student chooses the stream of the next grade; a guardian sees the choice. Hidden otherwise. */
 export function StreamChoiceCard({ studentId, onAnswered }: { studentId?: string; onAnswered?: () => void }) {
+  const tr = useT();
   const first = useFirstAnswer<any>(`/api/v1/students/me/stream-choice${studentId ? `?studentId=${encodeURIComponent(studentId)}` : ''}`);
   const [choice, setChoice] = useState<StreamChoiceView | null>(first?.data?.choice ?? null);
   const [picked, setPicked] = useState('');
@@ -49,11 +51,11 @@ export function StreamChoiceCard({ studentId, onAnswered }: { studentId?: string
   if (!choice.canChoose) {
     return (
       <Card className="p-5 bg-white border-stitch-border text-sm text-slate-700">
-        <h3 className="font-bold text-slate-900">Stream for {choice.gradeName}</h3>
+        <h3 className="font-bold text-slate-900">{tr('Stream for {0}', [choice.gradeName])}</h3>
         <p className="mt-1">
           {current
-            ? <><strong>{current}</strong> for {choice.academicYearName}.</>
-            : 'Not chosen yet. The student chooses it in the student portal.'}
+            ? <><strong>{current}</strong>{' '}{tr('for {0}.', [choice.academicYearName])}</>
+            : tr('Not chosen yet. The student chooses it in the student portal.')}
         </p>
       </Card>
     );
@@ -76,9 +78,9 @@ export function StreamChoiceCard({ studentId, onAnswered }: { studentId?: string
       invalidateClientCache('/api/v1/students/me/stream-choice');
       setChoice(body.data.choice ?? null);
       setPicked('');
-      toast.success('Your stream is saved.');
+      toast.success(tr('Your stream is saved.'));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Your choice could not be saved.');
+      setError(err instanceof Error ? tr(err.message) : tr('Your choice could not be saved.'));
     } finally {
       setSaving(false);
     }
@@ -87,24 +89,24 @@ export function StreamChoiceCard({ studentId, onAnswered }: { studentId?: string
   return (
     <Card className="p-5 bg-white border-stitch-border text-sm text-slate-700">
       <fieldset disabled={saving}>
-        <legend className="text-base font-bold text-slate-900">Choose your stream for {choice.gradeName}</legend>
+        <legend className="text-base font-bold text-slate-900">{tr('Choose your stream for {0}', [choice.gradeName])}</legend>
         <p className="mt-1">
           {current
-            ? <>{choice.byStudent ? 'You chose' : 'The Registrar recorded'} <strong>{current}</strong> for {choice.academicYearName}. You can change it until the Registrar confirms your promotion.</>
-            : <>You passed. Choose what you want to study in {choice.academicYearName}. The Registrar cannot confirm your promotion before you choose.</>}
+            ? <>{choice.byStudent ? tr('You chose') : tr('The Registrar recorded')} <strong>{current}</strong>{' '}{tr('for {0}. You can change it until the Registrar confirms your promotion.', [choice.academicYearName])}</>
+            : <>{tr('You passed. Choose what you want to study in {0}. The Registrar cannot confirm your promotion before you choose.', [choice.academicYearName])}</>}
         </p>
         <div className="mt-3 grid gap-2 sm:grid-cols-2">
           {choice.streams.map((s) => (
             <label key={s.id} className={`flex cursor-pointer items-center gap-3 rounded-lg border px-4 py-3 font-semibold text-slate-900 ${value === s.id ? 'border-[#0B1843] bg-slate-50' : 'border-slate-300'}`}>
               <input type="radio" name="stream" value={s.id} checked={value === s.id} onChange={() => setPicked(s.id)} className="h-4 w-4 accent-[#0B1843]" />
-              {s.name}
+              {tr(s.name)}
             </label>
           ))}
         </div>
       </fieldset>
-      {error && <p role="alert" className="mt-2 text-rose-700">{error}</p>}
+      {error && <p role="alert" className="mt-2 text-rose-700">{tr(error)}</p>}
       <Button onClick={() => void save()} disabled={saving || !value || (value === choice.streamId && choice.byStudent)} className="mt-3 bg-[#0B1843] text-white text-sm">
-        {saving ? 'Saving…' : 'Save my choice'}
+        {saving ? tr('Saving…') : tr('Save my choice')}
       </Button>
     </Card>
   );

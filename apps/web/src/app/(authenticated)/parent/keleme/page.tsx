@@ -1,5 +1,6 @@
 'use client';
 
+import { useT } from '@/lib/i18n';
 import React from 'react';
 import {
   Lightbulb,
@@ -28,6 +29,7 @@ const INITIAL_MESSAGES = [
 ];
 
 export default function ParentKelemePage() {
+  const tr = useT();
   const { activeWard, wards, selectChild } = useParentStore();
 
   const chat = useKelemeChat({
@@ -40,13 +42,13 @@ export default function ParentKelemePage() {
 
       <div className="page-head flex flex-col md:flex-row md:items-center justify-between gap-4 bg-[#0B1843] p-5 sm:p-6 rounded-2xl">
         <div>
-          <h1 className="text-2xl font-bold text-white tracking-tight">Keleme</h1>
+          <h1 className="text-2xl font-bold text-white tracking-tight">{tr('Keleme')}</h1>
         </div>
 
         <div className="flex min-w-0 items-center gap-2 bg-[#07102E] p-2 rounded-xl border border-[#DFB478]/40">
           <GraduationCap className="w-5 h-5 text-[#DFB478] ml-1 shrink-0" />
           <label className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-200">
-            <span className="text-[#DFB478] font-semibold">Active Student:</span>
+            <span className="text-[#DFB478] font-semibold">{tr('Active Student:')}</span>
             <select
               value={activeWard.studentCode}
               onChange={(e) => selectChild(e.target.value)}
@@ -54,7 +56,7 @@ export default function ParentKelemePage() {
             >
               {wards.map((w) => (
                 <option key={w.studentCode} value={w.studentCode}>
-                  {w.fullName} ({w.grade})
+                  {w.fullName} ({tr(w.grade)})
                 </option>
               ))}
             </select>
@@ -67,9 +69,9 @@ export default function ParentKelemePage() {
           <KelemeWorkspaceChat
             chat={chat}
             heightClass="h-[620px]"
-            emptyTitle="Ask Keleme about your children"
+            emptyTitle={tr('Ask Keleme about your children')}
             emptySubtitle=""
-            placeholder={`Ask about ${activeWard.firstName}'s results, attendance or fees...`}
+            placeholder={tr('Ask about {0}\'s results, attendance or fees...', [activeWard.firstName])}
           />
         </div>
 
@@ -77,7 +79,7 @@ export default function ParentKelemePage() {
           <Card className="bg-[#0B1843] border-[#0B1843] p-5 rounded-2xl">
             <h2 className="text-white font-semibold flex items-center gap-2 text-sm mb-3">
               <Lightbulb className="w-4 h-4 text-amber-400" />
-              <span>Recommended Topics</span>
+              <span>{tr('Recommended Topics')}</span>
             </h2>
             <div className="space-y-2">
               {PRESET_PARENT_QUESTIONS.map((q, idx) => (
@@ -87,7 +89,7 @@ export default function ParentKelemePage() {
                   onClick={() => void chat.sendMessage(q)}
                   className="w-full text-left p-3 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 hover:border-[#DFB478] text-xs text-slate-200 transition-all leading-snug cursor-pointer"
                 >
-                  {q}
+                  {tr(q)}
                 </button>
               ))}
             </div>

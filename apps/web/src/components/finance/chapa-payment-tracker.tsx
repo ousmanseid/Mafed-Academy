@@ -1,5 +1,6 @@
 'use client';
 
+import { useT } from '@/lib/i18n';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckCircle2, ExternalLink, Loader2, RefreshCw, XCircle } from 'lucide-react';
 import {
@@ -42,6 +43,7 @@ export function useChapaPaymentTracker(opts: {
   onFinal?: (status: string) => void;
   scope: string;
 }) {
+  const tr = useT();
   const { statusUrl, headers, useRealtime = true, onFinal, scope } = opts;
   const [tracked, setTracked] = useState<TrackedPayment | null>(null);
   const stopRef = useRef<(() => void) | null>(null);
@@ -58,14 +60,14 @@ export function useChapaPaymentTracker(opts: {
       const fullySynced = !paid || (snap ? Boolean(snap.receiptNumber) && snap.workflowSynced !== false : true);
       setTracked((t) => (t && t.txRef === txRef ? { ...t, status, watching: OPEN_PAYMENT_STATUSES.includes(status) || (paid && !fullySynced) } : t));
       if (paid && fullySynced) {
-        toast.success('Payment completed successfully', {
+        toast.success(tr('Payment completed successfully'), {
           id: `pay-${txRef}`,
-          description: `Chapa confirmed payment ${txRef}. Your balance and receipt are updated.`,
+          description: tr('Chapa confirmed payment {0}. Your balance and receipt are updated.', [txRef]),
         });
       } else if (status === 'Failed') {
-        toast.error('Payment was not completed', {
+        toast.error(tr('Payment was not completed'), {
           id: `pay-${txRef}`,
-          description: 'No money was recorded. You can try again safely.',
+          description: tr('No money was recorded. You can try again safely.'),
         });
       }
       if (settled || (paid && fullySynced)) {
@@ -95,8 +97,8 @@ export function useChapaPaymentTracker(opts: {
         onStop: (reason) => {
           setTracked((t) => (t && t.txRef === txRef ? { ...t, watching: false } : t));
           if (reason === 'timeout') {
-            toast.warning('Still waiting for Chapa', {
-              description: 'The payment has not been confirmed yet. It will be checked again in the background; use "Check now" any time.',
+            toast.warning(tr('Still waiting for Chapa'), {
+              description: tr('The payment has not been confirmed yet. It will be checked again in the background; use "Check now" any time.'),
             });
           }
         },
@@ -117,14 +119,14 @@ export function useChapaPaymentTracker(opts: {
       if (!announce) {
         // This page is leaving for Chapa.
       } else if (tabOpened) {
-        toast.info('Chapa checkout opened in a new tab', {
+        toast.info(tr('Chapa checkout opened in a new tab'), {
           id: `pay-${txRef}`,
-          description: 'Complete the payment there.',
+          description: tr('Complete the payment there.'),
         });
       } else {
-        toast.warning('Your browser blocked the checkout tab', {
+        toast.warning(tr('Your browser blocked the checkout tab'), {
           id: `pay-${txRef}`,
-          description: 'Use "Open Chapa checkout" to continue.',
+          description: tr('Use "Open Chapa checkout" to continue.'),
           durationMs: 10000,
         });
       }
@@ -157,7 +159,7 @@ export function useChapaPaymentTracker(opts: {
     if (snap && (OPEN_PAYMENT_STATUSES.includes(snap.status) || (PAID_PAYMENT_STATUSES.includes(snap.status) && !snap.workflowSynced)) && !tracked.watching) {
       watch(tracked.txRef);
     }
-    if (!snap) toast.warning('Could not reach the server to check the payment. Try again in a moment.');
+    if (!snap) toast.warning(tr('Could not reach the server to check the payment. Try again in a moment.'));
   }, [tracked, statusUrl, handleStatus, watch]);
 
   const clear = useCallback(() => {
@@ -183,6 +185,7 @@ export function useChapaCheckout(
     returnsToSite: boolean;
   },
 ) {
+  const tr = useT();
   const { returnsToSite, headers } = opts;
   const tracker = useChapaPaymentTracker(opts);
   const [startingKey, setStartingKey] = useState<string | null>(null);
@@ -224,8 +227,8 @@ export function useChapaCheckout(
     } catch (e: any) {
       closeCheckoutTab(tab);
       const message = e?.message || 'The payment could not be started.';
-      setError(message);
-      toast.error('Payment could not be started', { description: message });
+      setError(tr(message));
+      toast.error(tr('Payment could not be started'), { description: tr(message) });
       release();
       return null;
     }
@@ -244,6 +247,7 @@ export function ChapaPaymentStatus({
   onCheckNow: () => void;
   onClose: () => void;
 }) {
+  const tr = useT();
   if (!tracked) return null;
   const paid = PAID_PAYMENT_STATUSES.includes(tracked.status);
   const open = OPEN_PAYMENT_STATUSES.includes(tracked.status);
@@ -266,19 +270,19 @@ export function ChapaPaymentStatus({
         <span>
           <strong className="block">
             {paid
-              ? 'Paid · verified with Chapa'
+              ? tr('Paid · verified with Chapa')
               : failed
                 ? tracked.status === 'Timeout'
-                  ? 'Not confirmed by Chapa'
-                  : 'Payment not completed'
+                  ? tr('Not confirmed by Chapa')
+                  : tr('Payment not completed')
                 : tracked.tabOpened
-                  ? 'Waiting for Chapa to confirm your payment…'
-                  : 'Open the Chapa checkout to pay'}
+                  ? tr('Waiting for Chapa to confirm your payment…')
+                  : tr('Open the Chapa checkout to pay')}
           </strong>
-          <span className="font-mono text-[10px] opacity-80">Ref {tracked.txRef}</span>
+          <span className="font-mono text-[10px] opacity-80">{tr('Ref {0}', [tracked.txRef])}</span>
           {open && (
             <span className="block opacity-80">
-              This updates automatically once Chapa confirms.
+              {tr('This updates automatically once Chapa confirms.')}
             </span>
           )}
         </span>
@@ -291,17 +295,17 @@ export function ChapaPaymentStatus({
             rel="noopener noreferrer"
             className="inline-flex items-center gap-1 rounded-lg bg-stitch-primary px-2.5 py-1.5 font-semibold text-white hover:bg-stitch-primary-700"
           >
-            <ExternalLink className="h-3.5 w-3.5" /> {tracked.tabOpened ? 'Reopen Chapa checkout' : 'Open Chapa checkout'}
+            <ExternalLink className="h-3.5 w-3.5" /> {tracked.tabOpened ? tr('Reopen Chapa checkout') : tr('Open Chapa checkout')}
           </a>
         )}
         {open && (
           <button type="button" onClick={onCheckNow} className="inline-flex items-center gap-1 rounded-lg border border-current/30 bg-white/70 px-2.5 py-1.5 font-semibold hover:bg-white">
-            <RefreshCw className="h-3.5 w-3.5" /> Check now
+            <RefreshCw className="h-3.5 w-3.5" />{' '}{tr('Check now')}
           </button>
         )}
         {!open && (
           <button type="button" onClick={onClose} className="rounded-lg border border-current/30 bg-white/70 px-2.5 py-1.5 font-semibold hover:bg-white">
-            Close
+            {tr('Close')}
           </button>
         )}
       </span>

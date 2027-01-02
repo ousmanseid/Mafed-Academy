@@ -1,5 +1,6 @@
 'use client';
 
+import { useT } from '@/lib/i18n';
 import React from 'react';
 import { AlertCircle } from 'lucide-react';
 import {
@@ -69,6 +70,7 @@ export const PhoneInput = React.forwardRef<HTMLInputElement, PhoneInputProps>(
     },
     ref,
   ) => {
+  const tr = useT();
     const autoId = React.useId();
     const inputId = id || `phone-${autoId}`;
     const [touched, setTouched] = React.useState(false);
@@ -91,7 +93,7 @@ export const PhoneInput = React.forwardRef<HTMLInputElement, PhoneInputProps>(
               isSm ? 'text-xs text-slate-700' : 'text-sm text-stitch-slate-dark',
             )}
           >
-            {label}
+            {tr(label)}
             {required && <span className="text-red-500 ml-1">*</span>}
           </label>
         )}
@@ -111,7 +113,7 @@ export const PhoneInput = React.forwardRef<HTMLInputElement, PhoneInputProps>(
             )}
             aria-hidden="true"
           >
-            <span role="img" aria-label="Ethiopia">
+            <span role="img" aria-label={tr('Ethiopia')}>
               🇪🇹
             </span>
             +251
@@ -151,11 +153,11 @@ export const PhoneInput = React.forwardRef<HTMLInputElement, PhoneInputProps>(
         {shownError ? (
           <p id={`${inputId}-error`} className="flex items-center gap-1 text-xs text-red-600 font-medium mt-1">
             <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-            <span>{shownError}</span>
+            <span>{tr(shownError)}</span>
           </p>
         ) : helperText ? (
           <p id={`${inputId}-helper`} className="text-xs text-stitch-slate-muted mt-1">
-            {helperText}
+            {tr(helperText)}
           </p>
         ) : null}
       </div>

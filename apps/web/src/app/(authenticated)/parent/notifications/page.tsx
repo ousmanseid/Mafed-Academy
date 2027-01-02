@@ -1,5 +1,6 @@
 'use client';
 
+import { useT } from '@/lib/i18n';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { readable } from '@/lib/display-text';
 import { showThenRefresh } from '@/lib/client-cache';
@@ -61,6 +62,7 @@ function categoryIcon(category: string) {
  * guardian-student link.
  */
 export default function ParentNotificationsPage() {
+  const tr = useT();
   const { notifications: linkNotices } = useParentStore();
   const [rows, setRows] = useState<FeedItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -72,7 +74,7 @@ export default function ParentNotificationsPage() {
     const show = (body: any) => {
       const list = Array.isArray(body) ? body : Array.isArray(body?.notifications) ? body.notifications : null;
       if (!list) {
-        setError('Your notifications could not be loaded.');
+        setError(tr('Your notifications could not be loaded.'));
         return;
       }
       setRows(
@@ -89,7 +91,7 @@ export default function ParentNotificationsPage() {
       setLoading(false);
     };
     const res = await showThenRefresh<any>('/api/v1/notifications', show, { fresh: true });
-    if (!res.ok) setError('Your notifications could not be loaded. Check your connection and try again.');
+    if (!res.ok) setError(tr('Your notifications could not be loaded. Check your connection and try again.'));
     setLoading(false);
   }, []);
 
@@ -135,7 +137,7 @@ export default function ParentNotificationsPage() {
       setRows((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));
       notifyNotificationsChanged();
     } else {
-      setError('The notification could not be marked as read. Try again.');
+      setError(tr('The notification could not be marked as read. Try again.'));
     }
   };
 
@@ -150,7 +152,7 @@ export default function ParentNotificationsPage() {
       setRows((prev) => prev.map((n) => ({ ...n, isRead: true })));
       notifyNotificationsChanged();
     } else {
-      setError('Your notifications could not be marked as read. Try again.');
+      setError(tr('Your notifications could not be marked as read. Try again.'));
     }
   };
 
@@ -158,7 +160,7 @@ export default function ParentNotificationsPage() {
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
       <div className="page-head flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-stitch-border shadow-xs">
         <div>
-          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Notifications</h1>
+          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">{tr('Notifications')}</h1>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -167,7 +169,7 @@ export default function ParentNotificationsPage() {
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-stitch-border bg-white text-xs font-bold text-slate-700 hover:bg-slate-50"
           >
             <Settings2 className="w-4 h-4" />
-            Notification settings
+            {tr('Notification settings')}
           </Link>
           {unreadCount > 0 && (
             <Button
@@ -175,7 +177,7 @@ export default function ParentNotificationsPage() {
               className="bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-700 shadow-xs"
             >
               <CheckCheck className="w-4 h-4 mr-1.5" />
-              Mark all read ({unreadCount})
+              {tr('Mark all read ({0})', [unreadCount])}
             </Button>
           )}
         </div>
@@ -184,10 +186,10 @@ export default function ParentNotificationsPage() {
       {error && (
         <div className="flex items-center justify-between gap-2 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 font-semibold">
           <span className="flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4" /> {error}
+            <AlertTriangle className="w-4 h-4" /> {tr(error)}
           </span>
           <button type="button" onClick={() => void load()} className="underline font-bold">
-            Retry
+            {tr('Retry')}
           </button>
         </div>
       )}
@@ -197,20 +199,20 @@ export default function ParentNotificationsPage() {
           filters={filters}
           resultCount={filtered.length}
           fields={[
-            { id: 'search', type: 'search', label: 'Search', placeholder: 'Title or message' },
-            { id: 'category', type: 'select', label: 'Category', allLabel: 'All categories', options: optionsFrom(feed, (n) => n.category, (c) => CATEGORY_LABEL[c] ?? readable(c)) },
+            { id: 'search', type: 'search', label: tr('Search'), placeholder: tr('Title or message') },
+            { id: 'category', type: 'select', label: tr('Category'), allLabel: tr('All categories'), options: optionsFrom(feed, (n) => n.category, (c) => CATEGORY_LABEL[c] ?? readable(c)) },
             {
               id: 'read',
               type: 'select',
-              label: 'Read',
-              allLabel: 'All',
+              label: tr('Read'),
+              allLabel: tr('All'),
               options: [
-                { value: 'unread', label: 'Unread' },
-                { value: 'read', label: 'Read' },
+                { value: 'unread', label: tr('Unread') },
+                { value: 'read', label: tr('Read') },
               ],
             },
-            { id: 'from', type: 'date', label: 'From' },
-            { id: 'to', type: 'date', label: 'To' },
+            { id: 'from', type: 'date', label: tr('From') },
+            { id: 'to', type: 'date', label: tr('To') },
           ]}
         />
       )}
@@ -218,13 +220,13 @@ export default function ParentNotificationsPage() {
       <div className="space-y-3">
         {loading ? (
           <div className="py-12 flex justify-center">
-            <Loader2 className="w-6 h-6 animate-spin text-stitch-primary" aria-label="Loading notifications" />
+            <Loader2 className="w-6 h-6 animate-spin text-stitch-primary" aria-label={tr('Loading notifications')} />
           </div>
         ) : filtered.length === 0 ? (
           <Card className="p-12 text-center bg-white border-stitch-border">
             <Bell className="w-10 h-10 text-slate-300 mx-auto mb-2" />
-            <h2 className="text-sm font-bold text-slate-800">No notifications</h2>
-            <p className="text-xs text-slate-500 mt-1">{filters.active ? 'No notifications match these filters.' : 'You have no notifications yet.'}</p>
+            <h2 className="text-sm font-bold text-slate-800">{tr('No notifications')}</h2>
+            <p className="text-xs text-slate-500 mt-1">{filters.active ? tr('No notifications match these filters.') : tr('You have no notifications yet.')}</p>
           </Card>
         ) : (
           filtered.map((n) => (
@@ -242,12 +244,12 @@ export default function ParentNotificationsPage() {
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-[10px] font-bold uppercase tracking-wider text-stitch-primary bg-stitch-surface px-2 py-0.5 rounded border border-stitch-border">
-                        {readable(n.category)}
+                        {tr(readable(n.category))}
                       </span>
                       {!n.isRead && <span className="w-2 h-2 rounded-full bg-stitch-gold shrink-0" />}
-                      <span className="text-xs font-bold text-slate-900">{n.title}</span>
+                      <span className="text-xs font-bold text-slate-900">{tr(n.title)}</span>
                     </div>
-                    <p className="text-xs text-slate-600 mt-1 leading-relaxed">{n.message}</p>
+                    <p className="text-xs text-slate-600 mt-1 leading-relaxed">{tr(n.message)}</p>
                     {n.createdAt && (
                       <div className="flex items-center gap-1 mt-2 text-[11px] text-slate-500 font-mono">
                         <Clock className="w-3 h-3" />
@@ -263,7 +265,7 @@ export default function ParentNotificationsPage() {
                     onClick={() => void markRead(n.id)}
                     className="text-[11px] text-slate-500 hover:text-slate-800 shrink-0"
                   >
-                    Mark read
+                    {tr('Mark read')}
                   </Button>
                 )}
               </div>

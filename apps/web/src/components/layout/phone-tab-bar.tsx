@@ -1,5 +1,6 @@
 'use client';
 
+import { useT } from '@/lib/i18n';
 import React from 'react';
 import {
   Award, BookOpen, Briefcase, CalendarClock, CalendarDays, ClipboardCheck, ClipboardList, CreditCard, FileCheck, FileText, Gauge, Gavel, GraduationCap,
@@ -56,18 +57,19 @@ export function phoneTabs(actorCode: string, studentStatus: string | null | unde
 }
 
 export function PhoneTabBar({ tabs, pathname, menuOpen, onMore }: { tabs: PhoneTab[]; pathname: string; menuOpen: boolean; onMore: () => void }) {
+  const tr = useT();
   const active = tabs.find((t, i) => pathname === t.href || (i > 0 && pathname.startsWith(`${t.href}/`)));
   const item = (on: boolean) => `flex min-h-14 flex-1 flex-col items-center justify-center gap-1 text-[11px] leading-none ${on ? 'font-bold text-stitch-primary' : 'font-medium text-slate-600'}`;
   const mark = (on: boolean) => `flex h-7 w-12 items-center justify-center rounded-full ${on ? 'bg-stitch-primary text-white' : ''}`;
   return (
-    <nav aria-label="Main pages" data-print-hide data-testid="phone-tab-bar" className="fixed inset-x-0 bottom-0 z-30 flex border-t border-slate-200 bg-white px-1 pt-1 pb-[env(safe-area-inset-bottom)] md:hidden print:hidden">
+    <nav aria-label={tr('Main pages')} data-print-hide data-testid="phone-tab-bar" className="fixed inset-x-0 bottom-0 z-30 flex border-t border-slate-200 bg-white px-1 pt-1 pb-[env(safe-area-inset-bottom)] md:hidden print:hidden">
       {tabs.map((t) => (
         <Link key={t.href} href={t.href} aria-current={t === active ? 'page' : undefined} className={item(t === active)}>
-          <span className={mark(t === active)}><t.icon className="h-5 w-5" aria-hidden="true" /></span>{t.label}
+          <span className={mark(t === active)}><t.icon className="h-5 w-5" aria-hidden="true" /></span>{tr(t.label)}
         </Link>
       ))}
       <button type="button" onClick={onMore} aria-expanded={menuOpen} aria-controls="main-menu" className={item(!active)}>
-        <span className={mark(!active)}><Menu className="h-5 w-5" aria-hidden="true" /></span>More
+        <span className={mark(!active)}><Menu className="h-5 w-5" aria-hidden="true" /></span>{tr('More')}
       </button>
     </nav>
   );

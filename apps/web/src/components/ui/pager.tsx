@@ -1,5 +1,6 @@
 'use client';
 
+import { useT } from '@/lib/i18n';
 import React from 'react';
 import { Button } from '@/components/ui/button';
 
@@ -23,13 +24,14 @@ export function Pager({
   loading?: boolean;
   onChange: (offset: number) => void;
 }) {
+  const tr = useT();
   const hasNext = total != null ? offset + shown < total : shown >= pageSize;
   if (offset === 0 && !hasNext) return null;
   return (
-    <nav aria-label="Pages" className="flex items-center justify-between gap-3 px-1 pt-3 text-xs text-slate-600">
+    <nav aria-label={tr('Pages')} className="flex items-center justify-between gap-3 px-1 pt-3 text-xs text-slate-600">
       <span aria-live="polite">
-        {shown ? `${offset + 1} to ${offset + shown}` : 'No rows on this page'}
-        {total != null ? ` of ${total}` : ''}
+        {shown ? tr('{0} to {1}', [offset + 1, offset + shown]) : tr('No rows on this page')}
+        {total != null ? tr(' of {0}', [total]) : ''}
       </span>
       <span className="flex gap-2">
         <Button
@@ -40,10 +42,10 @@ export function Pager({
           disabled={loading || offset === 0}
           onClick={() => onChange(Math.max(0, offset - pageSize))}
         >
-          Previous
+          {tr('Previous')}
         </Button>
         <Button type="button" variant="outline" size="sm" className="text-xs" disabled={loading || !hasNext} onClick={() => onChange(offset + pageSize)}>
-          Next
+          {tr('Next')}
         </Button>
       </span>
     </nav>

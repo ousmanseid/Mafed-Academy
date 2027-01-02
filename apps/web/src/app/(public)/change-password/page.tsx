@@ -1,5 +1,7 @@
 'use client';
 
+import { useT } from '@/lib/i18n';
+import { LanguageSwitch } from '@/components/layout/language-switch';
 import React, { useEffect, useState } from 'react';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
@@ -7,6 +9,7 @@ import { clearAuthMeCache, fetchAuthMe } from '@/lib/auth-me';
 import { KeyRound, AlertCircle, CheckCircle2, Loader2, ArrowRight } from 'lucide-react';
 
 export default function MandatoryChangePasswordPage() {
+  const tr = useT();
   const router = useRouter();
   const [loading, setLoading] = useState(true);
   const [userName, setUserName] = useState('');
@@ -78,35 +81,36 @@ export default function MandatoryChangePasswordPage() {
 
   return (
     <div className="min-h-screen bg-[#162A63] flex flex-col justify-center items-center p-4">
+      <LanguageSwitch dark className="mb-4" />
       <div className="w-full max-w-md bg-white rounded-[32px] shadow-2xl p-8 space-y-6">
         <div className="text-center space-y-2">
           <div className="w-16 h-16 rounded-2xl bg-slate-50 border border-slate-100 flex items-center justify-center mx-auto">
-            <Image src="/images/mafed-crest.png" alt="MAFED Crest" width={48} height={52} className="object-contain" />
+            <Image src="/images/mafed-crest.png" alt={tr('MAFED Crest')} width={48} height={52} className="object-contain" />
           </div>
-          <h1 className="text-xl font-black text-[#162A63] font-heading">Update Your Password</h1>
+          <h1 className="text-xl font-black text-[#162A63] font-heading">{tr('Update Your Password')}</h1>
           <p className="text-xs text-slate-500">
-            Account security rotation for <strong>{userName}</strong>. Choose a private 12+ character password.
+            {tr('Account security rotation for')}{' '}<strong>{userName}</strong>{tr('. Choose a private 12+ character password.')}
           </p>
         </div>
 
         {done ? (
           <div className="p-5 rounded-2xl bg-emerald-50 border border-emerald-200 text-center space-y-3">
             <CheckCircle2 className="w-8 h-8 text-emerald-600 mx-auto" />
-            <p className="text-xs font-bold text-slate-900">Password Updated — Redirecting to Workspace...</p>
+            <p className="text-xs font-bold text-slate-900">{tr('Password Updated — Redirecting to Workspace...')}</p>
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
             {errorMsg && (
               <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 flex items-start gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>{errorMsg}</span>
+                <span>{tr(errorMsg)}</span>
               </div>
             )}
 
             <div>
-              <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">Current Password</label>
+              <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">{tr('Current Password')}</label>
               <input
-                aria-label="Current Password"
+                aria-label={tr('Current Password')}
                 type="password"
                 required
                 value={currentPassword}
@@ -116,9 +120,9 @@ export default function MandatoryChangePasswordPage() {
             </div>
 
             <div>
-              <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">New Password (Min 12 chars)</label>
+              <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">{tr('New Password (Min 12 chars)')}</label>
               <input
-                aria-label="New Password (Min 12 chars)"
+                aria-label={tr('New Password (Min 12 chars)')}
                 type="password"
                 required
                 value={newPassword}
@@ -128,9 +132,9 @@ export default function MandatoryChangePasswordPage() {
             </div>
 
             <div>
-              <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">Confirm New Password</label>
+              <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">{tr('Confirm New Password')}</label>
               <input
-                aria-label="Confirm New Password"
+                aria-label={tr('Confirm New Password')}
                 type="password"
                 required
                 value={confirmPassword}
@@ -145,7 +149,7 @@ export default function MandatoryChangePasswordPage() {
               className="w-full py-3 rounded-xl bg-[#162A63] text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
             >
               {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <KeyRound className="w-4 h-4" />}
-              <span>{submitting ? 'Saving...' : 'Save Password & Continue'}</span>
+              <span>{submitting ? tr('Saving...') : tr('Save Password & Continue')}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </form>

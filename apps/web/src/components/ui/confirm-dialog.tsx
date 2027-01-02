@@ -1,5 +1,6 @@
 'use client';
 
+import { useT } from '@/lib/i18n';
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { AlertTriangle, HelpCircle, PencilLine } from 'lucide-react';
@@ -81,6 +82,7 @@ export function promptDialog(options: PromptOptions): Promise<string | null> {
 }
 
 function DialogView({ request }: { request: Request }) {
+  const tr = useT();
   const { options } = request;
   const prompt = request.kind === 'prompt' ? request.options : null;
   const danger = options.tone === 'danger';
@@ -115,7 +117,7 @@ function DialogView({ request }: { request: Request }) {
     const text = value.trim();
     const min = prompt.minLength ?? (prompt.required ? 1 : 0);
     if (text.length < min) {
-      setError(min > 1 ? `Please enter at least ${min} characters.` : `${prompt.label} is required.`);
+      setError(min > 1 ? tr('Please enter at least {0} characters.', [min]) : tr('{0} is required.', [tr(prompt.label)]));
       fieldRef.current?.focus();
       return;
     }
@@ -173,22 +175,22 @@ function DialogView({ request }: { request: Request }) {
           </span>
           <div className="min-w-0 flex-1">
             <h2 id={`${ids}-title`} className="font-heading text-base font-bold leading-snug text-stitch-primary">
-              {options.title}
+              {tr(options.title)}
             </h2>
             {options.message && (
               <div id={`${ids}-message`} className="mt-1.5 whitespace-pre-line break-words text-sm leading-relaxed text-slate-600">
-                {options.message}
+                {tr(options.message)}
               </div>
             )}
             {prompt && (
               <div className="mt-3">
                 <label htmlFor={`${ids}-field`} className="text-xs font-semibold text-slate-700">
-                  {prompt.label}
+                  {tr(prompt.label)}
                 </label>
                 {prompt.multiline === false ? <input type="text" {...field} /> : <textarea rows={3} {...field} />}
                 {error && (
                   <p id={`${ids}-error`} role="alert" className="mt-1 text-xs font-medium text-red-700">
-                    {error}
+                    {tr(error)}
                   </p>
                 )}
               </div>
@@ -202,7 +204,7 @@ function DialogView({ request }: { request: Request }) {
             onClick={cancel}
             className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100"
           >
-            {options.cancelLabel ?? 'Cancel'}
+            {tr(options.cancelLabel) ?? tr('Cancel')}
           </button>
           <button
             ref={confirmRef}
@@ -212,7 +214,7 @@ function DialogView({ request }: { request: Request }) {
               danger ? 'bg-red-700 hover:bg-red-800' : 'bg-stitch-primary hover:bg-stitch-primary-700',
             )}
           >
-            {options.confirmLabel ?? (prompt ? 'Save' : 'Confirm')}
+            {tr(options.confirmLabel) ?? (prompt ? tr('Save') : tr('Confirm'))}
           </button>
         </div>
       </form>

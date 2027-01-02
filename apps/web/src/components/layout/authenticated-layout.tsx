@@ -74,6 +74,7 @@ import {
   PanelLeftOpen,
   PenLine,
 } from 'lucide-react';
+import { useT } from '@/lib/i18n';
 import { AcademicBackground } from './academic-background';
 import { ConsoleHeader } from './console-header';
 import { AuthenticatedUserProvider, describeUserRole } from './authenticated-user-context';
@@ -534,7 +535,7 @@ export function AuthenticatedLayout({
     const aside = asideRef.current;
     // The button that opened it: the one in the header, or More at the bottom of a phone.
     const opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : menuButtonRef.current;
-    aside?.querySelector<HTMLElement>('[aria-label="Close sidebar"]')?.focus();
+    aside?.querySelector<HTMLElement>('[data-close-menu]')?.focus();
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const onKey = (e: KeyboardEvent) => {
@@ -685,7 +686,8 @@ export function AuthenticatedLayout({
   const kelemeActive = Boolean(kelemeEntry && (pathname === kelemeEntry.href || pathname.startsWith(`${kelemeEntry.href}/`)));
   const profileActive = pathname === PROFILE_NAV_ITEM.href || pathname.startsWith(`${PROFILE_NAV_ITEM.href}/`);
   const messagesActive = pathname === MESSAGES_NAV_ITEM.href || pathname.startsWith(`${MESSAGES_NAV_ITEM.href}/`);
-  const roleLabel = describeUserRole(user);
+  const tr = useT();
+  const roleLabel = tr(describeUserRole(user));
   const tabs = phoneTabs(user.actorCode, user.studentStatus, allowedNavItems.map((item) => item.href));
   const primaryHome = WORKSPACE_HOME_BY_ACTOR[user.actorCode];
 
@@ -750,30 +752,31 @@ export function AuthenticatedLayout({
         data-print-hide
         role={sidebarOpen ? 'dialog' : undefined}
         aria-modal={sidebarOpen ? true : undefined}
-        aria-label="Main menu"
+        aria-label={tr('Main menu')}
         data-collapsed={collapsed ? 'true' : 'false'}
         className={`fixed lg:sticky top-0 left-0 z-50 h-[100dvh] w-72 max-w-[85vw] bg-stitch-primary text-white flex flex-col shrink-0 transition-[transform,width,visibility] duration-200 ease-out border-r border-white/10 ${
           collapsed ? 'lg:w-[76px]' : 'lg:w-72'
         } ${sidebarOpen ? 'translate-x-0 shadow-2xl' : 'invisible -translate-x-full lg:visible lg:translate-x-0'}`}
       >
         <div className={`h-16 px-4 flex items-center justify-between gap-2 border-b border-white/10 bg-[#07102E] shrink-0 ${collapsed ? 'lg:px-0 lg:justify-center' : ''}`}>
-          <Link href={primaryHome?.href || '/profile'} className="flex items-center gap-2.5 min-w-0" aria-label="MAFED Academy home">
+          <Link href={primaryHome?.href || '/profile'} className="flex items-center gap-2.5 min-w-0" aria-label={tr('MAFED Academy home')}>
             <div className="w-9 h-9 rounded-lg bg-white border border-white/25 p-0.5 flex items-center justify-center shrink-0 shadow-xs">
               <Image src="/images/mafed-crest.png" alt="MAFED Crest" width={28} height={32} className="w-7 h-8 object-contain" />
             </div>
             <div className={`min-w-0 ${hideWhenCollapsed}`}>
               <span className="font-heading font-bold text-sm tracking-tight text-white block leading-none">
-                MAFED ACADEMY
+                {tr('MAFED ACADEMY')}
               </span>
               <span className="text-[10px] text-stitch-gold-300 font-mono tracking-wider">
-                School Management
+                {tr('School Management')}
               </span>
             </div>
           </Link>
           <button
             onClick={() => setSidebarOpen(false)}
             className="lg:hidden flex h-10 w-10 items-center justify-center rounded-lg text-slate-200 hover:bg-white/10"
-            aria-label="Close sidebar"
+            data-close-menu
+            aria-label={tr('Close sidebar')}
           >
             <X className="w-5 h-5" />
           </button>
@@ -782,9 +785,9 @@ export function AuthenticatedLayout({
         <div className={`px-4 pt-4 pb-1 shrink-0 ${hideWhenCollapsed}`}>
           <div className="rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2">
             <span className="block text-[10px] font-semibold uppercase tracking-[0.12em] text-stitch-gold-300/90">
-              {roleLabel ? `${roleLabel} Workspace` : 'Workspace'}
+              {roleLabel ? tr('{0} Workspace', [roleLabel]) : tr('Workspace')}
             </span>
-            <span className="block text-[11px] text-slate-300 truncate" title={user.scope}>{user.scope}</span>
+            <span className="block text-[11px] text-slate-300 truncate" title={user.scope}>{tr(user.scope)}</span>
           </div>
         </div>
 
@@ -797,10 +800,10 @@ export function AuthenticatedLayout({
           {navSections.map((section) => (
             <div key={section.title}>
               <span className={`px-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400 block mb-1.5 ${hideWhenCollapsed}`}>
-                {section.title}
+                {tr(section.title)}
               </span>
               {collapsed && <div aria-hidden="true" className="hidden lg:block mx-3 mb-2 border-t border-white/10" />}
-              <nav className="space-y-0.5" aria-label={`${section.title} navigation`}>
+              <nav className="space-y-0.5" aria-label={tr('{0} navigation', [tr(section.title)])}>
                 {section.items.map((item) => {
                   const isActive = item.href === activeNavHref;
                   const Icon = item.icon;
@@ -811,23 +814,23 @@ export function AuthenticatedLayout({
                       prefetch={menuVisible ? undefined : false}
                       onClick={() => setSidebarOpen(false)}
                       onMouseEnter={(e) => {
-                        showTip(item.label)(e);
+                        showTip(tr(item.label))(e);
                         if (!isActive) prefetchSoon(item.href);
                       }}
                       onMouseLeave={hideTip}
                       onTouchStart={() => prefetchSection(item.href)}
                       onFocus={(e) => {
-                        showTip(item.label)(e);
+                        showTip(tr(item.label))(e);
                         if (!isActive) prefetchSoon(item.href);
                       }}
                       onBlur={hideTip}
                       aria-current={isActive ? 'page' : undefined}
-                      aria-label={collapsed ? item.label : undefined}
+                      aria-label={collapsed ? tr(item.label) : undefined}
                       className={navItemClass(isActive)}
                     >
                       {activeMarker(isActive)}
                       <Icon className={iconClass(isActive)} aria-hidden="true" />
-                      <span className={`flex-1 min-w-0 truncate ${hideWhenCollapsed}`} title={item.label}>{item.label}</span>
+                      <span className={`flex-1 min-w-0 truncate ${hideWhenCollapsed}`} title={tr(item.label)}>{tr(item.label)}</span>
                       {item.badge && !item.section && !isActive && (
                         <span className={`ml-2 shrink-0 text-[9px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-stitch-crimson/60 text-white border border-white/15 ${hideWhenCollapsed}`}>
                           {item.badge}
@@ -842,25 +845,25 @@ export function AuthenticatedLayout({
 
           <div>
             <span className={`px-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400 block mb-1.5 ${hideWhenCollapsed}`}>
-              Account
+              {tr('Account')}
             </span>
             {collapsed && <div aria-hidden="true" className="hidden lg:block mx-3 mb-2 border-t border-white/10" />}
-            <nav className="space-y-0.5" aria-label="Account navigation">
+            <nav className="space-y-0.5" aria-label={tr('{0} navigation', [tr('Account')])}>
               <Link
                 href={MESSAGES_NAV_ITEM.href}
                 onClick={() => setSidebarOpen(false)}
-                onMouseEnter={showTip(MESSAGES_NAV_ITEM.label)}
+                onMouseEnter={showTip(tr(MESSAGES_NAV_ITEM.label))}
                 onMouseLeave={hideTip}
-                onFocus={showTip(MESSAGES_NAV_ITEM.label)}
+                onFocus={showTip(tr(MESSAGES_NAV_ITEM.label))}
                 onBlur={hideTip}
                 aria-current={messagesActive ? 'page' : undefined}
-                aria-label={unreadMessages > 0 ? `Messages, ${unreadMessages} unread` : undefined}
+                aria-label={unreadMessages > 0 ? tr('Messages, {0} unread', [unreadMessages]) : undefined}
                 className={navItemClass(messagesActive)}
                 data-testid="messages-nav-entry"
               >
                 {activeMarker(messagesActive)}
                 <MessageSquare className={iconClass(messagesActive)} aria-hidden="true" />
-                <span className={`flex-1 min-w-0 truncate ${hideWhenCollapsed}`}>{MESSAGES_NAV_ITEM.label}</span>
+                <span className={`flex-1 min-w-0 truncate ${hideWhenCollapsed}`}>{tr(MESSAGES_NAV_ITEM.label)}</span>
                 {unreadMessages > 0 && (
                   <span className="min-w-[1.25rem] h-5 px-1.5 rounded-full bg-stitch-crimson text-white text-[10px] font-bold flex items-center justify-center">
                     {unreadMessages > 99 ? '99+' : unreadMessages}
@@ -870,16 +873,16 @@ export function AuthenticatedLayout({
               <Link
                 href={PROFILE_NAV_ITEM.href}
                 onClick={() => setSidebarOpen(false)}
-                onMouseEnter={showTip(PROFILE_NAV_ITEM.label)}
+                onMouseEnter={showTip(tr(PROFILE_NAV_ITEM.label))}
                 onMouseLeave={hideTip}
-                onFocus={showTip(PROFILE_NAV_ITEM.label)}
+                onFocus={showTip(tr(PROFILE_NAV_ITEM.label))}
                 onBlur={hideTip}
                 aria-current={profileActive ? 'page' : undefined}
                 className={navItemClass(profileActive)}
               >
                 {activeMarker(profileActive)}
                 <UserCircle className={iconClass(profileActive)} aria-hidden="true" />
-                <span className={`flex-1 min-w-0 truncate ${hideWhenCollapsed}`}>{PROFILE_NAV_ITEM.label}</span>
+                <span className={`flex-1 min-w-0 truncate ${hideWhenCollapsed}`}>{tr(PROFILE_NAV_ITEM.label)}</span>
               </Link>
             </nav>
           </div>
@@ -933,28 +936,28 @@ export function AuthenticatedLayout({
             <button
               type="button"
               onClick={handleLogout}
-              onMouseEnter={showTip('Log Out')}
+              onMouseEnter={showTip(tr('Log Out'))}
               onMouseLeave={hideTip}
-              aria-label="Log Out"
+              aria-label={tr('Log Out')}
               className="ui-cta flex items-center gap-1 px-2 py-1 rounded-md border border-transparent text-red-300 hover:text-white hover:bg-red-500/25 hover:border-red-300/40 active:bg-red-500/35 text-[11px] font-semibold cursor-pointer shrink-0"
             >
               <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-              <span className={`ui-bold-stable ${hideWhenCollapsed}`} data-label="Log Out">Log Out</span>
+              <span className={`ui-bold-stable ${hideWhenCollapsed}`} data-label={tr('Log Out')}>{tr('Log Out')}</span>
             </button>
           </div>
           <button
             type="button"
             onClick={toggleCollapsed}
             aria-pressed={collapsed}
-            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            onMouseEnter={showTip('Expand sidebar')}
+            aria-label={collapsed ? tr('Expand sidebar') : tr('Collapse sidebar')}
+            onMouseEnter={showTip(tr('Expand sidebar'))}
             onMouseLeave={hideTip}
             className={`hidden lg:flex mt-2 w-full items-center gap-2 rounded-lg px-3 py-1.5 text-[11px] font-medium text-slate-400 hover:text-white hover:bg-white/[0.07] transition-colors cursor-pointer ${
               collapsed ? 'justify-center px-0' : ''
             }`}
           >
             {collapsed ? <PanelLeftOpen className="w-4 h-4" aria-hidden="true" /> : <PanelLeftClose className="w-4 h-4" aria-hidden="true" />}
-            {!collapsed && <span>Collapse sidebar</span>}
+            {!collapsed && <span>{tr('Collapse sidebar')}</span>}
           </button>
         </div>
       </aside>

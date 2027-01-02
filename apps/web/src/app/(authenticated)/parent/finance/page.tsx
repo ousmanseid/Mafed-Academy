@@ -1,5 +1,6 @@
 'use client';
 
+import { useT } from '@/lib/i18n';
 import React, { useEffect, useRef, useState } from 'react';
 import { readable, sectionLabel } from '@/lib/display-text';
 import Link from '@/components/ui/link';
@@ -18,6 +19,7 @@ import { useParentStore } from '@/lib/use-parent-store';
 import { FeeInvoicesPanel } from '@/components/finance/fee-invoices-panel';
 
 export default function ParentFinancePage() {
+  const tr = useT();
   const {
     wards,
     activeWard,
@@ -42,9 +44,9 @@ export default function ParentFinancePage() {
   const wardPicker =
     wards.length > 1 ? (
       <label className="flex items-center gap-2 text-xs font-semibold text-slate-600">
-        <span>Student</span>
+        <span>{tr('Student')}</span>
         <select
-          aria-label="Choose the student whose fees to show"
+          aria-label={tr('Choose the student whose fees to show')}
           value={activeWard.studentCode}
           onChange={(e) => selectChild(e.target.value)}
           className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800"
@@ -94,7 +96,7 @@ export default function ParentFinancePage() {
         setInquiryNotes('');
       }, 2000);
     } catch (err: any) {
-      setFinanceActionError(err?.message || 'Unable to submit finance inquiry.');
+      setFinanceActionError(tr(err?.message) || tr('Unable to submit finance inquiry.'));
     } finally {
       setSending(false);
     }
@@ -103,7 +105,7 @@ export default function ParentFinancePage() {
   if (!isFinancialAccessAllowed && isLoading) {
     return (
       <p role="status" className="p-8 text-center text-xs text-slate-500">
-        Loading…
+        {tr('Loading…')}
       </p>
     );
   }
@@ -114,10 +116,10 @@ export default function ParentFinancePage() {
         <Card className="p-8 bg-amber-50/60 border-2 border-dashed border-amber-300 rounded-2xl text-center space-y-3">
           <Lock className="w-10 h-10 text-amber-700 mx-auto" />
           <h2 className="text-lg font-bold text-slate-900 font-heading">
-            Fees locked
+            {tr('Fees locked')}
           </h2>
           <p className="text-xs text-amber-800 max-w-lg mx-auto">
-            Visible after the Registrar and Finance confirm your guardianship of <strong>{activeWard.fullName}</strong>.
+            {tr('Visible after the Registrar and Finance confirm your guardianship of')}{' '}<strong>{activeWard.fullName}</strong>.
           </p>
         </Card>
       </div>
@@ -130,10 +132,10 @@ export default function ParentFinancePage() {
       <div className="page-head flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-stitch-border shadow-xs">
         <div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Fees · {activeWard.fullName}
+            {tr('Fees · {0}', [activeWard.fullName])}
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            {activeWard.grade} · {sectionLabel(activeWard.section)} · Student ID: {activeWard.studentCode}
+            {tr('{0} · {1} · Student ID: {2}', [activeWard.grade, tr(sectionLabel(activeWard.section)), activeWard.studentCode])}
           </p>
         </div>
 
@@ -145,7 +147,7 @@ export default function ParentFinancePage() {
             className="text-xs font-bold border-slate-300"
           >
             <AlertCircle className="w-4 h-4 mr-1 text-slate-600" />
-            Ask Finance
+            {tr('Ask Finance')}
           </Button>
 
         </div>
@@ -159,35 +161,35 @@ export default function ParentFinancePage() {
       {/* 3 Summary Financial Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <Card className="p-5 bg-white border-stitch-border">
-          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Total invoiced</span>
+          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">{tr('Total invoiced')}</span>
           <div className="flex items-baseline justify-between mt-2">
             <span className="text-3xl font-extrabold text-slate-900 font-heading">
-              {activeWard.totalInvoicedEtb.toLocaleString()} ETB
+              {tr('{0} ETB', [activeWard.totalInvoicedEtb.toLocaleString()])}
             </span>
           </div>
         </Card>
 
         <Card className="p-5 bg-white border-stitch-border">
-          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Paid</span>
+          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">{tr('Paid')}</span>
           <div className="flex items-baseline justify-between mt-2">
             <span className="text-3xl font-extrabold text-emerald-600 font-heading">
-              {activeWard.totalPaidEtb.toLocaleString()} ETB
+              {tr('{0} ETB', [activeWard.totalPaidEtb.toLocaleString()])}
             </span>
             <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
               {activeWard.totalInvoicedEtb > 0
-                ? `${((activeWard.totalPaidEtb / activeWard.totalInvoicedEtb) * 100).toFixed(0)}% paid`
+                ? tr('{0}% paid', [((activeWard.totalPaidEtb / activeWard.totalInvoicedEtb) * 100).toFixed(0)])
                 : '100%'}
             </span>
           </div>
         </Card>
 
         <Card className="p-5 bg-white border-stitch-border">
-          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Outstanding Balance</span>
+          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">{tr('Outstanding Balance')}</span>
           <div className="flex items-baseline justify-between mt-2">
             <span className="text-3xl font-extrabold text-slate-900 font-heading">
               {activeWard.outstandingBalanceEtb > 0
-                ? `${activeWard.outstandingBalanceEtb.toLocaleString()} ETB`
-                : '0 ETB'}
+                ? tr('{0} ETB', [activeWard.outstandingBalanceEtb.toLocaleString()])
+                : tr('0 ETB')}
             </span>
             <span
               className={`text-xs font-bold px-2.5 py-0.5 rounded-full border ${
@@ -196,7 +198,7 @@ export default function ParentFinancePage() {
                   : 'text-amber-700 bg-amber-50 border-amber-200'
               }`}
             >
-              {activeWard.outstandingBalanceEtb === 0 ? 'Paid' : 'Due'}
+              {activeWard.outstandingBalanceEtb === 0 ? tr('Paid') : tr('Due')}
             </span>
           </div>
         </Card>
@@ -208,7 +210,7 @@ export default function ParentFinancePage() {
           <div className="flex items-center gap-2">
             <Receipt className="w-5 h-5 text-stitch-gold-700" />
             <div>
-              <h3 className="text-sm font-bold text-slate-900">Payments</h3>
+              <h3 className="text-sm font-bold text-slate-900">{tr('Payments')}</h3>
             </div>
           </div>
         </div>
@@ -218,32 +220,32 @@ export default function ParentFinancePage() {
             filters={filters}
             resultCount={visiblePayments.length}
             fields={[
-              { id: 'status', type: 'select', label: 'Status', allLabel: 'All statuses', options: optionsFrom(activePayments, (r) => r.status, readable) },
-              { id: 'method', type: 'select', label: 'Method', allLabel: 'All methods', options: optionsFrom(activePayments, (p) => p.paymentMethod) },
-              { id: 'from', type: 'date', label: 'From' },
-              { id: 'to', type: 'date', label: 'To' },
+              { id: 'status', type: 'select', label: tr('Status'), allLabel: tr('All statuses'), options: optionsFrom(activePayments, (r) => r.status, readable) },
+              { id: 'method', type: 'select', label: tr('Method'), allLabel: tr('All methods'), options: optionsFrom(activePayments, (p) => p.paymentMethod) },
+              { id: 'from', type: 'date', label: tr('From') },
+              { id: 'to', type: 'date', label: tr('To') },
             ]}
           />
         )}
 
-        <div className="mt-4 overflow-x-auto" tabIndex={0} role="group" aria-label="Table, scrolls sideways">
+        <div className="mt-4 overflow-x-auto" tabIndex={0} role="group" aria-label={tr('Table, scrolls sideways')}>
           <table className="w-full text-left text-xs">
             <thead>
               <tr className="border-b border-slate-100 bg-slate-50/70 text-slate-500 font-semibold uppercase tracking-wider text-[10px]">
-                <th className="py-2.5 px-3">Date</th>
-                <th className="py-2.5 px-3">Reference / Receipt</th>
-                <th className="py-2.5 px-3">Period</th>
-                <th className="py-2.5 px-3">Channel / Method</th>
-                <th className="py-2.5 px-3">Amount</th>
-                <th className="py-2.5 px-3">Status</th>
-                <th className="py-2.5 px-3 text-right">Receipt</th>
+                <th className="py-2.5 px-3">{tr('Date')}</th>
+                <th className="py-2.5 px-3">{tr('Reference / Receipt')}</th>
+                <th className="py-2.5 px-3">{tr('Period')}</th>
+                <th className="py-2.5 px-3">{tr('Channel / Method')}</th>
+                <th className="py-2.5 px-3">{tr('Amount')}</th>
+                <th className="py-2.5 px-3">{tr('Status')}</th>
+                <th className="py-2.5 px-3 text-right">{tr('Receipt')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {visiblePayments.map((p) => (
                 <tr key={p.id} className="hover:bg-slate-50/50 transition-colors">
                   <td className="py-3 px-3 text-slate-600 font-medium">
-                    {new Date(p.submittedAt).toLocaleDateString()}
+                    {tr(new Date(p.submittedAt).toLocaleDateString())}
                   </td>
                   <td className="py-3 px-3">
                     <span className="font-mono font-bold text-slate-900 block">{p.transactionReference}</span>
@@ -251,10 +253,10 @@ export default function ParentFinancePage() {
                       <span className="text-[10px] font-mono text-stitch-primary block">{p.receiptNumber}</span>
                     )}
                   </td>
-                  <td className="py-3 px-3 font-semibold text-slate-800">{p.periodLabel}</td>
+                  <td className="py-3 px-3 font-semibold text-slate-800">{tr(p.periodLabel)}</td>
                   <td className="py-3 px-3 text-slate-600">{p.paymentMethod}</td>
                   <td className="py-3 px-3 font-mono font-bold text-slate-900">
-                    {p.amountEtb.toLocaleString()} ETB
+                    {tr('{0} ETB', [p.amountEtb.toLocaleString()])}
                   </td>
                   <td className="py-3 px-3">
                     <span
@@ -265,7 +267,7 @@ export default function ParentFinancePage() {
                       }`}
                     >
                       {p.status === 'Verified' ? <CheckCircle className="w-3 h-3" /> : <Clock className="w-3 h-3" />}
-                      {readable(p.status)}
+                      {tr(readable(p.status))}
                     </span>
                   </td>
                   <td className="py-3 px-3 text-right">
@@ -276,10 +278,10 @@ export default function ParentFinancePage() {
                         className="inline-flex items-center gap-1 text-[11px] font-bold text-stitch-primary hover:underline"
                       >
                         <QrCode className="w-3.5 h-3.5" />
-                        <span>Verify</span>
+                        <span>{tr('Verify')}</span>
                       </Link>
                     ) : (
-                      <span className="text-[11px] text-slate-500">Awaiting verification</span>
+                      <span className="text-[11px] text-slate-500">{tr('Awaiting verification')}</span>
                     )}
                   </td>
                 </tr>
@@ -291,12 +293,12 @@ export default function ParentFinancePage() {
 
       {/* Fee Clarification Ticket Modal */}
       {inquiryModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4" data-dialog role="dialog" aria-modal="true" aria-label="Question about fees">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4" data-dialog role="dialog" aria-modal="true" aria-label={tr('Question about fees')}>
           <Card className="max-w-md w-full bg-white p-6 rounded-2xl shadow-2xl border border-stitch-border">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <AlertCircle className="w-5 h-5 text-stitch-gold-700" />
-                <h3 className="text-base font-bold text-slate-900">Question about fees</h3>
+                <h3 className="text-base font-bold text-slate-900">{tr('Question about fees')}</h3>
               </div>
               <button
                 onClick={() => setInquiryModalOpen(false)}
@@ -309,28 +311,28 @@ export default function ParentFinancePage() {
             {ticketSuccess ? (
               <div className="py-6 text-center space-y-2">
                 <CheckCircle className="w-12 h-12 text-emerald-600 mx-auto" />
-                <h4 className="text-sm font-bold text-slate-900">Question sent</h4>
+                <h4 className="text-sm font-bold text-slate-900">{tr('Question sent')}</h4>
                 <p className="text-xs text-slate-500">
-                  Ticket <strong className="font-mono text-slate-800">{ticketSuccess}</strong> was sent to the school office.
+                  {tr('Ticket')}{' '}<strong className="font-mono text-slate-800">{ticketSuccess}</strong>{' '}{tr('was sent to the school office.')}
                 </p>
               </div>
             ) : (
               <form onSubmit={handleInquirySubmit} className="space-y-4 mt-4">
                 {financeActionError && (
                   <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
-                    {financeActionError}
+                    {tr(financeActionError)}
                   </div>
                 )}
                 <div>
                   <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                    Your question
+                    {tr('Your question')}
                   </label>
                   <textarea
-                    aria-label="Your question"
+                    aria-label={tr('Your question')}
                     rows={4}
                     value={inquiryNotes}
                     onChange={(e) => setInquiryNotes(e.target.value)}
-                    placeholder="Describe any discrepancy in payment allocation, discounts, or receipts..."
+                    placeholder={tr('Describe any discrepancy in payment allocation, discounts, or receipts...')}
                     required
                     className="w-full text-xs p-2.5 rounded-lg border border-slate-300 bg-white font-normal focus:ring-2 focus:ring-stitch-primary outline-hidden"
                   />
@@ -343,13 +345,13 @@ export default function ParentFinancePage() {
                     onClick={() => setInquiryModalOpen(false)}
                     className="text-xs"
                   >
-                    Cancel
+                    {tr('Cancel')}
                   </Button>
                   <Button
                     type="submit"
                     className="bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-700"
                   >
-                    Send Ticket
+                    {tr('Send Ticket')}
                   </Button>
                 </div>
               </form>

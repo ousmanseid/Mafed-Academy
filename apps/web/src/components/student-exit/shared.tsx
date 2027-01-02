@@ -1,5 +1,6 @@
 'use client';
 
+import { useT } from '@/lib/i18n';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -15,6 +16,7 @@ export const LEFT_LABEL: Record<string, string> = { Graduated: 'Graduated', Tran
 
 /** One read from the server that stays current; `null` url reads nothing. */
 export function useExitRead<T>(url: string | null, domains: Parameters<typeof useRealtimeSync>[0] = ['registrar', 'students', 'finance']) {
+  const tr = useT();
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -29,7 +31,7 @@ export function useExitRead<T>(url: string | null, domains: Parameters<typeof us
       setData(next);
       setError(null);
     } catch (err) {
-      if (mine === seq.current) setError(errorText(err));
+      if (mine === seq.current) setError(tr(errorText(err)));
     } finally {
       if (mine === seq.current) setLoading(false);
     }
@@ -61,11 +63,12 @@ export function useExitList<T, Extra = object>(path: string, filters: Record<str
 }
 
 export function Tabs<K extends string>({ label, tabs, value, counts, onChange }: { label: string; tabs: ReadonlyArray<readonly [K, string]>; value: K; counts?: Record<string, number>; onChange: (k: K) => void }) {
+  const tr = useT();
   return (
-    <div role="group" aria-label={label} className="flex flex-wrap gap-1.5">
+    <div role="group" aria-label={tr(label)} className="flex flex-wrap gap-1.5">
       {tabs.map(([k, text]) => (
         <Button key={k} size="sm" variant={value === k ? 'primary' : 'outline'} aria-pressed={value === k} onClick={() => onChange(k)}>
-          {text}{counts ? ` (${counts[k] ?? 0})` : ''}
+          {tr(text)}{counts ? ` (${counts[k] ?? 0})` : ''}
         </Button>
       ))}
     </div>
@@ -74,23 +77,24 @@ export function Tabs<K extends string>({ label, tabs, value, counts, onChange }:
 
 /** Search box, table and pages of a list, with its loading, empty and error states. */
 export function ListTable<T>({ list, head, empty, searchLabel, children }: { list: ReturnType<typeof useExitList<T>>; head: string[]; empty: string; searchLabel: string; children: (row: T) => React.ReactNode }) {
+  const tr = useT();
   const { data, error, loading } = list;
   return (
     <div className="space-y-3">
-      <Input type="search" aria-label={searchLabel} placeholder={searchLabel} value={list.typed} onChange={(e) => list.setTyped(e.target.value)} className="max-w-sm" />
-      {error && <p role="alert" className="text-xs text-rose-700">{error} <button type="button" className="underline" onClick={() => void list.load()}>Retry</button></p>}
-      <div className="overflow-x-auto" aria-busy={loading} tabIndex={0} role="group" aria-label="Table, scrolls sideways">
+      <Input type="search" aria-label={tr(searchLabel)} placeholder={tr(searchLabel)} value={list.typed} onChange={(e) => list.setTyped(e.target.value)} className="max-w-sm" />
+      {error && <p role="alert" className="text-xs text-rose-700">{tr(error)} <button type="button" className="underline" onClick={() => void list.load()}>{tr('Retry')}</button></p>}
+      <div className="overflow-x-auto" aria-busy={loading} tabIndex={0} role="group" aria-label={tr('Table, scrolls sideways')}>
         <table className="w-full text-left text-xs">
           <thead>
-            <tr className="border-b border-slate-200 text-slate-600">{head.map((h) => <th key={h} scope="col" className="px-2 py-2 font-semibold">{h || <span className="sr-only">Actions</span>}</th>)}</tr>
+            <tr className="border-b border-slate-200 text-slate-600">{head.map((h) => <th key={h} scope="col" className="px-2 py-2 font-semibold">{h || <span className="sr-only">{tr('Actions')}</span>}</th>)}</tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {data?.items.map((row) => children(row))}
           </tbody>
         </table>
       </div>
-      {!data && !error && <p role="status" className="py-6 text-center text-xs text-slate-500">Loading…</p>}
-      {data?.items.length === 0 && <p className="py-6 text-center text-xs text-slate-500">{list.typed ? 'Nothing matches your search.' : empty}</p>}
+      {!data && !error && <p role="status" className="py-6 text-center text-xs text-slate-500">{tr('Loading…')}</p>}
+      {data?.items.length === 0 && <p className="py-6 text-center text-xs text-slate-500">{list.typed ? tr('Nothing matches your search.') : empty}</p>}
       {data && <Pager offset={(data.page - 1) * data.pageSize} pageSize={data.pageSize} shown={data.items.length} total={data.total} loading={loading} onChange={(o) => list.setPage(o / data.pageSize + 1)} />}
     </div>
   );
@@ -106,11 +110,13 @@ export function Chip({ tone, children }: { tone: 'wait' | 'good' | 'bad' | 'plai
 }
 
 export function Stat({ label, value }: { label: string; value: React.ReactNode }) {
-  return <div className="rounded-xl border border-stitch-border bg-white p-4"><p className="text-xs text-slate-600">{label}</p><p className="mt-1 text-xl font-extrabold text-slate-900">{value}</p></div>;
+  const tr = useT();
+  return <div className="rounded-xl border border-stitch-border bg-white p-4"><p className="text-xs text-slate-600">{tr(label)}</p><p className="mt-1 text-xl font-extrabold text-slate-900">{value}</p></div>;
 }
 
 /** A dialog that closes with Escape and takes the focus while it is open. */
 export function ExitDialog({ title, wide, onClose, children }: { title: string; wide?: boolean; onClose: () => void; children: React.ReactNode }) {
+  const tr = useT();
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
@@ -119,10 +125,10 @@ export function ExitDialog({ title, wide, onClose, children }: { title: string; 
   }, []);
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4" onKeyDown={(e) => e.key === 'Escape' && onClose()}>
-      <div ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} className={`max-h-[90vh] w-full space-y-4 overflow-y-auto rounded-2xl bg-white p-6 text-xs shadow-xl outline-none ${wide ? 'max-w-4xl' : 'max-w-md'}`}>
+      <div ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-label={tr(title)} className={`max-h-[90vh] w-full space-y-4 overflow-y-auto rounded-2xl bg-white p-6 text-xs shadow-xl outline-none ${wide ? 'max-w-4xl' : 'max-w-md'}`}>
         <div className="flex items-start justify-between gap-3">
-          <h2 className="text-base font-bold text-slate-900">{title}</h2>
-          <button type="button" aria-label="Close" onClick={onClose} className="rounded p-1 text-slate-500 hover:text-slate-900"><X className="h-4 w-4" /></button>
+          <h2 className="text-base font-bold text-slate-900">{tr(title)}</h2>
+          <button type="button" aria-label={tr('Close')} onClick={onClose} className="rounded p-1 text-slate-500 hover:text-slate-900"><X className="h-4 w-4" /></button>
         </div>
         {children}
       </div>

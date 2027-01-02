@@ -1,5 +1,6 @@
 'use client';
 
+import { useT } from '@/lib/i18n';
 import React from 'react';
 import { Lightbulb } from 'lucide-react';
 import { useKelemeChat } from '@/lib/use-keleme-chat';
@@ -23,6 +24,7 @@ const INITIAL_MESSAGES = [
 ];
 
 export default function StudentKelemePage() {
+  const tr = useT();
   const chat = useKelemeChat({
     persistentConversations: true,
     initialMessages: INITIAL_MESSAGES,
@@ -33,7 +35,7 @@ export default function StudentKelemePage() {
       <div className="page-head flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-stitch-border shadow-xs">
         <div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Keleme
+            {tr('Keleme')}
           </h1>
         </div>
       </div>
@@ -48,16 +50,16 @@ export default function StudentKelemePage() {
             className="p-3 bg-white border border-stitch-border rounded-xl text-left hover:border-stitch-primary hover:bg-stitch-surface/50 transition-all text-xs text-slate-700 font-medium flex items-start gap-2 shadow-2xs cursor-pointer"
           >
             <Lightbulb className="w-4 h-4 text-stitch-gold-700 shrink-0 mt-0.5" />
-            <span className="line-clamp-2">{q}</span>
+            <span className="line-clamp-2">{tr(q)}</span>
           </button>
         ))}
       </div>
 
       <KelemeWorkspaceChat
         chat={chat}
-        emptyTitle="Ask Keleme anything"
-        emptySubtitle="Ask about your results, attendance, fees, exam preparation, writing, math, or programming."
-        placeholder="Ask Keleme..."
+        emptyTitle={tr('Ask Keleme anything')}
+        emptySubtitle={tr('Ask about your results, attendance, fees, exam preparation, writing, math, or programming.')}
+        placeholder={tr('Ask Keleme...')}
       />
     </div>
   );

@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useT } from '@/lib/i18n';
 import { dayText, recordsApi } from '@/components/student-records/api';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 
@@ -46,10 +47,11 @@ export function useSignatures<T>(path: string | null) {
 
 /** The signature row at the foot of a printed document. A signature appears only where that person approved the record. */
 export function SignatureBlock({ lines, failed, caption }: { lines: SignatureLine[] | null | undefined; failed?: boolean; caption?: string }) {
-  if (failed) return <p className="pt-3 text-[11px] text-rose-700">The signatures could not be loaded. Refresh before printing.</p>;
+  const tr = useT();
+  if (failed) return <p className="pt-3 text-[11px] text-rose-700">{tr('The signatures could not be loaded. Refresh before printing.')}</p>;
   if (!lines || lines.length === 0) return null;
   return (
-    <section aria-label="Signatures" data-testid="signatures" className="break-inside-avoid pt-4">
+    <section aria-label={tr('Signatures')} data-testid="signatures" className="break-inside-avoid pt-4">
       <div className="flex flex-wrap gap-x-10 gap-y-4">
         {lines.map((l) => (
           <div key={l.role} className="w-48 text-center text-[11px] text-slate-600">
@@ -58,13 +60,13 @@ export function SignatureBlock({ lines, failed, caption }: { lines: SignatureLin
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={l.image} alt={`Signature of ${l.name}`} className="max-h-[52px] max-w-full object-contain" />
               ) : (
-                !l.signed && <span className="pb-1 italic text-slate-500">Not signed yet</span>
+                !l.signed && <span className="pb-1 italic text-slate-500">{tr('Not signed yet')}</span>
               )}
             </div>}
             {l.name && <p className="mt-1 font-bold text-slate-900">{l.name}</p>}
-            <p>{l.role}</p>
-            {l.signedAt && <p>Approved {dayText(l.signedAt)}</p>}
-            {l.note && <p className="text-[10px]">{l.note}</p>}
+            <p>{tr(l.role)}</p>
+            {l.signedAt && <p>{tr('Approved {0}', [dayText(l.signedAt)])}</p>}
+            {l.note && <p className="text-[10px]">{tr(l.note)}</p>}
           </div>
         ))}
       </div>
@@ -74,8 +76,9 @@ export function SignatureBlock({ lines, failed, caption }: { lines: SignatureLin
 }
 
 export function ResultSignatureBlock({ value, failed }: { value: ResultSignatures | null | undefined; failed?: boolean }) {
+  const tr = useT();
   const semesters = value?.semesters ?? [];
-  return <SignatureBlock lines={value?.lines} failed={failed} caption={semesters.length ? `The signatures cover the published results only: Semester ${semesters.join(' and Semester ')}.` : undefined} />;
+  return <SignatureBlock lines={value?.lines} failed={failed} caption={semesters.length ? semesters.length === 1 ? tr('The signatures cover the published results only: Semester {0}.', semesters) : tr('The signatures cover the published results only: Semester 1 and Semester 2.') : undefined} />;
 }
 
 export function ReceiptSignature({ receiptId }: { receiptId: string }) {
